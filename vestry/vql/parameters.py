@@ -29,8 +29,8 @@ class RecordedObservation(Observation):
     known_at: AwareDatetime | None = Field(
         default=None,
         description=(
-            "Inclusive recorded-time cutoff for immutable revisions. "
-            "Omit to use all currently known revisions; as_of is the independent "
+            "Inclusive recorded-time cutoff for revisions and observations. "
+            "Omit to use the latest available records; as_of is the independent "
             "business-date cutoff."
         ),
     )

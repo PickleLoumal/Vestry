@@ -123,6 +123,7 @@ class LedgerFxService(LedgerRepositoryBase):
         *,
         session: AsyncSession | None = None,
         ledger_id=None,
+        known_at: datetime | None = None,
     ) -> dict[tuple[str, str, date], Decimal]:
         """Resolve and persist the set of exact dated rates needed by an operation.
 
@@ -139,8 +140,14 @@ class LedgerFxService(LedgerRepositoryBase):
         ) as reader:
             resolved_ledger_id = ledger_id or await self._resolve_ledger_id(reader)
             resolved, missing = await self._stored_historical_rates(
-                requests, session=reader, ledger_id=resolved_ledger_id
+                requests,
+                session=reader,
+                ledger_id=resolved_ledger_id,
+                known_at=known_at,
             )
+        if known_at is not None:
+            # A newly fetched close would not have been in the ledger at the cutoff.
+            return resolved
         fetched = await self._fetch_historical_rates(missing)
         if fetched:
             closes = {}
@@ -158,7 +165,7 @@ class LedgerFxService(LedgerRepositoryBase):
             )
         return resolved
 
-    async def _stored_historical_rates(self, requests, *, session, ledger_id):
+    async def _stored_historical_rates(self, requests, *, session, ledger_id, known_at):
         resolved_ledger_id = ledger_id
         reporting_currency = await load_reporting_currency(session, resolved_ledger_id)
 
@@ -179,7 +186,9 @@ class LedgerFxService(LedgerRepositoryBase):
         resolved: dict[tuple[str, str, date], Decimal] = {}
         missing_by_pair: dict[tuple[str, str], set[date]] = {}
         dates = {day for base, quote, day in normalized_requests if base != quote}
-        snapshots = await self._load_dated_snapshots(session, resolved_ledger_id, dates)
+        snapshots = await self._load_dated_snapshots(
+            session, resolved_ledger_id, dates, known_at=known_at
+        )
         for from_currency, to_currency, as_of in normalized_requests:
             key = (from_currency, to_currency, as_of)
             if from_currency == to_currency:
@@ -200,7 +209,7 @@ class LedgerFxService(LedgerRepositoryBase):
 
         return resolved, missing_by_pair
 
-    async def _load_dated_snapshots(self, session, ledger_id, dates):
+    async def _load_dated_snapshots(self, session, ledger_id, dates, *, known_at=None):
         if not dates:
             return {}
         cutoffs = (
@@ -215,7 +224,7 @@ class LedgerFxService(LedgerRepositoryBase):
             .render_derived()
         )
         rates = self._stored_rate_statement(
-            ledger_id, cutoffs.c.cutoff, max_age_days=7
+            ledger_id, cutoffs.c.cutoff, max_age_days=7, known_at=known_at
         ).lateral()
         statement = select(
             cutoffs.c.cutoff,
@@ -228,7 +237,7 @@ class LedgerFxService(LedgerRepositoryBase):
             return tuple((await session.execute(statement)).tuples())
 
         rows, _ = await read_source(
-            ("fx_dated_snapshots", ledger_id, tuple(sorted(dates))), load
+            ("fx_dated_snapshots", ledger_id, tuple(sorted(dates)), known_at), load
         )
         snapshots = {day: {} for day in dates}
         for cutoff, base_currency, quote_currency, rate in rows:
@@ -373,7 +382,9 @@ class LedgerFxService(LedgerRepositoryBase):
         )
         return dict(rows)
 
-    async def rate_observation_relation(self, *, as_of: date):
+    async def rate_observation_relation(
+        self, *, as_of: date, known_at: datetime | None = None
+    ):
         """Compose the dated snapshot before consumers select source legs."""
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -382,7 +393,7 @@ class LedgerFxService(LedgerRepositoryBase):
                 "reporting_currency": await load_reporting_currency(session, ledger_id),
             }
         snapshot = self._stored_rate_statement(
-            ledger_id, _coerce_as_of(as_of), max_age_days=7
+            ledger_id, _coerce_as_of(as_of), max_age_days=7, known_at=known_at
         ).subquery()
         return (
             select(
@@ -410,7 +421,9 @@ class LedgerFxService(LedgerRepositoryBase):
         return (await session.execute(statement)).scalars().all()
 
     @staticmethod
-    def _stored_rate_statement(ledger_id, upper_bound, *, max_age_days=None):
+    def _stored_rate_statement(
+        ledger_id, upper_bound, *, max_age_days=None, known_at=None
+    ):
         """Latest observation per normalized pair, shared by point and batch reads."""
         # Legacy historical-cache rows stored the requested date, including
         # weekends carried forward from an unidentified earlier close.
@@ -418,6 +431,10 @@ class LedgerFxService(LedgerRepositoryBase):
             FxRateModel.ledger_id == ledger_id,
             FxRateModel.source != "market_data_historical",
         )
+        if known_at is not None:
+            stmt = stmt.where(
+                FxRateModel.created_at <= known_at, FxRateModel.as_of <= known_at
+            )
         if upper_bound is not None:
             stmt = stmt.where(FxRateModel.as_of <= upper_bound)
             if max_age_days is not None:

@@ -31,7 +31,8 @@ async def test_native_fx_uses_invoking_owner_and_preserves_dated_directional_pro
 ):
     owners = []
 
-    async def read(service, *, as_of):
+    async def read(service, *, as_of, known_at):
+        assert known_at is None
         owners.append(service._owner_user_id)
         assert as_of == date(2026, 10, 15)
         relation = (

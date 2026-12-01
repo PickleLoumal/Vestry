@@ -413,14 +413,15 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return quantize_currency_amount(amount * rate, base_currency)
 
     async def _conversion_rates(
-        self, currencies_and_dates, *, base_currency, session, ledger_id
+        self, currencies_and_dates, *, base_currency, session, ledger_id, known_at=None
     ):
         requests = tuple(
             sorted(
                 {
                     (currency.upper(), base_currency, day)
                     for currency, day in currencies_and_dates
-                    if currency.upper() != base_currency and day <= self._today()
+                    if currency.upper() != base_currency
+                    and (known_at is not None or day <= self._today())
                 }
             )
         )
@@ -430,6 +431,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             requests,
             session=session,
             ledger_id=ledger_id,
+            known_at=known_at,
         )
         missing = [
             {"from": base, "to": quote}
@@ -597,7 +599,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return reported_flow_relation(flows, currency=base_currency, rates=rates)
 
     async def reporting_rates(
-        self, statement, *, date_field, base_currency, ledger_id, session=None
+        self,
+        statement,
+        *,
+        date_field,
+        base_currency,
+        ledger_id,
+        session=None,
+        known_at=None,
     ):
         """Price distinct currency/date coordinates without reading transaction rows."""
         source = statement.subquery("fx_requirements")
@@ -616,6 +625,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             base_currency=base_currency,
             session=session,
             ledger_id=ledger_id,
+            known_at=known_at,
         )
         rates = []
         today = self._today()
@@ -623,7 +633,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             key = (
                 currency,
                 base_currency,
-                day.isoformat() if day <= today else "current",
+                day.isoformat() if known_at is not None or day <= today else "current",
             )
             if key not in rate_cache:
                 rate_cache[key] = await self._fx_service.get_rate(

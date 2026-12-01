@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from tests.support.vql_projection import scalar_datasets
 from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
@@ -199,3 +199,56 @@ async def test_different_presentations_reuse_the_same_native_valuation_source(
     finally:
         event.remove(db.sync_engine, "before_cursor_execute", observed)
     assert len(requirements) == 1
+
+
+async def test_known_at_freezes_posted_valuation_and_public_fx_across_a_backfill(
+    card_case,
+):
+    await seed(card_case)
+    provider = card_case["transactions"]._market_data_provider
+    engine = build_domain_engine(provider)
+    async with session_scope() as session:
+        cutoff = await session.scalar(select(func.clock_timestamp()))
+
+    async def read(known_at):
+        params = {"as_of": "2026-09-21"}
+        if known_at:
+            params["known_at"] = known_at.isoformat()
+        program = query(currencies=["CNY"])
+        program["queries"][0]["parameters"] = params
+        program["queries"].append(
+            {"name": "fx", "domain": "financial", "view": "fx", "parameters": params}
+        )
+        program["views"].append(
+            {
+                "name": "rate",
+                "source": "fx",
+                "where": [{"field": "base_currency", "op": "eq", "value": "CNY"}],
+                "columns": ["rate"],
+            }
+        )
+        program["outputs"] = ["chosen", "rate"]
+        bundle = await engine.execute(program)
+        tables = scalar_datasets(bundle)
+        amounts = [
+            Decimal(r["reporting_amount.amount"]) for r in tables["chosen"]["rows"]
+        ]
+        quote = Decimal(tables["rate"]["rows"][0]["rate"])
+        return amounts, quote
+
+    original = ([Decimal("1.54")] * 2, Decimal("1.25"))
+    assert await read(cutoff) == original
+    async with session_scope() as session:
+        correction = FxRateModel(
+            ledger_id=card_case["ledger"],
+            as_of=datetime(2026, 9, 21, tzinfo=UTC),
+            base_currency="CNY",
+            quote_currency="HKD",
+            rate=Decimal(2),
+            source="revised-close",
+        )
+        session.add(correction)
+        await session.flush()
+        assert correction.created_at > cutoff
+    assert await read(cutoff) == original
+    assert await read(None) == ([Decimal("2.46")] * 2, Decimal(2))

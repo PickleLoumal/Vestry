@@ -297,6 +297,7 @@ async def test_projection_fx_rate_date_policy(day_offset: int) -> None:
             (("USD", "HKD", projection_date),),
             session=ANY,
             ledger_id=ledger_id,
+            known_at=None,
         )
         repo._fx_service.get_rate.assert_not_awaited()
 

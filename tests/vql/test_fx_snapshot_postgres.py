@@ -150,3 +150,42 @@ async def test_market_close_preserves_day_and_orientation_across_valuation_dates
         ("SGD", "CHF"): friday.isoformat()
     }
     assert await observations("2026-07-18") == {}
+
+
+async def test_historical_cutoff_never_fetches_unrecorded_quotes(card_case):
+    from datetime import UTC, datetime
+    from unittest.mock import AsyncMock
+
+    provider = SimpleNamespace(get_historical_fx_pair_rates=AsyncMock(return_value={}))
+    ledger = card_case["ledger"]
+    fx = LedgerFxService(market_data_provider=provider, ledger_id=str(ledger))
+    day = date(2026, 7, 1)
+    async with session_scope() as session:
+        session.add(
+            FxRateModel(
+                ledger_id=ledger,
+                base_currency="CHF",
+                quote_currency="SGD",
+                rate=Decimal(2),
+                as_of=datetime(2026, 7, 1, tzinfo=UTC),
+                created_at=datetime(2026, 7, 3, tzinfo=UTC),
+                source="delayed-close",
+            )
+        )
+    request = ("CHF", "SGD", day)
+    assert (
+        await fx.ensure_historical_rates(
+            [request], ledger_id=ledger, known_at=datetime(2026, 7, 2, tzinfo=UTC)
+        )
+        == {}
+    )
+    assert await fx.ensure_historical_rates(
+        [request], ledger_id=ledger, known_at=datetime(2026, 7, 3, tzinfo=UTC)
+    ) == {request: Decimal(2)}
+    # The recorded-time cutoff cannot make an old price fresh at valuation.
+    assert await fx.ensure_historical_rates(
+        [("CHF", "SGD", date(2026, 7, 20))],
+        ledger_id=ledger,
+        known_at=datetime(2026, 7, 3, tzinfo=UTC),
+    ) == {}
+    provider.get_historical_fx_pair_rates.assert_not_awaited()

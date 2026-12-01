@@ -213,7 +213,9 @@ async def test_historical_rate_miss_never_uses_or_persists_a_live_quote(
         service,
         "_load_dated_snapshots",
         AsyncMock(
-            side_effect=lambda _session, _ledger, dates: {day: {} for day in dates}
+            side_effect=lambda _session, _ledger, dates, *, known_at=None: {
+                day: {} for day in dates
+            }
         ),
     )
 
@@ -276,7 +278,9 @@ async def test_historical_rate_fetch_persists_a_dated_close(monkeypatch) -> None
         service,
         "_load_dated_snapshots",
         AsyncMock(
-            side_effect=lambda _session, _ledger, dates: {day: {} for day in dates}
+            side_effect=lambda _session, _ledger, dates, *, known_at=None: {
+                day: {} for day in dates
+            }
         ),
     )
 
