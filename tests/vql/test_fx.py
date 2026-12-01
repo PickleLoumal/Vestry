@@ -248,9 +248,10 @@ async def test_batch_fx_selection_matches_point_read_with_temporal_and_identity_
         assert batch[date(2026, 9, 9)] == {("EUR", "HKD"): Decimal(9)}
         assert batch[date(2026, 9, 10)] == {("USD", "HKD"): Decimal("8.3")}
         for day in days:
-            rows = await service._stored_rate_rows(
-                session=session, ledger_id=ledger_id, as_of=day, max_age_days=7
+            statement = service._stored_rate_statement(
+                ledger_id, datetime.combine(day, time.max, UTC), max_age_days=7
             )
+            rows = (await session.scalars(statement)).all()
             assert batch[day] == {
                 (r.base_currency.upper(), r.quote_currency.upper()): r.rate
                 for r in rows

@@ -988,6 +988,12 @@ class FxExecutionContextModel(Base):
 
 class FxRateModel(Base):
     __tablename__ = "fx_rates"
+    __table_args__ = (
+        CheckConstraint(
+            "date_basis IN ('observation', 'valuation_request')",
+            name="ck_fx_rates_date_basis",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -1003,6 +1009,9 @@ class FxRateModel(Base):
     rate: Mapped[Decimal] = mapped_column(Numeric(18, 10), nullable=False)
     as_of: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
+    )
+    date_basis: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="observation"
     )
     source: Mapped[str] = mapped_column(String(64), nullable=False, default="seed")
     created_at: Mapped[datetime] = mapped_column(

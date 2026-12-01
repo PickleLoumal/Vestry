@@ -100,7 +100,8 @@ async def test_market_close_preserves_day_and_orientation_across_valuation_dates
                 quote_currency="SGD",
                 rate=Decimal("9"),
                 as_of=datetime(2026, 7, 13, tzinfo=UTC),
-                source="market_data_historical",
+                source="market_data",
+                date_basis="valuation_request",
             )
         )
     fx = LedgerFxService(market_data_provider=provider, ledger_id=str(ledger_id))
@@ -108,6 +109,8 @@ async def test_market_close_preserves_day_and_orientation_across_valuation_dates
     expected = {requests[0]: Decimal("1.25"), requests[1]: Decimal("2")}
     assert await fx.ensure_historical_rates(requests, ledger_id=ledger_id) == expected
     assert await fx.ensure_historical_rates(requests, ledger_id=ledger_id) == expected
+
+    assert await fx.get_rate("CHF", "SGD", as_of=first) == Decimal("1.25")
 
     engine = build_domain_engine(provider)
 

@@ -106,7 +106,7 @@ def fx_relation(provider, columns):
             "Rate is quote currency per one base currency; multiply a base amount "
             "by its bound rate to convert, or divide for the inverse direction. "
             "observed_at dates the selected observation. Daily market closes use "
-            "UTC day-end. Legacy cache rows without a verified close date are omitted. "
+            "UTC day-end. Only dated observations qualify. "
             "Missing pairs remain absent."
         ),
     )

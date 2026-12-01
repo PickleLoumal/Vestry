@@ -249,7 +249,7 @@ async def test_historical_rate_fetch_persists_a_dated_close(monkeypatch) -> None
     persisted = session.persisted
     assert len(persisted) == 1
     assert persisted[0].as_of.date() == date(2025, 5, 14)
-    assert persisted[0].source == "market_data_historical_close"
+    assert persisted[0].source == "market_data"
 
 
 @pytest.mark.asyncio
