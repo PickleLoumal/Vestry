@@ -201,6 +201,31 @@ async def test_different_presentations_reuse_the_same_native_valuation_source(
     assert len(requirements) == 1
 
 
+async def _posted_and_fx(engine, known_at):
+    params = {"as_of": "2026-09-21"}
+    if known_at:
+        params["known_at"] = known_at.isoformat()
+    program = query(currencies=["CNY"])
+    program["queries"][0]["parameters"] = params
+    program["queries"].append(
+        {"name": "fx", "domain": "financial", "view": "fx", "parameters": params}
+    )
+    program["views"].append(
+        {
+            "name": "rate",
+            "source": "fx",
+            "where": [{"field": "base_currency", "op": "eq", "value": "CNY"}],
+            "columns": ["rate"],
+        }
+    )
+    program["outputs"] = ["chosen", "rate"]
+    bundle = await engine.execute(program)
+    tables = scalar_datasets(bundle)
+    amounts = [Decimal(r["reporting_amount.amount"]) for r in tables["chosen"]["rows"]]
+    quote = Decimal(tables["rate"]["rows"][0]["rate"])
+    return amounts, quote
+
+
 async def test_known_at_freezes_posted_valuation_and_public_fx_across_a_backfill(
     card_case,
 ):
@@ -210,34 +235,8 @@ async def test_known_at_freezes_posted_valuation_and_public_fx_across_a_backfill
     async with session_scope() as session:
         cutoff = await session.scalar(select(func.clock_timestamp()))
 
-    async def read(known_at):
-        params = {"as_of": "2026-09-21"}
-        if known_at:
-            params["known_at"] = known_at.isoformat()
-        program = query(currencies=["CNY"])
-        program["queries"][0]["parameters"] = params
-        program["queries"].append(
-            {"name": "fx", "domain": "financial", "view": "fx", "parameters": params}
-        )
-        program["views"].append(
-            {
-                "name": "rate",
-                "source": "fx",
-                "where": [{"field": "base_currency", "op": "eq", "value": "CNY"}],
-                "columns": ["rate"],
-            }
-        )
-        program["outputs"] = ["chosen", "rate"]
-        bundle = await engine.execute(program)
-        tables = scalar_datasets(bundle)
-        amounts = [
-            Decimal(r["reporting_amount.amount"]) for r in tables["chosen"]["rows"]
-        ]
-        quote = Decimal(tables["rate"]["rows"][0]["rate"])
-        return amounts, quote
-
     original = ([Decimal("1.54")] * 2, Decimal("1.25"))
-    assert await read(cutoff) == original
+    assert await _posted_and_fx(engine, cutoff) == original
     async with session_scope() as session:
         correction = FxRateModel(
             ledger_id=card_case["ledger"],
@@ -250,8 +249,8 @@ async def test_known_at_freezes_posted_valuation_and_public_fx_across_a_backfill
         session.add(correction)
         await session.flush()
         assert correction.created_at > cutoff
-    assert await read(cutoff) == original
-    assert await read(None) == ([Decimal("2.46")] * 2, Decimal(2))
+    assert await _posted_and_fx(engine, cutoff) == original
+    assert await _posted_and_fx(engine, None) == ([Decimal("2.46")] * 2, Decimal(2))
 
 
 @pytest.mark.parametrize(
@@ -316,3 +315,84 @@ async def test_same_request_can_use_fetched_quote_as_cross_rate(card_case, conne
         with pytest.raises(MissingFxRatesError, match="NOK/HKD"):
             await engine.execute(program)
     assert provider.calls == [("JPY", "HKD"), ("NOK", "HKD")]
+
+
+async def test_known_at_binds_committed_publication_through_overlapping_writes(
+    card_case,
+):
+    import asyncio
+    from uuid import uuid4
+
+    import asyncpg
+    from sqlalchemy import text
+
+    from vestry.ledger.fx_publication import advance_publication
+
+    await seed(card_case)
+    ledger = card_case["ledger"]
+    engine = build_domain_engine(card_case["transactions"]._market_data_provider)
+    old = ([Decimal("1.54")] * 2, Decimal("1.25"))
+    revised = ([Decimal("2.46")] * 2, Decimal(2))
+    dsn = os.environ["VESTRY_TEST_POSTGRES_DSN"]
+    writer = await asyncpg.connect(dsn)
+    other = await asyncpg.connect(dsn)
+    insert = """
+        INSERT INTO fx_rates(id,ledger_id,base_currency,quote_currency,rate,as_of,
+                             date_basis,source)
+        VALUES ($1,$2,'CNY','HKD',$3,$4,'observation','test-correction')
+        RETURNING recorded_revision
+    """
+    day = datetime(2026, 9, 21, tzinfo=UTC)
+
+    async def clock():
+        return await other.fetchval("SELECT clock_timestamp()")
+
+    try:
+        tx = writer.transaction()
+        await tx.start()
+        await writer.fetchval("SELECT now()")
+        k1 = await clock()
+        assert await _posted_and_fx(engine, k1) == old
+        rev = await writer.fetchval(insert, uuid4(), ledger, Decimal(2), day)
+        k2 = await clock()
+        assert await _posted_and_fx(engine, k2) == old
+        await tx.commit()
+        raw_committed = await clock()
+        async with session_scope(independent=True) as publisher:
+            await advance_publication(publisher, ledger)
+            marker = await publisher.scalar(
+                text(
+                    "SELECT published_at FROM fx_publications "
+                    "WHERE ledger_id=:ledger AND through_revision=:rev"
+                ),
+                {"ledger": ledger, "rev": rev},
+            )
+            kpend = await clock()
+            assert k1 < k2 < raw_committed <= marker <= kpend
+            pending_read = asyncio.create_task(_posted_and_fx(engine, kpend))
+            # Wait for the actual publisher advisory lock, not for a guessed sleep.
+            async with asyncio.timeout(8):
+                while not await other.fetchval(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity "
+                    "WHERE datname=current_database() AND wait_event='advisory' "
+                    "AND query LIKE 'SELECT pg_advisory_xact_lock%')"
+                ):
+                    await asyncio.sleep(0.01)
+            assert not pending_read.done()
+        assert await pending_read == revised
+        for cut in (k1, k2, raw_committed):
+            assert await _posted_and_fx(engine, cut) == old
+        assert await _posted_and_fx(engine, kpend) == revised
+        # Independent unnotified SQL writes are published at first reconciliation;
+        # the wall clock just before that publication still replays the old quote.
+        await writer.fetchval(insert, uuid4(), ledger, Decimal(3), day)
+        before_reconcile = await clock()
+        assert await _posted_and_fx(engine, before_reconcile) == revised
+        latest = await clock()
+        assert await _posted_and_fx(engine, latest) == (
+            [Decimal("3.69")] * 2,
+            Decimal(3),
+        )
+    finally:
+        await writer.close()
+        await other.close()

@@ -23,6 +23,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
     func,
     text,
 )
@@ -32,6 +33,7 @@ from sqlalchemy.orm import (
     Mapped,
     backref,
     mapped_column,
+    object_session,
     relationship,
 )
 
@@ -290,8 +292,9 @@ class AccountModel(Base):
     is_liquid: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
-        default=lambda context: context.get_current_parameters().get("type", "asset")
-        == "asset",
+        default=lambda context: (
+            context.get_current_parameters().get("type", "asset") == "asset"
+        ),
         server_default="false",
     )
     debt_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -989,6 +992,7 @@ class FxExecutionContextModel(Base):
 class FxRateModel(Base):
     __tablename__ = "fx_rates"
     __table_args__ = (
+        Index("ix_fx_rates_ledger_recorded_revision", "ledger_id", "recorded_revision"),
         CheckConstraint(
             "date_basis IN ('observation', 'valuation_request')",
             name="ck_fx_rates_date_basis",
@@ -1013,6 +1017,9 @@ class FxRateModel(Base):
     date_basis: Mapped[str] = mapped_column(
         String(20), nullable=False, default="observation"
     )
+    recorded_revision: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default="0"
+    )
     source: Mapped[str] = mapped_column(String(64), nullable=False, default="seed")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -1021,6 +1028,29 @@ class FxRateModel(Base):
     )
 
     ledger: Mapped[LedgerModel] = relationship(back_populates="fx_rates")
+
+
+@event.listens_for(FxRateModel, "after_insert")
+def _publish_after_ledger_commit(_mapper, _connection, quote):
+    from vestry.ledger.fx_publication import note_pending_ledger
+
+    note_pending_ledger(object_session(quote), quote.ledger_id)
+
+
+class FxPublicationModel(Base):
+    __tablename__ = "fx_publications"
+    __table_args__ = (
+        Index("ix_fx_publications_ledger_time", "ledger_id", "published_at"),
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    through_revision: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    published_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
 
 
 class TransactionAggregateModel(Base):

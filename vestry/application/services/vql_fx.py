@@ -102,7 +102,8 @@ def fx_relation(provider, columns):
         meaning=(
             "Canonical dated ledger FX snapshot: latest stored observation per pair "
             "within seven days on or before as_of. known_at restricts "
-            "observations to those recorded by that instant. "
+            "observations to ledger publications through that instant. The frozen "
+            "pre-upgrade observations retain their original recorded dates. "
             "Rate is quote currency per one base currency; multiply a base amount "
             "by its bound rate to convert, or divide for the inverse direction. "
             "observed_at dates the selected observation. Daily market closes use "

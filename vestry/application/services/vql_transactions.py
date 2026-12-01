@@ -289,7 +289,7 @@ def transaction_relations(provider):
                 "in original "
                 "currency, with reporting_amount valued at each transaction date "
                 "in the current ledger reporting currency. known_at limits the "
-                "revisions and stored FX observations visible to the valuation. "
+                "revisions and FX observations published through that instant. "
                 "Stored account and linked contract identities, exact "
                 "journal descriptions and historical category snapshots. Reference "
                 "labels and contract links use the current entity registry. Selection, "

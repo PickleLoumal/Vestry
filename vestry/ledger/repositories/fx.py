@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from vestry.domain.fx import MissingFxRatesError, resolve_rate_from_snapshot
 from vestry.ledger.db import session_scope
+from vestry.ledger.fx_publication import published_revision
 from vestry.ledger.models import FxRateModel
 from vestry.ledger.reporting_context import load_reporting_currency
 from vestry.ledger.repositories.base import LedgerRepositoryBase
@@ -201,11 +202,13 @@ class LedgerFxService(LedgerRepositoryBase):
             .table_valued(column("cutoff", DateTime(timezone=True)))
             .render_derived()
         )
+        through_revision = await published_revision(ledger_id, known_at)
         rates = self._stored_rate_statement(
             ledger_id,
             cutoffs.c.cutoff,
             max_age_days=_HISTORICAL_LOOKBACK_DAYS,
             known_at=known_at,
+            through_revision=through_revision,
         ).lateral()
         statement = select(
             cutoffs.c.cutoff,
@@ -221,7 +224,14 @@ class LedgerFxService(LedgerRepositoryBase):
             return tuple((await session.execute(statement)).tuples())
 
         rows, _ = await read_source(
-            ("fx_dated_snapshots", ledger_id, tuple(sorted(dates)), known_at), load
+            (
+                "fx_dated_snapshots",
+                ledger_id,
+                tuple(sorted(dates)),
+                known_at,
+                through_revision,
+            ),
+            load,
         )
         snapshots = {day: {} for day in dates}
         for row in rows:
@@ -340,6 +350,7 @@ class LedgerFxService(LedgerRepositoryBase):
             _coerce_as_of(as_of),
             max_age_days=_HISTORICAL_LOOKBACK_DAYS,
             known_at=known_at,
+            through_revision=await published_revision(ledger_id, known_at),
         ).subquery()
         return (
             select(
@@ -355,7 +366,12 @@ class LedgerFxService(LedgerRepositoryBase):
 
     @staticmethod
     def _stored_rate_statement(
-        ledger_id, upper_bound, *, max_age_days=None, known_at=None
+        ledger_id,
+        upper_bound,
+        *,
+        max_age_days=None,
+        known_at=None,
+        through_revision=None,
     ):
         """Latest observation per normalized pair, shared by point and batch reads."""
         stmt = select(FxRateModel).where(
@@ -364,7 +380,9 @@ class LedgerFxService(LedgerRepositoryBase):
         )
         if known_at is not None:
             stmt = stmt.where(
-                FxRateModel.created_at <= known_at, FxRateModel.as_of <= known_at
+                FxRateModel.recorded_revision <= through_revision,
+                FxRateModel.created_at <= known_at,
+                FxRateModel.as_of <= known_at,
             )
         if upper_bound is not None:
             stmt = stmt.where(FxRateModel.as_of <= upper_bound)

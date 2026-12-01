@@ -10,7 +10,7 @@ from sqlalchemy import func, select, text
 
 from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
 from vestry.ledger.db import ledger_read_snapshot_scope, session_scope
-from vestry.ledger.models import FxRateModel
+from vestry.ledger.models import FxPublicationModel, FxRateModel
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.market.models import DatedFxRate
 
@@ -188,13 +188,167 @@ async def test_historical_cutoff_never_fetches_unrecorded_quotes(card_case):
         )
         == {}
     )
+    # An imported recorded date cannot predate the ledger's first publication.
+    assert (
+        await fx.ensure_historical_rates(
+            [request], ledger_id=ledger, known_at=datetime(2026, 7, 3, tzinfo=UTC)
+        )
+        == {}
+    )
+    async with session_scope() as session:
+        published_at = await session.scalar(
+            select(FxPublicationModel.published_at)
+            .where(FxPublicationModel.ledger_id == ledger)
+            .order_by(FxPublicationModel.through_revision.desc())
+            .limit(1)
+        )
     assert await fx.ensure_historical_rates(
-        [request], ledger_id=ledger, known_at=datetime(2026, 7, 3, tzinfo=UTC)
+        [request], ledger_id=ledger, known_at=published_at
     ) == {request: Decimal(2)}
-    # The recorded-time cutoff cannot make an old price fresh at valuation.
-    assert await fx.ensure_historical_rates(
-        [("CHF", "SGD", date(2026, 7, 20))],
-        ledger_id=ledger,
-        known_at=datetime(2026, 7, 3, tzinfo=UTC),
-    ) == {}
+    # A recent publication cannot make an old price fresh at valuation.
+    assert (
+        await fx.ensure_historical_rates(
+            [("CHF", "SGD", date(2026, 7, 20))], ledger_id=ledger, known_at=published_at
+        )
+        == {}
+    )
     provider.get_historical_fx_pair_rates.assert_not_awaited()
+
+
+async def test_pending_writers_cannot_allocate_out_of_commit_order(card_case):
+    import asyncio
+    import os
+    from uuid import uuid4
+
+    import asyncpg
+
+    ledger = card_case["ledger"]
+    dsn = os.environ["VESTRY_TEST_POSTGRES_DSN"]
+    first = await asyncpg.connect(dsn)
+    second = await asyncpg.connect(dsn)
+    observer = await asyncpg.connect(dsn)
+    insert = """
+        INSERT INTO fx_rates(id,ledger_id,base_currency,quote_currency,rate,
+                             as_of,date_basis,source)
+        VALUES ($1,$2,'CHF','SGD',$3,'2026-07-01','observation','test')
+        RETURNING recorded_revision
+    """
+    try:
+        writer = first.transaction()
+        await writer.start()
+        abandoned = await first.fetchval(insert, uuid4(), ledger, Decimal(5))
+        later = asyncio.create_task(
+            second.fetchval(insert, uuid4(), ledger, Decimal(7))
+        )
+        async with asyncio.timeout(8):
+            while not await observer.fetchval(
+                "SELECT $1=ANY(pg_blocking_pids($2))",
+                first.get_server_pid(),
+                second.get_server_pid(),
+            ):
+                await asyncio.sleep(0.01)
+        assert not later.done()
+        await writer.rollback()
+        actual = await later
+        assert actual > abandoned
+        committed = await observer.fetch(
+            "SELECT rate, recorded_revision FROM fx_rates WHERE ledger_id=$1 "
+            "AND source='test' AND base_currency='CHF'",
+            ledger,
+        )
+        assert [tuple(row) for row in committed] == [(Decimal(7), actual)]
+    finally:
+        await first.close()
+        await second.close()
+        await observer.close()
+
+
+async def test_publication_migration_preserves_baseline_and_excludes_later_backfill():
+    from datetime import UTC, datetime
+    from importlib.util import module_from_spec, spec_from_file_location
+    from pathlib import Path
+    from uuid import uuid4
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import text
+
+    from tests.support.vql_database import relational_session
+
+    migration_file = (
+        Path(__file__).resolve().parents[2]
+        / "alembic/versions/20261201_0136_fx_publications.py"
+    )
+    spec = spec_from_file_location("fx_publications_migration", migration_file)
+    migration = module_from_spec(spec)
+    spec.loader.exec_module(migration)
+
+    def upgrade(connection):
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.upgrade()
+
+    ledger = uuid4()
+    cutoff = datetime(2026, 7, 4, tzinfo=UTC)
+    schema = f"fx_migration_{uuid4().hex}"
+    async with relational_session() as session:
+        await session.execute(text(f"CREATE SCHEMA {schema}"))
+        await session.execute(text(f"SET LOCAL search_path TO {schema}, public"))
+        await session.execute(text("CREATE TABLE ledgers (id uuid PRIMARY KEY)"))
+        await session.execute(
+            text("""CREATE TABLE ledger_mutation_frontiers
+            (LIKE public.ledger_mutation_frontiers INCLUDING ALL)""")
+        )
+        await session.execute(
+            text("CREATE TABLE fx_rates (LIKE public.fx_rates INCLUDING DEFAULTS)")
+        )
+        await session.execute(
+            text("ALTER TABLE fx_rates DROP COLUMN recorded_revision")
+        )
+        await session.execute(text("INSERT INTO ledgers VALUES (:id)"), {"id": ledger})
+        insert = text("""INSERT INTO fx_rates(id,ledger_id,base_currency,quote_currency,
+                 rate,as_of,created_at,date_basis,source)
+            VALUES (:id,:ledger,'CHF','HKD',:rate,'2026-07-01',:created,
+                    'observation','migration-test')""")
+        for rate, day in [(2, 2), (3, 6)]:
+            await session.execute(
+                insert,
+                {
+                    "id": uuid4(),
+                    "ledger": ledger,
+                    "rate": rate,
+                    "created": datetime(2026, 7, day, tzinfo=UTC),
+                },
+            )
+        before = await session.scalar(
+            text("""SELECT rate FROM fx_rates
+            WHERE ledger_id=:ledger AND created_at<=:cut AND as_of<=:cut
+            ORDER BY as_of DESC,created_at DESC,id DESC LIMIT 1"""),
+            {"ledger": ledger, "cut": cutoff},
+        )
+        await (await session.connection()).run_sync(upgrade)
+        through = await session.scalar(
+            text("""SELECT through_revision FROM fx_publications
+            WHERE ledger_id=:ledger AND published_at<=:cut"""),
+            {"ledger": ledger, "cut": cutoff},
+        )
+        assert through == 0 and before == 2
+        select_rate = LedgerFxService._stored_rate_statement(
+            ledger, cutoff, known_at=cutoff, through_revision=through
+        ).with_only_columns(FxRateModel.rate)
+        assert await session.scalar(select_rate) == before
+        await session.execute(
+            insert,
+            {
+                "id": uuid4(),
+                "ledger": ledger,
+                "rate": 9,
+                "created": datetime(2026, 7, 3, tzinfo=UTC),
+            },
+        )
+        assert await session.scalar(select_rate) == before
+        assert (
+            await session.scalar(
+                text("SELECT recorded_revision FROM fx_rates WHERE rate=9")
+            )
+            > 0
+        )
