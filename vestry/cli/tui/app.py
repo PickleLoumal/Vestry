@@ -8,7 +8,7 @@ import asyncio
 import re
 import shlex
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, ClassVar
 
@@ -26,9 +26,10 @@ from vestry.application.services.transaction_parse import (
 )
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.cli.main import app as typer_app
+from vestry.cli.transaction_query import query_transactions
 from vestry.cli.tui.commands import VestryCommandProvider
 from vestry.cli.tui.theme import APP_CSS
-from vestry.cli.tui.widgets import StatusBar, build_transaction_table
+from vestry.cli.tui.widgets import StatusBar
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.db import initialize_ledger_engine
 from vestry.ledger.repositories.ledger import LedgerRepository
@@ -188,44 +189,10 @@ class VestryApp(App[None]):
 
     async def _run_query_flow(self, scope: str) -> None:
         self._write_line("[#a1a1aa]Processing query...[/]")
-        await initialize_ledger_engine()
-
-        normalized_scope = (scope or "month").lower()
-        today = ledger_business_date()
-        if normalized_scope == "today":
-            start_date, end_date, title = today, today, "Today"
-        elif normalized_scope == "week":
-            start_date = today - timedelta(days=today.weekday())
-            end_date = today
-            title = "This Week"
-        else:
-            start_date = today.replace(day=1)
-            end_date = today
-            title = "This Month"
-
-        repo = LedgerTransactionRepository(
-            ledger_id=self._active_ledger_id,
-            market_data_provider=self._market_data_provider,
+        result = await query_transactions(
+            scope, self._active_ledger_id, market_data_provider=self._market_data_provider
         )
-        transactions = await repo.get_by_date_range(
-            start_date=start_date, end_date=end_date
-        )
-        if not transactions:
-            self._write_line(f"[#a1a1aa]No transactions found for {title.lower()}.[/]")
-            return
-
-        table, summary = build_transaction_table(
-            transactions,
-            title=f"{title} · {summary_count(len(transactions))}",
-        )
-        self.query_one("#output-log", RichLog).write(table)
-
-        net_color = "#22c55e" if summary.net >= 0 else "#ef4444"
-        self._write_line(
-            f"[#71717a]EXPENSE[/] [#ef4444]{summary.expense:,.2f}[/]    "
-            f"[#71717a]INCOME[/] [#22c55e]{summary.income:,.2f}[/]    "
-            f"[#71717a]NET[/] [{net_color}]{summary.net:,.2f}[/]"
-        )
+        self.query_one("#output-log", RichLog).write(result, expand=True)
 
     async def _run_book_flow(self, text: str) -> None:
         self._write_line("[#a1a1aa]Processing booking request...[/]")
@@ -549,7 +516,3 @@ def extract_amount_from_text(text: str) -> Decimal:
         return Decimal(numbers[-1])
     except InvalidOperation:
         return Decimal("0")
-
-
-def summary_count(count: int) -> str:
-    return f"{count} transaction{'s' if count != 1 else ''}"

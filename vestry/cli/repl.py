@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -32,7 +32,6 @@ from prompt_toolkit.layout.processors import Processor, Transformation
 from prompt_toolkit.shortcuts import PromptSession
 from prompt_toolkit.styles import Style
 from prompt_toolkit.widgets import Frame
-from rich import box
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -43,6 +42,7 @@ from vestry.application.services.transaction_parse import (
     _fuzzy_match_account,
 )
 from vestry.application.services.transaction_write import LedgerTransactionModule
+from vestry.cli.transaction_query import query_transactions
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.db import initialize_ledger_engine
 from vestry.ledger.repositories.ledger import LedgerRepository
@@ -470,96 +470,6 @@ async def _cmd_book(
     return f"\n\n  [green]✓[/] {desc.capitalize()} {acc_ccy} {amount:,.2f}{cat_disp}"
 
 
-async def _cmd_query(
-    scope: str,
-    ledger_id: str | None,
-    *,
-    market_data_provider: MarketDataProvider,
-) -> str:
-    today = ledger_business_date()
-    lo = scope.lower() if scope else ""
-    if lo == "today":
-        s = e = today
-        title = "Today"
-    elif lo == "week":
-        s = today - timedelta(days=today.weekday())
-        e = today
-        title = "This week"
-    else:
-        s = today.replace(day=1)
-        e = today
-        title = "This month"
-
-    await initialize_ledger_engine()
-    repo = LedgerTransactionRepository(
-        ledger_id=ledger_id,
-        market_data_provider=market_data_provider,
-    )
-    items = await repo.get_by_date_range(start_date=s, end_date=e)
-    if not items:
-        return f"No transactions for {title}"
-
-    # Inner table: no box, Bloomberg data density
-    HEADER_LINE = box.Box("    \n    \n────\n    \n    \n    \n    \n    \n")
-    tbl = Table(
-        show_header=True,
-        header_style="bold #ffb000",
-        border_style="#3f3f46",
-        box=HEADER_LINE,
-        padding=(0, 2),
-        pad_edge=False,
-        show_edge=False,
-        show_lines=False,
-        collapse_padding=True,
-        expand=True,
-    )
-    tbl.add_column("DATE", width=12, style="#a1a1aa")
-    tbl.add_column("DESCRIPTION", ratio=1, style="#ffffff")
-    tbl.add_column("AMOUNT", justify="right", width=16)
-    tbl.add_column("ACCOUNT", width=20, style="#71717a")
-
-    te = ti = Decimal("0")
-    for tx in items:
-        dt = tx.date.isoformat() if hasattr(tx.date, "isoformat") else str(tx.date)
-        tp = getattr(tx, "transaction_type", None) or getattr(tx, "type", "expense")
-        ts = getattr(tp, "value", str(tp))
-        am = getattr(tx, "amount", Decimal("0"))
-        ds = (getattr(tx, "description", "") or "")[:30].upper()
-        ac = (getattr(tx, "source_account", "") or "")[:20].upper()
-
-        if ts.lower() in ("expense", "支出"):
-            te += am
-            a = f"[#ef4444]{am:,.2f}[/]"
-        elif ts.lower() in ("income", "收入"):
-            ti += am
-            a = f"[#22c55e]{am:,.2f}[/]"
-        else:
-            a = f"{am:,.2f}"
-
-        tbl.add_row(dt, ds, a, ac)
-
-    # Panel with data table
-    console.print("")
-    console.print(
-        Panel(
-            tbl,
-            title=f"[bold #ffb000] {title} · {len(items)} transactions [/]",
-            border_style="#3f3f46",
-            padding=(1, 2),
-        )
-    )
-
-    # Summary bar below panel — right-aligned to match AMOUNT column
-    n = ti - te
-    net_color = "#22c55e" if n >= 0 else "#ef4444"
-    console.print(
-        f"    [#52525b]EXPENSE[/] [#ef4444]{te:,.2f}[/]"
-        f"    [#52525b]INCOME[/] [#22c55e]{ti:,.2f}[/]"
-        f"    [#52525b]NET[/] [{net_color}]{n:,.2f}[/]\n"
-    )
-    return ""
-
-
 async def _dispatch(
     line: str,
     ledger_id: str | None,
@@ -578,11 +488,11 @@ async def _dispatch(
     if cmd in ("/exit", "/quit", "/q"):
         return None
     if cmd == "/query":
-        return await _cmd_query(
-            rest or "month",
-            ledger_id,
-            market_data_provider=market_data_provider,
+        result = await query_transactions(
+            rest or "month", ledger_id, market_data_provider=market_data_provider
         )
+        console.print(result)
+        return ""
     if cmd == "/book":
         if not rest:
             return "\n  [yellow]Usage: /book lunch 50[/]\n"
@@ -592,7 +502,6 @@ async def _dispatch(
             history,
             market_data_provider=market_data_provider,
         )
-        return await _cmd_memory_dispatch(cmd, rest)
     if not raw.startswith("/"):
         return await _cmd_book(
             raw,
