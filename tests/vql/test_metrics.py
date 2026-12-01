@@ -393,6 +393,7 @@ def test_duration_metric_displays_its_inferred_time_unit():
             "meaning": name,
             "scope": {},
             "source_paths": [],
+            "availability": "available",
             "coverage": "complete",
         }
     metric = Metric(

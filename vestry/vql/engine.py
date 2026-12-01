@@ -43,6 +43,7 @@ from vestry.vql.planner import PreparedQuery, compile_plan, operator_references
 from vestry.vql.results import (
     CapturedSource,
     ObservationMap,
+    combined_result_status,
     reuse_results,
     seal_result,
 )
@@ -352,12 +353,7 @@ class DomainQueryEngine:
             ],
             "grain": [join.cardinality],
             "meaning": "Explicit key join",
-            "availability": "available"
-            if left["availability"] == right["availability"] == "available"
-            else "partial",
-            "coverage": "complete"
-            if left["coverage"] == right["coverage"] == "complete"
-            else "partial",
+            **combined_result_status(left, right, has_data=bool(rows)),
             "scope": {
                 "ledger_id": left_ledger or right_ledger,
                 "left": left["scope"],
@@ -512,7 +508,7 @@ class DomainQueryEngine:
                         locator=locator,
                         metadata={
                             **metadata,
-                            **aggregate_context(inputs),
+                            **aggregate_context(inputs, include_period=False),
                             **(
                                 {"counted_relation": source["relation"]}
                                 if "relation" in source
@@ -631,8 +627,6 @@ class DomainQueryEngine:
                                 **metadata,
                                 **aggregate_context(inputs),
                                 "operation": agg.op,
-                                "is_partial": len(inputs) != len(members)
-                                or source["coverage"] != "complete",
                                 "contributing_count": len(inputs),
                             },
                         }

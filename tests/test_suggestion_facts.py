@@ -85,8 +85,13 @@ def test_aggregate_evidence_with_list_raw_fields_keeps_its_source_meaning():
 def test_calculation_keeps_transitive_inputs_goal_state_and_simulation_assumptions(
     state,
 ):
+    from decimal import Decimal
+
     from vestry.agents.quant.evidence import extract_goal_evidence
-    from vestry.attribution.contracts import DecimalExpressionFormulaRecord
+    from vestry.attribution.contracts import (
+        CanonicalQuantity,
+        DecimalExpressionFormulaRecord,
+    )
 
     observation = extract_goal_evidence(
         {
@@ -109,7 +114,7 @@ def test_calculation_keeps_transitive_inputs_goal_state_and_simulation_assumptio
         }
     )[0]
 
-    def ev(eid, label, value, metadata, kind="fact"):
+    def ev(eid, label, value, metadata, kind="fact", quantity=None):
         return SimpleNamespace(
             evidence_id=eid,
             tool_name="analysis_exec",
@@ -117,7 +122,7 @@ def test_calculation_keeps_transitive_inputs_goal_state_and_simulation_assumptio
             label=label,
             display_value=value,
             metadata=metadata,
-            quantity=None,
+            quantity=quantity,
         )
 
     evidence = [
@@ -133,8 +138,16 @@ def test_calculation_keeps_transitive_inputs_goal_state_and_simulation_assumptio
             "monthly",
             "Monthly allocation",
             "4000 HKD/month",
-            {"analysis_value_kind": "simulation", "is_partial": True},
+            {"period_is_partial": True},
             "calculation",
+            quantity=CanonicalQuantity(
+                decimal_value=Decimal("4000"),
+                dimension="currency",
+                canonical_unit="HKD",
+                currency="HKD",
+                per_unit="month",
+                scenario_id="monthly-allocation",
+            ),
         ),
     ]
     formulas = [
@@ -157,8 +170,8 @@ def test_calculation_keeps_transitive_inputs_goal_state_and_simulation_assumptio
         )
     )
     monthly = facts[-1]
-    assert monthly["analysis_value_kind"] == "simulation"
-    assert monthly["is_partial"] is True
+    assert monthly["quantity"]["scenario_id"] == "monthly-allocation"
+    assert monthly["period_is_partial"] is True
     assert monthly["goals"][0]["lifecycle_state"] == state
     assert monthly["goals"][0]["funding_plan"]["target_date"] == "2026-12-31"
     calculation = monthly["calculation"]
@@ -231,10 +244,12 @@ def test_simulation_input_is_owned_by_its_goal_decision():
         goal,
         calculation={"inputs": [{"evidence_id": "assumed"}], "formulas": []},
     )
-    assumption = evidence_fact("assumed", analysis_value_kind="simulation")
+    assumption = evidence_fact(
+        "assumed", quantity={"scenario_id": "monthly-allocation"}
+    )
     groups = decision_evidence_groups({"life": [root, assumption]})
     assert len(groups) == 1
-    assert groups[0]["facts"][1]["analysis_value_kind"] == "simulation"
+    assert groups[0]["facts"][1]["quantity"]["scenario_id"] == "monthly-allocation"
 
 
 def test_derived_goal_keeps_completed_contract_context_and_partial_period():
@@ -252,7 +267,7 @@ def test_derived_goal_keeps_completed_contract_context_and_partial_period():
     projected = evidence_fact(
         "projection",
         goal,
-        analysis_value_kind="simulation",
+        quantity={"scenario_id": "monthly-allocation"},
         calculation={
             "root_evidence_id": "projection",
             "formulas": [

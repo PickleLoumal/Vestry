@@ -35,7 +35,7 @@ QUANTITY_DIMENSIONS = (
 
 def quantity_context(metadata):
     """Select semantic attributes, never source locators or digest metadata."""
-    return {
+    context = {
         name: metadata[name]
         for name in (
             *QUANTITY_DIMENSIONS,
@@ -46,6 +46,9 @@ def quantity_context(metadata):
         )
         if name in metadata
     }
+    if isinstance(metadata.get("period_is_partial"), bool):
+        context["period_is_partial"] = metadata["period_is_partial"]
+    return context
 
 
 def _scenario_basis(observations, scenario_id=None):
@@ -72,7 +75,7 @@ def derivation_origin(observations, *, scenario_id=None):
     }
 
 
-def aggregate_context(observations, *, scenario_id=None):
+def aggregate_context(observations, *, scenario_id=None, include_period=True):
     """Carry complete dimension sets through repeated aggregation, including null."""
     contexts = [quantity_context(item.metadata or {}) for item in observations]
     origins = []
@@ -94,8 +97,14 @@ def aggregate_context(observations, *, scenario_id=None):
                     values.append(value)
         dimensions[name] = values
     basis = _scenario_basis(observations, scenario_id)
-    return {
+    period = [c.get("period_is_partial") for c in contexts] if include_period else []
+    result = {
         **({"member_dimensions": dimensions} if dimensions else {}),
         **({"field_origins": origins} if origins else {}),
         **({"scenario_basis": basis} if basis else {}),
     }
+    if True in period:
+        result["period_is_partial"] = True
+    elif period and None not in period:
+        result["period_is_partial"] = False
+    return result

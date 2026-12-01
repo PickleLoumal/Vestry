@@ -13,6 +13,7 @@ from vestry.postgres_decimal import decimal_quotient
 from vestry.vql.contracts import SetUnion
 from vestry.vql.native_plan import InputRelation, Node, row_identity
 from vestry.vql.quantity_types import derived_shape, union_columns
+from vestry.vql.results import combined_result_status
 
 
 def compile_union(plan, operation, public_fields):
@@ -396,9 +397,7 @@ def bind_set_analysis(
             ),
             "grain": [],
             "meaning": "SQL set union" if operation.distinct else "SQL multiset union",
-            "coverage": "complete"
-            if all(item["coverage"] == "complete" for item in inputs)
-            else "partial",
+            **combined_result_status(*inputs, has_data=bool(records)),
         }
     source = items[operation.source]
     source_coordinates = coordinates[operation.source]
@@ -483,7 +482,6 @@ def bind_set_analysis(
                         "count_source_range": [0, value],
                         "operation": "count",
                         "selection_kind": "ordered_window",
-                        "is_partial": source["coverage"] != "complete",
                     },
                 )
                 row["cells"][function.name] = locator

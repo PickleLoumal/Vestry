@@ -502,7 +502,7 @@ async def test_conversion_and_repeated_aggregation_retain_financial_dimensions()
     )
     projected = model_evidence_cell("v1", total.model_dump(mode="json"))
     assert projected["member_dimensions"] == expected
-    assert projected["is_partial"] is False
+    assert "period_is_partial" not in projected
 
 
 @pytest.mark.asyncio

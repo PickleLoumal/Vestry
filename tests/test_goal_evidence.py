@@ -224,6 +224,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins(
         for item in enriched["evidence"]
         if item["locator"] == "goals.0.assessment.factors.0.observation.canonical_value"
     )
+    assert actual["metadata"]["period_is_partial"] is True
     gap = next(
         item
         for item in enriched["evidence"]
@@ -638,7 +639,7 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
 
     cells = evidence_cells(snapshot)
     weakest = cells["series.0.points.0.weakest_factor_rule_id"]
-    assert weakest["value"] == "factor-b"
+    assert weakest["value_marker"] == value_anchor(weakest["ref"], "factor-b")
     assert (
         ModelEvidenceReferenceIndex.from_snapshot(snapshot)
         .evidence_for_reference(weakest["ref"])
@@ -650,7 +651,8 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
         ("health", "critical"),
         ("availability", "partial"),
     ):
-        assert cells[f"series.0.points.0.health_inputs.1.{field}"]["value"] == value
+        cell = cells[f"series.0.points.0.health_inputs.1.{field}"]
+        assert cell["value_marker"] == value_anchor(cell["ref"], value)
 
 
 def test_goal_unavailable_observation_keeps_reason_literal_evidence() -> None:
@@ -958,9 +960,9 @@ def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) 
     assert verification.status == "passed", verification.model_dump_json(indent=2)
 
     cells = evidence_cells(run.freeze())
-    assert (
-        cells["goal.funding.include_account_balance"]["value"]
-        == str(include_balance).lower()
+    flag = cells["goal.funding.include_account_balance"]
+    assert flag["value_marker"] == value_anchor(
+        flag["ref"], str(include_balance).lower()
     )
     for _name, locator, expected in (
         (

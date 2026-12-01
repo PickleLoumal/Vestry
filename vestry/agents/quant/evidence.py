@@ -322,6 +322,9 @@ def _append_cash_flow_evidence(
             "entity_scope": f"cash_flow_period:{period}",
             "raw_fields": [period],
         }
+        period_fields = {"period": period}
+        if isinstance(item.get("is_partial"), bool):
+            period_fields["period_is_partial"] = item["is_partial"]
         income_locator = f"{series_locator}.{index}.income"
         expense_locator = f"{series_locator}.{index}.expense"
         count = _coerce_int(item.get("transaction_count"))
@@ -335,6 +338,7 @@ def _append_cash_flow_evidence(
                     "display_value": str(count),
                     "unit": "count",
                     "measure": "posted_transactions",
+                    "metadata": period_fields,
                     "locator": f"{series_locator}.{index}.transaction_count",
                     **common,
                 }
@@ -356,8 +360,7 @@ def _append_cash_flow_evidence(
                     "metric_id": "monthly_income",
                     "metadata": {
                         "metric_type": "monthly_income",
-                        "period": period,
-                        "is_partial": str(bool(item.get("is_partial"))).lower(),
+                        **period_fields,
                     },
                     **common,
                 },
@@ -376,8 +379,7 @@ def _append_cash_flow_evidence(
                     "metric_id": "monthly_expense",
                     "metadata": {
                         "metric_type": "monthly_expense",
-                        "period": period,
-                        "is_partial": str(bool(item.get("is_partial"))).lower(),
+                        **period_fields,
                     },
                     **common,
                 },
@@ -402,8 +404,7 @@ def _append_cash_flow_evidence(
                     "metric_id": "monthly_net_cash_flow",
                     "metadata": {
                         "metric_type": "monthly_net_cash_flow",
-                        "period": period,
-                        "is_partial": str(bool(item.get("is_partial"))).lower(),
+                        **period_fields,
                     },
                     "derivation": {
                         "expression": "x0 - x1",
@@ -438,11 +439,10 @@ def _append_cash_flow_evidence(
         "entity_scope": "cash_flow_window",
         "metadata": {
             **window_map,
-            "is_partial": bool(window_map.get("partial_periods"))
-            or any(
-                item.get("is_partial") is True
-                for item in cash_flow
-                if isinstance(item, dict)
+            **(
+                {"period_is_partial": bool(window_map["partial_periods"])}
+                if "partial_periods" in window_map
+                else {}
             ),
         },
     }
@@ -2141,6 +2141,11 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             "scope_fingerprint": observation.get("scope_fingerprint"),
             "evaluator_version": observation.get("evaluator_version"),
             "period_state": observation.get("period_state"),
+            **(
+                {"period_is_partial": observation["is_partial"]}
+                if isinstance(observation.get("is_partial"), bool)
+                else {}
+            ),
             "value_kind": observation.get("value_kind"),
             "special_state": observation.get("special_state"),
             "measure": observation.get("measure"),

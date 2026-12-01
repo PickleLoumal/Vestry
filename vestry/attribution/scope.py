@@ -31,7 +31,6 @@ def inherited_source_scope(metadata: Mapping[str, Any]) -> dict[str, Any]:
             "scope_payload",
             "scope_fingerprint",
             "source_scope_locator",
-            "is_partial",
         )
         if key in metadata
     }

@@ -50,6 +50,25 @@ OBSERVATION_SOURCE_LOCATORS = (
 )
 
 
+def combined_result_status(*inputs, has_data):
+    """Empty sources responded successfully; unusable sources affect availability."""
+    states = {item["availability"] for item in inputs}
+    if states == {"unavailable"}:
+        availability = "unavailable"
+    elif states & {"partial", "unavailable"}:
+        availability = "partial"
+    elif "empty" in states and (not has_data or states == {"empty"}):
+        availability = "empty"
+    else:
+        availability = "available"
+    return {
+        "availability": availability,
+        "coverage": "complete"
+        if all(item["coverage"] == "complete" for item in inputs)
+        else "partial",
+    }
+
+
 class ObservationMap(dict):
     """Materialize literal cells when a consumer actually dereferences them.
 

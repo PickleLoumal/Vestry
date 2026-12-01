@@ -169,7 +169,6 @@ def observation_context(observation, column, scope_projector, *, origin):
         "member_count",
         "contributing_count",
         "operand_count",
-        "is_partial",
     ):
         if field in metadata:
             context[field] = metadata[field]

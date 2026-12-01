@@ -23,9 +23,14 @@ from vestry.attribution.tool_evidence import (
 )
 from vestry.vql import VQL_DECIMAL_PRECISION
 from vestry.vql.quantity_types import field_quantity_shape, resolved_shape
+from vestry.vql.results import combined_result_status
 
 
 def bind_metric(metric, items, observations, output, value, quantity_type, coordinates):
+    status = combined_result_status(
+        *(items[selector.source] for selector in metric.bound.operands.values()),
+        has_data=value is not None,
+    )
     operands = []
     scopes = {}
     source_paths = []
@@ -49,6 +54,7 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
                 **_field_projection(
                     source, selector.field, original.locator if original else None
                 ),
+                **status,
                 "columns": {
                     "value": {
                         **resolved_shape(quantity_type.shape, coordinates),
@@ -138,10 +144,6 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
         {"value": str(value) if value is not None else None}
     ]
     locator = f"derived.{metric.name}.0.value"
-    partial = any(o.metadata.get("is_partial", False) for o in operands) or any(
-        items[i.source]["coverage"] != "complete"
-        for i in metric.bound.operands.values()
-    )
     observations[locator] = EvidenceObservation(
         source="calc",
         source_authority="current_run_derivation",
@@ -186,7 +188,6 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
             "source_scope_locator": scope_locator,
             "selection_kind": "named_metric",
             "operand_count": len(metric.bound.operands),
-            "is_partial": partial,
             **({"value_state": "undefined"} if value is None else {}),
         },
     )
@@ -211,8 +212,7 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
             "Scalar expression over named selections; "
             "each input retains its own selection and time scope."
         ),
-        "availability": "partial" if partial else "available",
-        "coverage": "partial" if partial else "complete",
+        **status,
         "scope": scope,
     }
 

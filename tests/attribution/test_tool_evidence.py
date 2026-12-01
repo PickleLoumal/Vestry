@@ -358,7 +358,8 @@ def test_monthly_income_and_expense_trends_have_row_level_evidence_identity() ->
             "reporting_currency": "HKD",
             "cash_flow_window": {
                 "start_date": "2026-05-01",
-                "end_date": "2026-07-31",
+                "end_date": "2026-07-29",
+                "partial_periods": ["2026-07"],
             },
             "cash_flow": [
                 {
@@ -434,9 +435,12 @@ def test_monthly_income_and_expense_trends_have_row_level_evidence_identity() ->
     assert months.numeric_value == Decimal("3")
     assert months.unit == "month"
     assert months.aggregation == "count"
-    assert months.metadata["is_partial"] is True
+    assert months.metadata["period_is_partial"] is True
     for field in ("income_total", "expense_total", "net_total"):
-        assert by_locator[f"cash_flow_summary.{field}"].metadata["is_partial"] is True
+        assert (
+            by_locator[f"cash_flow_summary.{field}"].metadata["period_is_partial"]
+            is True
+        )
     assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" not in _formula_issue_codes(
         observations,
         run_id="cash-flow-quantity-identity",
