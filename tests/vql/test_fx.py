@@ -210,7 +210,7 @@ async def test_batch_fx_selection_matches_point_read_with_temporal_and_identity_
             )
         )
         await session.execute(
-            insert(FxRateModel),
+            insert(FxRateModel).values(date_basis="observation"),
             [
                 {
                     "id": UUID(int=i),
@@ -281,7 +281,7 @@ async def test_two_thousand_fx_dates_select_latest_rows_in_one_database_request(
             )
         )
         await session.execute(
-            insert(FxRateModel),
+            insert(FxRateModel).values(date_basis="observation"),
             [
                 {
                     "id": uuid4(),

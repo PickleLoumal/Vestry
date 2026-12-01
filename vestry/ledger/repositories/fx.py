@@ -76,7 +76,8 @@ class LedgerFxService(LedgerRepositoryBase):
         if as_of is None:
             row = await self._fetch_current_rate(resolved_ledger_id, base, quote)
             await self._persist_rates([row], session=session)
-            return row.rate
+            pair = (base, quote)
+            return FxRatePath(pair=pair).evaluate({pair: row.rate})
 
         cutoff = _coerce_as_of(as_of).astimezone(UTC)
         close_day = cutoff.date()
@@ -263,9 +264,7 @@ class LedgerFxService(LedgerRepositoryBase):
                 if day not in dates or observation.close <= 0:
                     continue
                 pair = (quote, base) if observation.inverted else (base, quote)
-                close = Decimal(str(observation.close)).quantize(
-                    Decimal("0.0000000001"), rounding=ROUND_HALF_UP
-                )
+                close = Decimal(str(observation.close))
                 closes[(*pair, observation.observed_on)] = FxRateModel(
                     ledger_id=ledger_id,
                     base_currency=pair[0],
@@ -299,10 +298,7 @@ class LedgerFxService(LedgerRepositoryBase):
             ledger_id=ledger_id,
             base_currency=base,
             quote_currency=quote,
-            rate=Decimal(str(observation.rate)).quantize(
-                Decimal("0.0000000001"),
-                rounding=ROUND_HALF_UP,
-            ),
+            rate=Decimal(str(observation.rate)),
             as_of=_coerce_as_of(date.fromisoformat(observation.rate_as_of)),
             source="market_data",
         )
