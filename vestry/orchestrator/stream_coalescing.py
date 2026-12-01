@@ -78,7 +78,8 @@ async def coalesce_response_stream(
                 remaining = deadline - loop.time()
                 if remaining > 0:
                     await asyncio.wait({next_task}, timeout=remaining)
-                if remaining <= 0 or loop.time() >= deadline or not next_task.done():
+                # Flush a due batch even when another delta is already ready.
+                if not next_task.done() or loop.time() >= deadline:
                     yield pending
                     pending = None
                     continue
