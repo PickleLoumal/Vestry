@@ -15,6 +15,9 @@ on:
       - 'tests/orchestrator/test_analysis_workspace_tools.py'
       - 'tests/support/vql_publication.py'
       - 'tests/vql/test_transaction_batch_postgres.py'
+      - 'tests/vql/test_native_result_answer.py'
+      - 'tests/vql/test_result_missing_cells.py'
+      - 'tests/analysis_runtime/test_command_authoring.py'
       - 'pyproject.toml'
       - 'uv.lock'
   pull_request:
@@ -57,8 +60,10 @@ jobs:
           uv sync --locked --no-dev --group desktop-release-test
       - name: Migrate the test ledger
         run: .venv/bin/python -m alembic upgrade head
-      - name: Run the registered command and sandboxed VQL write
+      - name: Run native command, read, and write tests
         run: |
           .venv/bin/python -m pytest \
+            tests/vql/test_native_result_answer.py::test_code_query_retains_native_facts_without_answer_submission \
+            tests/vql/test_result_missing_cells.py::test_missing_null_zero_and_text_have_distinct_source_states \
             tests/orchestrator/test_analysis_workspace_tools.py::test_registered_command_failure_keeps_diagnostics_and_allows_repair \
             tests/vql/test_transaction_batch_postgres.py::test_coding_runtime_native_set_write_retains_receipt_after_code_failure
