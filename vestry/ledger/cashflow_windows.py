@@ -26,9 +26,19 @@ class CalendarMonthPeriodState(StrEnum):
     COMPLETE = "complete"
 
 
-def _shift_month(month_start: date, offset: int) -> date:
-    month_index = month_start.year * 12 + (month_start.month - 1) + offset
-    return date(month_index // 12, month_index % 12 + 1, 1)
+def shift_calendar_month(day: date, offset: int) -> date:
+    """Keep the calendar day, clamped to the target month's last day."""
+    year, month_index = divmod(day.year * 12 + day.month - 1 + offset, 12)
+    month = month_index + 1
+    return date(year, month, min(day.day, monthrange(year, month)[1]))
+
+
+def mtd_comparison_periods(as_of: date) -> dict[str, tuple[date, date]]:
+    prior = shift_calendar_month(as_of, -1)
+    return {
+        "current": (as_of.replace(day=1), as_of),
+        "prior": (prior.replace(day=1), prior),
+    }
 
 
 def _month_end(month_start: date) -> date:
@@ -96,18 +106,18 @@ class CashFlowWindow:
                 raise ValueError("cash-flow window months must be at least 1")
             current_month = date(as_of.year, as_of.month, 1)
             anchor_month = (
-                _shift_month(current_month, -1)
+                shift_calendar_month(current_month, -1)
                 if normalized_mode is CashFlowWindowMode.COMPLETE_MONTHS
                 else current_month
             )
-            start_date = _shift_month(anchor_month, -(months_safe - 1))
+            start_date = shift_calendar_month(anchor_month, -(months_safe - 1))
             end_date = (
                 _month_end(anchor_month)
                 if normalized_mode is CashFlowWindowMode.COMPLETE_MONTHS
                 else as_of
             )
         month_starts = tuple(
-            _shift_month(anchor_month, -offset) for offset in range(months_safe)
+            shift_calendar_month(anchor_month, -offset) for offset in range(months_safe)
         )
         periods = tuple(f"{item.year}-{item.month:02d}" for item in month_starts)
         partial_periods = tuple(
@@ -210,18 +220,11 @@ class PeriodComparisonWindow:
         )
         periods: list[tuple[date, date]] = []
         for offset in range(1, month_count + 1):
-            period_start = _shift_month(current_start_date, -offset)
+            period_start = shift_calendar_month(current_start_date, -offset)
             period_end = (
                 _month_end(period_start)
                 if period_state is CalendarMonthPeriodState.COMPLETE
-                else date(
-                    period_start.year,
-                    period_start.month,
-                    min(
-                        current_end_date.day,
-                        monthrange(period_start.year, period_start.month)[1],
-                    ),
-                )
+                else shift_calendar_month(current_end_date, -offset)
             )
             periods.append((period_start, period_end))
         return cls(

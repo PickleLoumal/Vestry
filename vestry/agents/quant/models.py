@@ -239,38 +239,34 @@ class IncomeOverviewOneMonth(FlowComparison):
 class ExpenseMtdMonthComparison(FlowComparison):
     """Current month-to-date expense versus the prior month's same day range."""
 
-    current_mtd_expense: float = Field(
-        default=0.0,
+    current_mtd_expense: FinancialAmount = Field(
+        default=0,
         description=(
             "Sum of expenses from month-start through today in reporting currency"
         ),
-        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
-    prior_mtd_expense: float = Field(
-        default=0.0,
+    prior_mtd_expense: FinancialAmount = Field(
+        default=0,
         description=(
             "Sum of expenses from prior month 1st through the matching calendar day "
             "(clamped to that month's length)"
         ),
-        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
 
 
 class IncomeMtdMonthComparison(FlowComparison):
     """Current calendar month-to-date income vs same day-range in the previous month."""
 
-    current_mtd_income: float = Field(
-        default=0.0,
+    current_mtd_income: FinancialAmount = Field(
+        default=0,
         description="Sum of income from month-start through today (reporting currency)",
-        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
-    prior_mtd_income: float = Field(
-        default=0.0,
+    prior_mtd_income: FinancialAmount = Field(
+        default=0,
         description=(
             "Sum of income from prior month 1st through the matching calendar day "
             "(clamped to that month's length)"
         ),
-        json_schema_extra={"unit": "currency", "currency_field": "currency"},
     )
 
 

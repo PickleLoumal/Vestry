@@ -21485,9 +21485,25 @@ export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsAvgMonthlyExpens
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsAvgMonthlyExpenseFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
 export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault = 0
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
 export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault = 0
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
 export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault = 0
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
 export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault = 0
 
 export const QuantFlowSummaryQuantFlowSummaryPostResponse = zod.object({
@@ -21589,13 +21605,39 @@ export const QuantFlowSummaryQuantFlowSummaryPostResponse = zod.object({
               })
               .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
             current_mtd_expense: zod
-              .number()
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseFourRegExp
+                  ),
+              ])
               .default(
                 quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault
               )
               .describe('Sum of expenses from month-start through today in reporting currency'),
             prior_mtd_expense: zod
-              .number()
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseFourRegExp
+                  ),
+              ])
               .default(
                 quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault
               )
@@ -21622,13 +21664,39 @@ export const QuantFlowSummaryQuantFlowSummaryPostResponse = zod.object({
               })
               .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
             current_mtd_income: zod
-              .number()
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeFourRegExp
+                  ),
+              ])
               .default(
                 quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault
               )
               .describe('Sum of income from month-start through today (reporting currency)'),
             prior_mtd_income: zod
-              .number()
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeFourRegExp
+                  ),
+              ])
               .default(
                 quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault
               )
@@ -21817,9 +21885,25 @@ export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mOnePr
 export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mOneDailyAverageIncomeDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mOneCurrentWindowTotalIncomeDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mOnePriorWindowTotalIncomeDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
 export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
 export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
 export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
 export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault = 0
 
 export const QuantDeepscanQuantDeepscanPostResponse = zod
@@ -22761,13 +22845,39 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
                     'Inclusive transaction-date bounds owned by the financial calculation.'
                   ),
                 current_mtd_expense: zod
-                  .number()
+                  .union([
+                    zod.number(),
+                    zod.number(),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseThreeRegExp
+                      ),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseFourRegExp
+                      ),
+                  ])
                   .default(
                     quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault
                   )
                   .describe('Sum of expenses from month-start through today in reporting currency'),
                 prior_mtd_expense: zod
-                  .number()
+                  .union([
+                    zod.number(),
+                    zod.number(),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseThreeRegExp
+                      ),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseFourRegExp
+                      ),
+                  ])
                   .default(
                     quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault
                   )
@@ -22800,13 +22910,39 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
                     'Inclusive transaction-date bounds owned by the financial calculation.'
                   ),
                 current_mtd_income: zod
-                  .number()
+                  .union([
+                    zod.number(),
+                    zod.number(),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeThreeRegExp
+                      ),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeFourRegExp
+                      ),
+                  ])
                   .default(
                     quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault
                   )
                   .describe('Sum of income from month-start through today (reporting currency)'),
                 prior_mtd_income: zod
-                  .number()
+                  .union([
+                    zod.number(),
+                    zod.number(),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeThreeRegExp
+                      ),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeFourRegExp
+                      ),
+                  ])
                   .default(
                     quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault
                   )

@@ -7,7 +7,9 @@ import type { Period } from '@/components/transactions/PeriodSelector'
 import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
 import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { Skeleton } from '@/components/ui/skeleton'
+import { compareDecimals, divideDecimals } from '@/lib/decimal'
 import { cn } from '@/lib/utils'
+import { monthlyExpenseChange } from '@/shared/monthlyExpenseChange'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { QuantReport } from '@/shared/api/generated/model'
 import type { QuantOverviewMetricComparison } from '@/shared/api/generated/model/quantOverviewMetricComparison'
@@ -29,9 +31,9 @@ const KPI_TICKS = 40
 const KPI_LOADING_CARD_KEYS = ['net-wealth', 'cash', 'income', 'expenses'] as const
 
 /** Matches `TransactionList` summary NumberFlow locale. */
-const TOOLBAR_NUMBER_LOCALES = 'en-HK'
+const KPI_NUMBER_LOCALES = 'en-HK'
 
-const TOOLBAR_MOM_FLAT_PERCENT_FORMAT: Format = {
+const KPI_PERCENT_FORMAT: Format = {
   style: 'percent',
   maximumFractionDigits: 2,
   minimumFractionDigits: 0,
@@ -106,16 +108,6 @@ function KpiCurrencyParts({
   )
 }
 
-/** MoM percent: solid color for full value + % (parent flex gap does not split digits). */
-function KpiPctParts({ pct, sign, className }: { pct: string; sign?: string; className?: string }) {
-  return (
-    <span className={className}>
-      {sign}
-      {pct}%
-    </span>
-  )
-}
-
 /**
  * Month-over-month display: arrow follows **actual change direction**; color follows **sentiment**
  * (emerald = favorable, red = unfavorable). Inverted series (e.g. expenses) flip only sentiment.
@@ -127,31 +119,13 @@ export type MomDisplay =
       mode: 'unavailable'
       reason: 'zero_baseline' | 'crosses_zero' | 'missing_position' | null
     }
-  | { mode: 'flat'; pct: string }
+  | { mode: 'flat'; pct: number | string }
   | {
       mode: 'trend'
       direction: 'up' | 'down'
       sentiment: 'up' | 'down'
-      pct: string
+      pct: number | string
     }
-
-function momCompare(cur: number, prev: number | undefined, invertTrend = false): MomDisplay {
-  if (prev == null || !Number.isFinite(prev) || Math.abs(prev) < 1e-9) {
-    return { mode: 'dash' }
-  }
-  const raw = ((cur - prev) / Math.abs(prev)) * 100
-  const direction: 'up' | 'down' = raw >= 0 ? 'up' : 'down'
-  if (Math.abs(raw) < 0.05) {
-    return { mode: 'flat', pct: raw.toFixed(2) }
-  }
-  const sentiment: 'up' | 'down' = invertTrend ? (direction === 'up' ? 'down' : 'up') : direction
-  return {
-    mode: 'trend',
-    direction,
-    sentiment,
-    pct: Math.abs(raw).toFixed(2),
-  }
-}
 
 function periodComparison(
   comparison: QuantOverviewMetricComparison,
@@ -169,7 +143,7 @@ function periodComparison(
   }
   const raw = comparison.percentage_change
   if (Math.abs(raw) < 0.05) {
-    return { mode: 'flat', pct: raw.toFixed(2) }
+    return { mode: 'flat', pct: Math.abs(raw) }
   }
   const direction: 'up' | 'down' = raw >= 0 ? 'up' : 'down'
   const sentiment: 'up' | 'down' = invertTrend ? (direction === 'up' ? 'down' : 'up') : direction
@@ -177,7 +151,7 @@ function periodComparison(
     mode: 'trend',
     direction,
     sentiment,
-    pct: Math.abs(raw).toFixed(2),
+    pct: Math.abs(raw),
   }
 }
 
@@ -191,13 +165,10 @@ export type IncomeKpiWindow = 'month' | 'quarter' | 'year'
 function KpiMomRow({
   mom,
   compact = false,
-  animatePct = false,
   compareSuffix: compareSuffixProp,
 }: {
   mom: MomDisplay
   compact?: boolean
-  /** When true (toolbar), match `TransactionList` NumberFlow digit transitions. */
-  animatePct?: boolean
   /** Non-compact KPI row only; page ranges compare with the adjacent prior range. */
   compareSuffix?: string
 }) {
@@ -223,40 +194,30 @@ function KpiMomRow({
       </span>
     )
   }
-  if (mom.mode === 'flat') {
-    const flatRatio = Number.parseFloat(mom.pct) / 100
-    return (
-      <>
-        <span className="text-muted-foreground">— </span>
-        {animatePct && Number.isFinite(flatRatio) ? (
-          <NumberFlow
-            value={flatRatio}
-            locales={TOOLBAR_NUMBER_LOCALES}
-            format={TOOLBAR_MOM_FLAT_PERCENT_FORMAT}
-            className="text-foreground"
-          />
-        ) : (
-          <KpiPctParts pct={mom.pct} className="text-foreground" />
-        )}
-        {suffix ? <span className="text-muted-foreground">{suffix}</span> : null}
-      </>
-    )
-  }
-  const Icon = mom.direction === 'up' ? ArrowUpIcon : ArrowDownIcon
-  const trendCls = mom.sentiment === 'up' ? KPI_FAVORABLE_TEXT : KPI_LIABILITY_TEXT
-  const trendRatio = Number.parseFloat(mom.pct) / 100
+  const Icon = mom.mode === 'flat' ? null : mom.direction === 'up' ? ArrowUpIcon : ArrowDownIcon
+  const color =
+    mom.mode === 'flat'
+      ? 'text-foreground'
+      : mom.sentiment === 'up'
+        ? KPI_FAVORABLE_TEXT
+        : KPI_LIABILITY_TEXT
+
   return (
     <>
-      <Icon className={cn(iconCls, 'shrink-0', trendCls)} aria-hidden />
-      {animatePct && Number.isFinite(trendRatio) ? (
+      {Icon ? (
+        <Icon className={cn(iconCls, 'shrink-0', color)} aria-hidden />
+      ) : (
+        <span className="text-muted-foreground">— </span>
+      )}
+      {typeof mom.pct === 'number' ? (
         <NumberFlow
-          value={trendRatio}
-          locales={TOOLBAR_NUMBER_LOCALES}
-          format={TOOLBAR_MOM_FLAT_PERCENT_FORMAT}
-          className={trendCls}
+          value={mom.pct / 100}
+          locales={KPI_NUMBER_LOCALES}
+          format={KPI_PERCENT_FORMAT}
+          className={color}
         />
       ) : (
-        <KpiPctParts pct={mom.pct} className={trendCls} />
+        <span className={color}>{mom.pct}%</span>
       )}
       {suffix ? <span className="text-muted-foreground">{suffix}</span> : null}
     </>
@@ -367,8 +328,7 @@ function clamp01(x: number): number {
 function expenseBudgetStrip(
   budgetPlan: BudgetPlanResponse | null | undefined,
   reportingCurrency: string,
-  gaugeRatio: number,
-  expenseBarRatio: number
+  gaugeRatio: number
 ): {
   tickExpense: number
   expenseBudgetLine: MonthlyBudgetHoverSummary | undefined
@@ -395,7 +355,7 @@ function expenseBudgetStrip(
     }
   }
   return {
-    tickExpense: clamp01(Number.isFinite(gaugeRatio) ? gaugeRatio : expenseBarRatio),
+    tickExpense: clamp01(gaugeRatio),
     expenseBudgetLine: undefined,
   }
 }
@@ -403,7 +363,6 @@ function expenseBudgetStrip(
 /** Shared model for the Overview “Monthly expenses” KPI and the AppLayout spend strip. */
 export type ExpenseKpiBlock = {
   currency: string
-  amount: number
   momExpense: MomDisplay
   tickExpense: number
   expenseBudgetLine: MonthlyBudgetHoverSummary | undefined
@@ -422,37 +381,43 @@ export function buildExpenseKpiBlock(
   const cf = [...(metrics?.cash_flow ?? [])].sort((a, b) => a.period.localeCompare(b.period))
   const last = cf[cf.length - 1]
   const prev = cf[cf.length - 2]
-  const exp6 = cf.slice(-6).map((c) => Number(c.expense))
   const mtd = metrics?.expense_mtd_month
-  const curMtd = mtd?.current_mtd_expense
-  const priMtd = mtd?.prior_mtd_expense
-  const expense =
-    typeof curMtd === 'number' && Number.isFinite(curMtd)
-      ? curMtd
-      : Number(last?.expense ?? metrics?.avg_monthly_expense ?? 0)
-  const prevExpense =
-    typeof priMtd === 'number' && Number.isFinite(priMtd) ? priMtd : prev && Number(prev.expense)
-  /** Prefer ledger MTD vs same calendar span last month (Quant SQL). `cash_flow` pairs latest period (partial month) with prior period (often full month) — not comparable for MoM %. */
-  const momExpense =
-    typeof curMtd === 'number' &&
-    typeof priMtd === 'number' &&
-    Number.isFinite(curMtd) &&
-    Number.isFinite(priMtd)
-      ? momCompare(curMtd, priMtd, true)
-      : momCompare(expense, prevExpense, true)
-  const maxExp = exp6.length ? Math.max(...exp6, 1e-9) : 1
-  const gaugeRatio = expense / maxExp
-  const expenseHi = exp6.length ? Math.max(...exp6, expense, 1e-9) : Math.max(expense, 1e-9)
-  const expenseBarRatio = expenseHi > 0 ? expense / expenseHi : 0
+  const expense = mtd?.current_mtd_expense ?? last?.expense ?? metrics?.avg_monthly_expense
+  // Without an MTD report, only two complete calendar months are comparable.
+  const change = mtd
+    ? monthlyExpenseChange(mtd.current_mtd_expense, mtd.prior_mtd_expense, 2)
+    : last?.is_partial === false && prev?.is_partial === false
+      ? monthlyExpenseChange(last.expense, prev.expense, 2)
+      : null
+  const momExpense: MomDisplay = !change
+    ? { mode: 'dash' }
+    : change.flat
+      ? { mode: 'flat', pct: change.pct }
+      : {
+          mode: 'trend',
+          direction: change.direction,
+          sentiment: change.direction === 'up' ? 'down' : 'up',
+          pct: change.pct,
+        }
+  const maxExpense = cf
+    .slice(-6)
+    .reduce<string | number>(
+      (max, row) => (compareDecimals(row.expense, max) === 1 ? row.expense : max),
+      0
+    )
+  const gaugeRatio =
+    expense == null
+      ? 0
+      : compareDecimals(expense, maxExpense) === 1
+        ? 1
+        : Number(divideDecimals(expense, maxExpense, 6) ?? 0)
   const { tickExpense, expenseBudgetLine } = expenseBudgetStrip(
     budgetPlan,
     reportingCurrency,
-    gaugeRatio,
-    expenseBarRatio
+    gaugeRatio
   )
   return {
     currency: reportingCurrency,
-    amount: expense,
     momExpense,
     tickExpense,
     expenseBudgetLine,
@@ -694,7 +659,7 @@ export function ExpenseKpiToolbarPanel({
         <div className="h-4 w-px shrink-0 bg-surface-pressed/70" aria-hidden />
 
         <div className="flex shrink-0 flex-nowrap items-center gap-x-1 text-[11px]">
-          <KpiMomRow mom={block.momExpense} compact animatePct />
+          <KpiMomRow mom={block.momExpense} compact />
         </div>
       </div>
     </NumberFlowGroup>
@@ -832,7 +797,6 @@ export function OverviewKpiRow({
               change={
                 <KpiMomRow
                   mom={c.mom}
-                  animatePct
                   compareSuffix={
                     'compareSuffix' in c && typeof c.compareSuffix === 'string'
                       ? c.compareSuffix

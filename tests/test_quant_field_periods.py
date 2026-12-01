@@ -39,7 +39,7 @@ from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
         ),
     ],
 )
-async def test_daily_and_mtd_ranges_are_the_producer_query_bounds(
+async def test_daily_ranges_are_the_producer_query_bounds(
     monkeypatch, flow, anchor, start, current, prior
 ):
     repo = LedgerAnalyticsRepository(
@@ -70,14 +70,6 @@ async def test_daily_and_mtd_ranges_are_the_producer_query_bounds(
         report_model.model_validate(result).model_dump(mode="json")["current_period"]
         == result["current_period"]
     )
-
-    mtd = await getattr(repo, f"get_{flow}_mtd_vs_prior_mtd")(as_of=anchor)
-    assert mtd["current_period"]["end_date"] == anchor.isoformat()
-    assert (
-        mtd["prior_period"]["end_date"]
-        == repo._calendar_aligned_prior_month_day(anchor).isoformat()
-    )
-    assert read.await_args.kwargs["end_bound"] == anchor
 
 
 def test_field_evidence_uses_its_own_period_not_the_health_query_window():

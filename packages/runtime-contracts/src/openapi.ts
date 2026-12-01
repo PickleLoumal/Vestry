@@ -10141,13 +10141,13 @@ export interface components {
              * @description Sum of expenses from month-start through today in reporting currency
              * @default 0
              */
-            current_mtd_expense: number;
+            current_mtd_expense: number | string;
             /**
              * Prior Mtd Expense
              * @description Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)
              * @default 0
              */
-            prior_mtd_expense: number;
+            prior_mtd_expense: number | string;
         };
         /**
          * ExpenseOverviewDayCategory
@@ -12227,13 +12227,13 @@ export interface components {
              * @description Sum of income from month-start through today (reporting currency)
              * @default 0
              */
-            current_mtd_income: number;
+            current_mtd_income: number | string;
             /**
              * Prior Mtd Income
              * @description Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)
              * @default 0
              */
-            prior_mtd_income: number;
+            prior_mtd_income: number | string;
         };
         /**
          * IncomeOverviewDayPoint

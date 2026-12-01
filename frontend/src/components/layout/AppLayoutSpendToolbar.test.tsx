@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   useBudgetPlan: vi.fn(),
   useQuantFlowSummary: vi.fn(),
   useTransactionSummary: vi.fn(),
+  useReportingCurrency: vi.fn(),
 }))
 
 vi.mock('@/components/transactions/api', () => ({
@@ -19,7 +20,7 @@ vi.mock('@/shared/api/quantFlowSummary', () => ({
 }))
 
 vi.mock('@/hooks/useReportingCurrency', () => ({
-  useReportingCurrency: () => ({ currency: 'HKD' }),
+  useReportingCurrency: mocks.useReportingCurrency,
 }))
 
 vi.mock('@/hooks/useProfileTimezone', () => ({
@@ -47,13 +48,14 @@ describe('AppLayoutSpendToolbar', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 6, 3, 23, 59, 50))
+    mocks.useReportingCurrency.mockReturnValue({ currency: 'HKD' })
     mocks.buildExpenseKpiBlock.mockReturnValue({ currency: 'HKD' })
     mocks.useBudgetPlan.mockReturnValue({ data: { currency: 'HKD' } })
     mocks.useQuantFlowSummary.mockReturnValue({
       data: {
         metrics: {
-          expense_mtd_month: { current_mtd_expense: 2167.8 },
-          income_mtd_month: { current_mtd_income: 0 },
+          expense_mtd_month: { current_mtd_expense: '2167.80' },
+          income_mtd_month: { current_mtd_income: '0' },
           net_worth: { reporting_currency: 'HKD' },
         },
       },
@@ -65,6 +67,29 @@ describe('AppLayoutSpendToolbar', () => {
     vi.useRealTimers()
     vi.clearAllMocks()
   })
+
+  it.each([
+    ['HKD', '90071992547409.91', '0', '90,071,992,547,409.91 HKD', '0.00 HKD'],
+    ['JPY', '9007199254740993', '1', '9,007,199,254,740,993 JPY', '1 JPY'],
+    ['KWD', '1.23', '1e-3', '1.230 KWD', '0.001 KWD'],
+    ['HKD', 12.91, 2, '12.91 HKD', '2.00 HKD'],
+  ] as const)(
+    'renders reported income and expense in %s',
+    (currency, income, expense, incomeLabel, expenseLabel) => {
+      mocks.useReportingCurrency.mockReturnValue({ currency })
+      mocks.useQuantFlowSummary.mockReturnValue({
+        data: {
+          metrics: {
+            income_mtd_month: { current_mtd_income: income },
+            expense_mtd_month: { current_mtd_expense: expense },
+          },
+        },
+      })
+      render(<AppLayoutSpendToolbar />)
+      expect(screen.getByLabelText(incomeLabel)).toBeVisible()
+      expect(screen.getByLabelText(expenseLabel)).toBeVisible()
+    }
+  )
 
   it('uses the local day key for topbar summary and quant queries after midnight', () => {
     render(<AppLayoutSpendToolbar />)

@@ -78,6 +78,84 @@ const BUDGET_PLAN: BudgetPlanResponse = {
   tags: [],
 }
 describe('buildExpenseKpiBlock', () => {
+  it.each([
+    ['200100000000000.00', '200000000000000.00', { mode: 'trend', direction: 'up', pct: '0.05' }],
+    ['200099999999999.99', '200000000000000.00', { mode: 'flat', pct: '0.05' }],
+    ['1.337', '1.400', { mode: 'trend', direction: 'down', pct: '4.50' }],
+    ['0.000', '0.000', { mode: 'dash' }],
+  ] as const)('compares %s to %s before rounding', (current, prior, expected) => {
+    const report = {
+      metrics: {
+        cash_flow: [],
+        expense_mtd_month: {
+          current_period: {
+            start_date: '2026-01-01',
+            end_date: '2026-01-02',
+          },
+          prior_period: { start_date: '2025-12-01', end_date: '2025-12-02' },
+          current_mtd_expense: current,
+          prior_mtd_expense: prior,
+        },
+      },
+    }
+    expect(buildExpenseKpiBlock(report, null, 'KWD').momExpense).toMatchObject(expected)
+  })
+
+  it('shows full pace for positive current spend when previous months had no spending', () => {
+    const emptyMonth = {
+      period: '2025-12',
+      expense: '0.00',
+      income: '0.00',
+      net: '0.00',
+      transaction_count: 0,
+      is_partial: false,
+    }
+    const mtd = {
+      current_period: { start_date: '2026-01-01', end_date: '2026-01-02' },
+      prior_period: { start_date: '2025-12-01', end_date: '2025-12-02' },
+      current_mtd_expense: '0.01',
+      prior_mtd_expense: '0.00',
+    }
+    for (const history of [[], [emptyMonth]]) {
+      const report = {
+        metrics: { cash_flow: history, expense_mtd_month: mtd },
+      }
+      expect(buildExpenseKpiBlock(report, null, 'HKD').tickExpense).toBe(1)
+    }
+  })
+
+  it('only compares archived monthly totals when both periods are complete', () => {
+    const cashFlow = [
+      {
+        period: '2025-12',
+        expense: 200,
+        income: 0,
+        net: -200,
+        transaction_count: 1,
+        is_partial: false,
+      },
+      {
+        period: '2026-01',
+        expense: 100,
+        income: 0,
+        net: -100,
+        transaction_count: 1,
+        is_partial: true,
+      },
+    ]
+    const report = { metrics: { cash_flow: cashFlow } }
+    expect(buildExpenseKpiBlock(report, null, 'HKD')).toMatchObject({
+      momExpense: { mode: 'dash' },
+      tickExpense: 0.5,
+    })
+    cashFlow[1].is_partial = false
+    expect(buildExpenseKpiBlock(report, null, 'HKD').momExpense).toMatchObject({
+      mode: 'trend',
+      direction: 'down',
+      pct: '50.00',
+    })
+  })
+
   it('uses the backend dynamic daily budget instead of static month pacing', () => {
     const block = buildExpenseKpiBlock(null, BUDGET_PLAN, 'HKD')
     expect(block.expenseBudgetLine).toMatchObject({

@@ -40231,18 +40231,48 @@
             "$ref": "#/components/schemas/FlowPeriod"
           },
           "current_mtd_expense": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
             "title": "Current Mtd Expense",
             "description": "Sum of expenses from month-start through today in reporting currency",
-            "default": 0.0,
+            "default": 0,
             "currency_field": "currency",
             "unit": "currency"
           },
           "prior_mtd_expense": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
             "title": "Prior Mtd Expense",
             "description": "Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)",
-            "default": 0.0,
+            "default": 0,
             "currency_field": "currency",
             "unit": "currency"
           }
@@ -45852,18 +45882,48 @@
             "$ref": "#/components/schemas/FlowPeriod"
           },
           "current_mtd_income": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
             "title": "Current Mtd Income",
             "description": "Sum of income from month-start through today (reporting currency)",
-            "default": 0.0,
+            "default": 0,
             "currency_field": "currency",
             "unit": "currency"
           },
           "prior_mtd_income": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
             "title": "Prior Mtd Income",
             "description": "Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)",
-            "default": 0.0,
+            "default": 0,
             "currency_field": "currency",
             "unit": "currency"
           }

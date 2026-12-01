@@ -144,8 +144,8 @@ describe('ChatPage summary', () => {
             assets_breakdown: [],
           },
           expense_mtd_month: {
-            current_mtd_expense: 3456.78,
-            prior_mtd_expense: 2890.65,
+            current_mtd_expense: '3456.78',
+            prior_mtd_expense: '2890.65',
           },
         },
       },
@@ -197,13 +197,13 @@ describe('ChatPage summary', () => {
     vi.useRealTimers()
   })
 
-  it('displays exact net worth and liabilities from the reporting API', () => {
+  it('displays exact monthly spending, change, net worth and liabilities', () => {
     const { container } = render(
       buildChatPageSummary({
         todaySpent: 0,
         todayCategoryItems: [],
-        currentMtdExpense: 0,
-        priorMtdExpense: 0,
+        currentMtdExpense: '90071992547409.93',
+        priorMtdExpense: '0.01',
         budgetUtilizationPct: null,
         budgetRemaining: null,
         budgetTotal: null,
@@ -216,6 +216,10 @@ describe('ChatPage summary', () => {
     )
     expect(container.textContent).toContain('90,071,992,547,409.91 HKD')
     expect(container.textContent).toContain('0.00 HKD')
+    expect(container.textContent).toContain('90,071,992,547,409.93 HKD')
+    expect(container.textContent).toContain(
+      '900,719,925,474,099,200.0% versus the same point last month'
+    )
   })
 
   it('hides the editorial finance summary in the empty chat state', () => {

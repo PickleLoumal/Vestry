@@ -103,18 +103,14 @@ def mock_sql_repo():
         "prior_window_total_income": 0.0,
     }
     repo.get_expense_daily_windows_1m.return_value = empty_exp_1m
-    repo.get_expense_mtd_vs_prior_mtd.return_value = {
-        "current_period": {"start_date": "2024-02-01", "end_date": "2024-02-17"},
-        "prior_period": {"start_date": "2024-01-01", "end_date": "2024-01-17"},
-        "current_mtd_expense": 0.0,
-        "prior_mtd_expense": 0.0,
-    }
     repo.get_income_daily_windows_1m.return_value = empty_inc_1m
-    repo.get_income_mtd_vs_prior_mtd.return_value = {
+    periods = {
         "current_period": {"start_date": "2024-02-01", "end_date": "2024-02-17"},
         "prior_period": {"start_date": "2024-01-01", "end_date": "2024-01-17"},
-        "current_mtd_income": 0.0,
-        "prior_mtd_income": 0.0,
+    }
+    repo.get_mtd_comparisons.return_value = {
+        kind: {**periods, f"current_mtd_{kind}": 0, f"prior_mtd_{kind}": 0}
+        for kind in ("income", "expense")
     }
     repo.get_resilience_floor_inputs.return_value = {}
     return repo
@@ -156,8 +152,7 @@ async def test_health_window_reuses_dashboard_financials_without_dashboard_reads
     mock_sql_repo.get_cashflow_breakdowns.assert_awaited_once()
     mock_sql_repo.get_expense_daily_windows_1m.assert_not_awaited()
     mock_sql_repo.get_income_daily_windows_1m.assert_not_awaited()
-    mock_sql_repo.get_expense_mtd_vs_prior_mtd.assert_not_awaited()
-    mock_sql_repo.get_income_mtd_vs_prior_mtd.assert_not_awaited()
+    mock_sql_repo.get_mtd_comparisons.assert_not_awaited()
     assert selected.metrics.expense_chart_averages is None
     assert selected.metrics.account_activity is None
 
@@ -242,13 +237,8 @@ async def test_deep_scan_as_of_anchors_every_point_in_time_ledger_read(
         as_of=analysis_date,
         exact=True,
     )
-    mock_sql_repo.get_expense_mtd_vs_prior_mtd.assert_called_once_with(
-        None,
-        as_of=analysis_date,
-    )
-    mock_sql_repo.get_income_mtd_vs_prior_mtd.assert_called_once_with(
-        None,
-        as_of=analysis_date,
+    mock_sql_repo.get_mtd_comparisons.assert_awaited_once_with(
+        None, as_of=analysis_date
     )
     mock_sql_repo.get_resilience_floor_inputs.assert_called_once_with(
         as_of=analysis_date,

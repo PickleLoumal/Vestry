@@ -51,7 +51,9 @@ from vestry.ledger.cashflow_windows import (
     CashFlowWindow,
     CashFlowWindowMode,
     PeriodComparisonWindow,
+    mtd_comparison_periods,
     resolve_period_bounds,
+    shift_calendar_month,
 )
 from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.db import initialize_ledger_engine, session_scope
@@ -137,14 +139,6 @@ class LedgerFlowSummaryInputs:
     cash_flow: list[dict[str, Any]]
     expense_mtd: dict[str, Any]
     income_mtd: dict[str, Any]
-
-
-def _mtd_comparison_bounds(today: date) -> tuple[date, date, date, date]:
-    start_current = date(today.year, today.month, 1)
-    py, pm = (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)
-    start_prior = date(py, pm, 1)
-    end_prior = date(py, pm, min(today.day, monthrange(py, pm)[1]))
-    return start_current, today, start_prior, end_prior
 
 
 def _quantized_money_float(
@@ -1201,12 +1195,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         from vestry.ledger.services.reported_flow import (
             monthly_cashflow_relation,
             monthly_records,
+            mtd_comparison_records,
+            mtd_comparison_relation,
         )
         from vestry.postgres_relations import PostgresRelations
 
-        current_start, current_end, prior_start, prior_end = _mtd_comparison_bounds(
-            window.as_of
-        )
+        periods = mtd_comparison_periods(window.as_of)
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             currency = await self._reporting_currency(session, ledger_id)
@@ -1220,7 +1214,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 session=session,
                 ledger_id=ledger_id,
                 base_currency=currency,
-                start_bound=min(window.start_date, prior_start),
+                start_bound=min(window.start_date, periods["prior"][0]),
                 end_bound=window.as_of,
                 respect_ei_exclusion=scope.respect_ei_exclusion,
             )
@@ -1229,47 +1223,19 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             monthly = flows.filter(
                 flows.transaction_date.between(window.start_date, window.end_date)
             )
-            comparisons = flows.aggregate(
-                **{
-                    f"{period}_mtd_{kind}": flows.amount_base.sum(
-                        where=(flows.type == kind)
-                        & flows.transaction_date.between(start, end)
-                    ).fill_null(0)
-                    for period, start, end in (
-                        ("current", current_start, current_end),
-                        ("prior", prior_start, prior_end),
-                    )
-                    for kind in ("expense", "income")
-                }
-            )
             records = await plan.execute_results(
                 session,
-                {"monthly": monthly_cashflow_relation(monthly), "mtd": comparisons},
+                {
+                    "monthly": monthly_cashflow_relation(monthly),
+                    "mtd": mtd_comparison_relation(flows, periods),
+                },
             )
-        periods = {
-            "current_period": {
-                "start_date": current_start.isoformat(),
-                "end_date": current_end.isoformat(),
-            },
-            "prior_period": {
-                "start_date": prior_start.isoformat(),
-                "end_date": prior_end.isoformat(),
-            },
-        }
-        mtd = records["mtd"][0]
+        comparisons = mtd_comparison_records(records["mtd"][0], periods)
         return LedgerFlowSummaryInputs(
             scope=scope,
             cash_flow=monthly_records(records["monthly"], window),
-            expense_mtd={
-                **periods,
-                "current_mtd_expense": mtd["current_mtd_expense"],
-                "prior_mtd_expense": mtd["prior_mtd_expense"],
-            },
-            income_mtd={
-                **periods,
-                "current_mtd_income": mtd["current_mtd_income"],
-                "prior_mtd_income": mtd["prior_mtd_income"],
-            },
+            expense_mtd=comparisons["expense"],
+            income_mtd=comparisons["income"],
         )
 
     async def get_monthly_cashflow(
@@ -1676,17 +1642,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     )
         return projections
 
-    @staticmethod
-    def _calendar_aligned_prior_month_day(d: date) -> date:
-        """Same calendar day in the previous month, clamped to that month's length."""
-        if d.month == 1:
-            py, pm = d.year - 1, 12
-        else:
-            py, pm = d.year, d.month - 1
-        dim = monthrange(py, pm)[1]
-        dom = min(d.day, dim)
-        return date(py, pm, dom)
-
     async def _flow_daily_calendar_month_mtd(
         self,
         *,
@@ -1714,12 +1669,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             end_current = date(
                 anchor.year, anchor.month, monthrange(anchor.year, anchor.month)[1]
             )
-        if anchor.month == 1:
-            py, pm = anchor.year - 1, 12
-        else:
-            py, pm = anchor.year, anchor.month - 1
-        start_prior = date(py, pm, 1)
-        end_prior = date(py, pm, monthrange(py, pm)[1])
+        end_prior = anchor.replace(day=1) - timedelta(days=1)
+        start_prior = end_prior.replace(day=1)
 
         is_expense = tx_type == "expense"
         cur_field = "expense" if is_expense else "income"
@@ -1727,7 +1678,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         # Include the prior-DOM of the first current day (may precede start_prior
         # when the window starts mid-month, e.g. 30d spanning two months).
-        prior_of_start = self._calendar_aligned_prior_month_day(start_current)
+        prior_of_start = shift_calendar_month(start_current, -1)
         query_start = min(start_prior, start_current, prior_of_start)
 
         async with session_scope() as session:
@@ -1775,7 +1726,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         d = start_current
         while d <= end_current:
             ds = d.isoformat()
-            prior_d = self._calendar_aligned_prior_month_day(d)
+            prior_d = shift_calendar_month(d, -1)
             prior_ds = prior_d.isoformat()
             raw_buckets = list(by_date_category.get(ds, {}).values())
             top_buckets = sorted(raw_buckets, key=lambda x: x["amount"], reverse=True)[
@@ -1894,100 +1845,35 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             range_start=range_start,
         )
 
-    async def _flow_mtd_vs_prior_calendar_month(
-        self,
-        *,
-        tx_type: str,
-        tag: str | None = None,
-        as_of: date | None = None,
-    ) -> dict[str, Any]:
-        today = as_of or ledger_business_date()
-        start_current, _, start_prior, _ = _mtd_comparison_bounds(today)
-        range_start = min(start_current, start_prior)
+    async def get_mtd_comparisons(
+        self, tag: str | None = None, *, as_of: date
+    ) -> dict[str, dict[str, Any]]:
+        """Reduce both MTD flows over the same scoped reporting-currency postings."""
+        from vestry.ledger.services.reported_flow import (
+            mtd_comparison_records,
+            mtd_comparison_relation,
+        )
+        from vestry.postgres_relations import PostgresRelations
 
+        periods = mtd_comparison_periods(as_of)
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            base_currency = await self._reporting_currency(session, ledger_id)
-        flow_rows = await self.load_posted_flow_rows(
-            session=None,
-            ledger_id=ledger_id,
-            base_currency=base_currency,
-            start_bound=range_start,
-            end_bound=today,
-            tx_type=tx_type,
-            respect_ei_exclusion=True,
-            tag=tag,
-        )
-
-        return self._flow_mtd_from_rows(
-            flow_rows, tx_type=tx_type, as_of=today, reporting_currency=base_currency
-        )
-
-    @staticmethod
-    def _flow_mtd_from_rows(
-        flow_rows, *, tx_type: str, as_of: date, reporting_currency: str
-    ) -> dict[str, float]:
-        start_current, today, start_prior, end_prior = _mtd_comparison_bounds(as_of)
-        cur_total = Decimal("0")
-        prior_total = Decimal("0")
-        for row in flow_rows:
-            if row["type"] != tx_type:
-                continue
-            d: date = row["transaction_date"]
-            amt = Decimal(str(row["amount_base"]))
-            if start_current <= d <= today:
-                cur_total += amt
-            if start_prior <= d <= end_prior:
-                prior_total += amt
-
-        periods = {
-            "current_period": {
-                "start_date": start_current.isoformat(),
-                "end_date": today.isoformat(),
-            },
-            "prior_period": {
-                "start_date": start_prior.isoformat(),
-                "end_date": end_prior.isoformat(),
-            },
-        }
-        if tx_type == "expense":
-            return {
-                **periods,
-                "current_mtd_expense": _quantized_money_float(
-                    cur_total, reporting_currency
-                ),
-                "prior_mtd_expense": _quantized_money_float(
-                    prior_total, reporting_currency
-                ),
-            }
-        return {
-            **periods,
-            "current_mtd_income": _quantized_money_float(cur_total, reporting_currency),
-            "prior_mtd_income": _quantized_money_float(prior_total, reporting_currency),
-        }
-
-    async def get_expense_mtd_vs_prior_mtd(
-        self, tag: str | None = None, *, as_of: date | None = None
-    ) -> dict[str, Any]:
-        """
-        Calendar month-to-date expense vs the same calendar-day span last month.
-
-        Current window: first day of this month … ``today``. Prior window: first day of
-        the previous calendar month … the same day-of-month as today, clamped to that
-        month's last day (e.g. Mar 31 → Feb 28/29). Same posted-flow semantics as
-        monthly cash-flow expense (``expense`` + ``respect_ei_exclusion``).
-        """
-        return await self._flow_mtd_vs_prior_calendar_month(
-            tx_type="expense", tag=tag, as_of=as_of
-        )
-
-    async def get_income_mtd_vs_prior_mtd(
-        self, tag: str | None = None, *, as_of: date | None = None
-    ) -> dict[str, Any]:
-        """Month-to-date income vs same span in the prior calendar month."""
-        return await self._flow_mtd_vs_prior_calendar_month(
-            tx_type="income", tag=tag, as_of=as_of
-        )
+            currency = await self._reporting_currency(session, ledger_id)
+            statement = await self.reporting_flow_relation(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=currency,
+                start_bound=periods["prior"][0],
+                end_bound=as_of,
+                tag=tag,
+                respect_ei_exclusion=True,
+            )
+            plan = PostgresRelations()
+            flows = plan.bind("reporting_flows", statement)
+            (row,) = await plan.execute(
+                session, mtd_comparison_relation(flows, periods)
+            )
+        return mtd_comparison_records(row, periods)
 
     async def get_account_activity_series(
         self,

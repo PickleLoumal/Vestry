@@ -117,15 +117,10 @@ class QuantAgent:
         expense_1m = await repo.get_expense_daily_windows_1m(
             tag_filter, anchor_date=overview_anchor, range_start=overview_start
         )
-        expense_mtd = await repo.get_expense_mtd_vs_prior_mtd(
-            tag_filter, as_of=analysis_date
-        )
         income_1m = await repo.get_income_daily_windows_1m(
             tag_filter, anchor_date=overview_anchor, range_start=overview_start
         )
-        income_mtd = await repo.get_income_mtd_vs_prior_mtd(
-            tag_filter, as_of=analysis_date
-        )
+        comparisons = await repo.get_mtd_comparisons(tag_filter, as_of=analysis_date)
         account_activity = await self._account_activity(
             repo=repo,
             account_id=account_id,
@@ -143,9 +138,9 @@ class QuantAgent:
             **inputs,
             account_activity=account_activity,
             expense_overview_1m=expense_1m,
-            expense_mtd_month=expense_mtd,
+            expense_mtd_month=comparisons["expense"],
             income_overview_1m=income_1m,
-            income_mtd_month=income_mtd,
+            income_mtd_month=comparisons["income"],
         )
 
     async def perform_health(self, *, window: CashFlowWindow) -> QuantReport:

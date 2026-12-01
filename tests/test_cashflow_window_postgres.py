@@ -10,6 +10,7 @@ from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
 from tests.test_goal_assessment_service import _factor
 from vestry.agents.quant.agent import QuantAgent
 from vestry.agents.quant.evidence import extract_quant_evidence
+from vestry.agents.quant.flow_summary import QuantFlowSummaryReader
 from vestry.application.services.financial_analysis import cashflow, health
 from vestry.application.services.goal_assessment import GoalAssessmentService
 from vestry.attribution.formula_semantics import evaluate_decimal_expression
@@ -35,6 +36,7 @@ async def test_cashflow_window_agrees_across_reports_and_wire(card_case, amount)
                 "source_account_id": card_case["cash"],
                 "date": "2026-09-30",
                 "description": f"Window test {kind}",
+                "tags": ["Daily Expenses"],
             }
         )
     provider = card_case["transactions"]._market_data_provider
@@ -66,6 +68,27 @@ async def test_cashflow_window_agrees_across_reports_and_wire(card_case, amount)
     assert Decimal(str(last["income"])) == source["income"] == income
     assert Decimal(str(last["expense"])) == source["expense"] == expense
     assert last["income"] == str(income)
+    month_end = date(2026, 9, 30)
+    summary_report = await QuantFlowSummaryReader(agent.sql_repo).read(as_of=month_end)
+    tagged_report = await agent.perform_deep_scan(as_of=month_end, tag="Daily Expenses")
+    tagged_wire = tagged_report.model_dump(mode="json")
+    observations = {
+        row.metric_id: row
+        for row in extract_quant_evidence(
+            {"report": tagged_wire, "reporting_currency": "HKD"}
+        )
+    }
+    empty = await agent.sql_repo.get_mtd_comparisons("Fixed Expenses", as_of=month_end)
+    for kind, value in (("expense", expense), ("income", income)):
+        field = f"current_mtd_{kind}"
+        metric = f"{kind}_mtd_month"
+        assert tagged_wire["metrics"][metric][field] == last[kind]
+        assert (
+            summary_report.model_dump(mode="json")["metrics"][metric][field]
+            == last[kind]
+        )
+        assert observations[f"{metric}.{field}"].numeric_value == value
+        assert empty[kind][field] == 0
     evidence = extract_quant_evidence(report)
     burn = next(
         row

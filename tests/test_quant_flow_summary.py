@@ -3,6 +3,7 @@
 import asyncio
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -40,26 +41,18 @@ def repository(currency="HKD"):
         )
     ]
 
-    class Repo:
-        resolved_ledger_id = AsyncMock(return_value=str(uuid4()))
-        get_reporting_currency = AsyncMock(return_value=currency)
-        get_cashflow_breakdowns = AsyncMock(return_value=(rows, [], [], [], []))
-        get_expense_mtd_vs_prior_mtd = AsyncMock(
-            return_value={
-                **periods,
-                "current_mtd_expense": Decimal("1.111"),
-                "prior_mtd_expense": Decimal("2.222"),
-            }
-        )
-        get_income_mtd_vs_prior_mtd = AsyncMock(
-            return_value={
-                **periods,
-                "current_mtd_income": Decimal("3.333"),
-                "prior_mtd_income": Decimal("4.444"),
-            }
-        )
-
-    repo = Repo()
+    repo = SimpleNamespace(
+        expense_mtd={
+            **periods,
+            "current_mtd_expense": Decimal("1.111"),
+            "prior_mtd_expense": Decimal("2.222"),
+        },
+        income_mtd={
+            **periods,
+            "current_mtd_income": Decimal("3.333"),
+            "prior_mtd_income": Decimal("4.444"),
+        },
+    )
 
     async def inputs(*, window):
         return LedgerFlowSummaryInputs(
@@ -67,8 +60,8 @@ def repository(currency="HKD"):
                 ledger_id=str(uuid4()), window=window, reporting_currency=currency
             ),
             cash_flow=rows,
-            expense_mtd=repo.get_expense_mtd_vs_prior_mtd.return_value,
-            income_mtd=repo.get_income_mtd_vs_prior_mtd.return_value,
+            expense_mtd=repo.expense_mtd,
+            income_mtd=repo.income_mtd,
         )
 
     repo.get_flow_summary_inputs = AsyncMock(side_effect=inputs)
@@ -89,8 +82,8 @@ async def test_flow_metrics_match_full_report_including_fractional_averages(curr
         runway=RunwayMetric.unavailable(),
         tx_count=6,
         reporting_currency=currency,
-        expense_mtd_month=repo.get_expense_mtd_vs_prior_mtd.return_value,
-        income_mtd_month=repo.get_income_mtd_vs_prior_mtd.return_value,
+        expense_mtd_month=repo.expense_mtd,
+        income_mtd_month=repo.income_mtd,
     )
     assert result.metrics.model_dump(mode="json") == report.metrics.model_dump(
         mode="json", include=set(type(result.metrics).model_fields)
