@@ -12,7 +12,7 @@ from sqlalchemy import DateTime, String, bindparam, cast, column, func, select, 
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vestry.domain.fx import MissingFxRatesError, resolve_rate_from_snapshot
+from vestry.domain.fx import FxRatePath, MissingFxRatesError, resolve_rate_from_snapshot
 from vestry.ledger.db import session_scope
 from vestry.ledger.fx_publication import published_revision
 from vestry.ledger.models import FxRateModel
