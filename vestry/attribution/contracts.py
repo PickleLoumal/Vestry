@@ -305,6 +305,13 @@ class LiteralExtremumDerivationDraft(AttributionModel):
     inputs: tuple[EvidenceDerivationInput, ...] = Field(min_length=1)
 
 
+class DistinctValueDerivationDraft(AttributionModel):
+    """All distinct evidence witnesses of one SQL-equivalent value."""
+
+    kind: Literal["distinct_value"] = "distinct_value"
+    inputs: tuple[EvidenceDerivationInput, ...] = Field(min_length=2)
+
+
 class DomainFunctionDerivationDraft(AttributionModel):
     """One output of a versioned domain calculation over captured inputs."""
 
@@ -318,7 +325,8 @@ EvidenceDerivationDraft = Annotated[
     | DateBucketDerivationDraft
     | PeriodEquivalentDerivationDraft
     | LiteralExtremumDerivationDraft
-    | DomainFunctionDerivationDraft,
+    | DomainFunctionDerivationDraft
+    | DistinctValueDerivationDraft,
     Field(discriminator="kind"),
 ]
 
@@ -358,6 +366,11 @@ class LiteralExtremumFormulaRecord(_FormulaRecordBase):
     evaluator_version: Literal["arrow-extremum-v1"] = "arrow-extremum-v1"
 
 
+class DistinctValueFormulaRecord(_FormulaRecordBase):
+    kind: Literal["distinct_value"] = "distinct_value"
+    input_evidence_ids: tuple[str, ...] = Field(min_length=2)
+
+
 class DomainFunctionFormulaRecord(_FormulaRecordBase):
     kind: Literal["domain_function"] = "domain_function"
     input_evidence_ids: tuple[str]
@@ -369,7 +382,8 @@ FormulaRecord = Annotated[
     | DateBucketFormulaRecord
     | PeriodEquivalentFormulaRecord
     | LiteralExtremumFormulaRecord
-    | DomainFunctionFormulaRecord,
+    | DomainFunctionFormulaRecord
+    | DistinctValueFormulaRecord,
     Field(discriminator="kind"),
 ]
 
@@ -1766,6 +1780,8 @@ __all__ = [
     "DateBucketFormulaRecord",
     "DecimalExpressionDerivationDraft",
     "DecimalExpressionFormulaRecord",
+    "DistinctValueDerivationDraft",
+    "DistinctValueFormulaRecord",
     "DocPoint",
     "DomainFunctionDerivationDraft",
     "DomainFunctionFormulaRecord",

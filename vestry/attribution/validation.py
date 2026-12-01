@@ -1433,6 +1433,33 @@ def _validate_bare_quantities(
     return quantities_by_leaf
 
 
+def _distinct_value(item):
+    from datetime import datetime
+
+    from vestry.attribution.formula_semantics import quantity_signature
+    from vestry.canonical_json import canonical_json_bytes
+
+    if item.quantity is not None:
+        return quantity_signature(item.quantity), item.quantity.decimal_value
+    if item.literal is not None:
+        value = item.literal.lexical_value
+        if item.literal.datatype == "datetime":
+            value = datetime.fromisoformat(value)
+        return item.literal.datatype, value
+    if item.structured is not None:
+        return "structured", canonical_json_bytes(item.structured)
+    return "display", item.display_value
+
+
+def _verify_distinct_value(output, inputs):
+    from vestry.attribution.semantic_context import combined_period_state
+
+    expected = _distinct_value(output)
+    return all(_distinct_value(item) == expected for item in inputs) and (
+        output.metadata.get("period_is_partial") is combined_period_state(inputs)
+    )
+
+
 def _validate_formulas(*, formulas, evidence, edges, issues):
     outputs: dict[str, FormulaRecord] = {}
     invocations = {}
@@ -1470,6 +1497,7 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
         if formula.kind in {
             "date_bucket",
             "literal_extremum",
+            "distinct_value",
             "domain_function",
             "period_equivalent",
         }:
@@ -1484,6 +1512,8 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                     if formula.kind == "date_bucket"
                     else verify_period_equivalent(formula, output, inputs[0])
                     if formula.kind == "period_equivalent"
+                    else _verify_distinct_value(output, inputs)
+                    if formula.kind == "distinct_value"
                     else verify_domain_function(formula, output, inputs, invocations)
                     if formula.kind == "domain_function"
                     else verify_literal_extremum(formula, output, inputs)

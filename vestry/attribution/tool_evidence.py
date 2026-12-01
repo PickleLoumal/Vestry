@@ -29,6 +29,7 @@ from vestry.attribution.contracts import (
     CanonicalQuantity,
     DateBucketDerivationDraft,
     DecimalExpressionDerivationDraft,
+    DistinctValueDerivationDraft,
     DomainFunctionDerivationDraft,
     EvidenceAuthorityClass,
     EvidenceDerivationInput,
@@ -218,6 +219,7 @@ class EvidenceObservation(AttributionModel):
         | PeriodEquivalentDerivationDraft
         | LiteralExtremumDerivationDraft
         | DomainFunctionDerivationDraft
+        | DistinctValueDerivationDraft
         | None
     ) = None
     unresolved_derivation: UnresolvedDerivationObservation | None = None
@@ -467,6 +469,7 @@ def observation_to_evidence(
             PeriodEquivalentDerivationDraft,
             LiteralExtremumDerivationDraft,
             DomainFunctionDerivationDraft,
+            DistinctValueDerivationDraft,
         ),
     ):
         derivation = value.derivation

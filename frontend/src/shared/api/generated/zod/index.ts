@@ -25468,6 +25468,10 @@ export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTrigger
 
 export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `domain_function`
 
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault = `distinct_value`
+
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixInputsMin = 2
+
 export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationOneInputNamesDefault =
   []
 export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationOneUnresolvedReasonDefault = `input_evidence_not_materialized`
@@ -25859,6 +25863,25 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
                       .describe(
                         'One output of a versioned domain calculation over captured inputs.'
                       ),
+                    zod
+                      .object({
+                        kind: zod
+                          .literal('distinct_value')
+                          .default(
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault
+                          ),
+                        inputs: zod
+                          .array(
+                            zod.object({
+                              locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                              evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            })
+                          )
+                          .min(
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixInputsMin
+                          ),
+                      })
+                      .describe('All distinct evidence witnesses of one SQL-equivalent value.'),
                     zod.null(),
                   ])
                   .optional(),
@@ -26427,6 +26450,10 @@ export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvi
 
 export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `domain_function`
 
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixKindDefault = `distinct_value`
+
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixInputsMin = 2
+
 export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemUnresolvedDerivationOneInputNamesDefault =
   []
 export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemUnresolvedDerivationOneUnresolvedReasonDefault = `input_evidence_not_materialized`
@@ -26692,6 +26719,25 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
                   output_path: zod.string().min(1),
                 })
                 .describe('One output of a versioned domain calculation over captured inputs.'),
+              zod
+                .object({
+                  kind: zod
+                    .literal('distinct_value')
+                    .default(
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixKindDefault
+                    ),
+                  inputs: zod
+                    .array(
+                      zod.object({
+                        locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      })
+                    )
+                    .min(
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixInputsMin
+                    ),
+                })
+                .describe('All distinct evidence witnesses of one SQL-equivalent value.'),
               zod.null(),
             ])
             .optional(),
@@ -27044,6 +27090,10 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTri
 
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `domain_function`
 
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault = `distinct_value`
+
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixInputsMin = 2
+
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationOneInputNamesDefault =
   []
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationOneUnresolvedReasonDefault = `input_evidence_not_materialized`
@@ -27319,6 +27369,25 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                       output_path: zod.string().min(1),
                     })
                     .describe('One output of a versioned domain calculation over captured inputs.'),
+                  zod
+                    .object({
+                      kind: zod
+                        .literal('distinct_value')
+                        .default(
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault
+                        ),
+                      inputs: zod
+                        .array(
+                          zod.object({
+                            locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          })
+                        )
+                        .min(
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixInputsMin
+                        ),
+                    })
+                    .describe('All distinct evidence witnesses of one SQL-equivalent value.'),
                   zod.null(),
                 ])
                 .optional(),

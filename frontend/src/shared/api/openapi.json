@@ -38613,6 +38613,31 @@
         "title": "DiagMonthResponse",
         "description": "Response for diagnostic month summary."
       },
+      "DistinctValueDerivationDraft": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "distinct_value",
+            "title": "Kind",
+            "default": "distinct_value"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceDerivationInput"
+            },
+            "type": "array",
+            "minItems": 2,
+            "title": "Inputs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "inputs"
+        ],
+        "title": "DistinctValueDerivationDraft",
+        "description": "All distinct evidence witnesses of one SQL-equivalent value."
+      },
       "DomainFunctionDerivationDraft": {
         "properties": {
           "kind": {
@@ -40019,6 +40044,9 @@
               },
               {
                 "$ref": "#/components/schemas/DomainFunctionDerivationDraft"
+              },
+              {
+                "$ref": "#/components/schemas/DistinctValueDerivationDraft"
               },
               {
                 "type": "null"

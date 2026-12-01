@@ -9648,6 +9648,20 @@ export interface components {
             };
         };
         /**
+         * DistinctValueDerivationDraft
+         * @description All distinct evidence witnesses of one SQL-equivalent value.
+         */
+        DistinctValueDerivationDraft: {
+            /**
+             * Kind
+             * @default distinct_value
+             * @constant
+             */
+            kind: "distinct_value";
+            /** Inputs */
+            inputs: components["schemas"]["EvidenceDerivationInput"][];
+        };
+        /**
          * DomainFunctionDerivationDraft
          * @description One output of a versioned domain calculation over captured inputs.
          */
@@ -10055,7 +10069,7 @@ export interface components {
             /** Allowed Display Quantums */
             allowed_display_quantums?: string[];
             /** Derivation */
-            derivation?: components["schemas"]["VerifiableDerivationObservation"] | components["schemas"]["DateBucketDerivationDraft"] | components["schemas"]["PeriodEquivalentDerivationDraft"] | components["schemas"]["LiteralExtremumDerivationDraft"] | components["schemas"]["DomainFunctionDerivationDraft"] | null;
+            derivation?: components["schemas"]["VerifiableDerivationObservation"] | components["schemas"]["DateBucketDerivationDraft"] | components["schemas"]["PeriodEquivalentDerivationDraft"] | components["schemas"]["LiteralExtremumDerivationDraft"] | components["schemas"]["DomainFunctionDerivationDraft"] | components["schemas"]["DistinctValueDerivationDraft"] | null;
             unresolved_derivation?: components["schemas"]["UnresolvedDerivationObservation"] | null;
         };
         /**

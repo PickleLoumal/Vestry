@@ -56,6 +56,15 @@ describe('typed answer runtime contract', () => {
     expect(openApiContract.components.schemas.DomainFunctionDerivationDraft.properties.inputs.minItems).toBe(1)
     expect(openApiContract.components.schemas.EvidenceItem.properties.structured).toBeDefined()
   })
+  it('retains the evidence from each independent DISTINCT witness', () => {
+    const formula = {
+      kind: 'distinct_value', formula_id: 'equal-net', output_evidence_id: 'net',
+      input_evidence_ids: ['closed-net', 'partial-net'],
+    }
+    expect(FormulaRecordSchema.parse(formula)).toEqual(formula)
+    expect(FormulaRecordSchema.safeParse({ ...formula, input_evidence_ids: ['one'] }).success).toBe(false)
+    expect(openApiContract.components.schemas.DistinctValueDerivationDraft.properties.inputs.minItems).toBe(2)
+  })
   it('retains complete input identities for ordered literal aggregates', () => {
     const formula = {
       kind: 'literal_extremum', formula_id: 'earliest-charge',

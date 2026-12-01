@@ -75,6 +75,18 @@ def derivation_origin(observations, *, scenario_id=None):
     }
 
 
+def combined_period_state(observations):
+    """One partial input suffices; complete requires an explicit flag on every input."""
+    complete = bool(observations)
+    for item in observations:
+        partial = (item.metadata or {}).get("period_is_partial")
+        if partial is True:
+            return True
+        if partial is not False:
+            complete = False
+    return False if complete else None
+
+
 def aggregate_context(observations, *, scenario_id=None, include_period=True):
     """Carry complete dimension sets through repeated aggregation, including null."""
     contexts = [quantity_context(item.metadata or {}) for item in observations]
@@ -97,14 +109,11 @@ def aggregate_context(observations, *, scenario_id=None, include_period=True):
                     values.append(value)
         dimensions[name] = values
     basis = _scenario_basis(observations, scenario_id)
-    period = [c.get("period_is_partial") for c in contexts] if include_period else []
     result = {
         **({"member_dimensions": dimensions} if dimensions else {}),
         **({"field_origins": origins} if origins else {}),
         **({"scenario_basis": basis} if basis else {}),
     }
-    if True in period:
-        result["period_is_partial"] = True
-    elif period and None not in period:
-        result["period_is_partial"] = False
+    if include_period and (period := combined_period_state(observations)) is not None:
+        result["period_is_partial"] = period
     return result

@@ -10,6 +10,7 @@ from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     DateBucketFormulaRecord,
     DecimalExpressionFormulaRecord,
+    DistinctValueFormulaRecord,
     DomainFunctionFormulaRecord,
     EvidenceAuthorityClass,
     EvidenceDraft,
@@ -546,6 +547,8 @@ class AttributionRun:
             if derivation.kind == "period_equivalent"
             else LiteralExtremumFormulaRecord
             if derivation.kind == "literal_extremum"
+            else DistinctValueFormulaRecord
+            if derivation.kind == "distinct_value"
             else DomainFunctionFormulaRecord
             if derivation.kind == "domain_function"
             else DecimalExpressionFormulaRecord

@@ -182,9 +182,12 @@ async def test_distinct_union_preserves_both_numeric_scale_witnesses():
         }
     )
     assert len(result["items"]["distinct"]["rows"]) == 1
-    assert len(result["sources"]) == 2
-    assert all(len(source["data"]["items"]) == 1 for source in result["sources"])
-    assert_proof(result, "distinct")
+    raw_sources = [s for s in result["sources"] if s["producer"] != "vql.expression"]
+    assert len(raw_sources) == 2
+    assert all(len(source["data"]["items"]) == 1 for source in raw_sources)
+    proof = assert_proof(result, "distinct")
+    (formula,) = (f for f in proof.attribution.formulas if f.kind == "distinct_value")
+    assert len(set(formula.input_evidence_ids)) == 2
 
 
 async def test_filter_between_unions_preserves_bag_members_and_flat_scope():

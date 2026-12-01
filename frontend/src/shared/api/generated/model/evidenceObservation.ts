@@ -7,6 +7,7 @@
  */
 import type { CanonicalLiteral } from './canonicalLiteral'
 import type { DateBucketDerivationDraft } from './dateBucketDerivationDraft'
+import type { DistinctValueDerivationDraft } from './distinctValueDerivationDraft'
 import type { DomainFunctionDerivationDraft } from './domainFunctionDerivationDraft'
 import type { EvidenceObservationKind } from './evidenceObservationKind'
 import type { EvidenceObservationMetadata } from './evidenceObservationMetadata'
@@ -64,6 +65,7 @@ export interface EvidenceObservation {
     | PeriodEquivalentDerivationDraft
     | LiteralExtremumDerivationDraft
     | DomainFunctionDerivationDraft
+    | DistinctValueDerivationDraft
     | null
   unresolved_derivation?: UnresolvedDerivationObservation | null
 }

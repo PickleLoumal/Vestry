@@ -268,3 +268,166 @@ async def test_healthy_empty_source_is_available_in_union_and_empty_in_inner_joi
         "complete",
         0,
     )
+
+
+@pytest.mark.parametrize(
+    "left,right,expected",
+    [(True, False, True), (False, None, None), (False, False, False)],
+)
+async def test_distinct_proves_each_witness_and_carries_their_period(
+    left, right, expected
+):
+    service, _ = engine(n=1)
+    template = service.catalog.resolve("transaction")
+
+    async def read(parameters):
+        raw = await template.execute(parameters)
+        raw["items"][0]["description"] = None
+        return raw
+
+    def relation(name, period):
+        def extract(data):
+            (amount,) = template.extractors[0](data)
+            return [
+                amount.model_copy(
+                    update={
+                        "metadata": {}
+                        if period is None
+                        else {"period_is_partial": period}
+                    }
+                )
+            ]
+
+        return replace(
+            template, domain=name, producer=name, execute=read, extractors=(extract,)
+        )
+
+    service.catalog = Catalog(
+        [relation("transaction", left), relation("subscription", right)]
+    )
+    for a, b in (("transaction", "subscription"), ("subscription", "transaction")):
+        bundle = await service.execute(
+            {
+                "queries": [{"name": n, "domain": n} for n in (a, b)],
+                "views": [
+                    {
+                        "name": "total",
+                        "source": "out",
+                        "aggregates": [
+                            {"name": "value", "op": "sum", "field": "amount"}
+                        ],
+                    }
+                ],
+                "unions": [{"name": "out", "sources": [a, b], "distinct": True}],
+                "outputs": ["out", "total"],
+            }
+        )
+        observations = {o["locator"]: o for o in observation_records(bundle)}
+        for n, field in (("out", "amount"), ("total", "value")):
+            (row,) = bundle["items"][n]["rows"]
+            obs = observations[row["cells"][field]]
+            assert Decimal(obs["numeric_value"]) == 1
+            assert obs["metadata"].get("period_is_partial") is expected
+        assert_proof(bundle, "total")
+        amount_path = bundle["items"]["out"]["rows"][0]["cells"]["amount"]
+        inputs = observations[amount_path]["derivation"]["inputs"]
+        assert len(inputs) == 2
+        assert {
+            observations[i["locator"]]["metadata"].get("period_is_partial")
+            for i in inputs
+        } == {left, right}
+        answer = assert_proof(bundle, "out")
+        proof = answer.attribution
+        # All equal public fields, including literals, retain both source evidence IDs.
+        assert len(proof.formulas) == len(bundle["items"]["out"]["columns"])
+        assert all(
+            f.kind == "distinct_value" and len(set(f.input_evidence_ids)) == 2
+            for f in proof.formulas
+        )
+        from vestry.agents.guardian.agent import GuardianAgent
+
+        guardian = GuardianAgent()
+        assert guardian.validate(answer).is_valid
+        amount = next(item for item in proof.evidence if item.locator == amount_path)
+        altered = amount.model_copy(
+            update={
+                "metadata": {
+                    **amount.metadata,
+                    "period_is_partial": expected is not True,
+                }
+            }
+        )
+        corrupted = proof.model_copy(
+            update={
+                "evidence": tuple(
+                    altered if item.evidence_id == amount.evidence_id else item
+                    for item in proof.evidence
+                )
+            }
+        )
+        report = guardian.validate(answer.model_copy(update={"attribution": corrupted}))
+        assert "FORMULA_RESULT_MISMATCH" in {issue.code for issue in report.issues}
+
+
+async def test_reused_distinct_monthly_cashflow_sums_once_with_both_periods(card_case):
+    await write(
+        card_case,
+        [
+            payload(card_case, 1, amount="10", date="2026-09-21"),
+            payload(card_case, 2, amount="10", date="2026-10-02"),
+        ],
+    )
+    service = build_domain_engine(card_case["transactions"]._market_data_provider)
+    months = {
+        "closed": ("2026-09-01", "2026-09-30"),
+        "mtd": ("2026-10-01", "2026-10-03"),
+    }
+    saved = await service.execute(
+        {
+            "queries": [
+                {
+                    "name": f"raw_{name}",
+                    "domain": "financial",
+                    "view": "cashflow",
+                    "parameters": {"start_date": start, "end_date": end, "as_of": end},
+                }
+                for name, (start, end) in months.items()
+            ],
+            "views": [
+                {"name": n, "source": f"raw_{n}", "columns": ["net"]} for n in months
+            ],
+            "unions": [{"name": "both", "sources": list(months), "distinct": True}],
+            "outputs": ["both"],
+        }
+    )
+    (row,) = saved["items"]["both"]["rows"]
+    records = {o["locator"]: o for o in observation_records(saved)}
+    net = records[row["cells"]["net"]]
+    operands = [records[ref["locator"]] for ref in net["derivation"]["inputs"]]
+    assert [Decimal(item["numeric_value"]) for item in operands] == [-10, -10]
+    assert {item["metadata"]["period_is_partial"] for item in operands} == {True, False}
+
+    result_id = saved["items"]["both"]["result_id"]
+    program = Program.model_validate(
+        {
+            "reuse": [{"name": "copied", "result_id": result_id}],
+            "views": [
+                {
+                    "name": "total",
+                    "source": "copied",
+                    "aggregates": [{"name": "amount", "op": "sum", "field": "net"}],
+                }
+            ],
+            "outputs": ["total"],
+        }
+    )
+    computed = await service.execute_prepared(
+        service.prepare(program, reused={"copied": (saved, "both")})
+    )
+    path = computed["items"]["total"]["rows"][0]["cells"]["amount"]
+    total = next(o for o in observation_records(computed) if o["locator"] == path)
+    assert Decimal(total["numeric_value"]) == -10
+    assert total["metadata"]["period_is_partial"] is True
+    answer = assert_proof(computed, "total")
+    (distinct,) = (f for f in answer.attribution.formulas if f.kind == "distinct_value")
+    assert len(set(distinct.input_evidence_ids)) == 2

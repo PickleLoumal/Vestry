@@ -1147,7 +1147,9 @@ const CalculationEvidenceDetails = ({
                     ? formula.output_path
                     : formula.kind === 'literal_extremum'
                       ? `${formula.operation}(source_values)`
-                      : formula.expression}
+                      : formula.kind === 'distinct_value'
+                        ? 'DISTINCT(source_values)'
+                        : formula.expression}
             </code>
           </DetailPropertyRow>
         ) : null}

@@ -357,6 +357,91 @@ def _union_scope(inputs, result_id, ledger_id, distinct):
     }
 
 
+def _union_row(key, members, fields, name, observations, output):
+    """A duplicate value has one row and all of its independent witnesses."""
+    from vestry.attribution.contracts import (
+        DistinctValueDerivationDraft,
+        EvidenceDerivationInput,
+        LiteralSemanticKey,
+    )
+    from vestry.attribution.semantic_context import aggregate_context, derivation_origin
+    from vestry.attribution.tool_evidence import EvidenceObservation
+    from vestry.vql.results import scalar_value
+
+    if len(members) == 1:
+        return {"key": key, "cells": dict(members[0]["cells"])}
+    cells = {}
+    for field in fields:
+        if any(field not in row["cells"] for row in members):
+            continue
+        paths = sorted({row["cells"][field] for row in members})
+        if len(paths) == 1:
+            cells[field] = paths[0]
+            continue
+        inputs = [observations[path] for path in paths]
+        representative = inputs[0]
+        values = output.setdefault("derived", {}).setdefault(name, [])
+        locator = f"derived.{name}.{len(values)}.value"
+        literal = representative.literal
+        if literal is not None:
+            literal = literal.model_copy(
+                update={
+                    "semantic_key": LiteralSemanticKey(
+                        field_id=field, entity_id=locator
+                    )
+                }
+            )
+        observation = EvidenceObservation(
+            source="calc",
+            source_authority="current_run_derivation",
+            locator=locator,
+            label=fields[field].get("label", field),
+            display_value=representative.display_value,
+            allowed_display_quantums=representative.allowed_display_quantums,
+            numeric_value=representative.numeric_value,
+            literal=literal,
+            structured=representative.structured,
+            unit=representative.unit,
+            currency=representative.currency,
+            per_unit=representative.per_unit,
+            measure=representative.measure,
+            temporal_scope=representative.temporal_scope
+            if all(
+                item.temporal_scope == representative.temporal_scope for item in inputs
+            )
+            else None,
+            entity_scope=representative.entity_scope
+            if all(item.entity_scope == representative.entity_scope for item in inputs)
+            else None,
+            metric_id=field,
+            aggregation="distinct",
+            derivation=DistinctValueDerivationDraft(
+                inputs=tuple(EvidenceDerivationInput(locator=path) for path in paths)
+            ),
+            **derivation_origin(inputs),
+            metadata=aggregate_context(inputs),
+        )
+        observations[locator] = observation
+        values.append(
+            {
+                "value": scalar_value(
+                    observation.model_dump(
+                        mode="json",
+                        include={
+                            "numeric_value",
+                            "structured",
+                            "literal",
+                            "display_value",
+                        },
+                        exclude_none=True,
+                    )
+                )
+            }
+        )
+        cells[field] = locator
+    return {"key": key, "cells": cells}
+
+
 def bind_set_analysis(
     operation,
     items,
@@ -386,7 +471,14 @@ def bind_set_analysis(
             "columns": analysis["columns"],
             "result_id": result_id,
             "rows": [
-                {"key": row["__row"], "cells": dict(members[row["__row"]][0]["cells"])}
+                _union_row(
+                    row["__row"],
+                    members[row["__row"]],
+                    analysis["columns"],
+                    operation.name,
+                    observations,
+                    output,
+                )
                 for row in records
             ],
             "source_paths": list(
