@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
 from vestry.application.services.reconciliation import (
     AccountReconciliationService,
     ReconciliationIdempotencyConflictError,
@@ -33,12 +34,49 @@ pytestmark = pytest.mark.skipif(
     not os.getenv("VESTRY_TEST_POSTGRES_DSN"),
     reason="Set VESTRY_TEST_POSTGRES_DSN to run PostgreSQL reconciliation tests.",
 )
+card_case = _card_case
 
 
 @pytest.fixture(autouse=True)
 async def _dispose_shared_engine_after_test():
     yield
     await close_ledger_engine()
+
+
+async def test_http_reconciles_only_the_named_account_in_its_currency(card_case):
+    client = card_case["http"]
+    account_id = card_case["cash"]
+    url = f"/accounts/{account_id}/reconciliations/target-balance"
+    target = "90071992547409.91"
+    payload = {
+        "target_balance": target,
+        "expected_current_balance": "5000.00",
+        "currency": "hkd",
+        "idempotency_key": "target-account-001",
+    }
+    wrong_currency = await client.post(url, json={**payload, "currency": "USD"})
+    assert wrong_currency.status_code == 400
+    assert wrong_currency.json()["detail"] == "currency must match the account currency"
+
+    response = await client.post(url, json=payload)
+    assert response.status_code == 200, response.text
+    receipt = response.json()["reconciliation"]
+    assert (receipt["account_id"], receipt["currency"], receipt["balance_after"]) == (
+        account_id,
+        "HKD",
+        target,
+    )
+    async with session_scope() as session:
+        recorded = (
+            await session.execute(
+                select(
+                    AccountReconciliationModel.account_id,
+                    AccountReconciliationModel.currency,
+                    AccountReconciliationModel.target_balance,
+                ).where(AccountReconciliationModel.ledger_id == card_case["ledger"])
+            )
+        ).all()
+    assert recorded == [(uuid.UUID(account_id), "HKD", Decimal(target))]
 
 
 @pytest.mark.parametrize("account_type", ["asset", "liability"])
