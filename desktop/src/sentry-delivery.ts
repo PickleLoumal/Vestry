@@ -28,7 +28,7 @@ export function desktopSentryDelivery(
   let sequence = 0
   let generation = 0
   let resume = () => {}
-  const readRetry = queueReadRetry()
+  const readRetry = queueReadRetry((wake, delay) => setTimeout(wake, delay).unref())
   let lease: { envelope: Envelope; file: string } | undefined
   const generations = new WeakMap<Envelope, number>()
 
