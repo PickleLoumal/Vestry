@@ -88,53 +88,82 @@ async def test_fx_provider_calls_are_singleflight_within_process_owned_engine() 
 
 
 @pytest.mark.asyncio
-async def test_stalled_fx_provider_cannot_starve_database_capacity(monkeypatch) -> None:
-    """Provider latency is bounded before callers can exhaust a six-slot pool."""
+@pytest.mark.parametrize("historical", [False, True])
+async def test_cold_provider_read_releases_session_capacity_at_deadline(
+    monkeypatch, historical
+):
+    import yfinance
+    from curl_cffi.requests import Session
 
-    calls = 0
-    never_returns = asyncio.Event()
-    database_slots = asyncio.Semaphore(6)
-    leased_slots = 0
-    pool_saturated = asyncio.Event()
+    started, release = asyncio.Event(), asyncio.Event()
+    requests = []
+    original_request = Session.request
 
-    async def fetch_rate(_self, _base: str, _quote: str) -> None:
-        nonlocal calls
-        calls += 1
-        await never_returns.wait()
+    async def provider(reader, writer):
+        try:
+            await reader.readuntil(b"\r\n\r\n")
+            started.set()
+            await release.wait()
+            writer.write(
+                b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n"
+                b"Connection: close\r\n\r\n{}"
+            )
+            await writer.drain()
+        finally:
+            writer.close()
 
-    monkeypatch.setattr(market_data_module, "_FX_PROVIDER_TIMEOUT_SECONDS", 0.02)
+    server = await asyncio.start_server(provider, "127.0.0.1", 0)
+    origin = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+
+    def local_request(session, method, url, *args, **kwargs):
+        requests.append((url, kwargs.get("timeout")))
+        return original_request(session, method, origin, *args, **kwargs)
+
+    # Force the real cold history path while bypassing only Yahoo authentication.
+    yfinance.data.YfData.cache_get.cache_clear()
+    monkeypatch.setattr(yfinance.cache.get_tz_cache(), "lookup", lambda *_: None)
     monkeypatch.setattr(
-        market_data_module.MarketDataEngine,
-        "_get_fx_pair_rate_uncached",
-        fetch_rate,
+        yfinance.data.YfData, "_get_cookie_and_crumb", lambda *_: (None, "basic")
     )
+    monkeypatch.setattr(Session, "request", local_request)
+    budget = 0.15
+    monkeypatch.setattr(market_data_module, "_FX_PROVIDER_TIMEOUT_SECONDS", budget)
     engine = market_data_module.MarketDataEngine()
+    database_slots = asyncio.Semaphore(6)
 
-    async def request_holding_a_database_session() -> FxRateSnapshot:
-        nonlocal leased_slots
+    async def query():
         async with database_slots:
-            leased_slots += 1
-            if leased_slots == 6:
-                pool_saturated.set()
-            try:
-                return await engine.get_fx_pair_rate("USD", "HKD")
-            finally:
-                leased_slots -= 1
+            if historical:
+                return await engine.get_historical_fx_pair_rates(
+                    "USD", "HKD", as_of_dates=(date(2026, 9, 18),)
+                )
+            return await engine.get_fx_pair_rate("USD", "HKD")
 
-    requests = [
-        asyncio.create_task(request_holding_a_database_session()) for _ in range(12)
-    ]
-    await asyncio.wait_for(pool_saturated.wait(), timeout=0.1)
-
-    # A scheduler tick uses the same capacity. It must acquire a slot well
-    # before the production pool's ten-second timeout even if FX is stalled.
-    await asyncio.wait_for(database_slots.acquire(), timeout=0.25)
-    database_slots.release()
-
-    results = await asyncio.gather(*requests)
-    assert all(result.rate is None for result in results)
-    assert all(result.source_issues == ["fx_provider_timeout"] for result in results)
-    assert calls <= 2
+    async with server:
+        callers = [asyncio.create_task(query()) for _ in range(12)]
+        try:
+            await asyncio.wait_for(started.wait(), timeout=2)
+            await asyncio.wait_for(database_slots.acquire(), timeout=1)
+            database_slots.release()
+            results = await asyncio.wait_for(asyncio.gather(*callers), timeout=2)
+            if historical:
+                assert results == [{}] * 12
+            else:
+                assert all(
+                    value.rate is None
+                    and value.source_issues == ["fx_provider_timeout"]
+                    for value in results
+                )
+            # The second wave must join the same still-running native request.
+            assert len(requests) == 1
+            url, native_timeout = requests[0]
+            assert "/finance/chart/" in url
+            assert native_timeout > budget
+        finally:
+            release.set()
+            await asyncio.gather(*callers, return_exceptions=True)
+            await asyncio.gather(*engine._fx_inflight.values(), return_exceptions=True)
+            yfinance.data.YfData.cache_get.cache_clear()
 
 
 class _Session:

@@ -59,6 +59,17 @@ def _macro_context_from_provider_payload(payload: dict[str, Any]) -> MacroContex
 _FX_PROVIDER_TIMEOUT_SECONDS = 5.0
 
 
+def _unavailable_fx_pair(base: str, quote: str, reason: str) -> FxRateSnapshot:
+    return FxRateSnapshot(
+        base_currency=base,
+        quote_currency=quote,
+        availability="unavailable",
+        source="yfinance",
+        retrieved_at=datetime.now(UTC).isoformat(),
+        source_issues=[reason],
+    )
+
+
 class MarketDataEngine:
     """Unified market-data interface over Vestry's supported providers."""
 
@@ -96,7 +107,10 @@ class MarketDataEngine:
 
                 task = asyncio.create_task(run(), name=f"fx-provider-{key[0]}")
                 self._fx_inflight[key] = task
-        return await asyncio.shield(task)
+        # A yfinance history read includes timezone, cookie and retry requests.
+        # Bound the caller's wait, keeping the real worker registered until it ends.
+        async with asyncio.timeout(_FX_PROVIDER_TIMEOUT_SECONDS):
+            return await asyncio.shield(task)
 
     async def get_fx_pair_rate(
         self, base_currency: str, quote_currency: str
@@ -111,10 +125,13 @@ class MarketDataEngine:
             raise ValueError("FX currencies must be three-letter ISO codes")
         if base == quote:
             return await self._get_fx_pair_rate_uncached(base, quote)
-        return await self._fx_singleflight(
-            ("current", base, quote),
-            lambda: self._get_fx_pair_rate_uncached(base, quote),
-        )
+        try:
+            return await self._fx_singleflight(
+                ("current", base, quote),
+                lambda: self._get_fx_pair_rate_uncached(base, quote),
+            )
+        except TimeoutError:
+            return _unavailable_fx_pair(base, quote, "fx_provider_timeout")
 
     async def _get_fx_pair_rate_uncached(self, base: str, quote: str) -> FxRateSnapshot:
         if base == quote:
@@ -128,30 +145,27 @@ class MarketDataEngine:
                 source="identity",
                 retrieved_at=now.isoformat(),
             )
-        observation = None
-        issues: list[str] = []
         try:
             observation = await asyncio.to_thread(
                 self._fetch_fx_pair_yfinance, base, quote
             )
         except (TimeoutError, CurlTimeout):
-            issues = ["fx_provider_timeout"]
+            return _unavailable_fx_pair(base, quote, "fx_provider_timeout")
         except Exception:
             logger.warning(
                 "fx_pair_provider_failed", base=base, quote=quote, exc_info=True
             )
-            issues = ["fx_provider_error"]
-        if observation is None and not issues:
-            issues = ["fx_pair_unavailable"]
+            return _unavailable_fx_pair(base, quote, "fx_provider_error")
+        if observation is None:
+            return _unavailable_fx_pair(base, quote, "fx_pair_unavailable")
         return FxRateSnapshot(
             base_currency=base,
             quote_currency=quote,
-            rate=observation[0] if observation else None,
-            rate_as_of=observation[1] if observation else None,
-            availability="available" if observation else "unavailable",
+            rate=observation[0],
+            rate_as_of=observation[1],
+            availability="available",
             source="yfinance",
             retrieved_at=datetime.now(UTC).isoformat(),
-            source_issues=issues,
         )
 
     async def get_historical_fx_pair_rates(
@@ -176,16 +190,19 @@ class MarketDataEngine:
             return {}
         if base == quote:
             return {day: DatedFxRate(day, 1.0) for day in requested_dates}
-        return await self._fx_singleflight(
-            ("historical", base, quote, requested_dates, max_lookback_days),
-            lambda: asyncio.to_thread(
-                self._fetch_historical_fx_pair_yfinance,
-                base,
-                quote,
-                requested_dates,
-                max_lookback_days,
-            ),
-        )
+        try:
+            return await self._fx_singleflight(
+                ("historical", base, quote, requested_dates, max_lookback_days),
+                lambda: asyncio.to_thread(
+                    self._fetch_historical_fx_pair_yfinance,
+                    base,
+                    quote,
+                    requested_dates,
+                    max_lookback_days,
+                ),
+            )
+        except TimeoutError:
+            return {}
 
     def _fetch_historical_fx_pair_yfinance(
         self,
@@ -211,6 +228,7 @@ class MarketDataEngine:
                     start=start.isoformat(),
                     end=end.isoformat(),
                     auto_adjust=False,
+                    timeout=_FX_PROVIDER_TIMEOUT_SECONDS,
                 )
             except Exception:
                 return {}
