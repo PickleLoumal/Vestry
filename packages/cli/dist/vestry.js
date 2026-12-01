@@ -10,6 +10,50 @@ import { Box as Box2, Text as Text2, useApp, useInput } from "ink";
 import TextInput from "ink-text-input";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+// src/interactive/booking.ts
+function positiveDecimal(value) {
+  return /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(value) && /[1-9]/.test(value);
+}
+function reviewBooking(draft) {
+  const { parsed, accounts } = draft;
+  if (!positiveDecimal(parsed.amount_decimal))
+    throw new Error("The parsed amount must be positive.");
+  if (!accounts.length) throw new Error("This ledger has no accounts.");
+  const source = accounts.find((account) => account.id === parsed.source_account_id);
+  if (!source) return { kind: "source", draft, choices: accounts };
+  const currency = parsed.currency ?? source.currency_code;
+  let destination;
+  let settled;
+  if (parsed.type === "transfer") {
+    const choices = accounts.filter((account) => account.id !== source.id);
+    if (!choices.length) throw new Error("A transfer requires two distinct accounts.");
+    destination = choices.find((account) => account.id === parsed.destination_account_id);
+    if (!destination) return { kind: "destination", draft, choices };
+    if (source.currency_code !== destination.currency_code) {
+      const received = currency === destination.currency_code ? parsed.amount_decimal : draft.receivedAmount;
+      if (!received) return { kind: "settlement", draft, currency: destination.currency_code };
+      settled = { settled_amount: received, settled_currency: destination.currency_code };
+    }
+  }
+  return {
+    kind: "confirm",
+    source,
+    destination,
+    category: parsed.category_path ?? parsed.category_name,
+    payload: {
+      type: parsed.type,
+      amount: parsed.amount_decimal,
+      currency,
+      description: parsed.description,
+      date: parsed.date,
+      source_account_id: source.id,
+      destination_account_id: destination?.id ?? null,
+      category_id: parsed.category_id ?? null,
+      ...settled
+    }
+  };
+}
+
 // src/components/StatusBar.tsx
 import { Box, Text } from "ink";
 
@@ -89,12 +133,6 @@ var SLASH_COMMANDS = [
   { command: "/help", description: "Show command help", template: "/help" },
   { command: "/exit", description: "Exit terminal", template: "/exit" }
 ];
-function extractAmountFromText(text) {
-  const matches = text.match(/\d+(?:\.\d+)?/g);
-  if (!matches || matches.length === 0) return 0;
-  const last = Number(matches[matches.length - 1]);
-  return Number.isFinite(last) ? last : 0;
-}
 function computeRange(scope, timezone) {
   const today = dateKeyInTimezone(/* @__PURE__ */ new Date(), timezone);
   const [year, month, day] = today.split("-").map(Number);
@@ -310,6 +348,41 @@ function VestryInkApp({ api, initialCommand }) {
     },
     [api, appendLine, ledgerCurrency, ledgerId, profileTimezone]
   );
+  const presentBooking = useCallback(
+    (draft) => {
+      const review = reviewBooking(draft);
+      setPendingBooking(review);
+      if (review.kind === "source" || review.kind === "destination") {
+        appendLine(theme.primary(`Choose the ${review.kind} account by number, or type cancel:`));
+        for (const [index, account] of review.choices.entries())
+          appendLine(theme.muted(`  ${index + 1}. ${account.name} [${account.currency_code}]`));
+      } else if (review.kind === "settlement") {
+        appendLine(
+          theme.primary(`Enter the amount received in ${review.currency}, or type cancel.`)
+        );
+      } else if (review.kind === "confirm") {
+        const { payload, source, destination, category } = review;
+        appendLine(theme.panelTitle("Transaction Preview"));
+        appendLine(theme.muted(`  Ledger: ${ledgerName}`));
+        appendLine(theme.muted(`  Type: ${payload.type}`));
+        appendLine(theme.muted(`  Amount: ${payload.currency} ${payload.amount}`));
+        appendLine(theme.muted(`  Description: ${payload.description}`));
+        appendLine(theme.muted(`  Account: ${source.name} [${source.currency_code}]`));
+        if (destination)
+          appendLine(theme.muted(`  To: ${destination.name} [${destination.currency_code}]`));
+        if (payload.settled_amount)
+          appendLine(
+            theme.muted(`  Received: ${payload.settled_currency} ${payload.settled_amount}`)
+          );
+        appendLine(theme.muted(`  Category: ${category ?? "-"}`));
+        appendLine(theme.muted(`  Date: ${payload.date}`));
+        if (draft.parsed.issues?.includes("payment_status_unknown"))
+          appendLine(theme.muted("Payment status unknown. Confirm only if the payment completed."));
+        appendLine(theme.primary("Confirm booking? (y/n)"));
+      }
+    },
+    [appendLine, ledgerName]
+  );
   const runBook = useCallback(
     async (text) => {
       if (!ledgerId) {
@@ -323,85 +396,82 @@ function VestryInkApp({ api, initialCommand }) {
       setBusy(true);
       appendLine(theme.muted(`Parsing: ${text}`));
       try {
-        const parsed = await api.post("/transactions/parse", {
-          body: { text }
-        });
-        const parsedType = parsed.type || "expense";
-        let parsedAmount = Number(parsed.amount || 0);
-        if (parsedAmount <= 0) {
-          parsedAmount = extractAmountFromText(text);
-        }
-        if (parsedAmount <= 0) {
-          appendLine(theme.error("Unable to infer amount. Try: /book lunch 50"));
-          return;
-        }
-        const { accounts } = await api.get("/transactions/accounts/all");
-        const sourceAccountId = parsed.source_account_id || accounts[0]?.id || null;
-        let destinationAccountId = null;
-        if (parsedType === "transfer") {
-          destinationAccountId = parsed.destination_account_id ?? accounts.find((item) => item.id !== sourceAccountId)?.id ?? null;
-        }
-        if (!sourceAccountId) {
-          appendLine(
-            theme.error("Unable to determine source account. Use `tx create` for manual mode.")
-          );
-          return;
-        }
-        const sourceMeta = accounts.find((item) => item.id === sourceAccountId);
-        const sourceName = sourceMeta?.name ?? sourceAccountId;
-        const sourceCurrency = sourceMeta?.currency_code ?? ledgerCurrency;
-        const payload = {
-          type: parsedType,
-          amount: parsedAmount,
-          description: parsed.description || text,
-          date: parsed.date || dateKeyInTimezone(/* @__PURE__ */ new Date(), profileTimezone),
-          source_account_id: sourceAccountId,
-          destination_account_id: destinationAccountId,
-          category_id: parsed.category_id || null,
-          tags: [],
-          notes: null
+        const [accountData, categoryData] = await Promise.all([
+          api.get("/transactions/accounts/all"),
+          api.get("/categories")
+        ]);
+        const { accounts } = accountData;
+        const context = {
+          accounts: accounts.map(({ id, name, currency_code, card_last4 }) => ({
+            id,
+            name,
+            currency: currency_code,
+            card_last4
+          })),
+          categories: categoryData.items.flatMap(
+            ({ id, name, full_path, type, archived_at }) => !archived_at && (type === "expense" || type === "income") ? [{ id, name, full_path, type }] : []
+          ),
+          default_currency: ledgerCurrency,
+          timezone: profileTimezone,
+          as_of: dateKeyInTimezone(/* @__PURE__ */ new Date(), profileTimezone)
         };
-        setPendingBooking({
-          payload,
-          sourceAccountName: sourceName,
-          currency: sourceCurrency
+        const parsed = await api.post("/transactions/parse", {
+          body: { text, context }
         });
-        appendLine(theme.panelTitle("Transaction Preview"));
-        appendLine(theme.muted(`  Ledger: ${ledgerName}`));
-        appendLine(theme.muted(`  Type: ${payload.type}`));
-        appendLine(theme.muted(`  Amount: ${sourceCurrency} ${payload.amount.toFixed(2)}`));
-        appendLine(theme.muted(`  Description: ${payload.description}`));
-        appendLine(theme.muted(`  Account: ${sourceName}`));
-        appendLine(theme.muted(`  Category: ${parsed.category_name ?? "-"}`));
-        appendLine(theme.muted(`  Date: ${payload.date}`));
-        appendLine(theme.primary("Confirm booking? (y/n)"));
+        presentBooking({ parsed, accounts });
       } catch (error) {
         appendLine(theme.error(`Book parse failed: ${String(error)}`));
       } finally {
         setBusy(false);
       }
     },
-    [api, appendLine, ledgerCurrency, ledgerId, ledgerName, profileTimezone]
+    [api, appendLine, ledgerCurrency, ledgerId, presentBooking, profileTimezone]
   );
   const handleBookingConfirmation = useCallback(
     async (answer) => {
       const pending = pendingBooking;
       if (!pending) return;
       const normalized = answer.trim().toLowerCase();
-      if (!["y", "yes", "n", "no"].includes(normalized)) {
-        appendLine(theme.muted("Please answer with y or n."));
-        return;
-      }
-      if (normalized === "n" || normalized === "no") {
+      if (["n", "no", "cancel"].includes(normalized)) {
         setPendingBooking(null);
         appendLine(theme.muted("Booking cancelled."));
+        return;
+      }
+      if (pending.kind === "source" || pending.kind === "destination") {
+        const selected = /^\d+$/.test(normalized) && pending.choices[Number(normalized) - 1];
+        if (!selected) {
+          appendLine(theme.muted("Enter one of the listed account numbers, or cancel."));
+          return;
+        }
+        const field = pending.kind === "source" ? "source_account_id" : "destination_account_id";
+        try {
+          presentBooking({
+            ...pending.draft,
+            parsed: { ...pending.draft.parsed, [field]: selected.id }
+          });
+        } catch (error) {
+          setPendingBooking(null);
+          appendLine(theme.error(String(error)));
+        }
+        return;
+      }
+      if (pending.kind === "settlement") {
+        if (!positiveDecimal(normalized)) {
+          appendLine(theme.muted(`Enter a positive amount in ${pending.currency}, or cancel.`));
+          return;
+        }
+        presentBooking({ ...pending.draft, receivedAmount: normalized });
+        return;
+      }
+      if (pending.kind !== "confirm" || !["y", "yes"].includes(normalized)) {
+        appendLine(theme.muted("Please answer with y or n."));
         return;
       }
       setBusy(true);
       try {
         await api.post("/transactions", { body: pending.payload });
         appendLine(
-          `${theme.success("\u2713 booked")} ${pending.payload.description} ${pending.currency} ${pending.payload.amount.toFixed(2)}`
+          `${theme.success("\u2713 booked")} ${pending.payload.description} ${pending.payload.currency} ${pending.payload.amount}`
         );
       } catch (error) {
         appendLine(theme.error(`Create failed: ${String(error)}`));
@@ -410,7 +480,7 @@ function VestryInkApp({ api, initialCommand }) {
         setBusy(false);
       }
     },
-    [api, appendLine, pendingBooking]
+    [api, appendLine, pendingBooking, presentBooking]
   );
   const runCommand = useCallback(
     async (line) => {
@@ -488,11 +558,15 @@ function VestryInkApp({ api, initialCommand }) {
       (error) => appendLine(theme.error(`Failed to load profile timezone: ${String(error)}`))
     );
   }, [api, appendLine, loadLedgers]);
+  const initialInput = useRef(initialCommand);
   useEffect(() => {
-    if (initialCommand) {
-      void runCommand(initialCommand);
-    }
-  }, [initialCommand, runCommand]);
+    const command = initialInput.current;
+    if (!command) return;
+    if (!["/help", "/quit", "/exit"].includes(command.trim()) && (!ledgerId || !profileTimezone))
+      return;
+    initialInput.current = void 0;
+    void runCommand(command);
+  }, [ledgerId, profileTimezone, runCommand]);
   return /* @__PURE__ */ jsxs2(Box2, { flexDirection: "column", children: [
     /* @__PURE__ */ jsx2(
       StatusBar,
@@ -545,6 +619,7 @@ function VestryInkApp({ api, initialCommand }) {
           value: input,
           onChange: setInput,
           onSubmit: (value) => {
+            if (busy) return;
             const trimmed = value.trim();
             if (slashMenuVisible && commandPrefix.length === 0) {
               const token = trimmed.split(/\s+/)[0] ?? "";

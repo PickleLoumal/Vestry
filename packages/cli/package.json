@@ -13,7 +13,7 @@
     "dev": "tsx src/index.tsx",
     "build": "node esbuild.config.mjs",
     "start": "node dist/vestry.js",
-    "test": "tsx --test src/api/client.test.ts src/commands/installment.test.ts",
+    "test": "tsx --test src/api/client.test.ts src/commands/installment.test.ts src/interactive/booking.test.tsx",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
