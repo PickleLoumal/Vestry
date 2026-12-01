@@ -11,6 +11,7 @@ import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from '@/components/transacti
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { cn, formatCurrency } from '@/lib/utils'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import type { TransactionCategoryBreakdownItem } from '@/shared/api/generated/model/transactionCategoryBreakdownItem'
 import {
@@ -57,10 +58,7 @@ function isFiniteNumber(value: number | null | undefined): value is number {
 }
 
 function formatMoney(amount: number | string, currency: string): string {
-  return formatCurrency(amount, currency, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
+  return formatCurrency(amount, currency, currencyMoneyOptions(currency))
 }
 
 function formatMonths(months: number): string {

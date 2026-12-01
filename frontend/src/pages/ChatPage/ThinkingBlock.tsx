@@ -118,12 +118,18 @@ type ToolDisplayMetadata = NormalizedToolDisplay
 const toStringValue = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value : null
 
-const toNumberValue = (value: unknown): number | null => {
+const toDecimalValue = (value: unknown): string | number | null => {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
   if (typeof value !== 'string' || !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value.trim())) {
     return null
   }
-  const parsed = Number(value)
+  return value.trim()
+}
+
+const toNumberValue = (value: unknown): number | null => {
+  const decimal = toDecimalValue(value)
+  if (decimal == null) return null
+  const parsed = Number(decimal)
   return Number.isFinite(parsed) ? parsed : null
 }
 
@@ -1607,7 +1613,7 @@ const extractToolDisplayData = (
     label: string,
     currency: string
   ) => {
-    const value = toNumberValue(obj[key])
+    const value = toDecimalValue(obj[key])
     if (value != null) {
       out.indicatorValues.push({ indicator: label, value, currency })
     }
@@ -1635,7 +1641,7 @@ const extractToolDisplayData = (
       const sources = Array.isArray(b.sources) ? b.sources : []
       for (const src of sources.slice(0, 5)) {
         const s = asRecord(src)
-        const amount = toNumberValue(s?.amount)
+        const amount = toDecimalValue(s?.amount)
         if (s && typeof s.name === 'string' && amount != null) {
           out.indicatorValues.push({ indicator: s.name, value: amount, currency: cur })
         }
@@ -1654,7 +1660,7 @@ const extractToolDisplayData = (
         ...(typeof b.start_date === 'string' ? { period_start_date: b.start_date } : {}),
         ...(typeof b.end_date === 'string' ? { period_end_date: b.end_date } : {}),
       }
-      const totalValue = toNumberValue(b.total_expense)
+      const totalValue = toDecimalValue(b.total_expense)
       if (totalValue != null) {
         out.indicatorValues.push({
           indicator: `Total Expense${period ? ` (${period})` : ''}`,
@@ -1667,7 +1673,7 @@ const extractToolDisplayData = (
       const cats = Array.isArray(b.categories) ? b.categories : []
       for (const cat of cats.slice(0, 5)) {
         const c = asRecord(cat)
-        const amount = toNumberValue(c?.amount)
+        const amount = toDecimalValue(c?.amount)
         if (c && typeof c.name === 'string' && amount != null) {
           out.indicatorValues.push({
             indicator: c.name,
@@ -1703,7 +1709,7 @@ const extractToolDisplayData = (
           ['expense', 'Expense'],
           ['net', 'Net'],
         ] as const) {
-          const value = toNumberValue(e[key])
+          const value = toDecimalValue(e[key])
           if (value != null) {
             out.indicatorValues.push({
               indicator: label,
@@ -1727,7 +1733,7 @@ const extractToolDisplayData = (
       const monthlyAmounts = asRecord(category.monthly_amounts)
       if (!monthlyAmounts) continue
       for (const month of Object.keys(monthlyAmounts).sort()) {
-        const amount = toNumberValue(monthlyAmounts[month])
+        const amount = toDecimalValue(monthlyAmounts[month])
         if (amount != null) {
           out.indicatorValues.push({ indicator: label, value: amount, currency, group: month })
         }

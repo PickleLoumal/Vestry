@@ -344,7 +344,7 @@ describe('ThinkingBlock', () => {
           summary: 'Loaded current balances',
           output: {
             balance: {
-              net_worth: 420,
+              net_worth: '90071992547409.91',
               liquid_assets: 300,
               total_assets: 500,
               total_liabilities: 80,
@@ -368,7 +368,7 @@ describe('ThinkingBlock', () => {
     expect(disclosure).toHaveAttribute('aria-expanded', 'true')
     expect(document.getElementById(disclosure.getAttribute('aria-controls')!)).toBeVisible()
     expect(screen.queryByText('Loaded current balances')).not.toBeInTheDocument()
-    expect(screen.getByText('Net Worth').closest('tr')).toHaveTextContent(/420\s*HKD/)
+    expect(screen.getByText('Net Worth').closest('tr')).toHaveTextContent(/90,071,992,547,409\.91\s*HKD/)
     expect(screen.queryByText('Input')).not.toBeInTheDocument()
     expect(screen.queryByText('Output')).not.toBeInTheDocument()
     expect(screen.queryByText(/"net_worth"/)).not.toBeInTheDocument()
