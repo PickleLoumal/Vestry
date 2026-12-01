@@ -5,14 +5,14 @@ from decimal import Decimal
 import pytest
 
 from vestry.agents.quant.reports import build_report
-from vestry.domain.financial_metrics import RunwayMetric, RunwayState
+from vestry.domain.financial_metrics import MonthlyCashFlow, RunwayMetric, RunwayState
 
 
 def test_build_report_preserves_installment_commitments_in_canonical_report() -> None:
     report = build_report(
         expenses=[],
         incomes=[],
-        cash_flow=[],
+        cash_flow=MonthlyCashFlow.from_rows([]),
         burn_stats={
             "mean": 0.0,
             "median": 0.0,
@@ -59,16 +59,18 @@ def test_build_report_quantizes_reporting_currency_money() -> None:
     report = build_report(
         expenses=[],
         incomes=[],
-        cash_flow=[
-            {
-                "period": "2026-07",
-                "income": 10.1234,
-                "expense": 2.3455,
-                "net": 7.7779,
-                "is_partial": False,
-                "transaction_count": 2,
-            }
-        ],
+        cash_flow=MonthlyCashFlow.from_rows(
+            [
+                {
+                    "period": "2026-07",
+                    "income": 10.1234,
+                    "expense": 2.3455,
+                    "net": 7.7779,
+                    "is_partial": False,
+                    "transaction_count": 2,
+                }
+            ]
+        ),
         burn_stats={
             "mean": 1.2345,
             "median": 2.3455,
@@ -131,8 +133,8 @@ def test_build_report_quantizes_reporting_currency_money() -> None:
         },
     )
 
-    assert report.metrics.cash_flow[0].income == 10.123
-    assert report.metrics.cash_flow[0].expense == 2.346
+    assert Decimal(str(report.metrics.cash_flow[0].income)) == Decimal("10.1234")
+    assert Decimal(str(report.metrics.cash_flow[0].expense)) == Decimal("2.3455")
     assert report.metrics.avg_monthly_income == Decimal("10.1234")
     assert report.metrics.avg_monthly_expense == Decimal("2.3455")
     assert report.metrics.avg_monthly_net_flow == Decimal("7.7779")
@@ -168,7 +170,7 @@ def test_quant_report_rejects_non_finite_nested_values() -> None:
         build_report(
             expenses=[],
             incomes=[],
-            cash_flow=[],
+            cash_flow=MonthlyCashFlow.from_rows([]),
             burn_stats={
                 "mean": float("nan"),
                 "median": 0.0,
@@ -186,7 +188,7 @@ def test_report_preserves_unknown_classification_without_inventing_zero(amount):
     report = build_report(
         expenses=[],
         incomes=[],
-        cash_flow=[],
+        cash_flow=MonthlyCashFlow.from_rows([]),
         burn_stats={"mean": 0, "median": 0, "std": 0, "mad": 0},
         runway=RunwayMetric.unavailable(),
         tx_count=0,

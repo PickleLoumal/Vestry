@@ -35,8 +35,9 @@ from vestry.application.services.installment_policy import (
 from vestry.domain.financial_metrics import (
     LiquidityCoverage,
     MetricAvailability,
+    MonthlyCashFlow,
     NetWorthPositionKind,
-    calculate_survival_runway,
+    RunwayMetric,
 )
 from vestry.domain.fx import MissingFxRatesError
 from vestry.ledger.account_visibility import (
@@ -2543,20 +2544,16 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 if previous_expense > 0
                 else None
             )
-        cash_series_by_month = {
-            label: (
-                _quantized_money_float(liquid, currency)
-                if (
-                    liquid := position_series[position_date_by_label[label]][
-                        "financial_structure"
-                    ].get("liquid_assets")
-                )
-                is not None
-                else None
-            )
+        liquid_assets_by_month = {
+            label: position_series[position_date_by_label[label]][
+                "financial_structure"
+            ].get("liquid_assets")
             for label in month_labels
         }
-        cash_series = [cash_series_by_month[label] for label in month_labels]
+        cash_series = [
+            _quantized_money_float(cash, currency) if cash is not None else None
+            for cash in liquid_assets_by_month.values()
+        ]
 
         # Trailing-window burn and the two canonical coverage metrics. Burn is
         # explicitly deficit-only; it is descriptive and is not a runway basis.
@@ -2567,37 +2564,24 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         survival_runway_series: list[float | None] = []
         for i, label in enumerate(month_labels):
             win_labels = month_labels[max(0, i - window + 1) : i + 1]
-            n = Decimal(len(win_labels) or 1)
-            avg_income = (
-                sum(
-                    (month_income.get(m, Decimal("0")) for m in win_labels),
-                    Decimal("0"),
-                )
-                / n
+            monthly = MonthlyCashFlow.from_rows(
+                [
+                    {
+                        "income": month_income.get(m, Decimal(0)),
+                        "expense": month_expense.get(m, Decimal(0)),
+                    }
+                    for m in win_labels
+                ]
             )
-            avg_expense = (
-                sum(
-                    (month_expense.get(m, Decimal("0")) for m in win_labels),
-                    Decimal("0"),
-                )
-                / n
-            )
-            avg_burn = (
-                sum(
-                    (
-                        max(
-                            month_expense.get(m, Decimal("0"))
-                            - month_income.get(m, Decimal("0")),
-                            Decimal("0"),
-                        )
-                        for m in win_labels
-                    ),
-                    Decimal("0"),
-                )
-                / n
-            )
+            avg_burn = sum(
+                (
+                    max(row["expense"] - row["income"], Decimal(0))
+                    for row in monthly.rows
+                ),
+                Decimal(0),
+            ) / len(monthly.rows)
             burn_series.append(_quantized_money_float(avg_burn, currency))
-            cash = cash_series_by_month[label]
+            cash = liquid_assets_by_month[label]
             if cash is None:
                 # Position coverage is unknown; flow-based burn remains valid,
                 # but neither coverage metric can treat missing cash as zero.
@@ -2607,7 +2591,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             cash_i = max(Decimal(str(cash)), Decimal("0"))
             coverage = LiquidityCoverage.calculate(
                 liquid_assets=cash_i,
-                average_monthly_expense=(avg_expense if avg_expense > 0 else None),
+                average_monthly_expense=(
+                    monthly.average.expense if monthly.average.expense > 0 else None
+                ),
             )
             zero_income_coverage_series.append(
                 round(float(coverage.months), 2)
@@ -2615,10 +2601,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 and coverage.months is not None
                 else None
             )
-            survival = calculate_survival_runway(
+            survival = RunwayMetric.from_net_flow(
                 liquid_assets=cash_i,
-                average_monthly_income=avg_income,
-                average_monthly_expense=avg_expense,
+                average_net=monthly.average.net,
             )
             survival_runway_series.append(
                 float(round(survival.months, 2))

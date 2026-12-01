@@ -12,6 +12,7 @@ from vestry.agents.quant.models import (
     validate_deep_scan_window,
 )
 from vestry.agents.quant.reports import build_flow_report_parts
+from vestry.domain.financial_metrics import MonthlyCashFlow
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
@@ -37,8 +38,9 @@ class QuantFlowSummaryReader:
             )
         )
         scope = inputs.scope
+        monthly = MonthlyCashFlow.from_rows(inputs.cash_flow)
         parts = build_flow_report_parts(
-            cash_flow=inputs.cash_flow,
+            cash_flow=monthly,
             reporting_currency=scope.reporting_currency,
             expense_mtd_month=inputs.expense_mtd,
             income_mtd_month=inputs.income_mtd,
@@ -49,7 +51,7 @@ class QuantFlowSummaryReader:
             cash_flow_months=months,
             metrics=QuantFlowMetrics(
                 cash_flow=parts.cash_flow,
-                avg_monthly_expense=parts.average_expense,
+                avg_monthly_expense=monthly.average.expense,
                 expense_mtd_month=parts.expense_mtd,
                 income_mtd_month=parts.income_mtd,
             ),

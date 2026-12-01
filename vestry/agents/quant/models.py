@@ -21,6 +21,7 @@ from vestry.application.services.financial_tool_contract import (
     FinancialPercent,
     FinancialRatio,
     MonthlyFinancialAmount,
+    StrictFinancialModel,
 )
 from vestry.domain.financial_metrics import (
     NetWorthPositionKind,
@@ -88,25 +89,15 @@ class BurnRate(BaseModel):
     )
 
 
-class CashFlowItem(BaseModel):
+class CashFlowItem(StrictFinancialModel):
     """Single month cash flow entry."""
 
-    period: str = Field(..., description="Period identifier (YYYY-MM)")
-    income: float = Field(
-        ...,
-        description="Total income for the period",
-        json_schema_extra={"unit": "currency", "currency_field": "currency"},
+    period: str = Field(
+        pattern=r"^\d{4}-\d{2}$", description="Period identifier (YYYY-MM)"
     )
-    expense: float = Field(
-        ...,
-        description="Total expenses for the period",
-        json_schema_extra={"unit": "currency", "currency_field": "currency"},
-    )
-    net: float = Field(
-        ...,
-        description="Net cash flow (income - expense)",
-        json_schema_extra={"unit": "currency", "currency_field": "currency"},
-    )
+    income: FinancialAmount = Field(description="Total income for the period")
+    expense: FinancialAmount = Field(description="Total expenses for the period")
+    net: FinancialAmount = Field(description="Net cash flow (income - expense)")
     is_partial: bool = Field(
         ...,
         description=(

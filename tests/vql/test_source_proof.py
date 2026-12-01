@@ -111,7 +111,11 @@ async def test_coverage_formula_survives_report_and_native_evidence(assets, expe
         _annotate_deep_scan_report_dict,
     )
     from vestry.attribution.validation import validate_attribution
-    from vestry.domain.financial_metrics import LiquidityCoverage, RunwayMetric
+    from vestry.domain.financial_metrics import (
+        LiquidityCoverage,
+        MonthlyCashFlow,
+        RunwayMetric,
+    )
 
     coverage = LiquidityCoverage.calculate(
         liquid_assets=assets, average_monthly_expense=expense
@@ -119,7 +123,7 @@ async def test_coverage_formula_survives_report_and_native_evidence(assets, expe
     report = build_report(
         expenses=[],
         incomes=[],
-        cash_flow=[],
+        cash_flow=MonthlyCashFlow.from_rows([]),
         burn_stats={"mean": 0, "median": 0, "std": 0, "mad": 0},
         runway=RunwayMetric.unavailable(),
         tx_count=1,

@@ -1499,14 +1499,14 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                         }
                     )
 
+        average_net_locator = f"{metrics_locator}.avg_monthly_net_flow"
+        average_net = _coerce_decimal(metrics.get("avg_monthly_net_flow"))
         sr = metrics.get("survival_runway")
         if isinstance(sr, dict) and not skip_runway_metric:
             monthly_net_burn = _coerce_decimal(sr.get("monthly_net_burn"))
             if monthly_net_burn is not None:
                 rows.append(
                     {
-                        "source": "calc",
-                        "kind": "derived",
                         "label": f"Monthly Net Burn ({window}-mo)",
                         "numeric_value": monthly_net_burn,
                         "display_value": _display_currency_per_month_cn(
@@ -1516,7 +1516,6 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                         "unit": "currency",
                         "currency": base_currency_hint or None,
                         "per_unit": "month",
-                        "scope": "derived",
                         "locator": (
                             f"{metrics_locator}.survival_runway.monthly_net_burn"
                         ),
@@ -1526,13 +1525,23 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                             "period": cashflow_period,
                         },
                         "temporal_scope": cashflow_period,
-                        "derivation": {
-                            "expression": "max(x0 - x1, 0)",
-                            "inputs": (
-                                {"locator": f"{metrics_locator}.avg_monthly_expense"},
-                                {"locator": f"{metrics_locator}.avg_monthly_income"},
-                            ),
-                        },
+                        **(
+                            {
+                                "source": "calc",
+                                "kind": "derived",
+                                "scope": "derived",
+                                "derivation": {
+                                    "expression": "max(-x0, 0)",
+                                    "inputs": ({"locator": average_net_locator},),
+                                },
+                            }
+                            if average_net is not None
+                            else {
+                                "source": "quant",
+                                "kind": "metric",
+                                "scope": "user_financial",
+                            }
+                        ),
                     }
                 )
             months = _coerce_decimal(sr.get("months"))
@@ -1649,23 +1658,24 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "temporal_scope": cashflow_period,
                 }
             )
-        amnf = _coerce_decimal(metrics.get("avg_monthly_net_flow"))
-        if amnf is not None and (not skip_burn_and_average_metrics or has_savings_rate):
+        if average_net is not None and (
+            not skip_burn_and_average_metrics or has_savings_rate
+        ):
             rows.append(
                 {
                     "source": "quant",
                     "kind": "metric",
                     "label": "Avg Monthly Net Flow",
-                    "numeric_value": amnf,
+                    "numeric_value": average_net,
                     "display_value": _display_currency_per_month_cn(
                         base_currency_hint,
-                        amnf,
+                        average_net,
                     ),
                     "unit": "currency",
                     "currency": base_currency_hint,
                     "per_unit": "month",
                     "scope": "user_financial",
-                    "locator": f"{metrics_locator}.avg_monthly_net_flow",
+                    "locator": average_net_locator,
                     "api_endpoint": "ledger_sql/get_monthly_cashflow",
                     "group": "cashflow",
                     "metadata": {
@@ -1691,7 +1701,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                         "expression": "x0 / x1 * 100",
                         "evaluator_version": "decimal-expression-v1",
                         "inputs": (
-                            {"locator": f"{metrics_locator}.avg_monthly_net_flow"},
+                            {"locator": average_net_locator},
                             {"locator": f"{metrics_locator}.avg_monthly_income"},
                         ),
                     },

@@ -7,10 +7,6 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from vestry.agents.quant.analytics import (
-    cash_flow_has_activity,
-    extract_liquid_assets_from_net_worth,
-)
 from vestry.agents.quant.models import (
     DEFAULT_DEEP_SCAN_WINDOW,
     AccountActivityDayPoint,
@@ -21,9 +17,9 @@ from vestry.agents.quant.models import (
 )
 from vestry.agents.quant.reports import build_report
 from vestry.domain.financial_metrics import (
+    MonthlyCashFlow,
     RunwayMetric,
     calculate_burn_statistics,
-    calculate_survival_runway,
 )
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
 from vestry.ledger.business_date import ledger_business_date
@@ -68,25 +64,6 @@ class QuantAgent:
     @sql_repo.setter
     def sql_repo(self, value: Any) -> None:
         self._sql_repo_override = value
-
-    @staticmethod
-    def _runway_from_snapshot(
-        *,
-        cash_flow: list[dict[str, Any]],
-        net_worth: dict[str, Any],
-        average_income: Decimal,
-        average_expense: Decimal,
-    ) -> RunwayMetric:
-        if not cash_flow_has_activity(cash_flow):
-            return RunwayMetric.unavailable()
-        liquid_assets = extract_liquid_assets_from_net_worth(net_worth)
-        if liquid_assets is None:
-            return RunwayMetric.unavailable()
-        return calculate_survival_runway(
-            liquid_assets=liquid_assets,
-            average_monthly_income=average_income,
-            average_monthly_expense=average_expense,
-        )
 
     async def perform_deep_scan(
         self,
@@ -158,7 +135,7 @@ class QuantAgent:
         logger.info(
             "quant_deep_scan_complete",
             duration_ms=int((time.time() - started_at) * 1000),
-            cash_flow_months=len(inputs["cash_flow"]),
+            cash_flow_months=len(inputs["cash_flow"].rows),
             expense_categories=len(inputs["expenses"]),
             income_sources=len(inputs["incomes"]),
         )
@@ -219,20 +196,9 @@ class QuantAgent:
         )
         resilience_floor_inputs, resilience_floor_failed_source = resilience_floor_read
 
-        count = len(cash_flow)
-        average_income = (
-            sum(Decimal(str(row["income"])) for row in cash_flow) / count
-            if count
-            else Decimal(0)
-        )
-        average_expense = (
-            sum(Decimal(str(row["expense"])) for row in cash_flow) / count
-            if count
-            else Decimal(0)
-        )
-
+        monthly = MonthlyCashFlow.from_rows(cash_flow)
         net_worth = await repo.get_net_worth(
-            avg_monthly_expense=average_expense,
+            avg_monthly_expense=monthly.average.expense,
             as_of=analysis_date,
         )
         reporting_currency = (
@@ -265,21 +231,29 @@ class QuantAgent:
             necessary_monthly_expense=necessary_monthly_expense,
             reporting_currency=reporting_currency,
         )
-        runway = self._runway_from_snapshot(
-            cash_flow=cash_flow,
-            net_worth=net_worth,
-            average_income=average_income,
-            average_expense=average_expense,
+        posted_count = sum(int(row["transaction_count"]) for row in cash_flow)
+        financial_structure = net_worth.get("financial_structure")
+        liquid_assets = (
+            financial_structure.get("liquid_assets")
+            if financial_structure is not None
+            else None
+        )
+        runway = (
+            RunwayMetric.from_net_flow(
+                liquid_assets=liquid_assets, average_net=monthly.average.net
+            )
+            if posted_count and liquid_assets is not None
+            else RunwayMetric.unavailable()
         )
         return {
             "expenses": expenses[:10],
             "incomes": incomes[:10],
-            "cash_flow": cash_flow,
+            "cash_flow": monthly,
             "burn_stats": calculate_burn_statistics(
                 [max(-float(row["net"]), 0.0) for row in cash_flow]
             ),
             "runway": runway,
-            "tx_count": sum(int(row["transaction_count"]) for row in cash_flow),
+            "tx_count": posted_count,
             "reporting_currency": reporting_currency,
             "net_worth": net_worth,
             "resilience_floor": resilience_floor,

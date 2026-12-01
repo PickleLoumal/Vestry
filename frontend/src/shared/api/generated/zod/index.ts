@@ -21465,6 +21465,20 @@ export const QuantFlowSummaryQuantFlowSummaryPostBody = zod
   })
   .describe("Complete-month flow read at the authenticated actor's business date.")
 
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemPeriodRegExp =
+  new RegExp('^\\d{4}-\\d{2}$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemIncomeThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemIncomeFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemNetThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemNetFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
 export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemTransactionCountMin = 0
 
 export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsAvgMonthlyExpenseThreeRegExp =
@@ -21485,10 +21499,58 @@ export const QuantFlowSummaryQuantFlowSummaryPostResponse = zod.object({
       cash_flow: zod.array(
         zod
           .object({
-            period: zod.string().describe('Period identifier (YYYY-MM)'),
-            income: zod.number().describe('Total income for the period'),
-            expense: zod.number().describe('Total expenses for the period'),
-            net: zod.number().describe('Net cash flow (income - expense)'),
+            period: zod
+              .string()
+              .regex(quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemPeriodRegExp)
+              .describe('Period identifier (YYYY-MM)'),
+            income: zod
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemIncomeThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemIncomeFourRegExp
+                  ),
+              ])
+              .describe('Total income for the period'),
+            expense: zod
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemExpenseThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemExpenseFourRegExp
+                  ),
+              ])
+              .describe('Total expenses for the period'),
+            net: zod
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemNetThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemNetFourRegExp
+                  ),
+              ])
+              .describe('Net cash flow (income - expense)'),
             is_partial: zod
               .boolean()
               .describe('True when the calendar month is incomplete at the analysis as-of date'),
@@ -21640,6 +21702,24 @@ export const QuantDeepscanQuantDeepscanPostBody = zod
 export const quantDeepscanQuantDeepscanPostResponseFocusDefault = `Financial Health`
 export const quantDeepscanQuantDeepscanPostResponseMetricsSurvivalRunwayMonthlyNetBurnOneRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemPeriodRegExp = new RegExp(
+  '^\\d{4}-\\d{2}$'
+)
+export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemIncomeThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemIncomeFourRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$'
+)
+export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemNetThreeRegExp = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemNetFourRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$'
+)
 export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemTransactionCountMin = 0
 
 export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemIsLiquidDefault = false
@@ -21766,10 +21846,54 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
         cash_flow: zod.array(
           zod
             .object({
-              period: zod.string().describe('Period identifier (YYYY-MM)'),
-              income: zod.number().describe('Total income for the period'),
-              expense: zod.number().describe('Total expenses for the period'),
-              net: zod.number().describe('Net cash flow (income - expense)'),
+              period: zod
+                .string()
+                .regex(quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemPeriodRegExp)
+                .describe('Period identifier (YYYY-MM)'),
+              income: zod
+                .union([
+                  zod.number(),
+                  zod.number(),
+                  zod
+                    .string()
+                    .regex(
+                      quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemIncomeThreeRegExp
+                    ),
+                  zod
+                    .string()
+                    .regex(
+                      quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemIncomeFourRegExp
+                    ),
+                ])
+                .describe('Total income for the period'),
+              expense: zod
+                .union([
+                  zod.number(),
+                  zod.number(),
+                  zod
+                    .string()
+                    .regex(
+                      quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemExpenseThreeRegExp
+                    ),
+                  zod
+                    .string()
+                    .regex(
+                      quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemExpenseFourRegExp
+                    ),
+                ])
+                .describe('Total expenses for the period'),
+              net: zod
+                .union([
+                  zod.number(),
+                  zod.number(),
+                  zod
+                    .string()
+                    .regex(quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemNetThreeRegExp),
+                  zod
+                    .string()
+                    .regex(quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemNetFourRegExp),
+                ])
+                .describe('Net cash flow (income - expense)'),
               is_partial: zod
                 .boolean()
                 .describe('True when the calendar month is incomplete at the analysis as-of date'),

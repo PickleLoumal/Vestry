@@ -29,54 +29,31 @@ from vestry.agents.quant.models import (
     QuantReport,
     ResilienceFloor,
 )
-from vestry.domain.financial_metrics import RunwayMetric, SavingsRate
+from vestry.domain.financial_metrics import MonthlyCashFlow, RunwayMetric, SavingsRate
 from vestry.ledger.currencies import quantize_currency_amount
 
 
-def _money(value: Decimal | int | float | str, currency: str) -> float:
-    return float(quantize_currency_amount(Decimal(str(value)), currency))
+def _money(value: Decimal | int | float | str, currency: str) -> Decimal:
+    return quantize_currency_amount(Decimal(str(value)), currency)
 
 
 @dataclass(frozen=True, slots=True)
 class FlowReportParts:
     cash_flow: list[CashFlowItem]
-    average_income: Decimal
-    average_expense: Decimal
     expense_mtd: ExpenseMtdMonthComparison | None
     income_mtd: IncomeMtdMonthComparison | None
 
 
 def build_flow_report_parts(
     *,
-    cash_flow: list[dict[str, Any]],
+    cash_flow: MonthlyCashFlow,
     reporting_currency: str,
     expense_mtd_month: dict[str, Any] | None = None,
     income_mtd_month: dict[str, Any] | None = None,
 ) -> FlowReportParts:
     """One monetary projection shared by the full report and its flow read."""
     return FlowReportParts(
-        cash_flow=[
-            CashFlowItem(
-                period=str(item["period"]),
-                income=_money(item["income"], reporting_currency),
-                expense=_money(item["expense"], reporting_currency),
-                net=_money(item["net"], reporting_currency),
-                is_partial=bool(item["is_partial"]),
-                transaction_count=int(item["transaction_count"]),
-            )
-            for item in cash_flow
-        ],
-        # Averages are calculation inputs, so preserve fractional minor units.
-        average_income=(
-            sum(Decimal(str(row["income"])) for row in cash_flow) / len(cash_flow)
-            if cash_flow
-            else Decimal(0)
-        ),
-        average_expense=(
-            sum(Decimal(str(row["expense"])) for row in cash_flow) / len(cash_flow)
-            if cash_flow
-            else Decimal(0)
-        ),
+        cash_flow=[CashFlowItem.model_validate(row) for row in cash_flow.rows],
         expense_mtd=(
             ExpenseMtdMonthComparison(
                 current_period=expense_mtd_month["current_period"],
@@ -116,7 +93,7 @@ def _expense_chart_averages(
     exps = [Decimal(str(c.expense)) for c in sorted_cash_flow]
     n = len(exps)
 
-    def tail_mean(k: int) -> float | None:
+    def tail_mean(k: int) -> Decimal | None:
         if k <= 0 or n < k:
             return None
         slice_ = exps[-k:]
@@ -138,7 +115,7 @@ def _expense_chart_averages(
 def build_report(
     expenses: list[dict[str, Any]],
     incomes: list[dict[str, Any]],
-    cash_flow: list[dict[str, Any]],
+    cash_flow: MonthlyCashFlow,
     burn_stats: dict[str, Any],
     runway: RunwayMetric,
     tx_count: int,
@@ -181,7 +158,7 @@ def build_report(
             AssetBreakdownItem(
                 **{
                     **item,
-                    "value": _money(item["value"], reporting_currency),
+                    "value": float(_money(item["value"], reporting_currency)),
                     "allocation": float(item["allocation"]),
                 }
             )
@@ -207,10 +184,8 @@ def build_report(
             financial_structure=financial_structure,
         )
 
-    avg_inc = flow.average_income
-    avg_exp = flow.average_expense
-    avg_net = avg_inc - avg_exp if cash_flow else Decimal(0)
-    savings_rate = SavingsRate.from_flows(net=avg_net, income=avg_inc)
+    average = cash_flow.average
+    savings_rate = SavingsRate.from_flows(net=average.net, income=average.income)
 
     expense_overview_model: ExpenseOverviewOneMonth | None = None
     daily_avg_1m = None
@@ -389,9 +364,9 @@ def build_report(
         top_expenses=top_expenses,
         income_summary=income_summary,
         net_worth=net_worth_model,
-        avg_monthly_income=avg_inc,
-        avg_monthly_expense=avg_exp,
-        avg_monthly_net_flow=avg_net,
+        avg_monthly_income=average.income,
+        avg_monthly_expense=average.expense,
+        avg_monthly_net_flow=average.net,
         resilience_floor=resilience_floor_model,
         savings_rate_ratio=savings_rate.ratio,
         savings_rate_percent=savings_rate.percent,

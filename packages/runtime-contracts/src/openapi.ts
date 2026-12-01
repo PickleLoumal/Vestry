@@ -7352,17 +7352,17 @@ export interface components {
              * Income
              * @description Total income for the period
              */
-            income: number;
+            income: number | string;
             /**
              * Expense
              * @description Total expenses for the period
              */
-            expense: number;
+            expense: number | string;
             /**
              * Net
              * @description Net cash flow (income - expense)
              */
-            net: number;
+            net: number | string;
             /**
              * Is Partial
              * @description True when the calendar month is incomplete at the analysis as-of date

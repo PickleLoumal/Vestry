@@ -10,7 +10,7 @@ from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDE
 from vestry.agents.quant.evidence import extract_quant_evidence
 from vestry.agents.quant.models import ExpenseOverviewOneMonth, IncomeOverviewOneMonth
 from vestry.agents.quant.reports import build_report
-from vestry.domain.financial_metrics import RunwayMetric
+from vestry.domain.financial_metrics import MonthlyCashFlow, RunwayMetric
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 
 
@@ -86,17 +86,19 @@ def test_field_evidence_uses_its_own_period_not_the_health_query_window():
     report = build_report(
         expenses=[],
         incomes=[],
-        cash_flow=[
-            {
-                "period": f"2026-{month:02}",
-                "income": 100,
-                "expense": 50,
-                "net": 50,
-                "transaction_count": 2,
-                "is_partial": month == 10,
-            }
-            for month in range(1, 11)
-        ],
+        cash_flow=MonthlyCashFlow.from_rows(
+            [
+                {
+                    "period": f"2026-{month:02}",
+                    "income": 100,
+                    "expense": 50,
+                    "net": 50,
+                    "transaction_count": 2,
+                    "is_partial": month == 10,
+                }
+                for month in range(1, 11)
+            ]
+        ),
         burn_stats={"mean": 0, "median": 0, "std": 0, "mad": 0},
         runway=RunwayMetric.unavailable(),
         tx_count=20,

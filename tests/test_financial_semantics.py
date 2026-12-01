@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 import pytest
 from pydantic import ValidationError
 
 from vestry.domain.financial_metrics import (
+    MonthlyCashFlow,
     RunwayMetric,
     RunwayState,
     SavingsRate,
     calculate_burn_statistics,
-    calculate_survival_runway,
 )
 from vestry.ledger.cashflow_windows import (
     CalendarMonthPeriodState,
@@ -74,6 +74,20 @@ def test_calendar_month_comparison_rejects_out_of_contract_trailing_count() -> N
         )
 
 
+def test_monthly_cashflow_uses_published_decimal_precision_for_recurring_means() -> (
+    None
+):
+    with localcontext(prec=6):
+        monthly = MonthlyCashFlow.from_rows(
+            [
+                {"income": 1, "expense": 2},
+                {"income": 0, "expense": 0},
+                {"income": 0, "expense": 0},
+            ]
+        )
+    assert monthly.average.net == Decimal("-0.3333333333333333333333333333")
+
+
 def test_savings_rate_exposes_ratio_and_percentage_points() -> None:
     rate = SavingsRate.from_flows(net=Decimal("176"), income=Decimal("1000"))
 
@@ -82,10 +96,9 @@ def test_savings_rate_exposes_ratio_and_percentage_points() -> None:
 
 
 def test_survival_runway_uses_average_net_burn() -> None:
-    result = calculate_survival_runway(
+    result = RunwayMetric.from_net_flow(
         liquid_assets=Decimal("12000"),
-        average_monthly_income=Decimal("4000"),
-        average_monthly_expense=Decimal("5000"),
+        average_net=Decimal("-1000"),
     )
 
     assert result.months == Decimal("12")
@@ -94,15 +107,13 @@ def test_survival_runway_uses_average_net_burn() -> None:
 
 
 def test_survival_runway_distinguishes_non_depleting_and_depleted_states() -> None:
-    non_depleting = calculate_survival_runway(
+    non_depleting = RunwayMetric.from_net_flow(
         liquid_assets=Decimal("12000"),
-        average_monthly_income=Decimal("5000"),
-        average_monthly_expense=Decimal("4000"),
+        average_net=Decimal("1000"),
     )
-    depleted = calculate_survival_runway(
+    depleted = RunwayMetric.from_net_flow(
         liquid_assets=Decimal("0"),
-        average_monthly_income=Decimal("0"),
-        average_monthly_expense=Decimal("1000"),
+        average_net=Decimal("-1000"),
     )
 
     assert non_depleting.months is None
@@ -143,23 +154,18 @@ def test_survival_runway_rejects_numeric_non_depleting_state() -> None:
 
 
 @pytest.mark.parametrize(
-    ("field", "value"),
+    ("liquid_assets", "average_net", "message"),
     [
-        ("liquid_assets", -1.0),
-        ("average_monthly_income", float("inf")),
-        ("average_monthly_expense", float("nan")),
+        (-1, 0, "liquid_assets"),
+        (1000, float("inf"), "finite"),
+        (1000, float("nan"), "finite"),
     ],
 )
-def test_survival_runway_rejects_invalid_inputs(field: str, value: float) -> None:
-    arguments = {
-        "liquid_assets": 1_000.0,
-        "average_monthly_income": 500.0,
-        "average_monthly_expense": 600.0,
-    }
-    arguments[field] = value
-
-    with pytest.raises(ValueError, match=field):
-        calculate_survival_runway(**arguments)
+def test_survival_runway_rejects_invalid_inputs(
+    liquid_assets, average_net, message
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        RunwayMetric.from_net_flow(liquid_assets=liquid_assets, average_net=average_net)
 
 
 def test_burn_statistics_describe_monthly_net_burn() -> None:

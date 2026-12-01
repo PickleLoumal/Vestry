@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 from vestry.agents.quant.models import FinancialStructure
+from vestry.domain.financial_metrics import MonthlyCashFlow
 from vestry.domain.health import DataHealthReport
 from vestry.ledger.analysis_scope import FinancialAnalysisScope
 from vestry.ledger.cashflow_windows import (
@@ -402,33 +403,21 @@ async def cashflow(
     )
     cash_flow = await agent.sql_repo.get_monthly_cashflow(scope=scope)
     reporting_currency = scope.reporting_currency
-    income_total = sum(
-        Decimal(str(item.get("income") or 0))
-        for item in cash_flow
-        if isinstance(item, dict)
-    )
-    expense_total = sum(
-        Decimal(str(item.get("expense") or 0))
-        for item in cash_flow
-        if isinstance(item, dict)
-    )
+    monthly = MonthlyCashFlow.from_rows(cash_flow)
     return {
         "health": _health_to_dict(
             DataHealthReport.healthy() if cash_flow else DataHealthReport.empty()
         ),
         "cash_flow": cash_flow,
         "cash_flow_summary": {
-            "income_total": income_total,
-            "expense_total": expense_total,
-            "net_total": income_total - expense_total,
-            "month_count": len(cash_flow),
+            "income_total": monthly.total.income,
+            "expense_total": monthly.total.expense,
+            "net_total": monthly.total.net,
+            "month_count": len(monthly.rows),
             "monthly_average": {
-                metric: format(total / len(cash_flow), "f")
-                for metric, total in (
-                    ("income", income_total),
-                    ("expense", expense_total),
-                    ("net", income_total - expense_total),
-                )
+                "income": format(monthly.average.income, "f"),
+                "expense": format(monthly.average.expense, "f"),
+                "net": format(monthly.average.net, "f"),
             },
         }
         if cash_flow

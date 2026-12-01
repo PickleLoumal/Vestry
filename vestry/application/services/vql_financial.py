@@ -5,11 +5,10 @@ from pydantic_core import to_jsonable_python
 from vestry.agents.quant import QuantAgent
 from vestry.agents.quant.balance_evidence import extract_balance_evidence
 from vestry.agents.quant.evidence import extract_quant_evidence
-from vestry.agents.quant.models import QuantReport
+from vestry.agents.quant.models import CashFlowItem, QuantReport
 from vestry.application.services import financial_analysis as analysis
 from vestry.application.services.financial_analysis_contract import (
     QuantBalance,
-    QuantCashFlowRow,
     QuantCashFlowSummary,
     QuantCashFlowWindow,
     QuantExpenseBreakdown,
@@ -236,7 +235,7 @@ def financial_relations(provider, columns):
                 (
                     "financial",
                     "cashflow",
-                    QuantCashFlowRow,
+                    CashFlowItem,
                     "",
                     "cash_flow",
                     ("period",),

@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from vestry.agents.quant.flow_summary import QuantFlowSummaryReader
 from vestry.agents.quant.models import QuantFlowSummary
 from vestry.agents.quant.reports import build_report
-from vestry.domain.financial_metrics import RunwayMetric
+from vestry.domain.financial_metrics import MonthlyCashFlow, RunwayMetric
 from vestry.ledger.analysis_scope import FinancialAnalysisScope
 from vestry.ledger.repositories.analytics import LedgerFlowSummaryInputs
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
@@ -84,7 +84,7 @@ async def test_flow_metrics_match_full_report_including_fractional_averages(curr
     report = build_report(
         expenses=[],
         incomes=[],
-        cash_flow=rows,
+        cash_flow=MonthlyCashFlow.from_rows(rows),
         burn_stats={"mean": 0, "median": 0, "std": 0, "mad": 0},
         runway=RunwayMetric.unavailable(),
         tx_count=6,

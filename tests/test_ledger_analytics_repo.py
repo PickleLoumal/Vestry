@@ -878,7 +878,7 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch, missing_cash
                     "liquid_assets": (
                         None if missing_cash else 8000.0
                         if f"{as_of.year}-{as_of.month:02d}" == last_key
-                        else 10000.0
+                        else Decimal("10000.41666")
                     )
                 }
             }
@@ -932,14 +932,15 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch, missing_cash
 
     # cash_series uses the actual position at each month endpoint.
     cash_by_month = dict(zip(result["months"], result["cash_series"], strict=True))
-    assert cash_by_month[this_key] == (None if missing_cash else 10000.0)
+    assert cash_by_month[this_key] == (None if missing_cash else 10000.42)
     assert cash_by_month[last_key] == (None if missing_cash else 8000.0)
 
     # Trailing burn (window=3): every month is income-stable, so net burn is 0.
     assert result["burn_series"] == [0.0, 0.0, 0.0]
 
     # Zero-income coverage = cash / trailing avg expense. Only this month has spend
-    # (250 over a 3-month window => 83.33/mo): 10000 / 83.33 == 120.0 months.
+    # The exact position gives 120.00 months. Using the 10000.42 chart value
+    # before division would incorrectly round coverage up to 120.01 months.
     gross_by_month = dict(
         zip(result["months"], result["zero_income_coverage_series"], strict=True)
     )

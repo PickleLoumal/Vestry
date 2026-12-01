@@ -422,15 +422,16 @@ export function buildExpenseKpiBlock(
   const cf = [...(metrics?.cash_flow ?? [])].sort((a, b) => a.period.localeCompare(b.period))
   const last = cf[cf.length - 1]
   const prev = cf[cf.length - 2]
-  const exp6 = cf.slice(-6).map((c) => c.expense)
+  const exp6 = cf.slice(-6).map((c) => Number(c.expense))
   const mtd = metrics?.expense_mtd_month
   const curMtd = mtd?.current_mtd_expense
   const priMtd = mtd?.prior_mtd_expense
   const expense =
     typeof curMtd === 'number' && Number.isFinite(curMtd)
       ? curMtd
-      : (last?.expense ?? Number(metrics?.avg_monthly_expense ?? 0))
-  const prevExpense = typeof priMtd === 'number' && Number.isFinite(priMtd) ? priMtd : prev?.expense
+      : Number(last?.expense ?? metrics?.avg_monthly_expense ?? 0)
+  const prevExpense =
+    typeof priMtd === 'number' && Number.isFinite(priMtd) ? priMtd : prev && Number(prev.expense)
   /** Prefer ledger MTD vs same calendar span last month (Quant SQL). `cash_flow` pairs latest period (partial month) with prior period (often full month) — not comparable for MoM %. */
   const momExpense =
     typeof curMtd === 'number' &&

@@ -181,6 +181,23 @@ async def test_health_window_reuses_dashboard_financials_without_dashboard_reads
     assert dashboard.metrics.expense_chart_averages is not None
 
 
+@pytest.mark.parametrize("assets, state", [(None, "unavailable"), (0, "depleted")])
+async def test_runway_distinguishes_zero_liquid_assets_from_unknown(
+    mock_sql_repo, assets, state
+):
+    structure = mock_sql_repo.get_net_worth.return_value["financial_structure"]
+    structure["liquid_assets"] = assets
+    month = mock_sql_repo.get_monthly_cashflow.return_value[0]
+    month.update(income=0, expense=200, net=-200)
+    agent = _quant_agent()
+    agent.sql_repo = mock_sql_repo
+    window = CashFlowWindow.resolve(
+        mode="complete_months", months=3, as_of=date(2024, 2, 17)
+    )
+    report = await agent.perform_health(window=window)
+    assert report.metrics.survival_runway.state.value == state
+
+
 @pytest.mark.asyncio
 async def test_deep_scan_unknown_liquidity_retains_net_worth_and_flows(mock_sql_repo):
     mock_sql_repo.get_net_worth.return_value["financial_structure"] = {

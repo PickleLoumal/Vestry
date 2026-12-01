@@ -21,17 +21,6 @@ from vestry.application.services.financial_tool_contract import (
 from vestry.temporal_types import BusinessDate, Timestamp
 
 
-class QuantCashFlowRow(StrictFinancialModel):
-    period: str = Field(pattern=r"^\d{4}-\d{2}$")
-    income: FinancialAmount
-    expense: FinancialAmount
-    net: FinancialAmount
-    is_partial: bool
-    transaction_count: int = Field(
-        ge=0, json_schema_extra={"unit": "count", "measure": "posted_transactions"}
-    )
-
-
 class QuantCashFlowWindow(StrictFinancialModel):
     mode: Literal["trailing_months", "complete_months", "custom"]
     months: int = Field(ge=1)

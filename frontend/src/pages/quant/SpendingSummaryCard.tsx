@@ -595,10 +595,19 @@ export function SpendingSummaryCard({
     [period, sortedOverviewDays, flowMode, expenseOverview1m, incomeOverview1m, todayIso]
   )
 
+  const monthlySeries = useMemo(
+    () =>
+      [...(cashFlow ?? [])]
+        .sort((a, b) => a.period.localeCompare(b.period))
+        .map((row) => ({
+          period: row.period,
+          flow: Number(flowMode === 'expense' ? row.expense : row.income),
+        })),
+    [cashFlow, flowMode]
+  )
   const monthlyRows = useMemo(() => {
     if (period === '1m' || period === '1w') return []
-    if (!cashFlow?.length) return []
-    const sorted = [...cashFlow].sort((a, b) => a.period.localeCompare(b.period))
+    if (!monthlySeries.length) return []
     const anchorYear = periodAnchorDate.getFullYear()
     const anchorMonth = periodAnchorDate.getMonth() + 1
     const wantedPeriods =
@@ -612,16 +621,11 @@ export function SpendingSummaryCard({
               const month = String(index + 1).padStart(2, '0')
               return `${anchorYear}-${month}`
             })
-          : sorted.map((row) => row.period)
+          : monthlySeries.map((row) => row.period)
     const wanted = new Set(wantedPeriods)
 
-    return sorted
-      .filter((row) => wanted.has(row.period))
-      .map((row) => ({
-        period: row.period,
-        flow: flowMode === 'expense' ? row.expense : row.income,
-      }))
-  }, [cashFlow, period, flowMode, periodAnchorDate])
+    return monthlySeries.filter((row) => wanted.has(row.period))
+  }, [monthlySeries, period, periodAnchorDate])
 
   const currentWindowRange = useMemo(
     () => buildCurrentWindowRange(period, dailyRows, monthlyRows, todayIso),
@@ -672,14 +676,11 @@ export function SpendingSummaryCard({
 
     if (period === 'all') {
       label = 'All recorded months'
-    } else if (cashFlow?.length) {
-      const sortedCf = [...cashFlow].sort((a, b) => a.period.localeCompare(b.period))
+    } else if (monthlySeries.length) {
       /** Months immediately before the chart window (may be shorter than n if history is thin). */
-      const priorSlice = sortedCf.length > n ? sortedCf.slice(-2 * n, -n) : []
+      const priorSlice = monthlySeries.length > n ? monthlySeries.slice(-2 * n, -n) : []
       const priorWindowTotal =
-        priorSlice.length > 0
-          ? priorSlice.reduce((sum, r) => sum + (flowMode === 'expense' ? r.expense : r.income), 0)
-          : null
+        priorSlice.length > 0 ? priorSlice.reduce((sum, row) => sum + row.flow, 0) : null
 
       if (priorWindowTotal != null) {
         delta = windowTotal - priorWindowTotal
@@ -712,7 +713,7 @@ export function SpendingSummaryCard({
 
     const hl = { lastV: windowTotal, delta, pct, label }
     return { chartPoints: pts, headline: hl, hasFlowSignal: signal }
-  }, [period, dailyRows, monthlyRows, cashFlow, flowMode])
+  }, [period, dailyRows, monthlyRows, monthlySeries])
 
   const chartLabels = useMemo(
     () =>
