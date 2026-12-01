@@ -6,6 +6,8 @@ from typing import Annotated, ClassVar, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from vestry.temporal_types import PeriodComparisonMode
+
 
 class Parameters(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -225,7 +227,7 @@ class FlowTrend(FlowTotal):
 
 
 class ExpenseComparison(FlowCategories):
-    compare_to: Literal["prev_period", "yoy", "calendar_month"]
+    compare_to: PeriodComparisonMode
     comparison_months: int = Field(
         default=3,
         gt=0,

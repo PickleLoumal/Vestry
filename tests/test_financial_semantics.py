@@ -14,10 +14,10 @@ from vestry.domain.financial_metrics import (
     calculate_survival_runway,
 )
 from vestry.ledger.cashflow_windows import (
-    CalendarMonthComparisonWindow,
     CalendarMonthPeriodState,
     CashFlowWindow,
     CashFlowWindowMode,
+    PeriodComparisonWindow,
 )
 from vestry.ledger.transaction_duplicates import (
     ExistingTransaction,
@@ -38,8 +38,18 @@ def test_complete_cashflow_window_has_exact_zero_ambiguity_calendar_scope() -> N
     assert window.partial_periods == ()
 
 
+def test_unknown_comparison_cannot_silently_use_previous_period() -> None:
+    with pytest.raises(ValueError, match="Unknown period comparison"):
+        PeriodComparisonWindow.resolve(
+            compare_to="previous",
+            current_start_date=date(2026, 9, 1),
+            current_end_date=date(2026, 9, 30),
+        )
+
+
 def test_calendar_month_comparison_aligns_complete_months_to_month_end() -> None:
-    window = CalendarMonthComparisonWindow.resolve(
+    window = PeriodComparisonWindow.resolve(
+        compare_to="calendar_month",
         current_start_date=date(2026, 9, 1),
         current_end_date=date(2026, 9, 30),
         trailing_months=3,
@@ -56,7 +66,8 @@ def test_calendar_month_comparison_aligns_complete_months_to_month_end() -> None
 
 def test_calendar_month_comparison_rejects_out_of_contract_trailing_count() -> None:
     with pytest.raises(ValueError, match="between 1 and 12"):
-        CalendarMonthComparisonWindow.resolve(
+        PeriodComparisonWindow.resolve(
+            compare_to="calendar_month",
             current_start_date=date(2026, 9, 1),
             current_end_date=date(2026, 9, 10),
             trailing_months=13,

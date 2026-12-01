@@ -11,8 +11,9 @@ from vestry.agents.quant.models import FinancialStructure
 from vestry.domain.health import DataHealthReport
 from vestry.ledger.analysis_scope import FinancialAnalysisScope
 from vestry.ledger.cashflow_windows import (
-    CalendarMonthComparisonWindow,
     CashFlowWindow,
+    PeriodComparisonWindow,
+    amount_change,
 )
 
 if TYPE_CHECKING:
@@ -164,179 +165,92 @@ async def expenses(
     category_view: str | None = None,
 ) -> dict[str, Any]:
     analysis_date = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
-    compare_categories = bool(
-        compare_to and (group_by or "category").strip().lower() == "category"
+    category_mode = (
+        compare_to if (group_by or "category").strip().lower() == "category" else None
     )
+    filters = {
+        "as_of": analysis_date,
+        "categories": categories,
+        "exclude_categories": exclude_categories,
+        "min_amount": min_amount,
+        "max_amount": max_amount,
+        "group_by": "category" if category_mode else group_by,
+        "sort_by": sort_by,
+        "top_n": 0 if category_mode else top_n,
+        "category_match": category_match,
+        "category_view": category_view,
+    }
     result = await agent.sql_repo.get_expenses_by_period(
         period=period,
-        as_of=analysis_date,
         start_date=start_date,
         end_date=end_date,
-        compare_to=compare_to,
-        categories=categories,
-        exclude_categories=exclude_categories,
-        min_amount=min_amount,
-        max_amount=max_amount,
-        group_by=group_by,
-        sort_by=sort_by,
+        compare_to=None if category_mode else compare_to,
         include_transactions=include_transactions,
-        top_n=0 if compare_categories else top_n,
-        category_match=category_match,
-        category_view=category_view,
+        **filters,
     )
-    calendar_window: CalendarMonthComparisonWindow | None = None
-    if compare_categories and (compare_to or "").strip().lower() == "calendar_month":
-        current_start = str(result.get("start_date") or "").strip()
-        current_end = str(result.get("end_date") or "").strip()
-        if not current_start or not current_end:
-            raise ValueError("calendar-month comparison requires bounded current dates")
-        calendar_window = CalendarMonthComparisonWindow.resolve(
-            current_start_date=date.fromisoformat(current_start),
-            current_end_date=date.fromisoformat(current_end),
+    if category_mode:
+        window = PeriodComparisonWindow.resolve(
+            compare_to=category_mode,
+            current_start_date=date.fromisoformat(result["start_date"])
+            if result["start_date"]
+            else None,
+            current_end_date=date.fromisoformat(result["end_date"])
+            if result["end_date"]
+            else None,
             trailing_months=comparison_months,
         )
-        comparison = result.get("comparison")
-        if not isinstance(comparison, dict):
-            comparison = {}
-            result["comparison"] = comparison
-        previous_start, previous_end = calendar_window.trailing_periods[0]
-        comparison.update(
-            {
-                "compare_to": "calendar_month",
-                "current_start_date": current_start,
-                "current_end_date": current_end,
-                "previous_start_date": previous_start.isoformat(),
-                "previous_end_date": previous_end.isoformat(),
-            }
+        historical = [
+            await agent.sql_repo.get_expenses_by_period(
+                period="custom",
+                start_date=start.isoformat(),
+                end_date=end.isoformat(),
+                compare_to=None,
+                include_transactions=False,
+                **filters,
+            )
+            for start, end in window.trailing_periods
+        ]
+        current_total = Decimal(str(result["total_expense"]))
+        previous_totals = [Decimal(str(row["total_expense"])) for row in historical]
+        comparison = window.comparison(current_total, previous_totals[0])
+        if window.period_state is not None:
+            comparison.update(
+                _trailing_comparison(current_total, previous_totals, historical),
+                alignment=window.alignment,
+                trailing_months=len(historical),
+                current_period_state=window.period_state.value,
+            )
+        current_categories = _categories_by_identity(result["categories"])
+        historical_categories = [
+            _categories_by_identity(row["categories"]) for row in historical
+        ]
+        category_comparison = _category_period_comparison(
+            current_categories,
+            historical_categories,
+            historical if window.period_state is not None else [],
+            top_n,
         )
-
-    if compare_categories and isinstance(result.get("comparison"), dict):
-        comparison = result["comparison"]
-        previous_start = str(comparison.get("previous_start_date") or "").strip()
-        previous_end = str(comparison.get("previous_end_date") or "").strip()
-        if previous_start and previous_end:
-            comparison_windows = [(previous_start, previous_end)]
-            if calendar_window is not None:
-                comparison_windows = [
-                    (window_start.isoformat(), window_end.isoformat())
-                    for window_start, window_end in calendar_window.trailing_periods
-                ]
-
-            trailing_results = []
-            for window_start, window_end in comparison_windows:
-                trailing_results.append(
-                    await agent.sql_repo.get_expenses_by_period(
-                        period="custom",
-                        as_of=analysis_date,
-                        start_date=window_start,
-                        end_date=window_end,
-                        compare_to=None,
-                        categories=categories,
-                        exclude_categories=exclude_categories,
-                        min_amount=min_amount,
-                        max_amount=max_amount,
-                        group_by=group_by,
-                        sort_by=sort_by,
-                        include_transactions=False,
-                        top_n=0,
-                        category_match=category_match,
-                        category_view=category_view,
-                    )
-                )
-            previous = trailing_results[0]
-            category_comparison = _category_period_comparison(
-                current=result.get("categories"),
-                previous=previous.get("categories"),
-                trailing=trailing_results if calendar_window is not None else None,
-                limit=top_n,
-            )
-            comparison["categories"] = category_comparison
-            if calendar_window is not None:
-                trailing_totals = [
-                    Decimal(str(item.get("total_expense") or 0))
-                    for item in trailing_results
-                ]
-                trailing_average = sum(trailing_totals, Decimal("0")) / Decimal(
-                    len(trailing_totals)
-                )
-                current_total = Decimal(str(result.get("total_expense") or 0))
-                previous_total = trailing_totals[0]
-                change_from_previous = current_total - previous_total
-                change_from_average = current_total - trailing_average
-                comparison.update(
-                    {
-                        "prev_total": previous_total,
-                        "change_amount": change_from_previous,
-                        "change_pct": (
-                            change_from_previous / previous_total * Decimal("100")
-                            if previous_total > 0
-                            else None
-                        ),
-                        "percentage_state": (
-                            "available" if previous_total > 0 else "unavailable"
-                        ),
-                        "percentage_unavailable_reason": (
-                            None if previous_total > 0 else "zero_baseline"
-                        ),
-                        "alignment": calendar_window.alignment,
-                        "trailing_months": len(trailing_results),
-                        "trailing_average": trailing_average,
-                        "change_from_trailing_average": change_from_average,
-                        "change_from_trailing_average_pct": (
-                            change_from_average / trailing_average * Decimal("100")
-                            if trailing_average > 0
-                            else None
-                        ),
-                        "current_period_state": calendar_window.period_state.value,
-                        "trailing_periods": [
-                            {
-                                "start_date": window_start,
-                                "end_date": window_end,
-                                "amount": total,
-                            }
-                            for (window_start, window_end), total in zip(
-                                comparison_windows,
-                                trailing_totals,
-                                strict=True,
-                            )
-                        ],
-                    }
-                )
-            current_rows = (
-                result.get("categories")
-                if isinstance(result.get("categories"), list)
-                else []
-            )
-            current_by_id = {
-                str(
-                    item.get("category_id")
-                    or item.get("path")
-                    or item.get("name")
-                    or ""
-                ).strip(): item
-                for item in current_rows
-                if isinstance(item, dict)
-            }
-            result["categories"] = [
-                current_by_id.get(
-                    str(
-                        item.get("category_id")
-                        or item.get("path")
-                        or item.get("name")
-                        or ""
-                    ).strip(),
-                    {
-                        "category_id": item.get("category_id"),
-                        "root_category_id": item.get("root_category_id"),
-                        "name": item.get("name"),
-                        "path": item.get("path"),
-                        "category_view": item.get("category_view"),
-                        "amount": item.get("current_amount", 0),
-                        "percentage": item.get("current_percentage", 0),
+        result["comparison"] = {**comparison, "categories": category_comparison}
+        result["categories"] = [
+            current_categories.get(
+                _category_identity(item),
+                {
+                    **{
+                        key: item[key]
+                        for key in (
+                            "category_id",
+                            "root_category_id",
+                            "name",
+                            "path",
+                            "category_view",
+                        )
                     },
-                )
-                for item in category_comparison
-            ]
+                    "amount": item["current_amount"],
+                    "percentage": item["current_percentage"],
+                },
+            )
+            for item in category_comparison
+        ]
 
     return {
         # A successful aggregate query is available even when its count is zero.
@@ -346,51 +260,58 @@ async def expenses(
     }
 
 
+def _category_identity(row: dict[str, Any]) -> str:
+    return str(
+        row.get("category_id") or row.get("path") or row.get("name") or ""
+    ).strip()
+
+
+def _categories_by_identity(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {identity: row for row in rows if (identity := _category_identity(row))}
+
+
+def _trailing_comparison(
+    current: Decimal, amounts: list[Decimal], periods: list[dict[str, Any]]
+) -> dict[str, Any]:
+    average = sum(amounts, Decimal(0)) / len(amounts)
+    delta, percentage = amount_change(current, average)
+    return {
+        "trailing_average": average,
+        "change_from_trailing_average": delta,
+        "change_from_trailing_average_pct": percentage,
+        "trailing_periods": [
+            {
+                "start_date": period["start_date"],
+                "end_date": period["end_date"],
+                "amount": amount,
+            }
+            for period, amount in zip(periods, amounts, strict=True)
+        ],
+    }
+
+
 def _category_period_comparison(
-    *,
-    current: Any,
-    previous: Any,
-    trailing: list[dict[str, Any]] | None = None,
+    current_by_id: dict[str, dict[str, Any]],
+    historical: list[dict[str, dict[str, Any]]],
+    trailing_periods: list[dict[str, Any]],
     limit: int,
 ) -> list[dict[str, Any]]:
-    """Join two producer category snapshots and calculate exact deltas."""
-
-    def _rows_by_identity(raw: Any) -> dict[str, dict[str, Any]]:
-        if not isinstance(raw, list):
-            return {}
-        rows: dict[str, dict[str, Any]] = {}
-        for item in raw:
-            if not isinstance(item, dict):
-                continue
-            identity = str(
-                item.get("category_id") or item.get("path") or item.get("name") or ""
-            ).strip()
-            if identity:
-                rows[identity] = item
-        return rows
-
-    current_by_id = _rows_by_identity(current)
-    previous_by_id = _rows_by_identity(previous)
-    trailing_rows = [
-        _rows_by_identity(item.get("categories")) for item in trailing or []
-    ]
+    """Rank all observed categories by absolute change from the prior period."""
+    previous_by_id = historical[0]
     comparisons: list[dict[str, Any]] = []
-    identities = current_by_id.keys() | previous_by_id.keys()
-    for rows in trailing_rows:
-        identities |= rows.keys()
-    for identity in identities:
+    descriptors = {
+        key: row for rows in reversed(historical) for key, row in rows.items()
+    }
+    descriptors.update(current_by_id)
+    for identity, descriptor in descriptors.items():
         current_row = current_by_id.get(identity, {})
         previous_row = previous_by_id.get(identity, {})
-        descriptor = current_row or previous_row
         current_amount = Decimal(str(current_row.get("amount") or 0))
         previous_amount = Decimal(str(previous_row.get("amount") or 0))
         current_percentage = Decimal(str(current_row.get("percentage") or 0))
         previous_percentage = Decimal(str(previous_row.get("percentage") or 0))
-        change_amount = current_amount - previous_amount
-        change_percentage = (
-            change_amount / previous_amount * Decimal("100")
-            if previous_amount > 0
-            else None
+        change_amount, change_percentage = amount_change(
+            current_amount, previous_amount
         )
         comparison = {
             "category_id": descriptor.get("category_id"),
@@ -406,37 +327,13 @@ def _category_period_comparison(
             "previous_percentage": previous_percentage,
             "share_change_points": current_percentage - previous_percentage,
         }
-        if trailing_rows:
-            period_amounts = [
+        if trailing_periods:
+            amounts = [
                 Decimal(str(rows.get(identity, {}).get("amount") or 0))
-                for rows in trailing_rows
+                for rows in historical
             ]
-            trailing_average = sum(period_amounts, Decimal("0")) / Decimal(
-                len(period_amounts)
-            )
-            change_from_average = current_amount - trailing_average
             comparison.update(
-                {
-                    "trailing_average": trailing_average,
-                    "change_from_trailing_average": change_from_average,
-                    "change_from_trailing_average_pct": (
-                        change_from_average / trailing_average * Decimal("100")
-                        if trailing_average > 0
-                        else None
-                    ),
-                    "trailing_periods": [
-                        {
-                            "start_date": str(item.get("start_date") or ""),
-                            "end_date": str(item.get("end_date") or ""),
-                            "amount": amount,
-                        }
-                        for item, amount in zip(
-                            trailing or [],
-                            period_amounts,
-                            strict=True,
-                        )
-                    ],
-                }
+                _trailing_comparison(current_amount, amounts, trailing_periods)
             )
         comparisons.append(comparison)
     comparisons.sort(

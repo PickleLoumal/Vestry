@@ -443,13 +443,20 @@ def test_monthly_income_and_expense_trends_have_row_level_evidence_identity() ->
     )
 
 
-def test_category_period_comparison_materializes_ranked_change_evidence() -> None:
-    from vestry.application.services.financial_analysis import (
-        _category_period_comparison,
-    )
+@pytest.mark.asyncio
+async def test_category_period_comparison_materializes_ranked_change_evidence() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
 
-    comparisons = _category_period_comparison(
-        current=[
+    from vestry.application.services.financial_analysis import expenses
+
+    current = {
+        "start_date": "2026-05-01",
+        "end_date": "2026-07-31",
+        "period": "custom",
+        "total_expense": "500.00",
+        "currency": "HKD",
+        "categories": [
             {
                 "category_id": "dining",
                 "name": "餐饮",
@@ -465,7 +472,10 @@ def test_category_period_comparison_materializes_ranked_change_evidence() -> Non
                 "percentage": 16,
             },
         ],
-        previous=[
+    }
+    previous = {
+        "total_expense": "400.00",
+        "categories": [
             {
                 "category_id": "dining",
                 "name": "餐饮",
@@ -481,8 +491,16 @@ def test_category_period_comparison_materializes_ranked_change_evidence() -> Non
                 "percentage": 5,
             },
         ],
-        limit=10,
+    }
+    read = AsyncMock(side_effect=[current, previous])
+    result = await expenses(
+        SimpleNamespace(sql_repo=SimpleNamespace(get_expenses_by_period=read)),
+        as_of="2026-07-31",
+        start_date=current["start_date"],
+        end_date=current["end_date"],
+        compare_to="prev_period",
     )
+    comparisons = result["expense_breakdown"]["comparison"]["categories"]
 
     assert [item["category_id"] for item in comparisons] == ["social", "dining"]
     dining = next(item for item in comparisons if item["category_id"] == "dining")
@@ -490,38 +508,7 @@ def test_category_period_comparison_materializes_ranked_change_evidence() -> Non
     assert dining["change_pct"] == 50.0
     assert dining["share_change_points"] == 5.0
 
-    observations = extract_quant_evidence(
-        {
-            "expense_breakdown": {
-                "currency": "HKD",
-                "period": "2026-05-01_to_2026-07-31",
-                "start_date": "2026-05-01",
-                "end_date": "2026-07-31",
-                "total_expense": "500.00",
-                "categories": [
-                    {
-                        "category_id": item["category_id"],
-                        "name": item["name"],
-                        "path": item["path"],
-                        "amount": item["current_amount"],
-                        "percentage": item["current_percentage"],
-                    }
-                    for item in comparisons
-                ],
-                "comparison": {
-                    "compare_to": "prev_period",
-                    "current_start_date": "2026-05-01",
-                    "current_end_date": "2026-07-31",
-                    "previous_start_date": "2026-01-29",
-                    "previous_end_date": "2026-04-30",
-                    "prev_total": "400.00",
-                    "change_amount": "100.00",
-                    "change_pct": "25.00",
-                    "categories": comparisons,
-                },
-            }
-        }
-    )
+    observations = extract_quant_evidence(result)
     by_locator = {item.locator: item for item in observations}
     base = "expense_breakdown.comparison.categories.dining"
     assert by_locator[

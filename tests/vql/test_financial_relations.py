@@ -411,7 +411,7 @@ async def test_expense_compares_categories_across_equal_periods() -> None:
 
         async def get_expenses_by_period(self, **kwargs):
             self.calls.append(kwargs)
-            if kwargs.get("start_date") == "2026-01-01":
+            if kwargs.get("start_date") == "2025-12-30":
                 return {
                     "currency": "HKD",
                     "total_expense": 120.0,
@@ -458,18 +458,6 @@ async def test_expense_compares_categories_across_equal_periods() -> None:
                         "percentage": 34.78,
                     },
                 ],
-                "comparison": {
-                    "compare_to": "prev_period",
-                    "current_start_date": "2026-03-01",
-                    "current_end_date": "2026-04-30",
-                    "previous_start_date": "2026-01-01",
-                    "previous_end_date": "2026-02-28",
-                    "prev_total": 120.0,
-                    "change_amount": 110.0,
-                    "change_pct": 91.67,
-                    "percentage_state": "available",
-                    "percentage_unavailable_reason": None,
-                },
             }
 
     repo = _ExpenseRepo()
@@ -482,6 +470,10 @@ async def test_expense_compares_categories_across_equal_periods() -> None:
     )
 
     assert len(repo.calls) == 2
+    assert all(call["compare_to"] is None for call in repo.calls)
+    assert all(call["group_by"] == "category" for call in repo.calls)
+    assert repo.calls[1]["end_date"] == "2026-02-28"
+    assert out["expense_breakdown"]["comparison"]["prev_total"] == 120
     assert repo.calls[0]["as_of"] == date(2026, 4, 30)
     assert repo.calls[0]["top_n"] == 0
     assert repo.calls[1]["top_n"] == 0
@@ -572,6 +564,7 @@ async def test_expense_compares_calendar_month_to_aligned_trailing_average() -> 
         ("2026-07-01", "2026-07-10"),
         ("2026-06-01", "2026-06-10"),
     ]
+    assert all(call["compare_to"] is None for call in repo.calls)
     assert all(call["as_of"] == date(2026, 9, 10) for call in repo.calls)
     comparison = out["expense_breakdown"]["comparison"]
     assert comparison["alignment"] == "calendar_month_to_date"

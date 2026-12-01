@@ -47,9 +47,9 @@ from vestry.ledger.account_visibility import (
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
 from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
 from vestry.ledger.cashflow_windows import (
-    CalendarMonthComparisonWindow,
     CashFlowWindow,
     CashFlowWindowMode,
+    PeriodComparisonWindow,
     resolve_period_bounds,
 )
 from vestry.ledger.currencies import quantize_currency_amount
@@ -2929,12 +2929,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     sort_by=(sort_by or "amount").lower(),
                     top_n=top_n,
                 )
+            comparison_window = None
             if compare_to:
-                prev_start, prev_end = self._comparison_bounds(
+                comparison_window = PeriodComparisonWindow.resolve(
                     compare_to=compare_to,
-                    start_bound=start_bound,
-                    end_bound=end_bound,
+                    current_start_date=start_bound,
+                    current_end_date=end_bound,
                 )
+                prev_start, prev_end = comparison_window.trailing_periods[0]
                 previous = select_reporting_flows(
                     plan.bind(
                         "previous_flows",
@@ -3024,41 +3026,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         if trend:
             result["trend"] = trend
 
-        if compare_to:
-            prev_total = records["previous"][0]["total"]
-            change_amount = total_value - prev_total
-            percentage_available = prev_total > 0
-            change_pct = (
-                change_amount / prev_total * Decimal("100")
-                if percentage_available
-                else None
+        if comparison_window is not None:
+            result["comparison"] = comparison_window.comparison(
+                total_value, records["previous"][0]["total"]
             )
-            result["comparison"] = {
-                "compare_to": compare_to,
-                "current_start_date": (
-                    start_bound.isoformat() if start_bound is not None else None
-                ),
-                "current_end_date": (
-                    end_bound.isoformat() if end_bound is not None else None
-                ),
-                "previous_start_date": (
-                    prev_start.isoformat() if prev_start is not None else None
-                ),
-                "previous_end_date": (
-                    prev_end.isoformat() if prev_end is not None else None
-                ),
-                "prev_total": prev_total,
-                "change_pct": change_pct,
-                "percentage_state": (
-                    MetricAvailability.AVAILABLE.value
-                    if percentage_available
-                    else MetricAvailability.UNAVAILABLE.value
-                ),
-                "percentage_unavailable_reason": (
-                    None if percentage_available else "zero_baseline"
-                ),
-                "change_amount": change_amount,
-            }
 
         if include_transactions:
             result["transactions"] = [
@@ -3087,33 +3058,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             else:
                 cursor = date(cursor.year, cursor.month + 1, 1)
         return labels
-
-    def _comparison_bounds(
-        self,
-        *,
-        compare_to: str,
-        start_bound: date | None,
-        end_bound: date | None,
-    ) -> tuple[date | None, date | None]:
-        if start_bound is None or end_bound is None:
-            raise ValueError(
-                "start_date and end_date are both required for period comparison"
-            )
-        compare_mode = (compare_to or "").lower()
-        if compare_mode == "yoy":
-            return self._shift_year(start_bound, -1), self._shift_year(end_bound, -1)
-        if compare_mode == "calendar_month":
-            window = CalendarMonthComparisonWindow.resolve(
-                current_start_date=start_bound,
-                current_end_date=end_bound,
-                trailing_months=1,
-            )
-            return window.trailing_periods[0]
-        # prev_period by default
-        span_days = (end_bound - start_bound).days + 1
-        end_prev = start_bound - timedelta(days=1)
-        start_prev = end_prev - timedelta(days=span_days - 1)
-        return start_prev, end_prev
 
     def _category_path_from_map(
         self,
@@ -3158,14 +3102,3 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             month += 12
             year -= 1
         return date(year, month, 1)
-
-    def _shift_year(self, value: date | None, years: int) -> date | None:
-        if value is None:
-            return None
-        target_year = value.year + years
-        try:
-            return date(target_year, value.month, value.day)
-        except ValueError:
-            # Handle Feb-29 and month-end edge cases.
-            safe_day = min(value.day, 28)
-            return date(target_year, value.month, safe_day)

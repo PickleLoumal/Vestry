@@ -5,9 +5,12 @@ from __future__ import annotations
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
 from vestry.ledger.business_date import ledger_business_date
+from vestry.temporal_types import PeriodComparisonMode
 
 
 class CashFlowWindowMode(StrEnum):
@@ -137,23 +140,51 @@ class CashFlowWindow:
         }
 
 
-@dataclass(frozen=True, slots=True)
-class CalendarMonthComparisonWindow:
-    """Aligned calendar-month observations for one current-period comparison."""
+def amount_change(
+    current: Decimal, previous: Decimal
+) -> tuple[Decimal, Decimal | None]:
+    delta = current - previous
+    return delta, delta / previous * 100 if previous > 0 else None
 
+
+def _prior_year(day: date) -> date:
+    year = day.year - 1
+    return day.replace(year=year, day=min(day.day, monthrange(year, day.month)[1]))
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodComparisonWindow:
+    """Current period and each distinct historical window used for comparison."""
+
+    compare_to: PeriodComparisonMode
     current_start_date: date
     current_end_date: date
-    period_state: CalendarMonthPeriodState
     trailing_periods: tuple[tuple[date, date], ...]
+    period_state: CalendarMonthPeriodState | None = None
 
     @classmethod
     def resolve(
         cls,
         *,
-        current_start_date: date,
-        current_end_date: date,
-        trailing_months: int,
-    ) -> CalendarMonthComparisonWindow:
+        compare_to: PeriodComparisonMode,
+        current_start_date: date | None,
+        current_end_date: date | None,
+        trailing_months: int = 1,
+    ) -> PeriodComparisonWindow:
+        if current_start_date is None or current_end_date is None:
+            raise ValueError(
+                "start_date and end_date are both required for period comparison"
+            )
+        if compare_to == "prev_period":
+            span = current_end_date - current_start_date + timedelta(days=1)
+            previous = current_start_date - span, current_start_date - timedelta(days=1)
+            return cls(compare_to, current_start_date, current_end_date, (previous,))
+        if compare_to == "yoy":
+            previous = _prior_year(current_start_date), _prior_year(current_end_date)
+            return cls(compare_to, current_start_date, current_end_date, (previous,))
+        if compare_to != "calendar_month":
+            raise ValueError(f"Unknown period comparison: {compare_to!r}")
+
         month_count = int(trailing_months)
         if not 1 <= month_count <= 12:
             raise ValueError("trailing_months must be between 1 and 12")
@@ -196,17 +227,38 @@ class CalendarMonthComparisonWindow:
         return cls(
             current_start_date=current_start_date,
             current_end_date=current_end_date,
+            compare_to=compare_to,
             period_state=period_state,
             trailing_periods=tuple(periods),
         )
 
     @property
-    def alignment(self) -> str:
+    def alignment(self) -> str | None:
+        if self.period_state is None:
+            return None
         return (
             "calendar_month"
             if self.period_state is CalendarMonthPeriodState.COMPLETE
             else "calendar_month_to_date"
         )
+
+    def comparison(self, current: Decimal, previous: Decimal) -> dict[str, Any]:
+        start, end = self.trailing_periods[0]
+        change, percentage = amount_change(current, previous)
+        return {
+            "compare_to": self.compare_to,
+            "current_start_date": self.current_start_date.isoformat(),
+            "current_end_date": self.current_end_date.isoformat(),
+            "previous_start_date": start.isoformat(),
+            "previous_end_date": end.isoformat(),
+            "prev_total": previous,
+            "change_amount": change,
+            "change_pct": percentage,
+            "percentage_state": "unavailable" if percentage is None else "available",
+            "percentage_unavailable_reason": "zero_baseline"
+            if percentage is None
+            else None,
+        }
 
 
 def resolve_period_bounds(

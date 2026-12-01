@@ -14,7 +14,7 @@ from uuid import uuid4
 import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-from vestry.ledger.cashflow_windows import resolve_period_bounds
+from vestry.ledger.cashflow_windows import PeriodComparisonWindow, resolve_period_bounds
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.services.posted_flow import posted_flow_type
 
@@ -211,18 +211,14 @@ def test_comparison_bounds_reject_incomplete_current_range(
     start_bound: date | None,
     end_bound: date | None,
 ) -> None:
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-
     with pytest.raises(
         ValueError,
         match="start_date and end_date are both required",
     ):
-        repo._comparison_bounds(
+        PeriodComparisonWindow.resolve(
             compare_to="prev_period",
-            start_bound=start_bound,
-            end_bound=end_bound,
+            current_start_date=start_bound,
+            current_end_date=end_bound,
         )
 
 
