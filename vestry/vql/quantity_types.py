@@ -7,6 +7,7 @@ from vestry.attribution.formula_semantics import (
     declared_quantity_signature,
     infer_formula_quantity_signature,
 )
+from vestry.canonical_json import canonical_json_bytes
 from vestry.vql.catalog import column_label
 
 
@@ -160,10 +161,20 @@ def union_columns(branches):
         shapes = [branch[name] for branch in branches]
         template = shapes[0]
         numeric = all(numeric_shape(s) for s in shapes)
-        kinds = {s.get("type") for s in shapes}
+        kinds = (
+            {
+                (
+                    s.get("type"),
+                    frozenset(map(canonical_json_bytes, s.get("anyOf", ()))),
+                )
+                for s in shapes
+            }
+            if not numeric
+            else set()
+        )
         measures = {s["measure"] for s in shapes if s.get("measure") is not None}
         if (
-            (not numeric and len(kinds) > 1)
+            len(kinds) > 1
             or any(s.get("format") != template.get("format") for s in shapes[1:])
             or len(measures) > 1
         ):
@@ -173,6 +184,9 @@ def union_columns(branches):
             for key, value in template.items()
             if all(key in branch and branch[key] == value for branch in shapes[1:])
         }
+        if not numeric and "anyOf" in template:
+            # Equivalent alternatives can be serialized in a different order.
+            shape["anyOf"] = template["anyOf"]
         if numeric and any(
             (s.get("type"), s.get("anyOf"))
             != (template.get("type"), template.get("anyOf"))

@@ -361,19 +361,31 @@ def reused_columns(bundle, item_name):
     }
     for field, locators in paths.items():
         kinds = {datatypes.get(locator) for locator in locators} - {"null"}
-        if len(kinds) != 1 or None in kinds:
+        if None in kinds or len(kinds) > 1:
             continue
-        resolved = literal_column(kinds.pop())
+        resolved = literal_column(kinds.pop()) if kinds else None
         shape = columns[field]
         # The old writer overwrote only the top-level type. Preserve declared
         # alternatives, format, financial coordinates and presentation metadata.
         if "anyOf" in shape:
-            if any(
-                all(branch.get(k) == v for k, v in resolved.items())
-                for branch in shape["anyOf"]
-            ):
+            alternatives = shape["anyOf"]
+            if resolved is None:
+                # A filtered archive may retain no non-null witnesses. Its
+                # original nullable schema still names the SQL column type.
+                nonnull = [b for b in alternatives if b.get("type") != "null"]
+                matches = (
+                    len(nonnull) == 1
+                    and bool(nonnull[0].get("type"))
+                    and len(nonnull) < len(alternatives)
+                )
+            else:
+                matches = any(
+                    all(branch.get(k) == v for k, v in resolved.items())
+                    for branch in alternatives
+                )
+            if matches:
                 columns[field] = {k: v for k, v in shape.items() if k != "type"}
-        elif not (
+        elif resolved is not None and not (
             shape.get("format") in {"date", "date-time"}
             and shape["format"] != resolved.get("format")
         ):

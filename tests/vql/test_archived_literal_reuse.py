@@ -130,3 +130,25 @@ async def test_archive_never_infers_types_from_other_branch_or_lexical_values(
     ):
         prepare_union(service, archived, current)
     assert canonical_json_bytes(archived) == original
+
+
+@pytest.mark.parametrize("old_values", [[None], []])
+async def test_filtered_archive_uses_declared_nullable_type(old_values):
+    variants = [{"type": "boolean"}, {"type": "null"}]
+    old = await captured({"anyOf": variants}, old_values)
+    # A historical writer stamped the input relation before filtering. The
+    # selected rows may contain only nulls or may omit all input rows.
+    old["items"]["rows"]["columns"]["v"]["type"] = "literal"
+    immutable = canonical_json_bytes(old)
+    current = await captured({"anyOf": variants[::-1]}, [True])
+    service, _ = engine()
+    both = await service.execute_prepared(prepare_union(service, old, current))
+    assert [r["v"] for r in scalar_datasets(both)["both"]["rows"]] == [
+        *old_values,
+        True,
+    ]
+    assert both["items"]["both"]["columns"]["v"]["anyOf"] in (variants, variants[::-1])
+    wrong = await captured({"anyOf": [{"type": "string"}, {"type": "null"}]}, ["true"])
+    with pytest.raises(ValueError, match="Union field 'v' has incompatible"):
+        prepare_union(service, old, wrong)
+    assert canonical_json_bytes(old) == immutable
