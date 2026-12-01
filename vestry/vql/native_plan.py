@@ -1322,7 +1322,6 @@ class NativePlan:
                 selection_scope = logical.model_dump(
                     mode="json",
                     include={"derive", "where", "order_by", "limit"},
-                    serialize_as_any=True,
                 )
                 item = {
                     **source,
