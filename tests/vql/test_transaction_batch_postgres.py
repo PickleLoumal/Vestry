@@ -25,6 +25,7 @@ from vestry.ledger.models import (
     TransactionSourceIdentityModel,
 )
 from vestry.ledger.services.account_balance import compute_account_balances
+from vestry.market.models import DatedFxRate
 from vestry.orchestrator.tool_contract import ToolEvidenceSpec
 from vestry.vql.results import result_observations
 
@@ -351,7 +352,7 @@ async def test_multicurrency_batch_resolves_dates_once_without_per_row_reads(
     case = card_case
     days = tuple(date(2026, 9, day) for day in range(21, 31))
     provider = case["transactions"]._fx_service._market_data_provider
-    fetch = AsyncMock(return_value=dict.fromkeys(days, 7.8))
+    fetch = AsyncMock(return_value={day: DatedFxRate(day, 7.8) for day in days})
     monkeypatch.setattr(provider, "get_historical_fx_pair_rates", fetch)
     rows = [
         payload(case, i, amount="2", currency="USD", date=days[i % 10].isoformat())
@@ -388,7 +389,7 @@ async def test_category_and_fee_resolution_are_set_reads(card_case, monkeypatch)
     )
     day = date(2026, 9, 21)
     provider = case["transactions"]._fx_service._market_data_provider
-    fetch = AsyncMock(return_value={day: 7.8})
+    fetch = AsyncMock(return_value={day: DatedFxRate(day, 7.8)})
     monkeypatch.setattr(provider, "get_historical_fx_pair_rates", fetch)
     rows = [
         payload(

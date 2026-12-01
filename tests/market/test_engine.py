@@ -19,7 +19,7 @@ import pandas as pd
 import pytest
 
 from vestry.market.engine import MarketDataEngine
-from vestry.market.models import MacroContext
+from vestry.market.models import DatedFxRate, MacroContext
 
 
 @pytest.fixture
@@ -42,8 +42,11 @@ class TestGetFxRate:
                 self.symbol = symbol
 
             def history(self, **_kwargs):
-                if self.symbol != "USDHKD=X":
-                    return pd.DataFrame()
+                if self.symbol == "HKDUSD=X":
+                    return pd.DataFrame(
+                        {"Close": [0.125]}, index=pd.to_datetime(["2026-07-10"])
+                    )
+                assert self.symbol == "USDHKD=X"
                 return pd.DataFrame(
                     {"Close": [7.81, 7.82]},
                     index=pd.to_datetime(["2026-07-03", "2026-07-06"]),
@@ -57,12 +60,14 @@ class TestGetFxRate:
         rates = await market_engine.get_historical_fx_pair_rates(
             "USD",
             "HKD",
-            as_of_dates=(date(2026, 7, 4), date(2026, 7, 6)),
+            as_of_dates=tuple(date(2026, 7, day) for day in (4, 6, 13, 14, 18)),
         )
 
         assert rates == {
-            date(2026, 7, 4): 7.81,
-            date(2026, 7, 6): 7.82,
+            date(2026, 7, 4): DatedFxRate(date(2026, 7, 3), 7.81),
+            date(2026, 7, 6): DatedFxRate(date(2026, 7, 6), 7.82),
+            date(2026, 7, 13): DatedFxRate(date(2026, 7, 6), 7.82),
+            date(2026, 7, 14): DatedFxRate(date(2026, 7, 10), 0.125, inverted=True),
         }
 
 

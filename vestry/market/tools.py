@@ -9,7 +9,7 @@ from typing import Any, Protocol
 from pydantic import BaseModel
 
 from vestry.domain.health import DataHealthReport
-from vestry.market.models import FxRateSnapshot
+from vestry.market.models import DatedFxRate, FxRateSnapshot
 
 
 class MarketDataProvider(Protocol):
@@ -26,7 +26,7 @@ class MarketDataProvider(Protocol):
         *,
         as_of_dates: tuple[date, ...],
         max_lookback_days: int = 7,
-    ) -> dict[date, float]: ...
+    ) -> dict[date, DatedFxRate]: ...
 
     async def get_macro_indicators(self) -> BaseModel | dict[str, Any]: ...
 

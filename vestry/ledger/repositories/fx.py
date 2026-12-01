@@ -4,6 +4,7 @@ Unified FX lookup and conversion helpers backed by FxRateModel.
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -11,7 +12,7 @@ from sqlalchemy import DateTime, String, bindparam, cast, column, func, select, 
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from vestry.domain.fx import MissingFxRatesError, resolve_rate_from_snapshot
+from vestry.domain.fx import FxRatePath, MissingFxRatesError, resolve_rate_from_snapshot
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import FxRateModel
 from vestry.ledger.reporting_context import load_reporting_currency
@@ -132,36 +133,29 @@ class LedgerFxService(LedgerRepositoryBase):
 
         if not requests:
             return {}
-        if session is not None:
-            resolved_ledger_id = ledger_id or await self._resolve_ledger_id(session)
+        # Borrow a caller-owned transaction, or release our connection before network IO.
+        async with (
+            nullcontext(session) if session is not None else session_scope()
+        ) as reader:
+            resolved_ledger_id = ledger_id or await self._resolve_ledger_id(reader)
             resolved, missing = await self._stored_historical_rates(
-                requests,
-                session=session,
-                ledger_id=resolved_ledger_id,
+                requests, session=reader, ledger_id=resolved_ledger_id
             )
-            fetched = await self._fetch_historical_rates(missing)
-            if fetched:
-                await self._persist_rates(
-                    self._historical_rate_rows(resolved_ledger_id, fetched),
-                    session=session,
+        fetched = await self._fetch_historical_rates(missing)
+        if fetched:
+            closes = {}
+            for (base, quote, requested_day), observation in fetched.items():
+                pair = (quote, base) if observation.inverted else (base, quote)
+                close = Decimal(str(observation.close)).quantize(
+                    Decimal("0.0000000001"), rounding=ROUND_HALF_UP
                 )
-        else:
-            # A report must not reserve a DB connection while awaiting the network.
-            async with session_scope() as read_session:
-                resolved_ledger_id = ledger_id or await self._resolve_ledger_id(
-                    read_session
-                )
-                resolved, missing = await self._stored_historical_rates(
-                    requests,
-                    session=read_session,
-                    ledger_id=resolved_ledger_id,
-                )
-            fetched = await self._fetch_historical_rates(missing)
-            if fetched:
-                await self._persist_rates(
-                    self._historical_rate_rows(resolved_ledger_id, fetched)
-                )
-        resolved.update(fetched)
+                closes[(*pair, observation.observed_on)] = close
+                resolved[(base, quote, requested_day)] = FxRatePath(
+                    pair=pair, inverse=observation.inverted
+                ).evaluate({pair: close})
+            await self._persist_rates(
+                self._historical_rate_rows(resolved_ledger_id, closes), session=session
+            )
         return resolved
 
     async def _stored_historical_rates(self, requests, *, session, ledger_id):
@@ -256,15 +250,9 @@ class LedgerFxService(LedgerRepositoryBase):
                 )
             except Exception:
                 fetched = {}
-            for as_of, raw_rate in fetched.items():
-                if as_of not in as_of_dates or raw_rate <= 0:
-                    continue
-                fetched_rates[(from_currency, to_currency, as_of)] = Decimal(
-                    str(raw_rate)
-                ).quantize(
-                    Decimal("0.0000000001"),
-                    rounding=ROUND_HALF_UP,
-                )
+            for as_of, observation in fetched.items():
+                if as_of in as_of_dates and observation.close > 0:
+                    fetched_rates[(from_currency, to_currency, as_of)] = observation
         return fetched_rates
 
     async def _persist_rates(self, rows, *, session=None):
@@ -286,7 +274,7 @@ class LedgerFxService(LedgerRepositoryBase):
                 quote_currency=quote,
                 rate=rate,
                 as_of=_coerce_as_of(as_of),
-                source="market_data_historical",
+                source="market_data_historical_close",
             )
             for (base, quote, as_of), rate in rates.items()
         ]
@@ -424,7 +412,12 @@ class LedgerFxService(LedgerRepositoryBase):
     @staticmethod
     def _stored_rate_statement(ledger_id, upper_bound, *, max_age_days=None):
         """Latest observation per normalized pair, shared by point and batch reads."""
-        stmt = select(FxRateModel).where(FxRateModel.ledger_id == ledger_id)
+        # Legacy historical-cache rows stored the requested date, including
+        # weekends carried forward from an unidentified earlier close.
+        stmt = select(FxRateModel).where(
+            FxRateModel.ledger_id == ledger_id,
+            FxRateModel.source != "market_data_historical",
+        )
         if upper_bound is not None:
             stmt = stmt.where(FxRateModel.as_of <= upper_bound)
             if max_age_days is not None:

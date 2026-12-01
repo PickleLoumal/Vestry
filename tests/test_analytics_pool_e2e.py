@@ -21,6 +21,7 @@ from tests.test_budget_currency_e2e import budget_database  # noqa: F401
 from vestry.agents.quant.agent import QuantAgent
 from vestry.ledger import db
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.market.models import DatedFxRate
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
@@ -155,7 +156,7 @@ async def test_slow_fx_does_not_hold_connections_or_block_other_pages(api, monke
                 await asyncio.sleep(delay)
             else:
                 await release.wait()
-            return {day: Decimal("0.125") for day in as_of_dates}
+            return {day: DatedFxRate(day, 0.125) for day in as_of_dates}
 
     monkeypatch.setattr(transactions, "get_market_data_engine", lambda: SlowFx())
     try:
@@ -348,7 +349,7 @@ async def test_explicit_fx_session_preserves_caller_rollback():
 
     class FixedFx:
         async def get_historical_fx_pair_rates(self, *_args, as_of_dates):
-            return dict.fromkeys(as_of_dates, Decimal("7.8"))
+            return {day: DatedFxRate(day, 7.8) for day in as_of_dates}
 
     actor = str(uuid4())
     service = LedgerFxService(owner_user_id=actor, market_data_provider=FixedFx())
@@ -387,7 +388,7 @@ async def test_budget_display_fx_releases_connections_for_other_pages(api, monke
             if calls == 6:
                 entered.set()
             await release.wait()
-            return dict.fromkeys(as_of_dates, Decimal("0.1"))
+            return {day: DatedFxRate(day, 0.1) for day in as_of_dates}
 
     monkeypatch.setattr(transactions, "get_market_data_engine", lambda: SlowBudgetFx())
     response = await api.patch(f"/ledgers/{ledger}", json={"reporting_currency": "GBP"})

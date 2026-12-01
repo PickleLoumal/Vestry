@@ -101,8 +101,8 @@ def fx_relation(provider, columns):
             "within seven days on or before as_of. "
             "Rate is quote currency per one base currency; multiply a base amount "
             "by its bound rate to convert, or divide for the inverse direction. "
-            "observed_at is the actual observation timestamp, not the requested "
-            "date. These are stored observations, not fresh market quotes. "
+            "observed_at dates the selected observation. Daily market closes use "
+            "UTC day-end. Legacy cache rows without a verified close date are omitted. "
             "Missing pairs remain absent."
         ),
     )

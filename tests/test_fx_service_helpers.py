@@ -12,7 +12,7 @@ from vestry.domain.fx import MissingFxRatesError, resolve_rate_from_snapshot
 from vestry.ledger.models import FxRateModel
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.market import engine as market_data_module
-from vestry.market.models import FxRateSnapshot
+from vestry.market.models import DatedFxRate, FxRateSnapshot
 
 
 def _quote(rate: float | None = 7.8, base="USD", quote="HKD") -> FxRateSnapshot:
@@ -268,7 +268,7 @@ async def test_historical_rate_fetch_persists_a_dated_close(monkeypatch) -> None
         ):
             assert (base_currency, quote_currency) == ("USD", "HKD")
             assert as_of_dates == (date(2025, 5, 14),)
-            return {date(2025, 5, 14): 7.79}
+            return {day: DatedFxRate(day, 7.79) for day in as_of_dates}
 
     service = LedgerFxService(market_data_provider=_MarketData())
     monkeypatch.setattr(service, "_load_snapshot", AsyncMock(return_value={}))
@@ -291,7 +291,7 @@ async def test_historical_rate_fetch_persists_a_dated_close(monkeypatch) -> None
     assert rate == Decimal("7.7900000000")
     assert len(persisted) == 1
     assert persisted[0].as_of.date() == date(2025, 5, 14)
-    assert persisted[0].source == "market_data_historical"
+    assert persisted[0].source == "market_data_historical_close"
 
 
 @pytest.mark.asyncio

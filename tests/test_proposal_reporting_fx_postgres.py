@@ -22,6 +22,7 @@ from vestry.ledger.models import (
     CurrentTransactionModel,
     FxRateModel,
 )
+from vestry.market.models import DatedFxRate
 from vestry.presentation.schemas.transactions import TransactionCreateResponse
 
 card_case = _card_case
@@ -70,7 +71,8 @@ async def test_approve_100_cny_rows_without_reporting_fx_and_retry(card_case, mo
     relay = AutomationEventRelay(service=SimpleNamespace(), market_data_provider=provider)
     with pytest.raises(MissingFxRatesError):
         await relay._reporting_event(event)
-    provider.get_historical_fx_pair_rates.return_value = {date.fromisoformat(event.payload['date']): 1.09}
+    day = date.fromisoformat(event.payload['date'])
+    provider.get_historical_fx_pair_rates.return_value = {day: DatedFxRate(day, 1.09)}
     valued = await relay._reporting_event(event)
     assert valued.payload['reporting_currency'] == 'HKD'
     assert valued.payload['reporting_amount'] == pytest.approx(10.9)

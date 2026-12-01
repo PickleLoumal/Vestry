@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from bisect import bisect_right
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -12,7 +13,7 @@ from curl_cffi.requests.exceptions import Timeout as CurlTimeout
 
 from vestry.infrastructure.clients.openbb_macro import fetch_openbb_macro_payload
 from vestry.logging import get_logger
-from vestry.market.models import FxRateSnapshot, MacroContext
+from vestry.market.models import DatedFxRate, FxRateSnapshot, MacroContext
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -160,8 +161,8 @@ class MarketDataEngine:
         *,
         as_of_dates: tuple[date, ...],
         max_lookback_days: int = 7,
-    ) -> dict[date, float]:
-        """Return dated FX closes without substituting a current quote.
+    ) -> dict[date, DatedFxRate]:
+        """Map each requested valuation date to its eligible provider close.
 
         One bounded yfinance request covers the requested date range. Weekend
         and market-holiday dates may use the nearest prior close, but never a
@@ -174,7 +175,7 @@ class MarketDataEngine:
         if not requested_dates:
             return {}
         if base == quote:
-            return dict.fromkeys(requested_dates, 1.0)
+            return {day: DatedFxRate(day, 1.0) for day in requested_dates}
         return await self._fx_singleflight(
             ("historical", base, quote, requested_dates, max_lookback_days),
             lambda: asyncio.to_thread(
@@ -192,7 +193,7 @@ class MarketDataEngine:
         quote_currency: str,
         as_of_dates: tuple[date, ...],
         max_lookback_days: int,
-    ) -> dict[date, float]:
+    ) -> dict[date, DatedFxRate]:
         """Fetch direct/inverse historical closes for specific calendar dates."""
 
         if not as_of_dates:
@@ -222,7 +223,7 @@ class MarketDataEngine:
                     observed_on = index.date()
                 except (AttributeError, TypeError, ValueError):
                     continue
-                if close > 0:
+                if math.isfinite(close) and close > 0:
                     closes[observed_on] = close
             return closes
 
@@ -231,21 +232,18 @@ class MarketDataEngine:
             *,
             invert: bool,
             unresolved: set[date],
-        ) -> dict[date, float]:
-            resolved: dict[date, float] = {}
+        ) -> dict[date, DatedFxRate]:
+            resolved: dict[date, DatedFxRate] = {}
             available = sorted(closes)
             for requested in unresolved:
-                eligible = [
-                    observed
-                    for observed in available
-                    if requested - timedelta(days=max_lookback_days)
-                    <= observed
-                    <= requested
-                ]
-                if not eligible:
+                end = bisect_right(available, requested)
+                if end == 0:
                     continue
-                close = closes[max(eligible)]
-                resolved[requested] = (1.0 / close) if invert else close
+                observed = available[end - 1]
+                if (requested - observed).days <= max_lookback_days:
+                    resolved[requested] = DatedFxRate(
+                        observed, closes[observed], inverted=invert
+                    )
             return resolved
 
         unresolved = set(as_of_dates)
