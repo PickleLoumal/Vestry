@@ -1,4 +1,5 @@
 import { prepareAutomaticItems } from '../../packages/telemetry/sentry'
+import { queueReadRetry } from '../../packages/telemetry/sentry-queue-read-retry'
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import { join } from 'node:path'
@@ -27,8 +28,7 @@ export function desktopSentryDelivery(
   let sequence = 0
   let generation = 0
   let resume = () => {}
-  let readRetry: NodeJS.Timeout | undefined
-  let retryDelay = 5000
+  const readRetry = queueReadRetry()
   let lease: { envelope: Envelope; file: string } | undefined
   const generations = new WeakMap<Envelope, number>()
 
@@ -103,7 +103,7 @@ export function desktopSentryDelivery(
             generations.set(envelope, started)
             policy.queued(eventRef(envelope))
             lease = { envelope, file }
-            retryDelay = 5000
+            readRetry.reset()
             return envelope
           } catch (error) {
             if (!(error instanceof SyntaxError) && !missing(error)) throw error
@@ -111,14 +111,10 @@ export function desktopSentryDelivery(
             policy.discarded({ event_id: bodyName.exec(file)?.[2] })
           }
         }
-        retryDelay = 5000
+        readRetry.reset()
       }).catch(() => {
         // SDK timers do not catch a rejected shift or reschedule an empty one.
-        if (!readRetry && consent()) {
-          readRetry = setTimeout(() => { readRetry = undefined; resume() }, retryDelay)
-          readRetry.unref()
-          retryDelay = Math.min(retryDelay * 2, 3600_000)
-        }
+        if (consent()) readRetry.schedule(resume)
         return undefined
       })
     },
@@ -168,9 +164,7 @@ export function desktopSentryDelivery(
     onResume: (callback: () => void) => { resume = callback },
     revoke: () => {
       generation++
-      clearTimeout(readRetry)
-      readRetry = undefined
-      retryDelay = 5000
+      readRetry.reset()
       policy.reset()
       return exclusive(async () => {
         lease = undefined

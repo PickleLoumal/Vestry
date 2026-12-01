@@ -349,3 +349,30 @@ it('restores eligibility after browser queue eviction while keeping the delivere
   )
   await next.client.close(100)
 })
+
+it('wakes a failed replay read with backoff and lets an empty store go idle', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const run = fixture()
+  const { client } = run.start()
+  try {
+    run.respond(async () => { throw new Error('offline') })
+    await client.sendEnvelope(envelope('event', 'stored'))
+    run.respond(async () => ({ statusCode: 200 }))
+    const open = vi.spyOn(indexedDB, 'open')
+    open.mockImplementationOnce(() => { throw new DOMException('Busy', 'UnknownError') })
+    await client.getTransport()!.flush()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(run.requests).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(open).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(101)
+    await vi.waitFor(() => expect(run.requests.map(([header]) => header.event_id)).toEqual(['stored', 'stored']))
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(4))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(open).toHaveBeenCalledTimes(4)
+  } finally {
+    vi.useRealTimers()
+    await client.close(100)
+  }
+})

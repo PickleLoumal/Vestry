@@ -1,4 +1,5 @@
 import { prepareAutomaticItems } from '../../../packages/telemetry/sentry'
+import { queueReadRetry } from '../../../packages/telemetry/sentry-queue-read-retry'
 import { makeFetchTransport } from '@sentry/react'
 import {
   envelopeItemTypeToDataCategory,
@@ -91,6 +92,7 @@ export function makeRendererTransport(
   } catch {
     /* Browser storage access can be denied. */
   }
+  const readRetry = queueReadRetry()
   let diagnosticGeneration = 0
   let metricGeneration = 0
   async function readAllowed(
@@ -120,6 +122,7 @@ export function makeRendererTransport(
     return { env, body }
   }
   async function prune(choices: Choices) {
+    if (!choices.crashReports && !choices.productAnalytics) readRetry.reset()
     if (!choices.crashReports) diagnosticGeneration++
     if (!choices.productAnalytics) metricGeneration++
     await lock(async () => {
@@ -250,7 +253,18 @@ export function makeRendererTransport(
       createStore: () => ({
         push: storeEnvelope,
         unshift: storeEnvelope,
-        shift: () => lock(() => queueTransaction(database, reserveNext).catch(() => undefined)),
+        shift: () => lock(async () => {
+          try {
+            const envelope = await queueTransaction(database, reserveNext)
+            readRetry.reset()
+            return envelope
+          } catch {
+            const choices = preferences()
+            if (database && (choices.crashReports || choices.productAnalytics)) {
+              readRetry.schedule(() => { void offline.flush() })
+            }
+          }
+        }),
       }),
     })
     window.addEventListener('online', () => {
