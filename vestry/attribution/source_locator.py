@@ -109,7 +109,12 @@ def format_source_locator(tokens) -> str:
     """Quote JSON member names so punctuation and empty keys remain exact."""
     result = ""
     for token in tokens:
-        if not token or any(character in token for character in ".[]"):
+        # A leading slash switches the parser to JSON Pointer syntax.
+        if (
+            not token
+            or (not result and token.startswith("/"))
+            or any(character in token for character in ".[]")
+        ):
             result += "[" + json.dumps(token, ensure_ascii=False) + "]"
         else:
             result += ("." if result else "") + token
