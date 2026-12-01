@@ -29,7 +29,15 @@ from vestry.plugins.platform.transport import (
     ToolCatalog,
     TransportConfig,
 )
-from vestry.plugins.platform.wire import BoundedHttpTransport, IngressLimits
+from vestry.plugins.platform.wire import BoundedHttpTransport, IngressLimits, _FrameBudget
+
+
+def test_empty_input_leaves_streaming_event_accounting_unchanged():
+    budget = _FrameBudget(1024, events=True)
+    budget.feed(b": keepalive\r")
+    before = vars(budget).copy()
+    budget.feed(b"")
+    assert vars(budget) == before
 
 
 def identity(actor="alice", chat="chat"):
