@@ -42,7 +42,7 @@ type BalanceReconciliationDialogProps = {
   onTargetBalanceChange: (value: string) => void
   onDateChange: (value: string) => void
   onNoteChange: (value: string) => void
-  onSubmit: (expectedBalance?: string) => void | Promise<void>
+  onSubmit: (expectedBalance: string) => void | Promise<void>
 }
 
 export type BalanceReconciliationPanelProps = {
@@ -328,7 +328,7 @@ export function BalanceReconciliationDialog({
               size="sm"
               className="ml-auto h-7 shrink-0 px-[13px] text-[12px]"
               disabled={busy || previewBusy || !adjustment || !!previewError}
-              onClick={() => void onSubmit(adjustment?.current_balance)}
+              onClick={() => adjustment && void onSubmit(adjustment.current_balance)}
             >
               Reconcile
             </Button>

@@ -79,6 +79,54 @@ async def test_http_reconciles_only_the_named_account_in_its_currency(card_case)
     assert recorded == [(uuid.UUID(account_id), "HKD", Decimal(target))]
 
 
+async def test_http_stale_balance_retry_posts_exactly_one_correction(card_case):
+    account_id = uuid.UUID(card_case["cash"])
+    balance = Decimal("90071992547409.91")
+    async with session_scope() as session:
+        cash = await session.get(AccountModel, account_id)
+        cash.opening_balance = balance
+
+    url = f"/accounts/{account_id}/reconciliations/target-balance"
+    client = card_case["http"]
+    payload = {
+        "target_balance": "90071992547409.92",
+        "currency": "HKD",
+        "expected_current_balance": "5000.00",
+        "idempotency_key": "old-snapshot",
+    }
+    stale = await client.post(url, json=payload)
+    assert stale.status_code == 409
+    detail = stale.json()["detail"]
+    assert detail == {"error": "stale_balance", "current_balance": str(balance)}
+
+    preview = await client.post(
+        f"/accounts/{account_id}/reconciliations/preview",
+        json={"target_balance": payload["target_balance"]},
+    )
+    assert preview.status_code == 200
+    refreshed = preview.json()
+    assert Decimal(refreshed["current_balance"]) == Decimal(detail["current_balance"])
+    assert refreshed["amount"] == "0.01"
+    payload["expected_current_balance"] = refreshed["current_balance"]
+    payload["idempotency_key"] = "refreshed-snapshot"
+    success = await client.post(url, json=payload)
+    replay = await client.post(url, json=payload)
+    assert success.status_code == replay.status_code == 200
+    receipt = success.json()["reconciliation"]
+    assert receipt["balance_before"] == str(balance)
+    assert receipt["difference_amount"] == "0.01"
+    assert receipt["balance_after"] == payload["target_balance"]
+    assert replay.json() == {"reconciliation": receipt, "idempotent_retry": True}
+    async with session_scope() as session:
+        records = await session.scalars(
+            select(AccountReconciliationModel).where(
+                AccountReconciliationModel.account_id == account_id
+            )
+        )
+        (record,) = records.all()
+        assert str(record.id) == receipt["id"]
+
+
 @pytest.mark.parametrize("account_type", ["asset", "liability"])
 @pytest.mark.parametrize("direction", [Decimal("1"), Decimal("-1")])
 async def test_delete_reconciliation_reverses_only_its_balance_and_preserves_history(

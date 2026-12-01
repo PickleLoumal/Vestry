@@ -4,8 +4,9 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
-import { customFetch } from '@/shared/api'
+import { ApiError, customFetch } from '@/shared/api'
 
 import { AccountDetailPage } from './AccountDetailPage'
 
@@ -77,23 +78,10 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
   }),
 }))
 
-vi.mock('@/shared/api', () => {
-  class ApiError extends Error {
-    status: number
-    body: unknown
-
-    constructor(status: number, body: unknown) {
-      super('API error')
-      this.status = status
-      this.body = body
-    }
-  }
-
-  return {
-    ApiError,
-    customFetch: vi.fn(),
-  }
-})
+vi.mock('@/shared/api', async () => ({
+  ApiError: (await import('@/shared/api/fetcher')).ApiError,
+  customFetch: vi.fn(),
+}))
 
 function renderAccountDetailPage() {
   const queryClient = new QueryClient({
@@ -451,6 +439,11 @@ describe('AccountDetailPage', () => {
   })
 
   it('posts the editable reconciliation date selected from the shared date picker', async () => {
+    vi.mocked(customFetch).mockImplementation(async (url: string) =>
+      url.endsWith('/reconciliations/preview')
+        ? { amount: '0.00', direction: 'increase', current_balance: '1234.56' }
+        : []
+    )
     const yesterday = new Date()
     yesterday.setDate(yesterday.getDate() - 1)
     const expectedDate = getLocalDateKey(yesterday)
@@ -470,6 +463,61 @@ describe('AccountDetailPage', () => {
         })
       )
     )
+  })
+
+  it('retries from the refreshed preview without losing a cent in the stale balance', async () => {
+    const liveQueries = await vi.importActual<typeof import('@/components/transactions/api')>(
+      '@/components/transactions/api'
+    )
+    vi.mocked(invalidateLedgerDerivedQueries).mockImplementationOnce(
+      liveQueries.invalidateLedgerDerivedQueries
+    )
+    const initialBalance = '1234.56'
+    const latestBalance = '90071992547409.91'
+    const target = '90071992547409.92'
+    let stale = false
+    vi.mocked(customFetch).mockImplementation(async (url: string) => {
+      if (url.endsWith('/reconciliations/preview')) {
+        return {
+          amount: stale ? '0.01' : '90071992546175.36',
+          direction: 'increase',
+          current_balance: stale ? latestBalance : initialBalance,
+        }
+      }
+      if (url.endsWith('/reconciliations/target-balance') && !stale) {
+        stale = true
+        throw new ApiError(409, 'Stale balance', {
+          detail: { error: 'stale_balance', current_balance: latestBalance },
+        })
+      }
+      return []
+    })
+    renderAccountDetailPage()
+    await userEvent.click(screen.getByRole('button', { name: 'Reconcile balance' }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.change(dialog.getByRole('textbox', { name: 'New balance' }), {
+      target: { value: target },
+    })
+    const submit = dialog.getByRole('button', { name: 'Reconcile' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    await userEvent.click(submit)
+    expect(await dialog.findByText(/90,071,992,547,409\.91 HKD/)).toBeInTheDocument()
+    expect(await dialog.findByLabelText('Increase adjustment of 0.01 HKD')).toBeInTheDocument()
+    await userEvent.click(submit)
+    expect(await screen.findByText('Balance reconciled.')).toBeInTheDocument()
+
+    const writes = vi.mocked(customFetch).mock.calls
+      .filter(([url]) => url.endsWith('/reconciliations/target-balance'))
+      .map(([, init]) => init?.body as {
+        expected_current_balance: string
+        target_balance: string
+        idempotency_key: string
+      })
+    expect(writes.map((write) => [write.expected_current_balance, write.target_balance])).toEqual([
+      [initialBalance, target],
+      [latestBalance, target],
+    ])
+    expect(writes[1].idempotency_key).not.toBe(writes[0].idempotency_key)
   })
 
   it('shows the original balance and the server adjustment preview', async () => {
