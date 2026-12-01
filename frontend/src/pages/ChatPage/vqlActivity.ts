@@ -148,10 +148,11 @@ function queryNames(operation: Record<string, unknown>): QueryDescription[] {
         if (typeof predicate.value !== 'string') return
         const op = predicate.op ?? 'eq'
         if (predicate.field === 'transaction_date') {
-          if (op === 'gte' || op === 'eq') parameters.start_date =
+          // Completed activity stores the authored predicate, including older transcripts.
+          if (op === 'gte' || op === 'ge' || op === 'eq') parameters.start_date =
             typeof parameters.start_date === 'string' && parameters.start_date > predicate.value
               ? parameters.start_date : predicate.value
-          if (op === 'lte' || op === 'eq') parameters.end_date =
+          if (op === 'lte' || op === 'le' || op === 'eq') parameters.end_date =
             typeof parameters.end_date === 'string' && parameters.end_date < predicate.value
               ? parameters.end_date : predicate.value
         } else if (op === 'eq' && ['transaction_type', 'category', 'category_name', 'account_name', 'merchant', 'currency'].includes(String(predicate.field))) {

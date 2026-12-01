@@ -3,15 +3,15 @@ import userEvent from '@testing-library/user-event'
 import {it, expect} from 'vitest'
 import {AnalysisActivity} from '../AnalysisActivity'
 
-it('shows the transaction month from inclusive VQL date predicates', () => {
+it.each([['gte','lte'], ['ge','le']])('renders completed activity with inclusive date predicates %s/%s', (lower, upper) => {
   render(<AnalysisActivity isActive={false} details={{
     status: 'success', arguments: {cmd: 'python report.py'},
     output: {status: 'completed', vql_activity: [{
       operation: 'query', completed: true,
       queries: [{name: 'ledger', domain: 'transaction'}],
       views: [{name: 'november', source: 'ledger', where: [
-        {field: 'transaction_date', op: 'gte', value: '2026-11-01'},
-        {field: 'transaction_date', op: 'lte', value: '2026-11-30'},
+        {field: 'transaction_date', op: lower, value: '2026-11-01'},
+        {field: 'transaction_date', op: upper, value: '2026-11-30'},
       ]}],
       outputs: ['november'],
     }]},
