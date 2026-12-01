@@ -103,7 +103,7 @@ it('shows the ledger cause and preserves Python stderr for inspection', async ()
   const stderr = 'Traceback (most recent call last):\nledger_client.VQLError: ' + message
   render(<AnalysisActivity isActive={false} details={{
     status: 'error', arguments: { cmd: 'python review.py' },
-    output: { status: 'failed', ledger_errors: [{ message }], stderr: { text: stderr } },
+    output: { status: 'failed', ledger_errors: [{ message }], stderr: { text: stderr, diagnostic_text: '' } },
   }} />)
   await user.click(screen.getByRole('button'))
   await waitFor(() => expect(screen.getByText(message)).toBeVisible())
@@ -118,9 +118,9 @@ it('keeps a later Python failure visible after a handled ledger error', async ()
   render(<AnalysisActivity isActive={false} details={{
     status: 'error', arguments: { cmd: 'python review.py' },
     output: { status: 'failed', ledger_errors: [{ message: 'Invalid VQL plan' }],
-      stderr: { text: 'TypeError: wrong number of arguments' } },
+      stderr: { text: 'SomeOtherVQLError: Invalid VQL plan' } },
   }} />)
   await user.click(screen.getByRole('button'))
-  await waitFor(() => expect(screen.getByText(/TypeError: wrong number of arguments/)).toBeVisible())
+  await waitFor(() => expect(screen.getByText(/SomeOtherVQLError: Invalid VQL plan/)).toBeVisible())
   expect(screen.queryByText('Command stderr')).toBeNull()
 })

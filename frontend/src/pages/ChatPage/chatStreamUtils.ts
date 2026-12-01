@@ -951,12 +951,18 @@ const mergeAnalysisExecution = (previous: TimelineTool, next: TimelineTool): Tim
     .map((call) => recordValue(call.output))
     .filter((output) => Object.keys(output).length > 0)
   const output = Object.assign({}, ...results)
-  const ledgerErrors = results.flatMap(result => Array.isArray(result.ledger_errors) ? result.ledger_errors : [])
-  if (ledgerErrors.length) output.ledger_errors = ledgerErrors
+  for (const key of ['ledger_results', 'ledger_errors']) {
+    const receipts = results.flatMap(result => Array.isArray(result[key]) ? result[key] : [])
+    if (receipts.length) output[key] = receipts
+  }
   for (const stream of ['stdout', 'stderr']) {
+    const chunks = results.map(result => recordValue(result[stream]))
     output[stream] = {
       ...recordValue(output[stream]),
-      text: results.map((result) => recordValue(result[stream]).text ?? '').join(''),
+      text: chunks.map(chunk => chunk.text ?? '').join(''),
+    }
+    if (chunks.some(chunk => typeof chunk.diagnostic_text === 'string')) {
+      output[stream].diagnostic_text = chunks.map(chunk => chunk.diagnostic_text ?? chunk.text ?? '').join('')
     }
   }
   return {

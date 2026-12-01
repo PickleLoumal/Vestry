@@ -67,8 +67,8 @@ from vestry.orchestrator.tools.model_projection import (
 )
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "146"
-_ANALYSIS_CONTROL_CONTRACT_VERSION = "96"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "147"
+_ANALYSIS_CONTROL_CONTRACT_VERSION = "97"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
@@ -435,27 +435,12 @@ def _command_diagnostics(value):
     stdout = value.get("stdout")
     stderr = value.get("stderr")
     errors = value.get("ledger_errors") or ()
+    if isinstance(stderr, Mapping) and stderr.get("diagnostic_text") is not None:
+        stderr = dict(stderr)
+        stderr["text"] = stderr.pop("diagnostic_text")
     if not errors:
         return {"stdout": stdout, "stderr": stderr}
 
-    # The SDK reports the host exception to Python too. Suppress that exact
-    # terminal traceback only when the host receipt is present in this poll.
-    if isinstance(stderr, Mapping) and not stderr.get("omitted_bytes"):
-        text = stderr.get("text") or ""
-        prefix, marker, trace = text.rpartition("Traceback (most recent call last):\n")
-        message = errors[-1].get("message")
-        if (
-            marker
-            and message
-            and trace.rstrip("\n").endswith(
-                (
-                    "\nledger_client.VQLError: " + message,
-                    "\nvestry.vql.sdk.ledger_client.VQLError: " + message,
-                )
-            )
-        ):
-            # Keep any earlier independent stderr and the original raw byte count.
-            stderr = {**stderr, "text": prefix}
     projected = []
     for error in errors:
         details = error.get("details") or {}

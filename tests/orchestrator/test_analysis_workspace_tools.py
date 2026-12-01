@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
+import traceback
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -489,33 +492,81 @@ def test_command_evidence_distinguishes_file_identity_from_execution_output(
         assert observation.metadata["input_bindings"][0]["sha256"] == file.sha256
 
 
-def test_model_receives_one_vql_diagnostic_and_keeps_independent_python_errors():
-    execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
-    project = execute.results.model_projector
-    issues = [
-        {
-            "type": "unknown_field",
-            "loc": ["views", 0, "columns", 0],
-            "msg": "Unknown date",
-        }
-    ]
-    message = "Invalid VQL plan: views.0.columns.0: Unknown date"
-    error = {
-        "type": "ToolInputRepairError",
-        "message": message,
-        "details": {"errors": issues},
-    }
-    traceback = (
-        'Traceback (most recent call last):\n  File "<stdin>", line 1\n'
-        "ledger_client.VQLError: " + message + "\n"
+@pytest.mark.asyncio
+@pytest.mark.parametrize("split_polls", [False, True])
+async def test_model_receives_one_vql_diagnostic_across_execution_polls(
+    tmp_path, monkeypatch, split_polls
+):
+    from vestry.analysis_runtime import (
+        AnalysisExecutionPolicy,
+        AnalysisWorkspaceService,
     )
-    value = {
-        "ledger_errors": [error],
-        "stderr": {"text": "earlier warning\n" + traceback},
-    }
-    diagnostic = project(value)["diagnostics"]
-    assert diagnostic["errors"] == [{"type": "ToolInputRepairError", "errors": issues}]
-    assert diagnostic["stderr"]["text"] == "earlier warning\n"
-    assert value["stderr"]["text"].endswith(traceback)
-    value["stderr"]["text"] += "ValueError: separate failure\n"
-    assert project(value)["diagnostics"]["stderr"] == value["stderr"]
+    from vestry.analysis_runtime.buffers import IncrementalOutputBuffer
+    from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.vql.sdk.ledger_client import VQLError, read
+
+    issues = [{"type": "unknown_field", "loc": ["views", 0], "msg": "Unknown date"}]
+    message = "Invalid VQL plan: views.0: Unknown date"
+
+    async def reject(_program):
+        raise ToolInputRepairError(message, details={"errors": issues})
+
+    def run_script():
+        try:
+            read("transaction", limit=1)
+        except VQLError:
+            return traceback.format_exc()
+        pytest.fail("expected a rejected VQL request")
+
+    bridge = LedgerExecutionBridge(domain_query=reject)
+    monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
+    try:
+        trace = await asyncio.to_thread(run_script)
+    finally:
+        await bridge.close()
+
+    service = AnalysisWorkspaceService(
+        tmp_path, execution_policy=AnalysisExecutionPolicy()
+    )
+    failed = _failed_result("command_execution_failed")
+    execution = SimpleNamespace(
+        done=asyncio.Event(),
+        result=failed.model_copy(update={"ledger_errors": tuple(bridge.errors)}),
+        ledger_result_cursor=0,
+        ledger_error_cursor=0,
+        stdout=IncrementalOutputBuffer(65536),
+        stderr=IncrementalOutputBuffer(65536),
+    )
+    execution.done.set()
+    execute, _ = make_analysis_tool_defs(service)
+
+    async def poll():
+        snapshot = await service._wait_snapshot(
+            execution, yield_time_ms=10, max_output_tokens=10000, return_on_output=False
+        )
+        raw = _tool_output(snapshot, chat_session_id="chat")
+        return raw, execute.results.model_projector(raw)["diagnostics"]
+
+    reports = []
+    if split_polls:
+        _, first = await poll()
+        reports.extend(first["errors"])
+    warning = "之前的独立警告\n"
+    execution.stderr.append((warning + trace).encode())
+    raw, diagnostic = await poll()
+    reports.extend(diagnostic.get("errors", ()))
+    assert reports == [{"type": "ToolInputRepairError", "errors": issues}]
+    assert diagnostic["stderr"]["text"] == warning
+    assert raw["stderr"]["text"] == warning + trace
+
+    # Matching text outside a supported traceback, an unreported VQL exception,
+    # or a subsequent unrelated Python error must remain visible to the model.
+    for independent in (
+        "log: " + trace,
+        trace.replace(message, "different host failure"),
+        trace + "ValueError: separate failure\n",
+    ):
+        execution.stderr.append(independent.encode())
+        _, diagnostic = await poll()
+        assert diagnostic["stderr"]["text"] == independent

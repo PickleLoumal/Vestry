@@ -267,6 +267,29 @@ class AnalysisLogSnapshot(AnalysisContract):
     text: str = ""
     total_bytes: int = Field(default=0, ge=0)
     omitted_bytes: int = Field(default=0, ge=0)
+    diagnostic_text: str | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    def match_ledger_traceback(
+        self, errors: tuple[dict[str, JsonValue], ...]
+    ) -> AnalysisLogSnapshot:
+        """Project independent stderr, retaining the raw execution transcript."""
+        if not errors or self.omitted_bytes:
+            return self
+        prefix, marker, trace = self.text.rpartition(
+            "Traceback (most recent call last):\n"
+        )
+        if not marker or (prefix and not prefix.endswith("\n")):
+            return self
+        failure = re.search(
+            r"^(?:vestry\.vql\.sdk\.)?ledger_client\.VQLError: (.+)\Z",
+            trace.rstrip("\n"),
+            flags=re.MULTILINE | re.DOTALL,
+        )
+        if failure and any(error.get("message") == failure[1] for error in errors):
+            return self.model_copy(update={"diagnostic_text": prefix})
+        return self
 
 
 class AnalysisExecutionPolicy(AnalysisContract):

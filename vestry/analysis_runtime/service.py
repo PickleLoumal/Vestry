@@ -1234,7 +1234,9 @@ class AnalysisWorkspaceService:
                 "ledger_results": ledger_results,
                 "ledger_errors": ledger_errors,
                 "stdout": execution.stdout.drain_bytes(stdout_bytes),
-                "stderr": execution.stderr.drain_bytes(output_bytes - stdout_bytes),
+                "stderr": execution.stderr.drain_bytes(
+                    output_bytes - stdout_bytes
+                ).match_ledger_traceback(base.ledger_errors),
             }
         )
 
