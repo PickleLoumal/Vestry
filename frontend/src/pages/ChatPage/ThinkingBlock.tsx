@@ -1607,122 +1607,6 @@ const extractToolDisplayData = (
   if (!toolName) return out
   const prefix = toolName.split('.').pop() ?? toolName
 
-  const pushMoney = (
-    obj: Record<string, unknown>,
-    key: string,
-    label: string,
-    currency: string
-  ) => {
-    const value = toDecimalValue(obj[key])
-    if (value != null) {
-      out.indicatorValues.push({ indicator: label, value, currency })
-    }
-  }
-
-  // ── quant_get_balance ──
-  if (prefix === 'quant_get_balance') {
-    const b = asRecord(meta.balance)
-    if (b) {
-      const cur = typeof b.currency === 'string' ? b.currency : reportingCurrency
-      pushMoney(b, 'net_worth', 'Net Worth', cur)
-      pushMoney(b, 'liquid_assets', 'Liquid Assets', cur)
-      pushMoney(b, 'total_assets', 'Total Assets', cur)
-      pushMoney(b, 'total_liabilities', 'Liabilities', cur)
-    }
-  }
-
-  // ── quant_get_income ──
-  if (prefix === 'quant_get_income') {
-    const b = asRecord(meta.income_breakdown)
-    if (b) {
-      const cur = typeof b.currency === 'string' ? b.currency : reportingCurrency
-      const period = typeof b.period === 'string' ? b.period : ''
-      pushMoney(b, 'total_income', `Total Income${period ? ` (${period})` : ''}`, cur)
-      const sources = Array.isArray(b.sources) ? b.sources : []
-      for (const src of sources.slice(0, 5)) {
-        const s = asRecord(src)
-        const amount = toDecimalValue(s?.amount)
-        if (s && typeof s.name === 'string' && amount != null) {
-          out.indicatorValues.push({ indicator: s.name, value: amount, currency: cur })
-        }
-      }
-    }
-  }
-
-  // ── quant_get_expenses ──
-  if (prefix === 'quant_get_expenses') {
-    const b = asRecord(meta.expense_breakdown)
-    if (b) {
-      const cur = typeof b.currency === 'string' && b.currency.trim() ? b.currency.trim() : null
-      const period = typeof b.period === 'string' ? b.period : ''
-      const expenseMetadata = {
-        ...(period ? { period } : {}),
-        ...(typeof b.start_date === 'string' ? { period_start_date: b.start_date } : {}),
-        ...(typeof b.end_date === 'string' ? { period_end_date: b.end_date } : {}),
-      }
-      const totalValue = toDecimalValue(b.total_expense)
-      if (totalValue != null) {
-        out.indicatorValues.push({
-          indicator: `Total Expense${period ? ` (${period})` : ''}`,
-          value: totalValue,
-          currency: cur,
-          group: 'expense_total',
-          metadata: expenseMetadata,
-        })
-      }
-      const cats = Array.isArray(b.categories) ? b.categories : []
-      for (const cat of cats.slice(0, 5)) {
-        const c = asRecord(cat)
-        const amount = toDecimalValue(c?.amount)
-        if (c && typeof c.name === 'string' && amount != null) {
-          out.indicatorValues.push({
-            indicator: c.name,
-            value: amount,
-            currency: cur,
-            group: 'expense_category',
-            metadata: expenseMetadata,
-          })
-          const percentage = toNumberValue(c.percentage)
-          if (percentage != null) {
-            out.indicatorValues.push({
-              indicator: `Expense Share: ${c.name}`,
-              value: percentage,
-              group: 'expense_share',
-              metadata: expenseMetadata,
-            })
-          }
-        }
-      }
-    }
-  }
-
-  // ── quant_get_cashflow ──
-  if (prefix === 'quant_get_cashflow') {
-    const cf = Array.isArray(meta.cash_flow) ? meta.cash_flow : []
-    for (const item of (cf as unknown[]).slice(-6)) {
-      const e = asRecord(item)
-      if (e) {
-        const p = typeof e.period === 'string' ? e.period.slice(0, 7) : ''
-        if (!p) continue
-        for (const [key, label] of [
-          ['income', 'Income'],
-          ['expense', 'Expense'],
-          ['net', 'Net'],
-        ] as const) {
-          const value = toDecimalValue(e[key])
-          if (value != null) {
-            out.indicatorValues.push({
-              indicator: label,
-              value,
-              currency: reportingCurrency,
-              group: p,
-            })
-          }
-        }
-      }
-    }
-  }
-
   // ── budget_history_read ──
   if (prefix === 'budget_history_read') {
     const history = asRecord(meta.budget_history)
@@ -1737,70 +1621,6 @@ const extractToolDisplayData = (
         if (amount != null) {
           out.indicatorValues.push({ indicator: label, value: amount, currency, group: month })
         }
-      }
-    }
-  }
-
-  // ── quant_account_snapshot ──
-  if (prefix === 'quant_account_snapshot') {
-    const account = asRecord(meta.account)
-    if (account) {
-      const currency = toStringValue(account.currency_code) ?? reportingCurrency
-      pushMoney(
-        account,
-        'current_balance',
-        toStringValue(account.name) ?? 'Current Balance',
-        currency
-      )
-      const type = toStringValue(account.type)
-      if (type)
-        out.indicatorValues.push({ indicator: 'Account Type', value: formatResultState(type) })
-      const activity = toStringValue(account.last_activity_date)
-      if (activity) out.indicatorValues.push({ indicator: 'Last Activity', value: activity })
-    }
-  }
-
-  // ── quant_deep_scan — metric summary + health status ──
-  if (prefix === 'quant_deep_scan') {
-    // `metric_summary` keeps timeline metrics separate from the full report.
-    const s = asRecord(meta.metric_summary)
-    if (s) {
-      const currency =
-        toStringValue(s.reporting_currency) ??
-        toStringValue(meta.reporting_currency) ??
-        reportingCurrency
-      pushMoney(s, 'net_worth', 'Net Worth', currency)
-      pushMoney(s, 'total_assets', 'Total Assets', currency)
-      pushMoney(s, 'total_liabilities', 'Liabilities', currency)
-      pushMoney(s, 'avg_burn', 'Avg Burn', currency)
-      const emergencyMonths =
-        typeof s.zero_income_emergency_coverage_months === 'number'
-          ? s.zero_income_emergency_coverage_months
-          : null
-      if (emergencyMonths != null && Number.isFinite(emergencyMonths)) {
-        out.indicatorValues.push({
-          indicator: 'Zero-Income Coverage',
-          value: `${formatNumber(emergencyMonths, { maximumFractionDigits: 1 })} months`,
-        })
-      }
-      const mo = typeof s.net_burn_runway_months === 'number' ? s.net_burn_runway_months : null
-      const runwayState =
-        typeof s.net_burn_runway_state === 'string' ? s.net_burn_runway_state : null
-      if (runwayState === 'not_depleting') {
-        out.indicatorValues.push({ indicator: 'Net-Burn Runway', value: 'not depleting' })
-      } else if (mo != null && Number.isFinite(mo)) {
-        out.indicatorValues.push({
-          indicator: 'Net-Burn Runway',
-          value: `${formatNumber(mo, { maximumFractionDigits: 0 })} months`,
-        })
-      }
-      pushMoney(s, 'monthly_net_burn', 'Monthly Net Burn', currency)
-      const savingsRate = s.savings_rate_percent
-      if (typeof savingsRate === 'number' && Number.isFinite(savingsRate)) {
-        out.indicatorValues.push({
-          indicator: 'Savings Rate',
-          value: `${formatNumber(savingsRate, { maximumFractionDigits: 1 })}%`,
-        })
       }
     }
   }
@@ -1983,7 +1803,7 @@ const renderStatusText = (text: string, isActive: boolean, className: string) =>
   )
 }
 
-/** Align `quant_deep_scan` with display name `Quant Deep Scan` for redundancy checks. */
+/** Normalize tool names for display-label comparisons. */
 function looseToolIdentityKey(s: string): string {
   return s
     .toLowerCase()

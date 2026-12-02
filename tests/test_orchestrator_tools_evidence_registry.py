@@ -12,8 +12,8 @@ from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
 )
 from tests.support.tool_evidence import materialize_configured_evidence
-from vestry.agents.quant.balance_evidence import extract_balance_evidence
-from vestry.agents.quant.evidence import extract_quant_evidence
+from vestry.financial.balance_evidence import extract_balance_evidence
+from vestry.financial.evidence import extract_financial_evidence
 from vestry.application.services.ledger_commands import service as command_service
 from vestry.application.services.ledger_evidence import extract_budget_history_evidence
 from vestry.attribution.tool_evidence import (
@@ -62,9 +62,6 @@ def test_tool_evidence_configs_reference_registered_tools(empty_registry) -> Non
     for name in proposal_names & set(TOOL_EVIDENCE_CONFIGS):
         assert empty_registry.get_tool_def(name).results.model_view == "interaction_ref"
         assert TOOL_EVIDENCE_CONFIGS[name].extractors
-    query = empty_registry.get_tool_def("vql")
-    assert query.display.interaction_kind == "none"
-    assert query.evidence.extractors
 
 
 def test_every_configured_tool_has_a_definition(empty_registry) -> None:
@@ -72,12 +69,11 @@ def test_every_configured_tool_has_a_definition(empty_registry) -> None:
         assert empty_registry.get_tool_def(name) is not None
 
 
-def test_budget_history_is_native_and_evidence_backed(empty_registry) -> None:
+def test_budget_history_is_native_and_evidence_backed() -> None:
     from vestry.application.services.vql import build_catalog
 
     relation = build_catalog(None).resolve("budget", "history")
     assert relation.extractors == (extract_budget_history_evidence,)
-    assert empty_registry.get_tool_def("vql").evidence.extractors
 
 
 def test_tool_evidence_config_supports_source_override() -> None:
@@ -111,7 +107,7 @@ def test_attach_evidence_applies_configured_source_override() -> None:
     assert {item["source"] for item in output["evidence"]} == {"market"}
 
 
-def test_deep_scan_publishes_cashflow_and_balance_evidence() -> None:
+def test_financial_report_publishes_cashflow_and_balance_evidence() -> None:
     from tests.support.vql_reads import attach_relation_evidence
 
     output = attach_relation_evidence(
@@ -124,6 +120,7 @@ def test_deep_scan_publishes_cashflow_and_balance_evidence() -> None:
                         "net_worth": 92214.0,
                         "total_assets": 95959.0,
                         "total_liabilities": 3745.0,
+                        "financial_structure": {"liquid_assets": 12000},
                     },
                     "survival_runway": {"months": 4.0, "monthly_net_burn": 3000.0},
                     "burn_rate": {
@@ -132,12 +129,12 @@ def test_deep_scan_publishes_cashflow_and_balance_evidence() -> None:
                         "std": 100.0,
                         "mad": 80.0,
                     },
-                    "avg_monthly_income": 37560.0,
-                    "avg_monthly_expense": 33509.0,
-                    "avg_monthly_net_flow": 4051.0,
-                    "savings_rate_percent": 10.8,
+                    "avg_monthly_income": 30000.0,
+                    "avg_monthly_expense": 33000.0,
+                    "avg_monthly_net_flow": -3000.0,
+                    "savings_rate_percent": -10.0,
                 },
-                "meta": {"query_type": "deep_scan", "cash_flow_months": 3},
+                "meta": {"query_type": "health", "cash_flow_months": 3},
             },
         },
         view="health",
@@ -160,11 +157,11 @@ def test_deep_scan_publishes_cashflow_and_balance_evidence() -> None:
         assert item["locator"] == f"report.metrics.net_worth.{field}"
         assert Decimal(item["quantity"]["decimal_value"]) == Decimal(amount)
         assert item["quantity"]["currency"] == "HKD"
-    assert "Liquid Assets (Ledger Classification)" not in labels
+    assert "Liquid Assets" in labels
 
 
 def test_cashflow_summary_evidence_carries_window_semantics() -> None:
-    rows = extract_quant_evidence(
+    rows = extract_financial_evidence(
         {
             "reporting_currency": "HKD",
             "report": {
@@ -174,7 +171,7 @@ def test_cashflow_summary_evidence_carries_window_semantics() -> None:
                     "avg_monthly_net_flow": 4051.0,
                     "savings_rate_percent": 10.8,
                 },
-                "meta": {"query_type": "deep_scan", "cash_flow_months": 6},
+                "meta": {"query_type": "health", "cash_flow_months": 6},
             },
         }
     )
@@ -193,23 +190,28 @@ def test_cashflow_summary_evidence_carries_window_semantics() -> None:
 
 
 def test_budget_history_evidence_exposes_raw_monthly_amounts() -> None:
-    rows = extract_budget_history_evidence(
+    observations = extract_budget_history_evidence(
         {
-            "reporting_currency": "HKD",
-            "budget_history": {
-                "currency": "HKD",
+            "query_scope": {
+                "ledger_id": "example",
                 "start_date": "2026-05-01",
                 "end_date": "2026-06-30",
-                "categories": [
-                    {
-                        "category": "Dining",
-                        "category_id": "cat-dining",
-                        "monthly_amounts": {"2026-05": "1200.00", "2026-06": "900.00"},
-                    }
-                ],
             },
+            "items": [
+                {
+                    "category": "Dining",
+                    "category_id": "cat-dining",
+                    "category_key": "cat-dining",
+                    "month": month,
+                    "currency": "HKD",
+                    "amount": amount,
+                    "source_posting_count": 1,
+                }
+                for month, amount in (("2026-05", "1200.00"), ("2026-06", "900.00"))
+            ],
         }
     )
+    rows = [row for row in observations if row.unit == "currency"]
     assert [row.numeric_value for row in rows] == [
         Decimal("1200.00"),
         Decimal("900.00"),
@@ -227,7 +229,7 @@ def test_budget_history_evidence_exposes_raw_monthly_amounts() -> None:
 def test_income_and_expense_shares_have_replayable_decimal_formulas() -> None:
     income_share = Decimal("84000.00") / Decimal("92500.00") * 100
     expense_share = Decimal("12197.56") / Decimal("105151.36") * 100
-    rows = extract_quant_evidence(
+    rows = extract_financial_evidence(
         {
             "income_breakdown": {
                 "currency": "HKD",
@@ -284,9 +286,9 @@ def test_balance_evidence_is_owned_by_balance_read() -> None:
         "Net Worth",
         "Total Assets",
         "Total Liabilities",
-        "Liquid Assets (Ledger Classification)",
+        "Liquid Assets",
     }
-    assert all(row.source == "quant" for row in rows)
+    assert all(row.source == "ledger" for row in rows)
 
 
 def test_market_read_extractors_emit_canonical_observations() -> None:

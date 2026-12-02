@@ -51,7 +51,7 @@ def _sample_ref():
     return ToolResultRef(
         reference_id="tr_123",
         session_id="sess-1",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         call_id="call-1",
         size_bytes=1024,
         created_at="2026-03-31T00:00:00+00:00",
@@ -73,7 +73,7 @@ def test_tool_runtime_state_freezes_content_replacement_decisions() -> None:
 
     first = state.record_reference(
         call_id="call-1",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         original_char_count=16_384,
         model_char_count=384,
         reference=reference,
@@ -82,7 +82,7 @@ def test_tool_runtime_state_freezes_content_replacement_decisions() -> None:
 
     second = state.record_passthrough(
         call_id="call-1",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         original_char_count=120,
         model_char_count=120,
     )
@@ -102,8 +102,8 @@ def test_tool_runtime_state_round_trips_serialized_refs_and_replacements() -> No
     reference = _sample_ref()
     state = ToolRuntimeState(
         discovered_capabilities={
-            "quant_deep_scan@1": DiscoveredCapability(
-                tool_ref="quant_deep_scan@1",
+            "financial_health@1": DiscoveredCapability(
+                tool_ref="financial_health@1",
                 schema_digest="sha256:schema",
                 catalog_revision="sha256:catalog",
                 discovered_at_turn=2,
@@ -114,7 +114,7 @@ def test_tool_runtime_state_round_trips_serialized_refs_and_replacements() -> No
     )
     state.record_reference(
         call_id="call-1",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         original_char_count=16_384,
         model_char_count=384,
         reference=reference,
@@ -135,7 +135,7 @@ def test_tool_runtime_state_round_trips_serialized_refs_and_replacements() -> No
     restored = ToolRuntimeState.from_dict(payload)
 
     assert restored.to_dict() == payload
-    assert set(restored.discovered_capabilities) == {"quant_deep_scan@1"}
+    assert set(restored.discovered_capabilities) == {"financial_health@1"}
     assert restored.permission_overrides == {"call-approve-1": "allow"}
     assert restored.nonretryable_failure_for("analysis_exec") == (
         "analysis_manifest_invalid"

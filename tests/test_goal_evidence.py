@@ -380,7 +380,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins(
 
 
 def test_goal_special_state_is_literal_evidence_without_fake_infinity() -> None:
-    from vestry.agents.quant.evidence import extract_goal_evidence
+    from vestry.financial.evidence import extract_goal_evidence
 
     observations = extract_goal_evidence(
         {
@@ -656,7 +656,7 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
 
 
 def test_goal_unavailable_observation_keeps_reason_literal_evidence() -> None:
-    from vestry.agents.quant.evidence import extract_goal_evidence
+    from vestry.financial.evidence import extract_goal_evidence
 
     observations = extract_goal_evidence(
         {
@@ -755,7 +755,7 @@ def test_goal_unavailable_observation_keeps_reason_literal_evidence() -> None:
 
 @pytest.mark.parametrize("include_balance", [False, True])
 def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) -> None:
-    from vestry.agents.quant.evidence import extract_goal_evidence
+    from vestry.financial.evidence import extract_goal_evidence
 
     funding_scope = scope_payload_with_fingerprint(
         {
@@ -996,7 +996,7 @@ def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) 
 
 
 def test_goal_gap_revision_binds_observation_and_definition_revisions() -> None:
-    from vestry.agents.quant.evidence import extract_goal_evidence
+    from vestry.financial.evidence import extract_goal_evidence
 
     def gap_revision(
         *,
@@ -1090,7 +1090,7 @@ def test_goal_gap_revision_binds_observation_and_definition_revisions() -> None:
 
 
 def test_goal_percent_evidence_rounds_numeric_values_to_two_decimal_places() -> None:
-    from vestry.agents.quant.evidence import extract_goal_evidence
+    from vestry.financial.evidence import extract_goal_evidence
 
     observations = extract_goal_evidence(
         {

@@ -659,7 +659,7 @@ const isAggregateEvidence = (item: EvidenceItem): boolean => {
     group !== null && (AGGREGATE_EVIDENCE_GROUPS.has(group) || group.startsWith('budget_plan_')),
     metadataString(item, 'api_endpoint') === 'ledger_sql/get_net_worth',
     metadataString(item, 'entity_scope') === 'budget_plan',
-    item.source === 'quant' &&
+    (item.source === 'ledger' || item.source === 'quant') &&
       Boolean(evidencePeriodLabel(item) || metadataString(item, 'calculation_method')),
   ].some(Boolean)
 }

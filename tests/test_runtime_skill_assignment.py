@@ -43,7 +43,7 @@ async def test_restored_turn_can_read_loaded_companion_without_reloading_entry()
 
 
 @pytest.mark.parametrize(
-    "route", [None, "/chat", "/quant", "/budgets/123", "/onboarding"]
+    "route", [None, "/chat", "/overview", "/budgets/123", "/onboarding"]
 )
 @pytest.mark.parametrize("ledger", [None, "ledger-a"])
 @pytest.mark.parametrize("role", [None, "owner", "viewer"])

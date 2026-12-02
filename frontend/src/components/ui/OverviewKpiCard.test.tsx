@@ -22,7 +22,7 @@ describe('OverviewKpiCard', () => {
     expect(card).toHaveClass(OVERVIEW_OUTER_CARD_SHADOW_CLASS)
     expect(screen.getByText('Cash').closest('.vestry-type-small')).toHaveClass(
       'vestry-type-small',
-      'quant-overview-title'
+      'overview-title'
     )
     const icon = screen
       .getByText('Cash')

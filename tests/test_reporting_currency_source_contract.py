@@ -44,7 +44,7 @@ def test_frontend_has_no_silent_hkd_reporting_fallback() -> None:
 def test_financial_agents_have_no_hardcoded_hkd_default() -> None:
     roots = (
         ROOT / "vestry" / "agents" / "ledger",
-        ROOT / "vestry" / "agents" / "quant",
+        ROOT / "vestry" / "financial",
     )
     forbidden = re.compile(r"\bor\s+['\"]HKD['\"]|(?<![=!<>])=\s*['\"]HKD['\"]")
     violations = []

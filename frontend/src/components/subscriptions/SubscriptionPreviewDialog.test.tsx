@@ -61,7 +61,7 @@ describe('SubscriptionPreviewDialog', () => {
     expect(screen.getByRole('dialog', { name: 'Anytime Fitness' })).toHaveClass('font-sans')
     expect(screen.getByRole('dialog', { name: 'Anytime Fitness' })).not.toHaveClass(
       'vestry-compact-typography',
-      'vestry-quant-typography'
+      'vestry-overview-typography'
     )
     const moneyValues = screen.getAllByLabelText('475 HKD')
     expect(moneyValues).toHaveLength(3)

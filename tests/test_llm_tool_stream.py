@@ -230,7 +230,7 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
             item=_tool_call_item(
                 item_id="fc_1",
                 call_id="call_1",
-                name="quant_deep_scan",
+                name="financial_health",
             ),
             output_index=0,
             sequence_number=1,
@@ -261,7 +261,7 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
             "response.function_call_arguments.done",
             item_id="fc_1",
             output_index=0,
-            name="quant_deep_scan",
+            name="financial_health",
             arguments='{"window":"12m"}',
             sequence_number=4,
         ),
@@ -319,7 +319,7 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
         async for item in await client.create(
             model="grok-4.3-latest",
             input=[{"role": "user", "content": "How much runway remains?"}],
-            tools=[{"type": "function", "function": {"name": "quant_deep_scan"}}],
+            tools=[{"type": "function", "function": {"name": "financial_health"}}],
             include=["reasoning.encrypted_content"],
             reasoning={"effort": "high"},
             stream=True,
@@ -360,7 +360,7 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
     )
     assert stream_items[4] == ResponseToolCall(
         call_id="call_1",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         arguments='{"window":"12m"}',
         item_id="fc_1",
         output_index=0,
@@ -539,7 +539,7 @@ async def test_xai_responses_tool_turn_preserves_optional_native_phase(
             item=_tool_call_item(
                 item_id="fc_without_phase",
                 call_id="call_without_phase",
-                name="quant_deep_scan",
+                name="financial_health",
                 arguments="{}",
             ),
             output_index=1,
@@ -549,7 +549,7 @@ async def test_xai_responses_tool_turn_preserves_optional_native_phase(
             "response.function_call_arguments.done",
             item_id="fc_without_phase",
             output_index=1,
-            name="quant_deep_scan",
+            name="financial_health",
             arguments="{}",
             sequence_number=4,
         ),
@@ -608,7 +608,7 @@ async def test_xai_responses_tool_turn_preserves_optional_native_phase(
         ),
         ResponseToolCall(
             call_id="call_without_phase",
-            tool_name="quant_deep_scan",
+            tool_name="financial_health",
             arguments="{}",
             item_id="fc_without_phase",
             output_index=1,
@@ -648,7 +648,7 @@ async def test_xai_restores_stateless_continuation_without_remote_store(
                 "type": "function_call",
                 "id": "fc_1",
                 "call_id": "call_1",
-                "name": "quant_deep_scan",
+                "name": "financial_health",
                 "arguments": "{}",
             },
         ],

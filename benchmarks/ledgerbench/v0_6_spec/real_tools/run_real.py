@@ -59,26 +59,26 @@ LADDER: tuple[Question, ...] = (
         qid="L1_dining_total",
         difficulty="easy",
         text="我最近三个月在餐饮（Dining）上一共花了多少？",
-        expected_signal="quant_get_expenses(categories=[Dining])",
+        expected_signal="financial.expenses (Dining)",
     ),
     Question(
         qid="L2_cashflow",
         difficulty="medium",
         text="我最近几个月的现金流怎么样？每月大概能结余多少？",
-        expected_signal="quant_get_cashflow",
+        expected_signal="financial.cashflow",
     ),
     Question(
         qid="L3_budget_diag",
         difficulty="medium-hard",
         text="我的预算执行情况如何？有哪些类别在超支，需要我注意？",
-        expected_signal="quant_get_budget_diagnostics",
+        expected_signal="budget.default",
     ),
     Question(
         qid="L4_full_analysis",
         difficulty="hard",
         text="请给我的整体财务状况做一次全面、深入的分析：净资产结构、现金流健康度、"
         "支出风险、应急储备是否充足，以及最值得优先改进的地方。",
-        expected_signal="quant_deep_scan + multiple reads (open-ended)",
+        expected_signal="vql + multiple reads (open-ended)",
     ),
 )
 

@@ -8,7 +8,7 @@ const render = (ui: ReactNode) => testingRender(ui, { wrapper: MemoryRouter })
 
 const dataMocks = vi.hoisted(() => ({
   navigate: vi.fn(),
-  useQuantDeepscan: vi.fn(),
+  useFinancialReport: vi.fn(),
   useTransactionSummary: vi.fn(),
   useTransactionCategoryBreakdown: vi.fn(),
   useBudgetPlan: vi.fn(),
@@ -45,7 +45,7 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 }))
 
 vi.mock('@/components/transactions/api', () => ({
-  useQuantDeepscan: dataMocks.useQuantDeepscan,
+  useFinancialReport: dataMocks.useFinancialReport,
   useTransactionSummary: dataMocks.useTransactionSummary,
   useTransactionCategoryBreakdown: dataMocks.useTransactionCategoryBreakdown,
 }))
@@ -129,7 +129,7 @@ describe('ChatPage summary', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-04-08T20:00:00Z'))
 
-    dataMocks.useQuantDeepscan.mockReturnValue({
+    dataMocks.useFinancialReport.mockReturnValue({
       data: {
         metrics: {
           survival_runway: {

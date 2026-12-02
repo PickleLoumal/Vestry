@@ -1388,8 +1388,8 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
         "summary_text": "Expense breakdown retrieved from the ledger.",
     }
 
-    async def fake_expenses_impl(*, agent, **arguments):
-        del agent, arguments
+    async def fake_expenses_impl(*, repo, **arguments):
+        del repo, arguments
         return raw_result
 
     class Repo:
@@ -1411,8 +1411,8 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
         "top_n": 0,
     }
     monkeypatch.setattr(
-        "vestry.application.services.vql_financial.QuantAgent",
-        lambda **_: SimpleNamespace(sql_repo=Repo()),
+        "vestry.application.services.vql_financial.LedgerAnalyticsRepository",
+        lambda **_: Repo(),
     )
     relation = build_catalog(None).resolve("financial", "expense_categories")
     arguments["as_of"] = "2026-07-22"

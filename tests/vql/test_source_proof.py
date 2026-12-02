@@ -106,10 +106,7 @@ async def test_unbounded_flow_period_survives_native_query_and_source_replay(
 )
 async def test_coverage_formula_survives_report_and_native_evidence(assets, expense):
     from tests.vql.test_native_projection import project_source
-    from vestry.agents.quant.reports import build_report
-    from vestry.application.services.financial_analysis import (
-        _annotate_deep_scan_report_dict,
-    )
+    from vestry.financial.reports import build_report
     from vestry.attribution.validation import validate_attribution
     from vestry.domain.financial_metrics import (
         LiquidityCoverage,
@@ -147,10 +144,9 @@ async def test_coverage_formula_survives_report_and_native_evidence(assets, expe
     # and their exact quotient, including amounts below a currency minor unit.
     payload = {
         "reporting_currency": "HKD",
-        "report": _annotate_deep_scan_report_dict(
-            json.loads(report.model_dump_json()), cash_flow_months=6
-        ),
+        "report": json.loads(report.model_dump_json()),
     }
+    payload["report"]["meta"].update(query_type="health", cash_flow_months=6)
     actual = payload["report"]["metrics"]["net_worth"]["financial_structure"][
         "liquidity_coverage"
     ]
@@ -527,7 +523,7 @@ async def test_metric_proof_matches_query_scope_after_reuse(query_type):
             }
         ),
     }
-    # Narrow income queries intentionally exclude deep-scan ratios. Exercise
+    # Narrow income queries intentionally exclude financial health ratios. Exercise
     # their actual relation and prove that inherited report defaults cannot
     # become financial-health facts through VQL's generic field binder.
     view = "income" if query_type == "income_breakdown" else "health"

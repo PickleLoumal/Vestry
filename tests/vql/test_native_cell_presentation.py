@@ -6,7 +6,7 @@ import pytest
 
 from tests.support.vql_publication import NativeRuntime
 from tests.vql.test_domain_protocol import engine
-from vestry.agents.quant.balance_evidence import extract_balance_evidence
+from vestry.financial.balance_evidence import extract_balance_evidence
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.vql.sdk import ledger_client as lc
 

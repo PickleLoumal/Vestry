@@ -89,7 +89,7 @@ export function parseProposalGroupFromToolOutput(output: unknown): ProposalGroup
 
 export const LogChunkSchema = z.object({
   type: z.literal('log'),
-  agent: z.enum(['orchestrator', 'quant', 'guardian', 'strategist']),
+  agent: z.enum(['orchestrator', 'guardian', 'strategist']),
   action: z.string().min(1),
   timestamp: z.number().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),

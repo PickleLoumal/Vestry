@@ -14,17 +14,11 @@ Service Providers:
         Returns configured AnalysisService instance.
 
 Agent Providers:
-    get_quant_agent, get_guardian_agent:
+    get_guardian_agent:
         Individual agent factory functions.
 
     Vestry Loop chat uses get_turn_coordinator / get_vestry_loop;
     the legacy ``Orchestrator`` class is not wired as a FastAPI dependency.
-
-Type Aliases:
-    For cleaner route handler signatures::
-
-        QuantAgentDep = Annotated[QuantAgent, Depends(get_quant_agent)]
-        # etc.
 
 Usage:
     In route handlers::
@@ -56,7 +50,6 @@ if TYPE_CHECKING:
     from vestry.presentation.dependencies.providers import (
         # Type aliases for cleaner signatures
         GuardianAgentDep,
-        QuantAgentDep,
         ScoutAgentDep,
         TurnCoordinatorDep,
         close_vestry_runtime,
@@ -67,7 +60,6 @@ if TYPE_CHECKING:
         get_runtime_store,
         get_proposal_service,
         get_provider_registry,
-        get_quant_agent,
         get_scout_agent,
         get_session_history_service,
         get_session_manager,
@@ -88,7 +80,6 @@ __all__ = [
     "get_runtime_store",
     "get_model_preferences_repository",
     "get_proposal_service",
-    "get_quant_agent",
     "get_session_manager",
     "get_session_read_state_store",
     "get_tool_definition_registry",

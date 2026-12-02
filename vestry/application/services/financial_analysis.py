@@ -7,18 +7,23 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
-from vestry.agents.quant.models import FinancialStructure
-from vestry.domain.financial_metrics import MonthlyCashFlow
+from vestry.domain.financial_metrics import (
+    MonthlyCashFlow,
+    RunwayMetric,
+    calculate_burn_statistics,
+)
 from vestry.domain.health import DataHealthReport
+from vestry.financial.models import FinancialStructure
 from vestry.ledger.analysis_scope import FinancialAnalysisScope
 from vestry.ledger.cashflow_windows import (
     CashFlowWindow,
     PeriodComparisonWindow,
     amount_change,
 )
+from vestry.ledger.currencies import quantize_currency_amount
 
 if TYPE_CHECKING:
-    from vestry.agents.quant import QuantAgent
+    from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 
 
 import structlog
@@ -48,32 +53,33 @@ _SUMMARY_TEXT_BASE: dict[str, str] = {
 }
 
 
-def _annotate_deep_scan_report_dict(
-    report_dict: dict[str, Any],
-    *,
-    cash_flow_months: int,
-) -> dict[str, Any]:
-    """Attach canonical context used to disambiguate runway evidence."""
-    meta = report_dict.get("meta")
-    if not isinstance(meta, dict):
-        meta = {}
-        report_dict["meta"] = meta
-    meta["query_type"] = "deep_scan"
-    meta["cash_flow_months"] = cash_flow_months
-    return report_dict
-
-
 async def health(
-    agent: QuantAgent,
+    repo: LedgerAnalyticsRepository,
     window: CashFlowWindow,
 ) -> dict[str, Any]:
-    report = await agent.perform_health(window=window)
-    report_dict = _annotate_deep_scan_report_dict(
-        report.model_dump(mode="json"),
-        cash_flow_months=window.months,
+    from vestry.financial.reports import health_metrics
+
+    inputs = await health_inputs(repo=repo, window=window)
+    metrics = health_metrics(
+        cash_flow=inputs["cash_flow"],
+        reporting_currency=inputs["reporting_currency"],
+        net_worth=inputs["net_worth"],
+        resilience_floor=inputs["resilience_floor"],
+        burn_stats=inputs["burn_stats"],
+        runway=inputs["runway"],
     )
-    source_issues = report.meta.get("source_issues")
+    report_dict = {
+        "metrics": metrics.model_dump(mode="json"),
+        "meta": {
+            "query_type": "health",
+            "cash_flow_months": window.months,
+            "analysis_scope": inputs["analysis_scope"],
+            "transactions_analyzed": inputs["tx_count"],
+        },
+    }
+    source_issues = inputs["source_issues"]
     if isinstance(source_issues, list) and source_issues:
+        report_dict["meta"]["source_issues"] = source_issues
         health = DataHealthReport.partial(
             available=["ledger_sql"],
             failed=[str(source) for source in source_issues],
@@ -88,15 +94,15 @@ async def health(
 
 
 async def balance(
-    agent: QuantAgent,
+    repo: LedgerAnalyticsRepository,
     include_breakdown: bool = False,
     as_of: str | date | None = None,
 ) -> dict[str, Any]:
     analysis_date = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
     net_worth = await (
-        agent.sql_repo.get_net_worth(as_of=analysis_date)
+        repo.get_net_worth(as_of=analysis_date)
         if analysis_date is not None
-        else agent.sql_repo.get_net_worth()
+        else repo.get_net_worth()
     )
     raw_financial_structure = net_worth.get("financial_structure")
     currency = _required_currency(
@@ -147,7 +153,7 @@ async def balance(
 
 
 async def expenses(
-    agent: QuantAgent,
+    repo: LedgerAnalyticsRepository,
     as_of: str | date,
     period: str = "last_month",
     start_date: str | None = None,
@@ -181,7 +187,7 @@ async def expenses(
         "category_match": category_match,
         "category_view": category_view,
     }
-    result = await agent.sql_repo.get_expenses_by_period(
+    result = await repo.get_expenses_by_period(
         period=period,
         start_date=start_date,
         end_date=end_date,
@@ -201,7 +207,7 @@ async def expenses(
             trailing_months=comparison_months,
         )
         historical = [
-            await agent.sql_repo.get_expenses_by_period(
+            await repo.get_expenses_by_period(
                 period="custom",
                 start_date=start.isoformat(),
                 end_date=end.isoformat(),
@@ -348,7 +354,7 @@ def _category_period_comparison(
 
 
 async def income(
-    agent: QuantAgent,
+    repo: LedgerAnalyticsRepository,
     as_of: str | date,
     period: str = "last_month",
     start_date: str | None = None,
@@ -366,7 +372,7 @@ async def income(
     category_view: str | None = None,
 ) -> dict[str, Any]:
     analysis_date = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
-    result = await agent.sql_repo.get_income_by_period(
+    result = await repo.get_income_by_period(
         period=period,
         as_of=analysis_date,
         start_date=start_date,
@@ -391,18 +397,40 @@ async def income(
     }
 
 
+async def month_to_date(repo: LedgerAnalyticsRepository, as_of: str) -> dict[str, Any]:
+    from vestry.financial.reports import month_to_date_amounts
+
+    currency = await repo.get_reporting_currency()
+    periods = await repo.get_mtd_comparisons(as_of=date.fromisoformat(as_of))
+    expense, income = month_to_date_amounts(
+        reporting_currency=currency,
+        expense_mtd_month=periods["expense"],
+        income_mtd_month=periods["income"],
+    )
+    return {
+        "metrics": {"expense_mtd_month": expense, "income_mtd_month": income},
+        "health": _health_to_dict(DataHealthReport.healthy()),
+        "reporting_currency": currency,
+    }
+
+
 async def cashflow(
-    agent: QuantAgent,
+    repo: LedgerAnalyticsRepository,
     *,
     window: CashFlowWindow,
 ) -> dict[str, Any]:
     scope = FinancialAnalysisScope.create(
-        ledger_id=await agent.sql_repo.resolved_ledger_id(),
+        ledger_id=await repo.resolved_ledger_id(),
         window=window,
-        reporting_currency=await agent.sql_repo.get_reporting_currency(),
+        reporting_currency=await repo.get_reporting_currency(),
     )
-    cash_flow = await agent.sql_repo.get_monthly_cashflow(scope=scope)
-    reporting_currency = scope.reporting_currency
+    cash_flow = await repo.get_monthly_cashflow(scope=scope)
+    return cashflow_result(cash_flow, scope.metadata(include_fingerprint=False))
+
+
+def cashflow_result(cash_flow, scope):
+    reporting_currency = scope["reporting_currency"]
+    window = scope["window"]
     monthly = MonthlyCashFlow.from_rows(cash_flow)
     return {
         "health": _health_to_dict(
@@ -422,11 +450,139 @@ async def cashflow(
         }
         if cash_flow
         else None,
-        "cash_flow_window": window.metadata(),
+        "cash_flow_window": window,
         "analysis_scope": {
-            **scope.metadata(include_fingerprint=False),
-            "as_of": window.as_of.isoformat(),
+            **scope,
+            "as_of": window["as_of"],
         },
         "reporting_currency": reporting_currency,
         "summary_text": _SUMMARY_TEXT_BASE["cashflow"],
+    }
+
+
+async def health_inputs(
+    *,
+    repo: LedgerAnalyticsRepository,
+    window: CashFlowWindow,
+    tag: str | None = None,
+    include_categories: bool = False,
+) -> dict[str, Any]:
+    """The shared window calculation used by VQL and the financial dashboard."""
+    analysis_date = window.as_of
+    analysis_scope = FinancialAnalysisScope.create(
+        ledger_id=await repo.resolved_ledger_id(),
+        window=window,
+        reporting_currency=await repo.get_reporting_currency(),
+    )
+
+    cashflow_breakdowns = await repo.get_cashflow_breakdowns(
+        scope=analysis_scope, tag=tag, include_categories=include_categories
+    )
+    try:
+        resilience_floor_inputs = await repo.get_resilience_floor_inputs(
+            as_of=analysis_date, horizon_days=30
+        )
+        source_issues = []
+    except Exception as exc:
+        logger.warning("resilience_floor_unavailable", error=str(exc))
+        resilience_floor_inputs = {}
+        source_issues = ["resilience_floor_inputs"]
+    cash_flow, expenses, incomes, fixed_cash_flow, daily_cash_flow = cashflow_breakdowns
+
+    monthly = MonthlyCashFlow.from_rows(cash_flow)
+    net_worth = await repo.get_net_worth(
+        avg_monthly_expense=monthly.average.expense,
+        as_of=analysis_date,
+        exact=True,
+    )
+    reporting_currency = str(net_worth.get("reporting_currency") or "").strip().upper()
+    if not reporting_currency:
+        raise RuntimeError("canonical ledger reporting currency is missing")
+    if reporting_currency != analysis_scope.reporting_currency:
+        raise RuntimeError("analysis scope reporting currency changed")
+
+    necessary_by_period: dict[str, Decimal] = {}
+    for row in (*fixed_cash_flow, *daily_cash_flow):
+        period = str(row["period"])
+        necessary_by_period[period] = necessary_by_period.get(
+            period, Decimal(0)
+        ) + Decimal(str(row["expense"]))
+    cash_flow_periods = [str(row["period"]) for row in cash_flow]
+    necessary_monthly_expense = (
+        sum(necessary_by_period.get(period, Decimal(0)) for period in cash_flow_periods)
+        / len(cash_flow_periods)
+        if cash_flow_periods
+        else Decimal(0)
+    )
+
+    resilience_floor = resilience_floor_amount(
+        inputs=resilience_floor_inputs,
+        necessary_monthly_expense=necessary_monthly_expense,
+        reporting_currency=reporting_currency,
+    )
+    posted_count = sum(int(row["transaction_count"]) for row in cash_flow)
+    financial_structure = net_worth.get("financial_structure")
+    liquid_assets = (
+        financial_structure.get("liquid_assets")
+        if financial_structure is not None
+        else None
+    )
+    runway = (
+        RunwayMetric.from_net_flow(
+            liquid_assets=liquid_assets, average_net=monthly.average.net
+        )
+        if posted_count and liquid_assets is not None
+        else RunwayMetric.unavailable()
+    )
+    return {
+        "expenses": expenses[:10],
+        "incomes": incomes[:10],
+        "cash_flow": monthly,
+        "burn_stats": calculate_burn_statistics(
+            [max(-float(row["net"]), 0.0) for row in cash_flow]
+        ),
+        "runway": runway,
+        "tx_count": posted_count,
+        "reporting_currency": reporting_currency,
+        "net_worth": net_worth,
+        "resilience_floor": resilience_floor,
+        "analysis_scope": analysis_scope.metadata(),
+        "source_issues": source_issues,
+    }
+
+
+def resilience_floor_amount(
+    *,
+    inputs: dict[str, Any],
+    necessary_monthly_expense: Decimal,
+    reporting_currency: str,
+) -> dict[str, Any] | None:
+    target_months = inputs.get("target_months")
+    if target_months is None:
+        return None
+    input_currency = str(inputs["currency"])
+    if input_currency != reporting_currency:
+        raise RuntimeError("resilience floor reporting currency changed")
+    target = Decimal(str(target_months))
+    necessary = Decimal(str(necessary_monthly_expense))
+    upcoming_30d = Decimal(str(inputs["upcoming_deterministic_payments_30d"]))
+    debt_service_30d = Decimal(str(inputs["minimum_debt_service_30d"]))
+
+    def money(value: Decimal) -> float:
+        return float(quantize_currency_amount(value, reporting_currency))
+
+    return {
+        "value": money(necessary * target + upcoming_30d + debt_service_30d),
+        "currency": reporting_currency,
+        "necessary_monthly_expense": money(necessary),
+        "target_months": float(target),
+        "upcoming_deterministic_payments_30d": money(upcoming_30d),
+        "minimum_debt_service_30d": money(debt_service_30d),
+        "horizon_days": int(inputs["horizon_days"]),
+        "as_of": str(inputs["as_of"]),
+        "method": (
+            "necessary_monthly_expense * target_months "
+            "+ upcoming_deterministic_payments_30d "
+            "+ minimum_debt_service_30d"
+        ),
     }

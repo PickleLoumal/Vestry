@@ -463,12 +463,12 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
 
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={
-            "quant_deep_scan": _evidence_handler,
+            "financial_health": _evidence_handler,
             "failing_read": _failing_handler,
         },
         tool_defs=(
             ToolDef(
-                name="quant_deep_scan",
+                name="financial_health",
                 input_schema={"type": "object", "properties": {}},
                 handler=None,
                 evidence=ToolEvidenceSpec(
@@ -494,7 +494,7 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
         attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
     )
 
-    evidence_outcome = await handlers["quant_deep_scan"]({}, call_id="call-1")
+    evidence_outcome = await handlers["financial_health"]({}, call_id="call-1")
     failure_outcome = await handlers["failing_read"]({}, call_id="call-2")
     evidence_result = _public(evidence_outcome)
     failing_result = _public(failure_outcome)
@@ -503,7 +503,7 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
     assert materialized["handle"]["alias"].startswith("e_")
     assert materialized["model_ref"] == "v1"
     assert materialized["item"]["origin_call_id"] == "call-1"
-    assert materialized["item"]["tool_name"] == "quant_deep_scan"
+    assert materialized["item"]["tool_name"] == "financial_health"
     assert failing_result == {
         "response_action": "continue_without_result",
         "error": True,
@@ -1114,7 +1114,7 @@ async def test_native_health_reader_passes_the_resolved_window(
 
     resolved_window = object()
 
-    async def _fake_deep_scan_impl(*, agent: object, window) -> dict[str, object]:
+    async def _fake_financial_report_impl(*, repo: object, window) -> dict[str, object]:
         assert window is resolved_window
         return {
             "report": {},
@@ -1137,11 +1137,11 @@ async def test_native_health_reader_passes_the_resolved_window(
         async def get_reporting_currency(self) -> str:
             return "HKD"
 
-    monkeypatch.setattr(vql_financial.analysis, "health", _fake_deep_scan_impl)
+    monkeypatch.setattr(vql_financial.analysis, "health", _fake_financial_report_impl)
     monkeypatch.setattr(
         vql_financial,
-        "QuantAgent",
-        lambda **_: SimpleNamespace(sql_repo=_Repo()),
+        "LedgerAnalyticsRepository",
+        lambda **_: _Repo(),
     )
     relation = next(
         r

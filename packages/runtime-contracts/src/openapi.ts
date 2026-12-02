@@ -2598,7 +2598,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/quant/position": {
+    "/financial/position": {
         parameters: {
             query?: never;
             header?: never;
@@ -2606,10 +2606,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Quant Position
+         * Financial Position
          * @description Return stock KPIs at an explicit date boundary for period-aware dashboards.
          */
-        get: operations["quant_position_quant_position_get"];
+        get: operations["financial_position_financial_position_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2618,7 +2618,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/quant/overview-period": {
+    "/financial/overview-period": {
         parameters: {
             query?: never;
             header?: never;
@@ -2626,10 +2626,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Quant Overview Period
+         * Overview Period
          * @description Return the canonical position, flow, and comparison read for Overview.
          */
-        get: operations["quant_overview_period_quant_overview_period_get"];
+        get: operations["overview_period_financial_overview_period_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2638,7 +2638,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/quant/flow-summary": {
+    "/financial/flow-summary": {
         parameters: {
             query?: never;
             header?: never;
@@ -2648,17 +2648,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Quant Flow Summary
-         * @description Read the canonical flow facts without constructing a full deep scan.
+         * Financial Flow Summary
+         * @description Read the canonical flow facts without constructing a full financial report.
          */
-        post: operations["quant_flow_summary_quant_flow_summary_post"];
+        post: operations["financial_flow_summary_financial_flow_summary_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/quant/deepscan": {
+    "/financial/report": {
         parameters: {
             query?: never;
             header?: never;
@@ -2668,27 +2668,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Quant Deepscan
-         * @description Run Quant deep scan analysis directly.
-         *
-         *     This endpoint bypasses the full agent pipeline and returns
-         *     raw Quant metrics for faster dashboard rendering.
-         *
-         *     Args:
-         *         agent: QuantAgent injected via DI (singleton).
-         *         body: Canonical snapshot parameters.
-         *
-         *     Returns:
-         *         QuantReport: Strongly-typed Quant analysis results.
+         * Financial Report
+         * @description Read the selected dashboard window in the authenticated ledger.
          */
-        post: operations["quant_deepscan_quant_deepscan_post"];
+        post: operations["financial_report_financial_report_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/quant/category-matrix": {
+    "/financial/category-matrix": {
         parameters: {
             query?: never;
             header?: never;
@@ -2696,14 +2686,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Quant Category Matrix
+         * Financial Category Matrix
          * @description Category x month matrix for the Accounts overview.
          *
          *     Returns per-category income/expense totals per month (with parent subtree
          *     rollups), plus aligned ``cash_series`` and ``net_series`` for the summary
          *     rows. Powers the Mercury-style ledger matrix on the Accounts page.
          */
-        get: operations["quant_category_matrix_quant_category_matrix_get"];
+        get: operations["financial_category_matrix_financial_category_matrix_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7480,7 +7470,7 @@ export interface components {
              * Expense Mom Pct
              * @description Month-over-month expense change percentage vs previous month; null when the previous month has no comparable expense
              */
-            expense_mom_pct?: number | null;
+            expense_mom_pct: number | null;
         };
         /**
          * CategoryMatrixResponse
@@ -7491,7 +7481,7 @@ export interface components {
              * Months
              * @description Ordered month labels (YYYY-MM)
              */
-            months?: string[];
+            months: string[];
             /**
              * Currency
              * @description Reporting currency
@@ -7501,37 +7491,37 @@ export interface components {
              * Cash Series
              * @description Actual liquid assets at each month endpoint, aligned to months[]
              */
-            cash_series?: (number | null)[];
+            cash_series: (number | null)[];
             /**
              * Net Series
              * @description Net flow (income - expense) per month, aligned to months[]
              */
-            net_series?: number[];
+            net_series: number[];
             /**
              * Burn Series
              * @description Trailing-window avg net burn per month (mean of per-month max(expense - income, 0)), aligned to months[]
              */
-            burn_series?: number[];
+            burn_series: number[];
             /**
              * Expense Mom Pct Series
              * @description Month-over-month total expense change percentage, aligned to months[]; None when the prior month has no comparable expense
              */
-            expense_mom_pct_series?: (number | null)[];
+            expense_mom_pct_series: (number | null)[];
             /**
              * Zero Income Coverage Series
              * @description Months of cash coverage if income stops, using trailing average expense. None without a positive expense basis. Aligned to months[]
              */
-            zero_income_coverage_series?: (number | null)[];
+            zero_income_coverage_series: (number | null)[];
             /**
              * Survival Runway Series
              * @description Canonical income-stable runway using trailing average income and expense. None when average net flow is non-negative. Aligned to months[]
              */
-            survival_runway_series?: (number | null)[];
+            survival_runway_series: (number | null)[];
             /**
              * Rows
              * @description Category rows with subtree rollups
              */
-            rows?: components["schemas"]["CategoryMatrixRow"][];
+            rows: components["schemas"]["CategoryMatrixRow"][];
         };
         /**
          * CategoryMatrixRow
@@ -7542,7 +7532,7 @@ export interface components {
              * Category Id
              * @description Category id; null for the Uncategorized bucket
              */
-            category_id?: string | null;
+            category_id: string | null;
             /**
              * Category Name
              * @description Leaf/parent category display name
@@ -7557,7 +7547,7 @@ export interface components {
              * Parent Id
              * @description Parent category id for client-side tree building
              */
-            parent_id?: string | null;
+            parent_id: string | null;
             /**
              * Type
              * @description income or expense (matrix section)
@@ -7567,7 +7557,7 @@ export interface components {
              * Icon Key
              * @description Optional icon key
              */
-            icon_key?: string | null;
+            icon_key: string | null;
             /**
              * Depth
              * @description Depth in the category tree (0 = root)
@@ -7578,7 +7568,7 @@ export interface components {
              * Monthly
              * @description Cells aligned 1:1 with months[]
              */
-            monthly?: components["schemas"]["CategoryMatrixCell"][];
+            monthly: components["schemas"]["CategoryMatrixCell"][];
         };
         /** CategoryReference */
         CategoryReference: {
@@ -9568,6 +9558,41 @@ export interface components {
             /** Row Ids */
             row_ids: string[];
         };
+        /** DashboardMetrics */
+        DashboardMetrics: {
+            burn_rate: components["schemas"]["BurnRate"];
+            survival_runway: components["schemas"]["RunwayMetric"];
+            /** Cash Flow */
+            cash_flow: components["schemas"]["CashFlowItem"][];
+            net_worth?: components["schemas"]["NetWorth"] | null;
+            /** Avg Monthly Income */
+            avg_monthly_income?: (number | string) | null;
+            /** Avg Monthly Expense */
+            avg_monthly_expense?: (number | string) | null;
+            /** Avg Monthly Net Flow */
+            avg_monthly_net_flow?: (number | string) | null;
+            resilience_floor?: components["schemas"]["ResilienceFloor"] | null;
+            /**
+             * Savings Rate Ratio
+             * @description Savings divided by income as a ratio (0.2 means 20%).
+             */
+            savings_rate_ratio?: (number | string) | null;
+            /**
+             * Savings Rate Percent
+             * @description Savings divided by income as a percentage (20 means 20%).
+             */
+            savings_rate_percent?: (number | string) | null;
+            /** Top Expenses */
+            top_expenses: components["schemas"]["CategorySummary"][];
+            /** Income Summary */
+            income_summary: components["schemas"]["CategorySummary"][];
+            account_activity?: components["schemas"]["AccountActivitySeries"] | null;
+            expense_overview_1m?: components["schemas"]["ExpenseOverviewOneMonth"] | null;
+            income_overview_1m?: components["schemas"]["IncomeOverviewOneMonth"] | null;
+            expense_chart_averages?: components["schemas"]["ExpenseChartAverages"] | null;
+            expense_mtd_month?: components["schemas"]["ExpenseMtdMonthComparison"] | null;
+            income_mtd_month?: components["schemas"]["IncomeMtdMonthComparison"] | null;
+        };
         /**
          * DateBucketDerivationDraft
          * @description Calendar truncation of a date or timestamp in its declared timezone.
@@ -9642,8 +9667,8 @@ export interface components {
             per_currency: {
                 [key: string]: unknown;
             }[];
-            /** Quant Ssot */
-            quant_ssot: {
+            /** Reporting Totals */
+            reporting_totals: {
                 [key: string]: unknown;
             };
         };
@@ -10234,6 +10259,44 @@ export interface components {
              */
             prior_window_total_expense: number;
         };
+        /**
+         * FinancialFlowMetrics
+         * @description Canonical flow facts without unrelated balance or resilience analysis.
+         */
+        FinancialFlowMetrics: {
+            /** Cash Flow */
+            cash_flow: components["schemas"]["CashFlowItem"][];
+            /** Avg Monthly Expense */
+            avg_monthly_expense: number | string;
+            expense_mtd_month: components["schemas"]["ExpenseMtdMonthComparison"] | null;
+            income_mtd_month: components["schemas"]["IncomeMtdMonthComparison"] | null;
+        };
+        /** FinancialFlowSummary */
+        FinancialFlowSummary: {
+            /** Reporting Currency */
+            reporting_currency: string;
+            /** As Of */
+            as_of: string;
+            /**
+             * Cash Flow Months
+             * @enum {integer}
+             */
+            cash_flow_months: 3 | 6 | 12;
+            metrics: components["schemas"]["FinancialFlowMetrics"];
+        };
+        /**
+         * FinancialFlowSummaryRequest
+         * @description Complete-month flow read at the authenticated actor's business date.
+         */
+        FinancialFlowSummaryRequest: {
+            /**
+             * Cash Flow Months
+             * @description Complete cash-flow look-back: 3, 6, or 12 months.
+             * @default 3
+             * @enum {integer}
+             */
+            cash_flow_months: 3 | 6 | 12;
+        };
         /** FinancialMission */
         FinancialMission: {
             /**
@@ -10557,6 +10620,89 @@ export interface components {
          * @enum {string}
          */
         FinancialMissionStatus: "active" | "blocked" | "completed" | "failed" | "cancelled";
+        /**
+         * FinancialPositionResponse
+         * @description Net-worth and liquid-cash position at one business-date boundary.
+         */
+        FinancialPositionResponse: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Net Worth */
+            net_worth: number | null;
+            /** Liquid Assets */
+            liquid_assets: number | null;
+            /** Reporting Currency */
+            reporting_currency: string;
+        };
+        /**
+         * FinancialReport
+         * @description Complete Financial Analysis Report.
+         *
+         *     This is the canonical response model for /financial/report endpoint.
+         *     FastAPI uses this via response_model for automatic JSON serialization.
+         */
+        FinancialReport: {
+            /**
+             * Focus
+             * @default Financial Health
+             */
+            focus: string;
+            metrics: components["schemas"]["DashboardMetrics"];
+            /**
+             * Meta
+             * @description Metadata (timestamp, tx_count, etc.)
+             */
+            meta?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Issues
+             * @description Data integrity warnings
+             */
+            issues?: string[];
+        };
+        /**
+         * FinancialReportRequest
+         * @description Scope for the financial metrics snapshot.
+         */
+        FinancialReportRequest: {
+            /**
+             * Cash Flow Months
+             * @description Complete cash-flow look-back: 3, 6, or 12 months.
+             * @default 3
+             * @enum {integer}
+             */
+            cash_flow_months: 3 | 6 | 12;
+            /**
+             * Account Id
+             * @description Optional account whose daily activity should be included.
+             */
+            account_id?: string | null;
+            /**
+             * Account Activity Days
+             * @description Calendar days of activity to include for account_id.
+             * @default 30
+             */
+            account_activity_days: number;
+            /**
+             * Tag
+             * @description Optional exact canonical business-tag filter.
+             */
+            tag?: string | null;
+            /**
+             * Overview Anchor Date
+             * @description ISO date anchoring daily overview windows.
+             */
+            overview_anchor_date?: string | null;
+            /**
+             * Overview Range Start
+             * @description Optional ISO start date for a custom overview range.
+             */
+            overview_range_start?: string | null;
+        };
         /**
          * FinancialStructure
          * @description Financial structure analysis from ledger-derived metrics.
@@ -14614,12 +14760,117 @@ export interface components {
          * @enum {string}
          */
         OnboardingStep: "profile-setup" | "api-keys" | "source" | "upload" | "accounts" | "manual-account" | "categories" | "financial-picture" | "review";
+        /**
+         * OverviewFlowBucket
+         * @description Exact date-clipped flow bucket used by Overview flow charts.
+         */
+        OverviewFlowBucket: {
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /** Income */
+            income: number;
+            /** Expense */
+            expense: number;
+            /** Is Partial */
+            is_partial: boolean;
+        };
         /** OverviewInsights */
         OverviewInsights: {
             /** Timezone */
             timezone: string;
             budget: components["schemas"]["InsightFeed"];
             daily_transactions: components["schemas"]["InsightFeed"];
+        };
+        /**
+         * OverviewMetricComparison
+         * @description Availability-aware comparison for one Overview period metric.
+         */
+        OverviewMetricComparison: {
+            /** Current */
+            current: number | null;
+            /** Baseline */
+            baseline: number | null;
+            /** Absolute Change */
+            absolute_change: number | null;
+            /** Percentage Change */
+            percentage_change: number | null;
+            percentage_state: components["schemas"]["MetricAvailability"];
+            /** Percentage Unavailable Reason */
+            percentage_unavailable_reason: ("zero_baseline" | "crosses_zero" | "missing_position") | null;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "range_start" | "prior_period";
+        };
+        /**
+         * OverviewPeriodResponse
+         * @description Canonical period read consumed by every date-aware Overview surface.
+         */
+        OverviewPeriodResponse: {
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /**
+             * Previous Start Date
+             * Format: date
+             */
+            previous_start_date: string;
+            /**
+             * Previous End Date
+             * Format: date
+             */
+            previous_end_date: string;
+            /** Reporting Currency */
+            reporting_currency: string;
+            /**
+             * Position Granularity
+             * @enum {string}
+             */
+            position_granularity: "day" | "month";
+            /**
+             * Flow Granularity
+             * @enum {string}
+             */
+            flow_granularity: "day" | "month";
+            /** Positions */
+            positions: components["schemas"]["OverviewPositionPoint"][];
+            /** Flows */
+            flows: components["schemas"]["OverviewFlowBucket"][];
+            net_worth: components["schemas"]["OverviewMetricComparison"];
+            liquid_assets: components["schemas"]["OverviewMetricComparison"] | null;
+            income: components["schemas"]["OverviewMetricComparison"];
+            expense: components["schemas"]["OverviewMetricComparison"];
+        };
+        /**
+         * OverviewPositionPoint
+         * @description Actual end-of-day position used by the Overview stock chart.
+         */
+        OverviewPositionPoint: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Net Worth */
+            net_worth: number | null;
+            /** Liquid Assets */
+            liquid_assets: number | null;
         };
         /** ParseAccount */
         ParseAccount: {
@@ -15362,270 +15613,6 @@ export interface components {
             lines: components["schemas"]["ProviderStatementLineResponse"][];
             /** Inserted */
             inserted: boolean;
-        };
-        /**
-         * QuantDeepScanRequest
-         * @description Scope for the canonical Quant metrics snapshot.
-         */
-        QuantDeepScanRequest: {
-            /**
-             * Cash Flow Months
-             * @description Complete cash-flow look-back: 3, 6, or 12 months.
-             * @default 3
-             * @enum {integer}
-             */
-            cash_flow_months: 3 | 6 | 12;
-            /**
-             * Account Id
-             * @description Optional account whose daily activity should be included.
-             */
-            account_id?: string | null;
-            /**
-             * Account Activity Days
-             * @description Calendar days of activity to include for account_id.
-             * @default 30
-             */
-            account_activity_days: number;
-            /**
-             * Tag
-             * @description Optional exact canonical business-tag filter.
-             */
-            tag?: string | null;
-            /**
-             * Overview Anchor Date
-             * @description ISO date anchoring daily overview windows.
-             */
-            overview_anchor_date?: string | null;
-            /**
-             * Overview Range Start
-             * @description Optional ISO start date for a custom overview range.
-             */
-            overview_range_start?: string | null;
-        };
-        /**
-         * QuantFlowMetrics
-         * @description Canonical flow facts without unrelated balance or resilience analysis.
-         */
-        QuantFlowMetrics: {
-            /** Cash Flow */
-            cash_flow: components["schemas"]["CashFlowItem"][];
-            /** Avg Monthly Expense */
-            avg_monthly_expense: number | string;
-            expense_mtd_month: components["schemas"]["ExpenseMtdMonthComparison"] | null;
-            income_mtd_month: components["schemas"]["IncomeMtdMonthComparison"] | null;
-        };
-        /** QuantFlowSummary */
-        QuantFlowSummary: {
-            /** Reporting Currency */
-            reporting_currency: string;
-            /** As Of */
-            as_of: string;
-            /**
-             * Cash Flow Months
-             * @enum {integer}
-             */
-            cash_flow_months: 3 | 6 | 12;
-            metrics: components["schemas"]["QuantFlowMetrics"];
-        };
-        /**
-         * QuantFlowSummaryRequest
-         * @description Complete-month flow read at the authenticated actor's business date.
-         */
-        QuantFlowSummaryRequest: {
-            /**
-             * Cash Flow Months
-             * @description Complete cash-flow look-back: 3, 6, or 12 months.
-             * @default 3
-             * @enum {integer}
-             */
-            cash_flow_months: 3 | 6 | 12;
-        };
-        /**
-         * QuantMetrics
-         * @description Canonical financial metrics returned by the deep-scan read.
-         */
-        QuantMetrics: {
-            burn_rate: components["schemas"]["BurnRate"];
-            survival_runway: components["schemas"]["RunwayMetric"];
-            /** Cash Flow */
-            cash_flow: components["schemas"]["CashFlowItem"][];
-            /** Top Expenses */
-            top_expenses: components["schemas"]["CategorySummary"][];
-            /** Income Summary */
-            income_summary: components["schemas"]["CategorySummary"][];
-            net_worth?: components["schemas"]["NetWorth"] | null;
-            /** Avg Monthly Income */
-            avg_monthly_income?: (number | string) | null;
-            /** Avg Monthly Expense */
-            avg_monthly_expense?: (number | string) | null;
-            /** Avg Monthly Net Flow */
-            avg_monthly_net_flow?: (number | string) | null;
-            resilience_floor?: components["schemas"]["ResilienceFloor"] | null;
-            /**
-             * Savings Rate Ratio
-             * @description Savings divided by income as a ratio (0.2 means 20%).
-             */
-            savings_rate_ratio?: (number | string) | null;
-            /**
-             * Savings Rate Percent
-             * @description Savings divided by income as a percentage (20 means 20%).
-             */
-            savings_rate_percent?: (number | string) | null;
-            account_activity?: components["schemas"]["AccountActivitySeries"] | null;
-            expense_overview_1m?: components["schemas"]["ExpenseOverviewOneMonth"] | null;
-            income_overview_1m?: components["schemas"]["IncomeOverviewOneMonth"] | null;
-            expense_chart_averages?: components["schemas"]["ExpenseChartAverages"] | null;
-            expense_mtd_month?: components["schemas"]["ExpenseMtdMonthComparison"] | null;
-            income_mtd_month?: components["schemas"]["IncomeMtdMonthComparison"] | null;
-        };
-        /**
-         * QuantOverviewFlowBucket
-         * @description Exact date-clipped flow bucket used by Overview flow charts.
-         */
-        QuantOverviewFlowBucket: {
-            /**
-             * Start Date
-             * Format: date
-             */
-            start_date: string;
-            /**
-             * End Date
-             * Format: date
-             */
-            end_date: string;
-            /** Income */
-            income: number;
-            /** Expense */
-            expense: number;
-            /** Is Partial */
-            is_partial: boolean;
-        };
-        /**
-         * QuantOverviewMetricComparison
-         * @description Availability-aware comparison for one Overview period metric.
-         */
-        QuantOverviewMetricComparison: {
-            /** Current */
-            current: number | null;
-            /** Baseline */
-            baseline: number | null;
-            /** Absolute Change */
-            absolute_change: number | null;
-            /** Percentage Change */
-            percentage_change: number | null;
-            percentage_state: components["schemas"]["MetricAvailability"];
-            /** Percentage Unavailable Reason */
-            percentage_unavailable_reason: ("zero_baseline" | "crosses_zero" | "missing_position") | null;
-            /**
-             * Basis
-             * @enum {string}
-             */
-            basis: "range_start" | "prior_period";
-        };
-        /**
-         * QuantOverviewPeriodResponse
-         * @description Canonical period read consumed by every date-aware Overview surface.
-         */
-        QuantOverviewPeriodResponse: {
-            /**
-             * Start Date
-             * Format: date
-             */
-            start_date: string;
-            /**
-             * End Date
-             * Format: date
-             */
-            end_date: string;
-            /**
-             * Previous Start Date
-             * Format: date
-             */
-            previous_start_date: string;
-            /**
-             * Previous End Date
-             * Format: date
-             */
-            previous_end_date: string;
-            /** Reporting Currency */
-            reporting_currency: string;
-            /**
-             * Position Granularity
-             * @enum {string}
-             */
-            position_granularity: "day" | "month";
-            /**
-             * Flow Granularity
-             * @enum {string}
-             */
-            flow_granularity: "day" | "month";
-            /** Positions */
-            positions: components["schemas"]["QuantOverviewPositionPoint"][];
-            /** Flows */
-            flows: components["schemas"]["QuantOverviewFlowBucket"][];
-            net_worth: components["schemas"]["QuantOverviewMetricComparison"];
-            liquid_assets: components["schemas"]["QuantOverviewMetricComparison"] | null;
-            income: components["schemas"]["QuantOverviewMetricComparison"];
-            expense: components["schemas"]["QuantOverviewMetricComparison"];
-        };
-        /**
-         * QuantOverviewPositionPoint
-         * @description Actual end-of-day position used by the Overview stock chart.
-         */
-        QuantOverviewPositionPoint: {
-            /**
-             * Date
-             * Format: date
-             */
-            date: string;
-            /** Net Worth */
-            net_worth: number | null;
-            /** Liquid Assets */
-            liquid_assets: number | null;
-        };
-        /**
-         * QuantPositionResponse
-         * @description Net-worth and liquid-cash position at one business-date boundary.
-         */
-        QuantPositionResponse: {
-            /**
-             * As Of
-             * Format: date
-             */
-            as_of: string;
-            /** Net Worth */
-            net_worth: number | null;
-            /** Liquid Assets */
-            liquid_assets: number | null;
-            /** Reporting Currency */
-            reporting_currency: string;
-        };
-        /**
-         * QuantReport
-         * @description Complete Quant Analysis Report.
-         *
-         *     This is the canonical response model for /quant/deepscan endpoint.
-         *     FastAPI uses this via response_model for automatic JSON serialization.
-         */
-        QuantReport: {
-            /**
-             * Focus
-             * @default Financial Health
-             */
-            focus: string;
-            metrics: components["schemas"]["QuantMetrics"];
-            /**
-             * Meta
-             * @description Metadata (timestamp, tx_count, etc.)
-             */
-            meta?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Issues
-             * @description Data integrity warnings
-             */
-            issues?: string[];
         };
         /**
          * QuantityPresentationTransform
@@ -24182,7 +24169,7 @@ export interface operations {
             };
         };
     };
-    quant_position_quant_position_get: {
+    financial_position_financial_position_get: {
         parameters: {
             query: {
                 /** @description Inclusive business date for the balance position */
@@ -24204,7 +24191,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QuantPositionResponse"];
+                    "application/json": components["schemas"]["FinancialPositionResponse"];
                 };
             };
             /** @description Validation Error */
@@ -24218,7 +24205,7 @@ export interface operations {
             };
         };
     };
-    quant_overview_period_quant_overview_period_get: {
+    overview_period_financial_overview_period_get: {
         parameters: {
             query: {
                 /** @description Inclusive Overview range start */
@@ -24242,7 +24229,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QuantOverviewPeriodResponse"];
+                    "application/json": components["schemas"]["OverviewPeriodResponse"];
                 };
             };
             /** @description Validation Error */
@@ -24256,7 +24243,7 @@ export interface operations {
             };
         };
     };
-    quant_flow_summary_quant_flow_summary_post: {
+    financial_flow_summary_financial_flow_summary_post: {
         parameters: {
             query?: never;
             header?: {
@@ -24269,7 +24256,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["QuantFlowSummaryRequest"];
+                "application/json": components["schemas"]["FinancialFlowSummaryRequest"];
             };
         };
         responses: {
@@ -24279,7 +24266,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QuantFlowSummary"];
+                    "application/json": components["schemas"]["FinancialFlowSummary"];
                 };
             };
             /** @description Validation Error */
@@ -24293,7 +24280,7 @@ export interface operations {
             };
         };
     };
-    quant_deepscan_quant_deepscan_post: {
+    financial_report_financial_report_post: {
         parameters: {
             query?: never;
             header?: {
@@ -24306,7 +24293,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["QuantDeepScanRequest"];
+                "application/json": components["schemas"]["FinancialReportRequest"];
             };
         };
         responses: {
@@ -24316,7 +24303,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QuantReport"];
+                    "application/json": components["schemas"]["FinancialReport"];
                 };
             };
             /** @description Validation Error */
@@ -24330,7 +24317,7 @@ export interface operations {
             };
         };
     };
-    quant_category_matrix_quant_category_matrix_get: {
+    financial_category_matrix_financial_category_matrix_get: {
         parameters: {
             query?: {
                 /** @description Number of months to include */

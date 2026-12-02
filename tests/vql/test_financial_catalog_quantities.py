@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from vestry.agents.quant.models import CashFlowItem
+from vestry.financial.models import CashFlowItem
 from vestry.application.services.vql import build_catalog
 
 
@@ -35,7 +35,7 @@ def test_financial_catalog_declares_amounts_rates_and_durations_before_execution
 
 
 def test_position_source_currency_and_reporting_currency_are_distinct():
-    from vestry.agents.quant.models import AssetBreakdownItem
+    from vestry.financial.models import AssetBreakdownItem
     from vestry.data_contract import columns_for_model
 
     columns = build_catalog(None).resolve("financial", "positions").columns

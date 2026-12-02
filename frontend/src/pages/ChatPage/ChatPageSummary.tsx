@@ -2,7 +2,7 @@ import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import {
-  useQuantDeepscan,
+  useFinancialReport,
   useTransactionCategoryBreakdown,
   useTransactionSummary,
 } from '@/components/transactions/api'
@@ -453,8 +453,8 @@ export function ChatPageSummary() {
   const today = getLocalIsoDate(new Date(), profileTimezone)
   const budgetMonth = getLocalMonthKey(new Date(), profileTimezone)
 
-  const quantQuery = useQuantDeepscan()
-  const { data: quantReport } = quantQuery
+  const financialQuery = useFinancialReport()
+  const { data: financialReport } = financialQuery
   const todaySummaryQuery = useTransactionSummary({
     startDate: today,
     endDate: today,
@@ -470,9 +470,9 @@ export function ChatPageSummary() {
 
   const content = useMemo(() => {
     if (!reportingCurrency) return null
-    const netWorth = quantReport?.metrics?.net_worth
-    const expenseMtdMonth = quantReport?.metrics?.expense_mtd_month
-    const runway = quantReport?.metrics?.survival_runway
+    const netWorth = financialReport?.metrics?.net_worth
+    const expenseMtdMonth = financialReport?.metrics?.expense_mtd_month
+    const runway = financialReport?.metrics?.survival_runway
     const currency = reportingCurrency
 
     return buildChatPageSummary({
@@ -489,7 +489,7 @@ export function ChatPageSummary() {
       liabilities: netWorth?.total_liabilities ?? null,
       currency,
     })
-  }, [availableBudgetPlan, quantReport, reportingCurrency, todayCategoryBreakdown, todaySummary])
+  }, [availableBudgetPlan, financialReport, reportingCurrency, todayCategoryBreakdown, todaySummary])
 
   if (!content) return null
 

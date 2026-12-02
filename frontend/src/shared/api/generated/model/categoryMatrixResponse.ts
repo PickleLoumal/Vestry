@@ -12,21 +12,21 @@ import type { CategoryMatrixRow } from './categoryMatrixRow'
  */
 export interface CategoryMatrixResponse {
   /** Ordered month labels (YYYY-MM) */
-  months?: string[]
+  months: string[]
   /** Reporting currency */
   currency: string
   /** Actual liquid assets at each month endpoint, aligned to months[] */
-  cash_series?: (number | null)[]
+  cash_series: (number | null)[]
   /** Net flow (income - expense) per month, aligned to months[] */
-  net_series?: number[]
+  net_series: number[]
   /** Trailing-window avg net burn per month (mean of per-month max(expense - income, 0)), aligned to months[] */
-  burn_series?: number[]
+  burn_series: number[]
   /** Month-over-month total expense change percentage, aligned to months[]; None when the prior month has no comparable expense */
-  expense_mom_pct_series?: (number | null)[]
+  expense_mom_pct_series: (number | null)[]
   /** Months of cash coverage if income stops, using trailing average expense. None without a positive expense basis. Aligned to months[] */
-  zero_income_coverage_series?: (number | null)[]
+  zero_income_coverage_series: (number | null)[]
   /** Canonical income-stable runway using trailing average income and expense. None when average net flow is non-negative. Aligned to months[] */
-  survival_runway_series?: (number | null)[]
+  survival_runway_series: (number | null)[]
   /** Category rows with subtree rollups */
-  rows?: CategoryMatrixRow[]
+  rows: CategoryMatrixRow[]
 }

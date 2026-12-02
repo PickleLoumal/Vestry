@@ -341,7 +341,7 @@ async def test_connect_initializes_engine():
 
 
 @pytest.mark.asyncio
-async def test_daily_expense_output_preserves_kwd_reporting_quantum(monkeypatch):
+async def test_daily_flows_share_read_and_preserve_kwd_reporting_quantum(monkeypatch):
     repo = LedgerAnalyticsRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
@@ -349,6 +349,7 @@ async def test_daily_expense_output_preserves_kwd_reporting_quantum(monkeypatch)
     flow_rows_mock = AsyncMock(
         return_value=[
             {
+                "type": "expense",
                 "transaction_date": anchor,
                 "amount_base": Decimal("1.2345"),
                 "category_path": "Food",
@@ -356,11 +357,19 @@ async def test_daily_expense_output_preserves_kwd_reporting_quantum(monkeypatch)
                 "category_icon_key": None,
             },
             {
+                "type": "expense",
                 "transaction_date": date(2026, 1, 1),
                 "amount_base": Decimal("0.1115"),
                 "category_path": "Food",
                 "category_id": "food",
                 "category_icon_key": None,
+            },
+            {
+                "type": "income",
+                "transaction_date": anchor,
+                "amount_base": Decimal("6.7895"),
+                "category_path": "Food",
+                "category_id": "food",
             },
         ]
     )
@@ -378,11 +387,27 @@ async def test_daily_expense_output_preserves_kwd_reporting_quantum(monkeypatch)
     monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="KWD"))
     monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
 
-    result = await repo.get_expense_daily_windows_1m(
+    windows = await repo.get_daily_flow_windows(
+        "personal",
         anchor_date=anchor,
         range_start=anchor,
     )
 
+    flow_rows_mock.assert_awaited_once_with(
+        session=None,
+        ledger_id="ledger-1",
+        base_currency="KWD",
+        start_bound=date(2026, 1, 1),
+        end_bound=anchor,
+        respect_ei_exclusion=True,
+        tag="personal",
+    )
+    income = windows["income"]
+    assert income["days"][0]["by_category"][0]["amount"] == 6.790
+    assert income["current_window_total_income"] == 6.790
+    assert income["days"][0]["prior_by_category"] == []
+    assert income["prior_window_total_income"] == 0
+    result = windows["expense"]
     assert result["days"] == [
         {
             "date": "2026-02-01",

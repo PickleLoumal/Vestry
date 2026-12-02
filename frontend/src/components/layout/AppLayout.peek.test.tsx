@@ -125,10 +125,10 @@ describe('AppLayout desktop sidebar peek', () => {
     })
     const { container } = render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={['/quant']}>
+        <MemoryRouter initialEntries={['/overview']}>
           <Routes>
             <Route element={<AppLayout />}>
-              <Route path="/quant" element={<div>Overview route</div>} />
+              <Route path="/overview" element={<div>Overview route</div>} />
               <Route path="/settings/profile" element={<div>Profile route</div>} />
               <Route path="/settings/plan-usage" element={<div>Usage route</div>} />
             </Route>
@@ -300,10 +300,10 @@ describe('AppLayout desktop sidebar peek', () => {
     })
     const { container } = render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={['/quant']}>
+        <MemoryRouter initialEntries={['/overview']}>
           <Routes>
             <Route element={<AppLayout />}>
-              <Route path="/quant" element={<div>Overview route</div>} />
+              <Route path="/overview" element={<div>Overview route</div>} />
               <Route path="/settings/profile" element={<div>Profile route</div>} />
             </Route>
           </Routes>

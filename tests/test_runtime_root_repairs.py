@@ -1,13 +1,14 @@
 """Regressions at the producer/consumer seams exposed by the runtime audit."""
 
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
-from vestry.agents.quant.models import FinancialStructure
+from vestry.financial.models import FinancialStructure
 from vestry.application.services.financial_analysis import balance
-from vestry.application.services.financial_analysis_contract import QuantBalance
+from vestry.application.services.financial_analysis_contract import FinancialBalance
 
 
 @pytest.mark.parametrize(
@@ -20,7 +21,6 @@ from vestry.application.services.financial_analysis_contract import QuantBalance
     ],
 )
 def test_valid_balance_binding_cannot_verify_an_unrelated_predicate(text):
-    from decimal import Decimal
 
     from vestry.attribution.compiler import AnswerAttributor
     from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
@@ -91,12 +91,12 @@ async def test_balance_tool_returns_one_strict_financial_structure(
             "financial_structure": _structure(liquid_assets=amount),
         }
 
-    result = await balance(
-        SimpleNamespace(sql_repo=SimpleNamespace(get_net_worth=read))
-    )
-    result_balance = QuantBalance.model_validate(result["balance"])
+    result = await balance(SimpleNamespace(get_net_worth=read))
+    result_balance = FinancialBalance.model_validate(result["balance"])
     assert isinstance(result_balance.financial_structure, FinancialStructure)
-    assert result_balance.financial_structure.liquid_assets == expected
+    assert Decimal(result_balance.financial_structure.liquid_assets) == Decimal(
+        str(expected)
+    )
     assert "report" not in result
 
 
@@ -113,7 +113,7 @@ def test_financial_structure_rejects_invalid_data_in_both_views(change):
     with pytest.raises(ValidationError):
         FinancialStructure.model_validate(_structure(**change))
     with pytest.raises(ValidationError):
-        QuantBalance.model_validate(
+        FinancialBalance.model_validate(
             {
                 "total_assets": 100.0,
                 "total_liabilities": 0.0,

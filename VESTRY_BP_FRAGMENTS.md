@@ -129,7 +129,7 @@ Five interlocking subsystems (all implemented in repo) make the above trustworth
    financial profile (cashflow_profile, spending_pattern, risk_constraint_profile,
    goals_upcoming_events, evidence_boundary) under an evidence gate (no source → no profile change) +
    quantified goals with guardrails injected into the agent's reasoning.
-5. **Broad product surface** — Chat (WS streaming, visible steps), Quant dashboard, Accounts +
+5. **Broad product surface** — Chat (WS streaming, visible steps), financial dashboard, Accounts +
    statements + reconciliation, Transactions, Budgets, Categories, Subscriptions, Installments,
    Savings, Goals, Memory, Dream, Skills library UI, CLI.
 

@@ -11,7 +11,7 @@ it('keeps only rendered tab controls out of the draggable titlebar remainder', (
       activeTabId="overview"
       tabs={[
         {
-          href: '/quant',
+          href: '/overview',
           icon: Home03Icon,
           id: 'overview',
           label: 'Overview',
@@ -34,7 +34,7 @@ it('keeps only rendered tab controls out of the draggable titlebar remainder', (
 it('excludes an exiting tab from keyboard navigation and focuses the remaining tab', async () => {
   function Tabs() {
     const [tabs, setTabs] = useState([
-      { id: 'first', label: 'First', href: '/quant', icon: Home03Icon },
+      { id: 'first', label: 'First', href: '/overview', icon: Home03Icon },
       { id: 'second', label: 'Second', href: '/accounts', icon: Home03Icon },
     ])
     const [active, setActive] = useState('first')

@@ -137,6 +137,9 @@ class Relation(ResultShape):
     # select the rows they want to publish before the source is opened.
     detail_output: bool = False
 
+    # An exact projection of a full function capture with the same bound arguments.
+    projection_from: tuple[str, Callable[[dict, dict], dict]] | None = None
+
     def bound_effect(self, parameters: BaseModel):
         if (
             self.effect_when_present is not None

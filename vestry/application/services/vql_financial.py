@@ -2,40 +2,92 @@
 
 from pydantic_core import to_jsonable_python
 
-from vestry.agents.quant import QuantAgent
-from vestry.agents.quant.balance_evidence import extract_balance_evidence
-from vestry.agents.quant.evidence import extract_quant_evidence
-from vestry.agents.quant.models import CashFlowItem, QuantReport
 from vestry.application.services import financial_analysis as analysis
 from vestry.application.services.financial_analysis_contract import (
-    QuantBalance,
-    QuantCashFlowSummary,
-    QuantCashFlowWindow,
-    QuantExpenseBreakdown,
-    QuantIncomeBreakdown,
-    QuantMonthlyEstimate,
+    FinancialBalance,
+    FinancialCashFlowSummary,
+    FinancialCashFlowWindow,
+    FinancialExpenseBreakdown,
+    FinancialIncomeBreakdown,
+    FinancialMonthlyEstimate,
 )
 from vestry.attribution.financial_evidence import extract_availability_evidence
 from vestry.attribution.scope import scope_payload_with_fingerprint
+from vestry.financial.balance_evidence import extract_balance_evidence
+from vestry.financial.evidence import extract_financial_evidence
+from vestry.financial.models import (
+    CashFlowItem,
+    ExpenseMtdMonthComparison,
+    FinancialHealthMetrics,
+    IncomeMtdMonthComparison,
+)
 from vestry.ledger.business_date import get_actor_timezone, ledger_business_date
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.orchestrator.runtime_context import get_runtime_user_id
 from vestry.vql import parameters as p
 from vestry.vql.catalog import ParentColumn, Relation
 from vestry.vql.native_plan import NativeSource
 
 
+def cashflow_from_health(data, parameters):
+    scope = dict(data["report"]["meta"]["analysis_scope"])
+    scope.pop("scope_fingerprint", None)
+    cashflow = analysis.cashflow_result(data["report"]["metrics"]["cash_flow"], scope)
+    return _publish(
+        to_jsonable_python(cashflow),
+        parameters,
+        cashflow["analysis_scope"],
+        scope["reporting_currency"],
+    )
+
+
+def _publish(data, parameters, scope, currency):
+    window = (
+        data.get("cash_flow_window")
+        or data.get("expense_breakdown")
+        or data.get("income_breakdown")
+        or {}
+    )
+    data["query_scope"] = scope_payload_with_fingerprint(
+        {
+            **scope,
+            "parameters": parameters,
+            **{k: window[k] for k in ("start_date", "end_date") if k in window},
+            **(
+                {
+                    "transaction_types": [window["filters"]["transaction_type"]],
+                    "respect_ei_exclusion": window["filters"]["respect_ei_exclusion"],
+                }
+                if window.get("filters")
+                else {}
+            ),
+        }
+    )
+    data["reporting_currency"] = currency
+    status = data["health"]["status"]
+    data["availability"] = "available" if status == "healthy" else status
+    return data
+
+
 def financial_relations(provider, columns):
-    agent = QuantAgent(market_data_provider=provider)
+    def repository_for_actor():
+        return LedgerAnalyticsRepository(
+            market_data_provider=provider, owner_user_id=get_runtime_user_id()
+        )
+
     definitions = []
 
     def operation(function):
         async def execute(args):
             parameters = args.model_dump(mode="json")
-            repository = agent.sql_repo
+            repository = repository_for_actor()
             if isinstance(args, (p.Health, p.Cashflow)):
                 window = await repository.resolve_cashflow_window(**args.model_dump())
-                data = to_jsonable_python(await function(agent=agent, window=window))
+                data = to_jsonable_python(
+                    await function(repo=repository, window=window)
+                )
             else:
-                data = to_jsonable_python(await function(agent=agent, **parameters))
+                data = to_jsonable_python(await function(repo=repository, **parameters))
             analysis_scope = data.get("analysis_scope") or (
                 data.get("report", {}).get("meta", {}).get("analysis_scope")
             )
@@ -57,35 +109,7 @@ def financial_relations(provider, columns):
                     "reporting_currency": currency,
                     "timezone": get_actor_timezone(),
                 }
-            window = (
-                data.get("cash_flow_window")
-                or data.get("expense_breakdown")
-                or data.get("income_breakdown")
-                or {}
-            )
-            data["query_scope"] = scope_payload_with_fingerprint(
-                {
-                    **scope,
-                    "parameters": parameters,
-                    **{k: window[k] for k in ("start_date", "end_date") if k in window},
-                    **(
-                        {
-                            "transaction_types": [
-                                window["filters"]["transaction_type"]
-                            ],
-                            "respect_ei_exclusion": window["filters"][
-                                "respect_ei_exclusion"
-                            ],
-                        }
-                        if window.get("filters")
-                        else {}
-                    ),
-                }
-            )
-            data["reporting_currency"] = currency
-            status = data["health"]["status"]
-            data["availability"] = "available" if status == "healthy" else status
-            return data
+            return _publish(data, parameters, scope, currency)
 
         return execute
 
@@ -94,13 +118,13 @@ def financial_relations(provider, columns):
             "health",
             analysis.health,
             p.Health,
-            extract_quant_evidence,
+            extract_financial_evidence,
             (
                 (
                     "financial",
                     "health",
-                    QuantReport,
-                    "metrics",
+                    FinancialHealthMetrics,
+                    "",
                     "report.metrics",
                     (),
                     "avg_monthly_income avg_monthly_expense avg_monthly_net_flow "
@@ -110,8 +134,8 @@ def financial_relations(provider, columns):
                 (
                     "financial",
                     "health_cashflow",
-                    QuantReport,
-                    "metrics.cash_flow",
+                    CashFlowItem,
+                    "",
                     "report.metrics.cash_flow",
                     ("period",),
                     "period income expense net",
@@ -127,7 +151,7 @@ def financial_relations(provider, columns):
                 (
                     "financial",
                     "balance",
-                    QuantBalance,
+                    FinancialBalance,
                     "",
                     "balance",
                     (),
@@ -137,7 +161,7 @@ def financial_relations(provider, columns):
                 (
                     "financial",
                     "positions",
-                    QuantBalance,
+                    FinancialBalance,
                     "positions",
                     "balance.positions",
                     ("position_id",),
@@ -151,12 +175,12 @@ def financial_relations(provider, columns):
             "expenses",
             analysis.expenses,
             p.FlowTotal,
-            extract_quant_evidence,
+            extract_financial_evidence,
             (
                 (
                     "financial",
                     "expenses",
-                    QuantExpenseBreakdown,
+                    FinancialExpenseBreakdown,
                     "",
                     "expense_breakdown",
                     (),
@@ -165,7 +189,7 @@ def financial_relations(provider, columns):
                 (
                     "financial",
                     "expense_categories",
-                    QuantExpenseBreakdown,
+                    FinancialExpenseBreakdown,
                     "categories",
                     "expense_breakdown.categories",
                     ("path",),
@@ -174,7 +198,7 @@ def financial_relations(provider, columns):
                 (
                     "financial",
                     "expense_trend",
-                    QuantExpenseBreakdown,
+                    FinancialExpenseBreakdown,
                     "trend",
                     "expense_breakdown.trend",
                     ("period",),
@@ -183,7 +207,7 @@ def financial_relations(provider, columns):
                 (
                     "financial",
                     "expense_comparison",
-                    QuantExpenseBreakdown,
+                    FinancialExpenseBreakdown,
                     "comparison",
                     "expense_breakdown.comparison",
                     (),
@@ -195,12 +219,12 @@ def financial_relations(provider, columns):
             "income",
             analysis.income,
             p.FlowTotal,
-            extract_quant_evidence,
+            extract_financial_evidence,
             (
                 (
                     "financial",
                     "income",
-                    QuantIncomeBreakdown,
+                    FinancialIncomeBreakdown,
                     "",
                     "income_breakdown",
                     (),
@@ -209,7 +233,7 @@ def financial_relations(provider, columns):
                 (
                     "financial",
                     "income_categories",
-                    QuantIncomeBreakdown,
+                    FinancialIncomeBreakdown,
                     "sources",
                     "income_breakdown.sources",
                     ("path",),
@@ -218,7 +242,7 @@ def financial_relations(provider, columns):
                 (
                     "financial",
                     "income_trend",
-                    QuantIncomeBreakdown,
+                    FinancialIncomeBreakdown,
                     "trend",
                     "income_breakdown.trend",
                     ("period",),
@@ -227,10 +251,36 @@ def financial_relations(provider, columns):
             ),
         ),
         (
+            "month_to_date",
+            analysis.month_to_date,
+            p.Observation,
+            extract_financial_evidence,
+            (
+                (
+                    "financial",
+                    "expense_mtd",
+                    ExpenseMtdMonthComparison,
+                    "",
+                    "metrics.expense_mtd_month",
+                    (),
+                    "current_mtd_expense prior_mtd_expense",
+                ),
+                (
+                    "financial",
+                    "income_mtd",
+                    IncomeMtdMonthComparison,
+                    "",
+                    "metrics.income_mtd_month",
+                    (),
+                    "current_mtd_income prior_mtd_income",
+                ),
+            ),
+        ),
+        (
             "cashflow",
             analysis.cashflow,
             p.Cashflow,
-            extract_quant_evidence,
+            extract_financial_evidence,
             (
                 (
                     "financial",
@@ -244,7 +294,7 @@ def financial_relations(provider, columns):
                 (
                     "financial",
                     "cashflow_summary",
-                    QuantCashFlowSummary,
+                    FinancialCashFlowSummary,
                     "",
                     "cash_flow_summary",
                     (),
@@ -303,7 +353,7 @@ def financial_relations(provider, columns):
                 }
             coordinates = ()
             if producer in {"health", "cashflow"}:
-                window_columns = columns(QuantCashFlowWindow, "")
+                window_columns = columns(FinancialCashFlowWindow, "")
                 coordinates = tuple(
                     ParentColumn(
                         name=name,
@@ -327,7 +377,7 @@ def financial_relations(provider, columns):
                             name="month_count",
                             rows="",
                             field="report.meta.cash_flow_months",
-                            schema=columns(QuantCashFlowSummary, "")["month_count"],
+                            schema=columns(FinancialCashFlowSummary, "")["month_count"],
                             key=False,
                         ),
                     )
@@ -386,6 +436,9 @@ def financial_relations(provider, columns):
                         "positions": p.Positions,
                     }.get(view, params),
                     execute=execute,
+                    projection_from=("financial.health", cashflow_from_health)
+                    if producer == "cashflow"
+                    else None,
                     extractors=(extractor, extract_availability_evidence),
                     rows=path,
                     keys=keys,
@@ -402,6 +455,10 @@ def financial_relations(provider, columns):
                                 "Net-burn runway divides liquid assets by net "
                                 "outflow; zero-income coverage divides them by "
                                 "expenses. Point-in-time positions belong to balance."
+                            ),
+                            "month_to_date": (
+                                "Recorded month-to-date flows and the calendar-aligned "
+                                "previous period, in reporting currency."
                             ),
                             "balance": (
                                 "Included balance-sheet positions as of the "
@@ -434,7 +491,7 @@ def financial_relations(provider, columns):
             )
 
     async def estimate(args):
-        repository = agent.sql_repo
+        repository = repository_for_actor()
         scope = {
             "ledger_id": str(await repository.resolved_ledger_id()),
             "as_of": args.as_of.isoformat(),
@@ -463,10 +520,10 @@ def financial_relations(provider, columns):
             temporal_basis="latest_confirmed_estimate_at_observation_date",
             parameters=p.Observation,
             execute=estimate,
-            extractors=(extract_quant_evidence, extract_availability_evidence),
+            extractors=(extract_financial_evidence, extract_availability_evidence),
             rows="monthly_estimate",
             keys=(),
-            columns=columns(QuantMonthlyEstimate),
+            columns=columns(FinancialMonthlyEstimate),
             default_columns=("income", "expense", "net", "currency", "confirmed_at"),
             meaning=(
                 "User-confirmed monthly cash-flow estimate; "

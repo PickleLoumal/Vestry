@@ -36,7 +36,7 @@ type WorkspaceRoutePresentation = {
 const WORKSPACE_ROUTE_PRESENTATIONS: WorkspaceRoutePresentation[] = [
   { label: 'Mobile', icon: AppleLogoIcon, matches: (path) => path === '/mobile' },
   { label: 'Notifications', icon: 'bell', matches: (path) => path === '/notifications' },
-  { label: 'Overview', icon: 'housing', matches: (path) => path.startsWith('/quant') },
+  { label: 'Overview', icon: 'housing', matches: (path) => path.startsWith('/overview') },
   {
     label: 'Transactions',
     icon: 'fin_exchange',

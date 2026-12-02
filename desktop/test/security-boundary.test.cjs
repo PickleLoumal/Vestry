@@ -12,21 +12,21 @@ const {
 
 test('startup authorization follows the Vite proxy origin in development', () => {
   assert.deepEqual(
-    desktopStartupCookieOrigins(8642, 'http://localhost:5173/quant'),
+    desktopStartupCookieOrigins(8642, 'http://localhost:5173/overview'),
     ['http://127.0.0.1:8642', 'http://localhost:5173']
   )
   assert.deepEqual(desktopStartupCookieOrigins(49152, null), [
     'http://127.0.0.1:49152',
   ])
   assert.deepEqual(
-    desktopStartupCookieOrigins(49152, 'https://example.com/quant'),
+    desktopStartupCookieOrigins(49152, 'https://example.com/overview'),
     ['http://127.0.0.1:49152']
   )
 })
 
 test('CORS origins cross the process boundary as one JSON list contract', () => {
   const encoded = encodeCorsAllowedOrigins([
-    'http://localhost:5173/quant',
+    'http://localhost:5173/overview',
     'http://localhost:5173',
     'http://127.0.0.1:49152',
     'https://example.com',
@@ -43,15 +43,15 @@ test('renderer trust is exact-origin, not all localhost ports', () => {
   const trusted = new Set(['http://127.0.0.1:49152'])
 
   assert.equal(
-    isTrustedRendererUrl('http://127.0.0.1:49152/quant', trusted),
+    isTrustedRendererUrl('http://127.0.0.1:49152/overview', trusted),
     true
   )
   assert.equal(
-    isTrustedRendererUrl('http://127.0.0.1:5173/quant', trusted),
+    isTrustedRendererUrl('http://127.0.0.1:5173/overview', trusted),
     false
   )
   assert.equal(
-    isTrustedRendererUrl('http://localhost:49152/quant', trusted),
+    isTrustedRendererUrl('http://localhost:49152/overview', trusted),
     false
   )
   assert.equal(
@@ -61,10 +61,10 @@ test('renderer trust is exact-origin, not all localhost ports', () => {
 })
 
 test('development renderer URLs must use an explicit loopback HTTP origin', () => {
-  assert.equal(isLoopbackHttpUrl('http://localhost:5173/quant'), true)
-  assert.equal(isLoopbackHttpUrl('http://127.0.0.1:5173/quant'), true)
-  assert.equal(isLoopbackHttpUrl('https://example.com/quant'), false)
-  assert.equal(isLoopbackHttpUrl('http://localhost.evil.example/quant'), false)
+  assert.equal(isLoopbackHttpUrl('http://localhost:5173/overview'), true)
+  assert.equal(isLoopbackHttpUrl('http://127.0.0.1:5173/overview'), true)
+  assert.equal(isLoopbackHttpUrl('https://example.com/overview'), false)
+  assert.equal(isLoopbackHttpUrl('http://localhost.evil.example/overview'), false)
 })
 
 test('external navigation only opens credential-free HTTPS URLs', () => {

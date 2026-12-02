@@ -11,10 +11,10 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 
 function renderGate() {
   return render(
-    <MemoryRouter initialEntries={['/quant']}>
+    <MemoryRouter initialEntries={['/overview']}>
       <Routes>
         <Route element={<RequireUser />}>
-          <Route path="/quant" element={<div>Protected overview</div>} />
+          <Route path="/overview" element={<div>Protected overview</div>} />
         </Route>
         <Route path="/login" element={<div>Login page</div>} />
       </Routes>

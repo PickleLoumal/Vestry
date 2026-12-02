@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from tests.support.vql_database import relational_session
-from vestry.agents.quant.overview_period import QuantOverviewPeriodReader
-from vestry.agents.quant.reports import build_report
+from vestry.financial.overview_period import OverviewPeriodReader
+from vestry.financial.reports import build_report
 from vestry.domain.financial_metrics import MonthlyCashFlow, RunwayMetric
 from vestry.ledger.db import ledger_unit_of_work_scope
 from vestry.ledger.models import AccountModel, LedgerModel
@@ -164,7 +164,7 @@ async def test_classification_survives_rename_and_defaults_to_liquid(monkeypatch
                             ] == float(expected)
                             matrix = await repo.get_category_month_matrix(months=1)
                             assert matrix["cash_series"] == [float(expected)]
-                            overview = await QuantOverviewPeriodReader(repo).read(
+                            overview = await OverviewPeriodReader(repo).read(
                                 start_date=DAY, end_date=DAY
                             )
                             assert overview.liquid_assets is not None

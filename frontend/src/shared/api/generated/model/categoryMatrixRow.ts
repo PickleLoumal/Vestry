@@ -12,22 +12,22 @@ import type { CategoryMatrixCell } from './categoryMatrixCell'
  */
 export interface CategoryMatrixRow {
   /** Category id; null for the Uncategorized bucket */
-  category_id?: string | null
+  category_id: string | null
   /** Leaf/parent category display name */
   category_name: string
   /** Full path joined by ' / ' */
   category_path: string
   /** Parent category id for client-side tree building */
-  parent_id?: string | null
+  parent_id: string | null
   /** income or expense (matrix section) */
   type: string
   /** Optional icon key */
-  icon_key?: string | null
+  icon_key: string | null
   /**
    * Depth in the category tree (0 = root)
    * @minimum 0
    */
-  depth?: number
+  depth: number
   /** Cells aligned 1:1 with months[] */
-  monthly?: CategoryMatrixCell[]
+  monthly: CategoryMatrixCell[]
 }

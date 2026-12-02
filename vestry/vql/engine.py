@@ -6,6 +6,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from decimal import Decimal
 from functools import partial
+from graphlib import TopologicalSorter
 from uuid import uuid4
 
 from pydantic_core import to_jsonable_python
@@ -181,11 +182,31 @@ class DomainQueryEngine:
             read_arguments.append((prepared, parameters, key))
         # One program owns one transaction/session. SQLAlchemy AsyncSession
         # must not be shared by concurrent database tasks.
-        for prepared, parameters, key in read_arguments:
-            if key not in reads:
+        requests = {key: (read, parameters) for read, parameters, key in read_arguments}
+        dependencies = {}
+        for key, (read, _) in requests.items():
+            projection = read.relation.projection_from
+            source = (projection[0], *key[1:]) if projection else None
+            dependencies[key] = (source,) if source in requests else ()
+        for key in TopologicalSorter(dependencies).static_order():
+            if key in reads:
+                continue
+            read, parameters = requests[key]
+            if dependencies[key]:
+                (source_key,) = dependencies[key]
+                source, _ = reads[source_key]
+                project = read.relation.projection_from[1]
+                data = {
+                    **project(source.node["data"], parameters),
+                    "source_revision": source.node["revision"],
+                }
+                reads[key] = (
+                    CapturedSource.capture(read.relation, parameters, data),
+                    True,
+                )
+            else:
                 reads[key] = await read_source(
-                    key,
-                    partial(self._capture, prepared, parameters),
+                    key, partial(self._capture, read, parameters)
                 )
         for prepared, _parameters, key in read_arguments:
             query, read = prepared.query, prepared.relation

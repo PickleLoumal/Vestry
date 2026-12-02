@@ -230,8 +230,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     """
 
     # Trailing window (months) for the Accounts-matrix burn/runway series,
-    # matching the deep-scan default cash-flow window so the per-month numbers
-    # stay consistent with the KPI cards / Quant page.
+    # matching the financial report default cash-flow window so the per-month numbers
+    # stay consistent with the KPI cards and financial overview.
     _CATEGORY_MATRIX_RUNWAY_WINDOW = 3
 
     def __init__(
@@ -1642,14 +1642,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     )
         return projections
 
-    async def _flow_daily_calendar_month_mtd(
+    async def get_daily_flow_windows(
         self,
-        *,
-        tx_type: str,
         tag: str | None = None,
+        *,
         anchor_date: date | None = None,
         range_start: date | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, dict[str, Any]]:
         """
         Daily flow totals with prior-period same-DOM comparison.
 
@@ -1672,10 +1671,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         end_prior = anchor.replace(day=1) - timedelta(days=1)
         start_prior = end_prior.replace(day=1)
 
-        is_expense = tx_type == "expense"
-        cur_field = "expense" if is_expense else "income"
-        prior_field = "prior_period_expense" if is_expense else "prior_period_income"
-
         # Include the prior-DOM of the first current day (may precede start_prior
         # when the window starts mid-month, e.g. 30d spanning two months).
         prior_of_start = shift_calendar_month(start_current, -1)
@@ -1690,18 +1685,18 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             base_currency=base_currency,
             start_bound=query_start,
             end_bound=end_current,
-            tx_type=tx_type,
             respect_ei_exclusion=True,
             tag=tag,
         )
 
-        by_date_totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
-        by_date_category: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
+        by_date_totals: dict[tuple[str, date], Decimal] = defaultdict(Decimal)
+        by_date_category: dict[tuple[str, date], dict[str, dict[str, Any]]] = (
+            defaultdict(dict)
+        )
         for row in flow_rows:
-            d: date = row["transaction_date"]
+            key = (row["type"], row["transaction_date"])
             amt = Decimal(str(row["amount_base"]))
-            ds = d.isoformat()
-            by_date_totals[ds] += amt
+            by_date_totals[key] += amt
             if amt > 0:
                 path = (
                     row.get("category_path") or row.get("category") or "Uncategorized"
@@ -1709,7 +1704,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 cid = row.get("category_id")
                 icon_key = row.get("category_icon_key")
                 bucket_key = str(cid) if cid else f"path:{path}"
-                day_buckets = by_date_category[ds]
+                day_buckets = by_date_category[key]
                 if bucket_key not in day_buckets:
                     day_buckets[bucket_key] = {
                         "amount": Decimal("0"),
@@ -1718,74 +1713,22 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         "icon_key": icon_key,
                     }
                 b = day_buckets[bucket_key]
-                b["amount"] = Decimal(str(b["amount"])) + amt
+                b["amount"] += amt
                 if b.get("icon_key") is None and icon_key:
                     b["icon_key"] = icon_key
 
-        days_out: list[dict[str, Any]] = []
-        d = start_current
-        while d <= end_current:
-            ds = d.isoformat()
-            prior_d = shift_calendar_month(d, -1)
-            prior_ds = prior_d.isoformat()
-            raw_buckets = list(by_date_category.get(ds, {}).values())
-            top_buckets = sorted(raw_buckets, key=lambda x: x["amount"], reverse=True)[
-                :8
-            ]
-            by_category = [
+        categories = {
+            key: [
                 {
-                    "category_path": str(b["category_path"]),
-                    "amount": _quantized_money_float(b["amount"], base_currency),
-                    "category_id": b.get("category_id"),
-                    "icon_key": b.get("icon_key"),
+                    **bucket,
+                    "amount": _quantized_money_float(bucket["amount"], base_currency),
                 }
-                for b in top_buckets
-                if b["amount"] > 0
+                for bucket in sorted(
+                    buckets.values(), key=lambda item: item["amount"], reverse=True
+                )[:8]
             ]
-            prior_raw = list(by_date_category.get(prior_ds, {}).values())
-            prior_top = sorted(prior_raw, key=lambda x: x["amount"], reverse=True)[:8]
-            prior_by_category = [
-                {
-                    "category_path": str(b["category_path"]),
-                    "amount": _quantized_money_float(b["amount"], base_currency),
-                    "category_id": b.get("category_id"),
-                    "icon_key": b.get("icon_key"),
-                }
-                for b in prior_top
-                if b["amount"] > 0
-            ]
-            days_out.append(
-                {
-                    "date": ds,
-                    cur_field: _quantized_money_float(
-                        by_date_totals.get(ds, Decimal("0")), base_currency
-                    ),
-                    prior_field: _quantized_money_float(
-                        by_date_totals.get(prior_ds, Decimal("0")), base_currency
-                    ),
-                    "by_category": by_category,
-                    "prior_by_category": prior_by_category,
-                }
-            )
-            d += timedelta(days=1)
-
-        n_days = len(days_out)
-        current_total = sum(
-            (by_date_totals.get(item["date"], Decimal("0")) for item in days_out),
-            Decimal("0"),
-        )
-        daily_avg = _quantized_money_float(
-            current_total / n_days if n_days else Decimal("0"),
-            base_currency,
-        )
-        cur_total = _quantized_money_float(current_total, base_currency)
-        prior_mtd_sum = Decimal("0")
-        pd = start_prior
-        while pd <= end_prior:
-            prior_mtd_sum += by_date_totals.get(pd.isoformat(), Decimal("0"))
-            pd += timedelta(days=1)
-        prior_total = _quantized_money_float(prior_mtd_sum, base_currency)
-
+            for key, buckets in by_date_category.items()
+        }
         periods = {
             "current_period": {
                 "start_date": start_current.isoformat(),
@@ -1796,54 +1739,50 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 "end_date": end_prior.isoformat(),
             },
         }
-        if is_expense:
-            return {
+        windows = {}
+        for kind in ("expense", "income"):
+            days = []
+            current_total = Decimal(0)
+            day = start_current
+            while day <= end_current:
+                key = (kind, day)
+                prior_key = (kind, shift_calendar_month(day, -1))
+                amount = by_date_totals.get(key, Decimal(0))
+                current_total += amount
+                days.append(
+                    {
+                        "date": day.isoformat(),
+                        kind: _quantized_money_float(amount, base_currency),
+                        f"prior_period_{kind}": _quantized_money_float(
+                            by_date_totals.get(prior_key, Decimal(0)), base_currency
+                        ),
+                        "by_category": categories.get(key, []),
+                        "prior_by_category": categories.get(prior_key, []),
+                    }
+                )
+                day += timedelta(days=1)
+            prior_total = sum(
+                (
+                    amount
+                    for (direction, day), amount in by_date_totals.items()
+                    if direction == kind and start_prior <= day <= end_prior
+                ),
+                Decimal(0),
+            )
+            windows[kind] = {
                 **periods,
-                "days": days_out,
-                "daily_average_expense": daily_avg,
-                "current_window_total_expense": cur_total,
-                "prior_window_total_expense": prior_total,
+                "days": days,
+                f"daily_average_{kind}": _quantized_money_float(
+                    current_total / len(days), base_currency
+                ),
+                f"current_window_total_{kind}": _quantized_money_float(
+                    current_total, base_currency
+                ),
+                f"prior_window_total_{kind}": _quantized_money_float(
+                    prior_total, base_currency
+                ),
             }
-        return {
-            **periods,
-            "days": days_out,
-            "daily_average_income": daily_avg,
-            "current_window_total_income": cur_total,
-            "prior_window_total_income": prior_total,
-        }
-
-    async def get_expense_daily_windows_1m(
-        self,
-        tag: str | None = None,
-        anchor_date: date | None = None,
-        range_start: date | None = None,
-    ) -> dict[str, Any]:
-        """
-        Daily expense (reporting currency) with prior-period comparison.
-
-        Default window: full calendar month of ``anchor_date``. Pass ``range_start``
-        for an inclusive ``[range_start, anchor]`` span (Overview 30d / custom).
-        """
-        return await self._flow_daily_calendar_month_mtd(
-            tx_type="expense",
-            tag=tag,
-            anchor_date=anchor_date,
-            range_start=range_start,
-        )
-
-    async def get_income_daily_windows_1m(
-        self,
-        tag: str | None = None,
-        anchor_date: date | None = None,
-        range_start: date | None = None,
-    ) -> dict[str, Any]:
-        """Daily income; same windowing as expense overview."""
-        return await self._flow_daily_calendar_month_mtd(
-            tx_type="income",
-            tag=tag,
-            anchor_date=anchor_date,
-            range_start=range_start,
-        )
+        return windows
 
     async def get_mtd_comparisons(
         self, tag: str | None = None, *, as_of: date
@@ -2037,9 +1976,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return category_records(rows, scope)
 
     async def get_cashflow_breakdowns(
-        self, *, scope: FinancialAnalysisScope, tag: str | None = None
+        self,
+        *,
+        scope: FinancialAnalysisScope,
+        tag: str | None = None,
+        include_categories: bool = True,
     ):
-        """Compile five same-window projections over one native source graph."""
+        """Compile the requested same-window projections over one native source graph."""
         from sqlalchemy import true
 
         from vestry.ledger.services.posted_flow import posted_tags_match
@@ -2084,20 +2027,21 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             primary = flows.filter(flows.tag_primary)
             projections = {
                 "primary": monthly_cashflow_relation(primary),
-                "expenses": category_breakdown_relation(
-                    primary.filter(primary.type == "expense"), scope.category_view
-                ),
-                "incomes": category_breakdown_relation(
-                    primary.filter(primary.type == "income"), scope.category_view
-                ),
                 "fixed": monthly_cashflow_relation(flows.filter(flows.tag_fixed)),
                 "daily": monthly_cashflow_relation(flows.filter(flows.tag_daily)),
             }
+            if include_categories:
+                projections["expenses"] = category_breakdown_relation(
+                    primary.filter(primary.type == "expense"), scope.category_view
+                )
+                projections["incomes"] = category_breakdown_relation(
+                    primary.filter(primary.type == "income"), scope.category_view
+                )
             rows = await plan.execute_results(session, projections)
         return (
             monthly_records(rows["primary"], scope.window),
-            category_records(rows["expenses"], scope),
-            category_records(rows["incomes"], scope),
+            category_records(rows["expenses"], scope) if include_categories else [],
+            category_records(rows["incomes"], scope) if include_categories else [],
             monthly_records(rows["fixed"], scope.window),
             monthly_records(rows["daily"], scope.window),
         )
@@ -2441,7 +2385,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         # Trailing-window burn and the two canonical coverage metrics. Burn is
         # explicitly deficit-only; it is descriptive and is not a runway basis.
-        # Survival runway delegates to the same implementation as deep scan.
+        # Survival runway delegates to the same implementation as financial report.
         window = self._CATEGORY_MATRIX_RUNWAY_WINDOW
         burn_series: list[float] = []
         zero_income_coverage_series: list[float | None] = []

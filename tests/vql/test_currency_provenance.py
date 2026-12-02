@@ -5,8 +5,8 @@ from copy import deepcopy
 import pytest
 
 from tests.support.vql_database import relational_session
-from vestry.agents.quant.balance_evidence import extract_balance_evidence
-from vestry.agents.quant.models import NetWorthPosition
+from vestry.financial.balance_evidence import extract_balance_evidence
+from vestry.financial.models import NetWorthPosition
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.attribution.run import AttributionRun

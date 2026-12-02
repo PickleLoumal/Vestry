@@ -8,9 +8,9 @@ import pytest
 
 from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
 from tests.test_goal_assessment_service import _factor
-from vestry.agents.quant.agent import QuantAgent
-from vestry.agents.quant.evidence import extract_quant_evidence
-from vestry.agents.quant.flow_summary import QuantFlowSummaryReader
+from vestry.application.services.financial_dashboard import dashboard_report
+from vestry.financial.evidence import extract_financial_evidence
+from vestry.financial.flow_summary import FinancialFlowSummaryReader
 from vestry.application.services.financial_analysis import cashflow, health
 from vestry.application.services.goal_assessment import GoalAssessmentService
 from vestry.attribution.formula_semantics import evaluate_decimal_expression
@@ -40,15 +40,14 @@ async def test_cashflow_window_agrees_across_reports_and_wire(card_case, amount)
             }
         )
     provider = card_case["transactions"]._market_data_provider
-    agent = QuantAgent(market_data_provider=provider)
-    agent.sql_repo = LedgerAnalyticsRepository(
+    repo = LedgerAnalyticsRepository(
         owner_user_id=card_case["owner"], market_data_provider=provider
     )
     window = CashFlowWindow.resolve(
         mode="complete_months", months=3, as_of=date(2026, 10, 3)
     )
-    result = await cashflow(agent, window=window)
-    report = await health(agent, window=window)
+    result = await cashflow(repo, window=window)
+    report = await health(repo, window=window)
     metrics = report["report"]["metrics"]
     summary = result["cash_flow_summary"]
     average_net = Decimal(-1) / 3
@@ -69,16 +68,16 @@ async def test_cashflow_window_agrees_across_reports_and_wire(card_case, amount)
     assert Decimal(str(last["expense"])) == source["expense"] == expense
     assert last["income"] == str(income)
     month_end = date(2026, 9, 30)
-    summary_report = await QuantFlowSummaryReader(agent.sql_repo).read(as_of=month_end)
-    tagged_report = await agent.perform_deep_scan(as_of=month_end, tag="Daily Expenses")
+    summary_report = await FinancialFlowSummaryReader(repo).read(as_of=month_end)
+    tagged_report = await dashboard_report(repo, as_of=month_end, tag="Daily Expenses")
     tagged_wire = tagged_report.model_dump(mode="json")
     observations = {
         row.metric_id: row
-        for row in extract_quant_evidence(
+        for row in extract_financial_evidence(
             {"report": tagged_wire, "reporting_currency": "HKD"}
         )
     }
-    empty = await agent.sql_repo.get_mtd_comparisons("Fixed Expenses", as_of=month_end)
+    empty = await repo.get_mtd_comparisons("Fixed Expenses", as_of=month_end)
     for kind, value in (("expense", expense), ("income", income)):
         field = f"current_mtd_{kind}"
         metric = f"{kind}_mtd_month"
@@ -89,7 +88,7 @@ async def test_cashflow_window_agrees_across_reports_and_wire(card_case, amount)
         )
         assert observations[f"{metric}.{field}"].numeric_value == value
         assert empty[kind][field] == 0
-    evidence = extract_quant_evidence(report)
+    evidence = extract_financial_evidence(report)
     burn = next(
         row
         for row in evidence
@@ -103,7 +102,7 @@ async def test_cashflow_window_agrees_across_reports_and_wire(card_case, amount)
     assert replay == burn.numeric_value == -average_net
 
     goals = GoalAssessmentService(
-        market_data_provider=provider, analytics_repository=agent.sql_repo
+        market_data_provider=provider, analytics_repository=repo
     )
     for key in (
         "monthly_net_cash_flow",

@@ -29,7 +29,6 @@ from vestry.application.services.session_history import SessionHistoryBackend
 from vestry.application.services.session_read_state import SessionReadStateStore
 from vestry.domain.interfaces import (
     IGuardianAgent,
-    IQuantAgent,
 )
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_pool import (
@@ -56,18 +55,6 @@ logger = get_logger(__name__)
 # =====================================================
 # Agent Factories (Singletons via lru_cache)
 # =====================================================
-
-
-@lru_cache(maxsize=1)
-def get_quant_agent() -> IQuantAgent:
-    """
-    Get the Quant Agent singleton.
-
-    Quant is stateless (ledger data is fetched fresh each call).
-    """
-    from vestry.agents.quant import QuantAgent
-
-    return QuantAgent(market_data_provider=get_market_data_engine())
 
 
 @lru_cache(maxsize=1)
@@ -687,6 +674,5 @@ def get_analysis_service(
 # =====================================================
 
 # These can be used in router function signatures for cleaner code.
-QuantAgentDep = Annotated[IQuantAgent, Depends(get_quant_agent)]
 GuardianAgentDep = Annotated[IGuardianAgent, Depends(get_guardian_agent)]
 TurnCoordinatorDep = Annotated["TurnCoordinator", Depends(get_turn_coordinator)]

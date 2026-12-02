@@ -216,7 +216,7 @@ async def test_gemini_stream_preserves_optional_native_phase_on_tool_turn(
                                 {
                                     "functionCall": {
                                         "id": "fn-native-1",
-                                        "name": "quant_deep_scan",
+                                        "name": "financial_health",
                                         "args": {"window": "12m"},
                                     }
                                 },
@@ -239,7 +239,7 @@ async def test_gemini_stream_preserves_optional_native_phase_on_tool_turn(
             tools=[
                 {
                     "type": "function",
-                    "name": "quant_deep_scan",
+                    "name": "financial_health",
                     "parameters": {"type": "object", "properties": {}},
                 }
             ],
@@ -754,7 +754,7 @@ async def test_gemini_fresh_client_replays_complete_private_thought_part() -> No
         {
             "functionCall": {
                 "id": "fn-cold-1",
-                "name": "quant_deep_scan",
+                "name": "financial_health",
                 "args": {"window": "12m"},
             },
             "thoughtSignature": "function-call-sig-1",
@@ -786,7 +786,7 @@ async def test_gemini_fresh_client_replays_complete_private_thought_part() -> No
             tools=[
                 {
                     "type": "function",
-                    "name": "quant_deep_scan",
+                    "name": "financial_health",
                     "parameters": {"type": "object", "properties": {}},
                 }
             ],
@@ -835,7 +835,7 @@ async def test_gemini_fresh_client_replays_complete_private_thought_part() -> No
         "parts": [
             {
                 "functionResponse": {
-                    "name": "quant_deep_scan",
+                    "name": "financial_health",
                     "response": {"net_worth": 42},
                     "id": "fn-cold-1",
                 }

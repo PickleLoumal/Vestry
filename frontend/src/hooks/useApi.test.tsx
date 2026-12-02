@@ -99,17 +99,4 @@ describe('useApi', () => {
     expect(localStorage.removeItem).toHaveBeenCalledWith('vestry_api_url')
   })
 
-  it('sends Supabase bearer auth on quant deepscan requests', async () => {
-    const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
-    const { result } = renderHook(() => useApi())
-
-    await result.current.deepScan()
-
-    expect(calls[0]?.url).toBe('https://railway.test/quant/deepscan')
-    const headers = new Headers(calls[0]?.init.headers)
-    expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
-    expect(headers.get('Content-Type')).toBe('application/json')
-    expect(headers.get('X-Vestry-User')).toBe('1')
-    expect(calls[0]?.init.credentials).toBe('omit')
-  })
 })

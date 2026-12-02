@@ -7,21 +7,21 @@ from typing import Literal
 
 from pydantic import Field
 
-from vestry.agents.quant.models import (
-    AssetBreakdownItem,
-    FinancialStructure,
-    NetWorthPosition,
-)
 from vestry.application.services.financial_tool_contract import (
     FinancialAmount,
     FinancialPercent,
     MonthlyFinancialAmount,
     StrictFinancialModel,
 )
+from vestry.financial.models import (
+    AssetBreakdownItem,
+    FinancialStructure,
+    NetWorthPosition,
+)
 from vestry.temporal_types import BusinessDate, Timestamp
 
 
-class QuantCashFlowWindow(StrictFinancialModel):
+class FinancialCashFlowWindow(StrictFinancialModel):
     mode: Literal["trailing_months", "complete_months", "custom"]
     months: int = Field(ge=1)
     as_of: BusinessDate
@@ -31,7 +31,7 @@ class QuantCashFlowWindow(StrictFinancialModel):
     partial_periods: list[str]
 
 
-class QuantCashFlowSummary(StrictFinancialModel):
+class FinancialCashFlowSummary(StrictFinancialModel):
     income_total: FinancialAmount = Field(
         description="Sum of recorded income in the selected calendar window."
     )
@@ -60,7 +60,7 @@ class QuantCashFlowSummary(StrictFinancialModel):
     )
 
 
-class QuantPositionCoverage(StrictFinancialModel):
+class FinancialPositionCoverage(StrictFinancialModel):
     availability: Literal["available", "unavailable"]
     reason: (
         Literal[
@@ -76,7 +76,7 @@ class QuantPositionCoverage(StrictFinancialModel):
     missing_installment_ids: list[str]
 
 
-class QuantBalance(StrictFinancialModel):
+class FinancialBalance(StrictFinancialModel):
     total_assets: FinancialAmount | None
     total_liabilities: FinancialAmount | None
     net_worth: FinancialAmount | None
@@ -85,10 +85,10 @@ class QuantBalance(StrictFinancialModel):
     assets_breakdown: list[AssetBreakdownItem] = Field(default_factory=list)
     positions: list[NetWorthPosition] = Field(default_factory=list)
     financial_structure: FinancialStructure | None = None
-    coverage: QuantPositionCoverage | None = None
+    coverage: FinancialPositionCoverage | None = None
 
 
-class QuantBreakdownFilters(StrictFinancialModel):
+class FinancialBreakdownFilters(StrictFinancialModel):
     transaction_type: Literal["expense", "income"]
     categories: list[str] | None = None
     exclude_categories: list[str] | None = None
@@ -101,7 +101,7 @@ class QuantBreakdownFilters(StrictFinancialModel):
     respect_ei_exclusion: bool
 
 
-class QuantCategoryAmount(StrictFinancialModel):
+class FinancialCategoryAmount(StrictFinancialModel):
     category_id: str | None = None
     root_category_id: str | None = None
     name: str
@@ -112,13 +112,13 @@ class QuantCategoryAmount(StrictFinancialModel):
     category_view: Literal["root", "leaf", "full_path"] | None = None
 
 
-class QuantTrendAmount(StrictFinancialModel):
+class FinancialTrendAmount(StrictFinancialModel):
     period: str
     amount: FinancialAmount
     percentage: FinancialPercent | None = None
 
 
-class QuantTransactionSample(StrictFinancialModel):
+class FinancialTransactionSample(StrictFinancialModel):
     date: BusinessDate
     description: str
     category: str
@@ -126,13 +126,13 @@ class QuantTransactionSample(StrictFinancialModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
 
 
-class QuantComparisonPeriod(StrictFinancialModel):
+class FinancialComparisonPeriod(StrictFinancialModel):
     start_date: BusinessDate
     end_date: BusinessDate
     amount: FinancialAmount
 
 
-class QuantCategoryComparison(StrictFinancialModel):
+class FinancialCategoryComparison(StrictFinancialModel):
     category_id: str | None = None
     root_category_id: str | None = None
     name: str
@@ -148,10 +148,10 @@ class QuantCategoryComparison(StrictFinancialModel):
     trailing_average: FinancialAmount | None = None
     change_from_trailing_average: FinancialAmount | None = None
     change_from_trailing_average_pct: FinancialPercent | None = None
-    trailing_periods: list[QuantComparisonPeriod] = Field(default_factory=list)
+    trailing_periods: list[FinancialComparisonPeriod] = Field(default_factory=list)
 
 
-class QuantPeriodComparison(StrictFinancialModel):
+class FinancialPeriodComparison(StrictFinancialModel):
     compare_to: str
     current_start_date: BusinessDate | None
     current_end_date: BusinessDate | None
@@ -162,47 +162,47 @@ class QuantPeriodComparison(StrictFinancialModel):
     percentage_state: Literal["available", "unavailable"]
     percentage_unavailable_reason: Literal["zero_baseline"] | None
     change_amount: FinancialAmount
-    categories: list[QuantCategoryComparison] = Field(default_factory=list)
+    categories: list[FinancialCategoryComparison] = Field(default_factory=list)
     alignment: Literal["calendar_month", "calendar_month_to_date"] | None = None
     trailing_months: int | None = Field(default=None, ge=1)
     trailing_average: FinancialAmount | None = None
     change_from_trailing_average: FinancialAmount | None = None
     change_from_trailing_average_pct: FinancialPercent | None = None
     current_period_state: Literal["partial", "complete"] | None = None
-    trailing_periods: list[QuantComparisonPeriod] = Field(default_factory=list)
+    trailing_periods: list[FinancialComparisonPeriod] = Field(default_factory=list)
 
 
-class QuantExpenseBreakdown(StrictFinancialModel):
+class FinancialExpenseBreakdown(StrictFinancialModel):
     period: str
     start_date: BusinessDate | None
     end_date: BusinessDate | None
     total_expense: FinancialAmount
     source_transaction_count: int = Field(ge=0)
     matched_transaction_count: int = Field(ge=0)
-    categories: list[QuantCategoryAmount]
+    categories: list[FinancialCategoryAmount]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    filters: QuantBreakdownFilters
-    trend: list[QuantTrendAmount] = Field(default_factory=list)
-    comparison: QuantPeriodComparison | None = None
-    transactions: list[QuantTransactionSample] = Field(default_factory=list)
+    filters: FinancialBreakdownFilters
+    trend: list[FinancialTrendAmount] = Field(default_factory=list)
+    comparison: FinancialPeriodComparison | None = None
+    transactions: list[FinancialTransactionSample] = Field(default_factory=list)
 
 
-class QuantIncomeBreakdown(StrictFinancialModel):
+class FinancialIncomeBreakdown(StrictFinancialModel):
     period: str
     start_date: BusinessDate | None
     end_date: BusinessDate | None
     total_income: FinancialAmount
     source_transaction_count: int = Field(ge=0)
     matched_transaction_count: int = Field(ge=0)
-    sources: list[QuantCategoryAmount]
+    sources: list[FinancialCategoryAmount]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    filters: QuantBreakdownFilters
-    trend: list[QuantTrendAmount] = Field(default_factory=list)
-    comparison: QuantPeriodComparison | None = None
-    transactions: list[QuantTransactionSample] = Field(default_factory=list)
+    filters: FinancialBreakdownFilters
+    trend: list[FinancialTrendAmount] = Field(default_factory=list)
+    comparison: FinancialPeriodComparison | None = None
+    transactions: list[FinancialTransactionSample] = Field(default_factory=list)
 
 
-class QuantMonthlyEstimate(StrictFinancialModel):
+class FinancialMonthlyEstimate(StrictFinancialModel):
     source: Literal["user_estimate"]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     confirmed_at: Timestamp

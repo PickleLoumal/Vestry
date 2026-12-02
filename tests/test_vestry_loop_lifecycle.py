@@ -162,17 +162,17 @@ class _Agent:
                 ToolCallEvent,
                 node="agent",
                 call_id="call-runway",
-                tool_name="quant_deep_scan",
+                tool_name="financial_health",
                 arguments={"window_months": 3},
             )
             context.emitter.emit(
                 ToolResultEvent,
                 node="agent",
                 call_id="call-runway",
-                tool_name="quant_deep_scan",
+                tool_name="financial_health",
                 status="success",
                 outcome=ToolOutcome.succeeded_result(
-                    tool_name="quant_deep_scan", output={"runway_months": 8.4}
+                    tool_name="financial_health", output={"runway_months": 8.4}
                 ).audit_record(),
                 summary="Computed runway from ledger aggregates.",
                 output={"runway_months": 8.4},
@@ -190,7 +190,7 @@ class _Agent:
             tool_calls=(
                 ToolCallRecord(
                     call_id="call-runway",
-                    tool_name="quant_deep_scan",
+                    tool_name="financial_health",
                     arguments={"window_months": 3},
                 ),
             )
@@ -281,7 +281,7 @@ async def test_loop_builds_typed_output_with_verification_before_finalization() 
     artifact = _artifact()
     tool_result = ToolResultRecord(
         call_id="call-runway",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         status="success",
         output={"runway_months": 8.4},
         artifacts=(artifact,),

@@ -17,8 +17,6 @@ def test_tool_definition_registry_initializes_explicit_runtime_owners() -> None:
         registry = get_tool_definition_registry()
         assert registry.get("analysis_exec") is not None
         assert registry.get("vql_propose") is not None
-        assert registry.get("quant_deep_scan") is None
-        assert "vestry.agents.quant.agent" in sys.modules
         assert "vestry.market.engine" in sys.modules
         assert "openbb" not in sys.modules
         assert "yfinance" not in sys.modules
@@ -38,12 +36,12 @@ def test_tool_definition_registry_initializes_explicit_runtime_owners() -> None:
     assert result.returncode == 0, result.stderr or result.stdout
 
 
-def test_quant_router_schema_import_does_not_initialize_market_runtime() -> None:
+def test_financial_router_schema_import_does_not_initialize_market_runtime() -> None:
     probe = dedent(
         """
         import sys
 
-        import vestry.presentation.routers.quant
+        import vestry.presentation.routers.financial
 
         assert "matplotlib" not in sys.modules
         """
@@ -60,18 +58,19 @@ def test_quant_router_schema_import_does_not_initialize_market_runtime() -> None
     assert result.returncode == 0, result.stderr or result.stdout
 
 
-def test_quant_agent_construction_uses_explicit_market_owner() -> None:
+def test_financial_catalog_construction_uses_explicit_market_owner() -> None:
     probe = dedent(
         """
         import sys
 
-        from vestry.agents.quant.agent import QuantAgent
+        from vestry.application.services.vql_financial import financial_relations
+        from vestry.data_contract import columns_for_model
         from vestry.market.engine import MarketDataEngine
 
         market_data = MarketDataEngine()
-        agent = QuantAgent(market_data_provider=market_data)
+        relations = financial_relations(market_data, columns_for_model)
 
-        assert agent.market_data_provider is market_data
+        assert any(r.view == "health" for r in relations)
         assert "vestry.market.engine" in sys.modules
         assert "openbb" not in sys.modules
         assert "matplotlib" not in sys.modules

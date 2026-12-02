@@ -119,12 +119,12 @@ a later delivery/refresh path.
 - Cache successful enrichment with explicit freshness.
 - Deduplicate identical in-flight work (singleflight) across Toolbar, Overview,
   or other consumers.
-- Share one query owner when two components need the same deepscan.
+- Share one query owner when two components need the same financial report.
 - Do not let external failure erase already available local metrics.
 - Log timing/status without credentials or sensitive financial payloads.
 
 Historical drawdown and similar market augmentation are optional enrichment for
-the first Overview paint. The initial deepscan returns local financial data;
+the first Overview paint. The initial financial report returns local financial data;
 enrichment updates later or falls back.
 
 ## Frontend Loading Ownership

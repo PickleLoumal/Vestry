@@ -6,7 +6,7 @@ of agents, tool registries, proposal workflows, or application repositories.
 
 from pydantic_core import to_jsonable_python
 
-from vestry.agents.quant.evidence import extract_goal_evidence
+from vestry.financial.evidence import extract_goal_evidence
 from vestry.application.services import ledger_evidence as provenance
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.application.services.bookkeeping_defaults_contract import (

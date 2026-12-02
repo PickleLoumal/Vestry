@@ -612,7 +612,6 @@ def compile_tool_snapshot_for_turn(
                     or tool.display.group
                     in {
                         "ledger",
-                        "quant",
                         "budget",
                         "goals",
                         "goal",

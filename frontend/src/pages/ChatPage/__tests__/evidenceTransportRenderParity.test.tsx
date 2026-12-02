@@ -80,7 +80,7 @@ const richNumericAnswer = (): AttributedAnswer =>
           evidence_id: 'evidence-bound-value',
           origin_run_id: RUN_ID,
           origin_call_id: 'call-stage8-balance',
-          tool_name: 'quant_get_balance',
+          tool_name: 'analysis_exec',
           source: 'ledger',
           kind: 'fact',
           label: 'Verified balance',

@@ -45,7 +45,7 @@ from scripts.seed_demo_daily_life import (
     SUBSCRIPTION_SPECS,
     build_rows,
 )
-from vestry.agents.quant.calc import FormulaError, safe_eval
+from vestry.financial.calc import FormulaError, safe_eval
 
 BENCHMARK_VERSION = "v0.2"
 DEFAULT_OUTPUT_DIR = ROOT / "outputs" / "ledgerbench" / "v0_2_demo_run"

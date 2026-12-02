@@ -86,7 +86,6 @@ def test_production_tool_registry_requires_feature_owners(
         with (
             patch.multiple(
                 providers,
-                get_quant_agent=Mock(return_value=SimpleNamespace()),
                 get_market_data_engine=Mock(return_value=SimpleNamespace()),
                 get_proposal_service=Mock(return_value=SimpleNamespace()),
                 get_memories=Mock(return_value=SimpleNamespace()),
@@ -380,7 +379,6 @@ async def test_app_shutdown_closes_the_vestry_runtime_owner() -> None:
 def test_compile_tool_snapshot_reuses_base_registry_across_request_contexts():
     _clear_provider_caches()
     try:
-        quant_agent = SimpleNamespace(name="quant-agent")
         proposal_service = SimpleNamespace(name="proposal-service")
         base_registry = SimpleNamespace(name="base-tool-registry", tool_defs=())
 
@@ -410,11 +408,6 @@ def test_compile_tool_snapshot_reuses_base_registry_across_request_contexts():
             )
 
         with (
-            patch.object(
-                providers,
-                "get_quant_agent",
-                return_value=quant_agent,
-            ),
             patch.object(
                 providers,
                 "get_proposal_service",

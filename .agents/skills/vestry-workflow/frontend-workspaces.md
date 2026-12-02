@@ -146,10 +146,10 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
 - One page-level `PeriodSelector` (same presets as Transactions) owns Income /
   Expenses KPIs, the spending panel, and the net-worth trend chart. Do not add a
   second 1M/3M/6M/1Y chart-range control on Overview.
-- Fetch one canonical `/quant/overview-period` response for the inclusive
+- Fetch one canonical `/financial/overview-period` response for the inclusive
   selected range. Every date-aware KPI, period total, comparison, and chart
   series on Overview consumes that response; do not combine independently
-  scoped transaction, deepscan, or browser-reconstructed values.
+  scoped transaction, financial report, or browser-reconstructed values.
 - Recent activity is a bounded, read-only summary in `VestryCard` that reuses
   `TransactionActivityTable` and reporting-currency amounts. Its transaction
   query uses the same resolved `startDate` / `endDate` as the page-level
@@ -168,7 +168,7 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
   `formatPeriodRangeLabel(startDate, endDate)` — never the first/last data point.
 - Net worth and liquid cash are never rebuilt from income minus expense in the
   browser. Income/Expenses heroes are exact period sums, not start→end deltas.
-- Current-date resilience/deepscan metrics may supplement the page, but their
+- Current-date resilience/financial report metrics may supplement the page, but their
   `as_of` and availability stay explicit and they never replace selected-period
   values.
 - Place that period chrome full-width above the main + aside columns so KPI cards

@@ -335,20 +335,17 @@ describe('ThinkingBlock', () => {
         step={{
           type: 'log',
           agent: 'orchestrator',
-          action: 'Completed quant_get_balance',
-          metadata: { tool: 'quant_get_balance', status: 'success' },
+          action: 'Completed budget_history_read',
+          metadata: { tool: 'budget_history_read', status: 'success' },
         }}
         details={{
           status: 'success',
           arguments: { months: 3 },
-          summary: 'Loaded current balances',
+          summary: 'Loaded monthly spending',
           output: {
-            balance: {
-              net_worth: '90071992547409.91',
-              liquid_assets: 300,
-              total_assets: 500,
-              total_liabilities: 80,
+            budget_history: {
               currency: 'HKD',
+              categories: [{ category: 'Dining', monthly_amounts: { '2026-11': '90071992547409.91' } }],
             },
           },
           durationMs: 18,
@@ -357,7 +354,7 @@ describe('ThinkingBlock', () => {
     )
 
     const disclosure = screen.getByRole('button', {
-      name: /Executed quant_get_balance/,
+      name: /Executed budget_history_read/,
     })
     expect(disclosure).toHaveAttribute('aria-expanded', 'false')
     expect(disclosure).toHaveClass('vcw-tool-row-header')
@@ -367,11 +364,11 @@ describe('ThinkingBlock', () => {
 
     expect(disclosure).toHaveAttribute('aria-expanded', 'true')
     expect(document.getElementById(disclosure.getAttribute('aria-controls')!)).toBeVisible()
-    expect(screen.queryByText('Loaded current balances')).not.toBeInTheDocument()
-    expect(screen.getByText('Net Worth').closest('tr')).toHaveTextContent(/90,071,992,547,409\.91\s*HKD/)
+    expect(screen.queryByText('Loaded monthly spending')).not.toBeInTheDocument()
+    expect(screen.getByText('Dining').closest('tr')).toHaveTextContent(/90,071,992,547,409\.91\s*HKD/)
     expect(screen.queryByText('Input')).not.toBeInTheDocument()
     expect(screen.queryByText('Output')).not.toBeInTheDocument()
-    expect(screen.queryByText(/"net_worth"/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/"monthly_amounts"/)).not.toBeInTheDocument()
   })
 
   it('tags tool-row layout changes for Working jump diagnostics', async () => {
@@ -651,55 +648,6 @@ describe('ThinkingBlock', () => {
     expect(table.getByText('HSBC')).toBeVisible()
     expect(table.getByLabelText('12.50 HKD')).toBeVisible()
     expect(screen.queryByText(/returned 1 matching row/)).not.toBeInTheDocument()
-  })
-
-  it('preserves canonical deep-scan metrics beside the runtime summary', async () => {
-    const user = userEvent.setup()
-    render(
-      <ToolActivityRow
-        step={{
-          type: 'log',
-          agent: 'orchestrator',
-          action: 'Completed quant_deep_scan',
-          metadata: {
-            tool: 'quant_deep_scan',
-            status: 'success',
-            summary: 'Completed quant_deep_scan',
-          },
-        }}
-        details={{
-          status: 'success',
-          summary: 'Completed quant_deep_scan',
-          output: {
-            reporting_currency: 'HKD',
-            summary: 'Analyzing financials',
-            metric_summary: {
-              net_worth: 125000,
-              liquid_assets: 42000,
-              avg_burn: 6800,
-              monthly_net_burn: 5100,
-              net_burn_runway_months: 6.2,
-              net_burn_runway_state: 'finite',
-              savings_rate_percent: 18.4,
-            },
-            health: { status: 'healthy' },
-          },
-        }}
-      />
-    )
-
-    await user.click(screen.getByRole('button', { name: /Executed quant_deep_scan/ }))
-
-    const table = within(screen.getByRole('table', { name: 'Financial metrics' }))
-    expect(table.getByRole('rowheader', { name: 'Net Worth' }).closest('tr')).toHaveTextContent(
-      /125,000\s*HKD/
-    )
-    expect(table.getByRole('rowheader', { name: 'Net-Burn Runway' })).toBeVisible()
-    expect(table.getByText('6 months')).toBeVisible()
-    expect(table.getByRole('rowheader', { name: 'Monthly Net Burn' })).toBeVisible()
-    expect(table.getByText('18.4%')).toBeVisible()
-    expect(screen.queryByText('Completed quant_deep_scan')).not.toBeInTheDocument()
-    expect(screen.queryByText('Health: healthy')).not.toBeInTheDocument()
   })
 
   it('renders every canonical statement cycle instead of retired card forecast fields', async () => {
@@ -1288,11 +1236,11 @@ describe('ThinkingBlock', () => {
           {
             kind: 'tool',
             callId: 'call-1',
-            toolName: 'quant_scan',
+            toolName: 'example_read',
             step: {
               type: 'log',
               agent: 'orchestrator',
-              action: 'Completed quant_scan',
+              action: 'Completed example_read',
             },
           },
           {
@@ -1312,7 +1260,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    const collapsedTool = screen.getByText('quant_scan')
+    const collapsedTool = screen.getByText('example_read')
     expect(collapsedTool.closest('.vcw-disclosure')).toHaveAttribute('aria-hidden', 'true')
 
     await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
@@ -1320,8 +1268,8 @@ describe('ThinkingBlock', () => {
     const timelineRegion = screen.getByRole('region', { name: 'Work timeline' })
     const timeline = within(timelineRegion)
     const text = timelineRegion.textContent ?? ''
-    expect(text.indexOf('quant_scan')).toBeLessThan(text.indexOf('Verification passed'))
-    expect(timeline.getByText('quant_scan')).toBeInTheDocument()
+    expect(text.indexOf('example_read')).toBeLessThan(text.indexOf('Verification passed'))
+    expect(timeline.getByText('example_read')).toBeInTheDocument()
     expect(timeline.getByText('Verification passed')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
@@ -1787,109 +1735,6 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText('fact-citation')).not.toBeInTheDocument()
   })
 
-  it('renders quant expense data as a lightweight table', async () => {
-    const user = userEvent.setup()
-
-    render(
-      <ThinkingBlock
-        steps={[
-          {
-            type: 'log',
-            agent: 'orchestrator',
-            action: 'Completed quant_get_expenses',
-            timestamp: 2,
-            elapsed_ms: 81,
-            metadata: {
-              tool: 'quant_get_expenses',
-              indicator_values: [
-                {
-                  indicator: 'Total Expense',
-                  value: 14795.19,
-                  currency: 'HKD',
-                  metadata: {
-                    period_start_date: '2026-06-01',
-                    period_end_date: '2026-06-17',
-                  },
-                },
-                {
-                  indicator: 'Expense: 住房',
-                  value: 5200,
-                  currency: 'HKD',
-                  group: 'expense_category',
-                  metadata: {
-                    period_start_date: '2026-06-01',
-                    period_end_date: '2026-06-17',
-                  },
-                },
-                {
-                  indicator: 'Expense Share: 住房',
-                  value: 35.14655776640922,
-                  group: 'expense_share',
-                  metadata: {
-                    period_start_date: '2026-06-01',
-                    period_end_date: '2026-06-17',
-                  },
-                },
-                {
-                  indicator: 'Expense: 身体 / 运动与健身',
-                  value: 2469,
-                  currency: 'HKD',
-                  group: 'expense_category',
-                  metadata: {
-                    period_start_date: '2026-06-01',
-                    period_end_date: '2026-06-17',
-                  },
-                },
-                {
-                  indicator: 'Expense Share: 身体 / 运动与健身',
-                  value: 16.687856,
-                  group: 'expense_share',
-                  metadata: {
-                    period_start_date: '2026-06-01',
-                    period_end_date: '2026-06-17',
-                  },
-                },
-              ],
-            },
-          },
-        ]}
-        startTime={0}
-        isComplete={false}
-      />
-    )
-
-    const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
-    await user.click(timeline.getByRole('button', { name: /Executing quant_get_expenses/ }))
-
-    const tableElement = timeline.getByRole('table', { name: 'Expense breakdown' })
-    expect(tableElement.parentElement).toHaveClass('vestry-data-table-shell')
-    expect(tableElement.parentElement).not.toHaveClass('max-w-2xl')
-
-    const table = within(tableElement)
-    expect(table.getAllByRole('rowheader').map((header) => header.textContent)).toEqual([
-      '住房',
-      '身体 / 运动与健身',
-      'Total expense',
-    ])
-    expect(table.getByRole('rowheader', { name: 'Total expense' })).toBeInTheDocument()
-    expect(table.getByLabelText('14,795.19 HKD')).toBeInTheDocument()
-    const currencyTokens = table.getAllByText('HKD')
-    expect(currencyTokens.length).toBeGreaterThanOrEqual(3)
-    expect(currencyTokens[0]).toHaveClass('text-[0.78em]')
-    expect(table.getByText('100%')).toBeInTheDocument()
-    expect(table.getByRole('columnheader', { name: 'Category' })).toBeInTheDocument()
-    expect(table.getByRole('columnheader', { name: 'Date range' })).toBeInTheDocument()
-    expect(table.getByRole('columnheader', { name: 'Amount' })).toBeInTheDocument()
-    expect(table.getByRole('columnheader', { name: 'Share' })).toBeInTheDocument()
-    expect(table.getAllByText('2026-06-01 to 2026-06-17').length).toBeGreaterThan(0)
-    expect(table.getByRole('rowheader', { name: '住房' })).toBeInTheDocument()
-    expect(table.getByText('5,200')).toBeInTheDocument()
-    expect(table.getByText('35.1%')).toBeInTheDocument()
-    expect(table.getByRole('rowheader', { name: '身体 / 运动与健身' })).toBeInTheDocument()
-    expect(table.getByText('16.7%')).toBeInTheDocument()
-    expect(timeline.queryByText(/Expense Share: 住房/)).not.toBeInTheDocument()
-  })
-
   it('renders visible Skill loads as their own Learned rows and hides fact-citation', () => {
     const skillResultStep = (callId: string, friendlyName: string, timestamp: number) => ({
       type: 'log' as const,
@@ -1996,10 +1841,10 @@ describe('ThinkingBlock', () => {
           {
             type: 'log',
             agent: 'orchestrator',
-            action: 'Calling quant_get_balance',
+            action: 'Calling analysis_exec',
             timestamp: 1,
             elapsed_ms: 50,
-            metadata: { tool: 'quant_get_balance' },
+            metadata: { tool: 'analysis_exec' },
           },
         ]}
         startTime={0}

@@ -983,7 +983,7 @@ const evidenceAnswer = createAttributedDemoAnswer({
 						evidenceId: "cash",
 						label: "Available cash",
 						displayValue: "HKD 420,000",
-						source: "quant",
+						source: "ledger",
 						toolName: "get_net_worth",
 						locator: "available_cash",
 						sourceTitle: "Cash after purchase reserve",

@@ -38,7 +38,7 @@ function renderSearch() {
   })
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/quant']}>
+      <MemoryRouter initialEntries={['/overview']}>
         <AppGlobalSearch />
         <LocationProbe />
       </MemoryRouter>

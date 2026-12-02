@@ -232,7 +232,7 @@ async def test_health_projects_window_metrics_without_repeating_balance():
                 },
             },
             "meta": {
-                "query_type": "deep_scan",
+                "query_type": "health",
                 "cash_flow_months": 3,
                 "analysis_scope": {
                     "window": {

@@ -698,7 +698,7 @@ async def _direct_route_measurements(
             registry,
             opening_route="agentic",
             query=(
-                "Only call quant_get_balance(include_breakdown=false); do not "
+                "Use analysis_exec to query financial.balance; do not "
                 "call another tool."
             ),
             capture_path="AgentTurnExecutor query-invariant capability admission",

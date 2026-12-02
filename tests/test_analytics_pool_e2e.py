@@ -5,6 +5,7 @@ import json
 import os
 import socket
 import time
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -18,7 +19,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from tests.test_budget_currency_e2e import budget_database  # noqa: F401
-from vestry.agents.quant.agent import QuantAgent
 from vestry.ledger import db
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.market.models import DatedFxRate
@@ -26,14 +26,13 @@ from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
     get_market_data_engine,
-    get_quant_agent,
 )
 from vestry.presentation.routers import (
     accounts,
     budgets,
     categories,
     ledgers,
-    quant,
+    financial,
     transactions,
 )
 
@@ -57,7 +56,7 @@ async def api(budget_database, monkeypatch):  # noqa: F811
         ("transactions", transactions.router),
         ("budgets", budgets.router),
         ("ledgers", ledgers.router),
-        ("quant", quant.router),
+        ("financial", financial.router),
     ]:
         app.include_router(router, prefix="/" + name)
     actor = uuid4()
@@ -77,8 +76,8 @@ async def api(budget_database, monkeypatch):  # noqa: F811
             return await call_next(request)
 
     app.dependency_overrides[get_current_user] = identity
-    app.dependency_overrides[get_market_data_engine] = (
-        lambda: transactions.get_market_data_engine()
+    app.dependency_overrides[get_market_data_engine] = lambda: (
+        transactions.get_market_data_engine()
     )
     monkeypatch.setattr(
         transactions,
@@ -86,10 +85,7 @@ async def api(budget_database, monkeypatch):  # noqa: F811
         lambda: CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     monkeypatch.setattr(
-        quant, "get_market_data_engine", lambda: transactions.get_market_data_engine()
-    )
-    app.dependency_overrides[get_quant_agent] = lambda: QuantAgent(
-        market_data_provider=transactions.get_market_data_engine()
+        financial, "get_market_data_engine", lambda: transactions.get_market_data_engine()
     )
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
@@ -207,9 +203,9 @@ async def test_slow_fx_does_not_hold_connections_or_block_other_pages(api, monke
         probe_ms = (time.perf_counter() - probe_started) * 1000
         extra_reads = [
             asyncio.create_task(
-                api.post("/quant/deepscan", json={"cash_flow_months": 12})
+                api.post("/financial/report", json={"cash_flow_months": 12})
             ),
-            asyncio.create_task(api.get("/quant/category-matrix?months=12")),
+            asyncio.create_task(api.get("/financial/category-matrix?months=12")),
             asyncio.create_task(api.get("/transactions/list?page=1&limit=500")),
         ]
         release.set()
@@ -238,7 +234,7 @@ async def test_slow_fx_does_not_hold_connections_or_block_other_pages(api, monke
             "provider_calls": len(calls),
             "provider_dates": [len(x[2]) for x in calls],
             "reports": [r.status_code for r in responses],
-            "deepscan_matrix_transactions": [r.status_code for r in extras],
+            "financial_report_matrix_transactions": [r.status_code for r in extras],
             "totals": [r.json().get("expense") for r in responses],
             "elapsed_ms": round((time.perf_counter() - started) * 1000, 2),
             "warm_no_provider_calls": len(calls) == warm_calls,
@@ -350,9 +346,7 @@ async def test_explicit_fx_session_preserves_caller_rollback():
     from vestry.ledger.repositories.fx import LedgerFxService
 
     class FixedFx:
-        async def get_historical_fx_pair_rates(
-            self, *_args, as_of_dates, **_options
-        ):
+        async def get_historical_fx_pair_rates(self, *_args, as_of_dates, **_options):
             return {day: DatedFxRate(day, 7.8) for day in as_of_dates}
 
     actor = str(uuid4())
@@ -429,40 +423,57 @@ async def test_budget_display_fx_releases_connections_for_other_pages(api, monke
 
 
 @pytest.mark.asyncio
-async def test_deepscan_shares_posted_flow_read_for_cashflow_breakdowns(api):
+async def test_financial_report_shares_posted_flow_read_for_cashflow_breakdowns(
+    api, monkeypatch
+):
     from tests.test_budget_currency_e2e import seed_api
 
     await seed_api(api)
-    statements = []
+    monkeypatch.setattr(
+        "vestry.application.services.financial_dashboard.ledger_business_date",
+        lambda: date(2026, 12, 2),
+    )
     bound = []
 
     def observe(_conn, _cursor, statement, _parameters, _context, _many):
-        if statement.lstrip().upper().startswith("SELECT"):
-            statements.append(statement)
+        if statement.lstrip().upper().startswith(("SELECT", "WITH")):
             bound.append((statement, _parameters))
 
     event.listen(db._engine.sync_engine, "before_cursor_execute", observe)
     started = time.perf_counter()
     try:
-        response = await api.post("/quant/deepscan", json={"cash_flow_months": 12})
+        response = await api.post(
+            "/financial/report",
+            json={"cash_flow_months": 12, "overview_anchor_date": "2026-09-30"},
+        )
     finally:
         event.remove(db._engine.sync_engine, "before_cursor_execute", observe)
     assert response.status_code == 200, response.text
     scans = [
         sql
-        for sql in statements
+        for sql, _ in bound
         if "postings.posting_role" in sql and "journal_entries.transaction_id" in sql
     ]
+    fx_reads = sum("fx_requirements" in sql for sql in scans)
+    flow_reads = len(scans) - fx_reads
     result = {
         "flow_scans": len(scans),
-        "total_selects": len(statements),
+        "fx_requirement_statements": fx_reads,
+        "flow_data_statements": flow_reads,
+        "total_selects": len(bound),
         "elapsed_ms": round((time.perf_counter() - started) * 1000, 2),
     }
     print("QUANT_SQL", result)
     if path := os.environ.get("QUANT_SQL_RESULT"):
         Path(path).write_text(json.dumps(result, indent=2))
-    assert sum(row["expense"] for row in response.json()["metrics"]["cash_flow"]) == 50
-    assert len(scans) <= 6
+    metrics = response.json()["metrics"]
+    assert sum(Decimal(row["expense"]) for row in metrics["cash_flow"]) == 50
+    expense = metrics["expense_overview_1m"]
+    assert expense["current_window_total_expense"] == 25
+    assert expense["prior_window_total_expense"] == 25
+    assert metrics["income_overview_1m"]["current_window_total_income"] == 0
+    assert 0 < fx_reads <= 3
+    assert 0 < flow_reads <= 3
 
     if plan_path := os.environ.get("SQL_PLAN_RESULT"):
         selected = next(
@@ -497,3 +508,84 @@ async def test_deepscan_shares_posted_flow_read_for_cashflow_breakdowns(api):
                 default=str,
             )
         )
+
+
+@pytest.mark.asyncio
+async def test_vql_cashflow_projects_exactly_the_requested_health_window(api):
+    from tests.test_budget_currency_e2e import seed_api
+    from vestry.application.services.vql import build_domain_engine
+
+    actor = str(uuid4())
+    api.headers["x-test-actor"] = actor
+    await seed_api(api, expense="25.07")
+    engine = build_domain_engine(CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)
+
+    async def execute(*views, flow_period="last_3_complete_months"):
+        queries = [
+            {
+                "name": view,
+                "domain": "financial",
+                "view": view,
+                "parameters": {
+                    "as_of": "2026-10-01",
+                    "period": flow_period
+                    if view.startswith("cashflow")
+                    else "last_3_complete_months",
+                },
+            }
+            for view in views
+        ]
+        with ledger_owner_scope(actor):
+            return await engine.execute({"queries": queries})
+
+    def flow_data(bundle):
+        return next(
+            node["data"]
+            for node in bundle["sources"]
+            if node["producer"] == "financial.cashflow"
+        )
+
+    alone = await execute("cashflow", "cashflow_summary")
+    direct = flow_data(alone)
+    assert Decimal(direct["cash_flow_summary"]["expense_total"]) == Decimal("50.14")
+    assert alone["reads"]["executed"] == 1
+    for views in (
+        ("health", "cashflow", "cashflow_summary"),
+        ("cashflow_summary", "cashflow", "health"),
+    ):
+        joint = await execute(*views)
+        assert joint["reads"] == {"executed": 1, "reused": 1}
+        actual = flow_data(joint)
+        for field in ("cash_flow_summary", "cash_flow", "query_scope", "availability"):
+            assert actual[field] == direct[field]
+        health_node = next(
+            n for n in joint["sources"] if n["producer"] == "financial.health"
+        )
+        assert actual["source_revision"] == health_node["revision"]
+    different = await execute("health", "cashflow_summary", flow_period="last_month")
+    assert different["reads"]["executed"] == 2
+    assert Decimal(
+        flow_data(different)["cash_flow_summary"]["expense_total"]
+    ) == Decimal("25.07")
+
+    with ledger_owner_scope(actor):
+        comparisons = await engine.execute(
+            {
+                "queries": [
+                    {
+                        "name": kind,
+                        "domain": "financial",
+                        "view": kind + "_mtd",
+                        "parameters": {"as_of": "2026-09-03"},
+                    }
+                    for kind in ("income", "expense")
+                ]
+            }
+        )
+    assert comparisons["reads"]["executed"] == 1
+    metrics = comparisons["sources"][0]["data"]["metrics"]
+    assert Decimal(metrics["expense_mtd_month"]["current_mtd_expense"]) == Decimal(
+        "25.07"
+    )
+    assert Decimal(metrics["income_mtd_month"]["current_mtd_income"]) == 0
+    assert metrics["expense_mtd_month"]["prior_period"]["end_date"] == "2026-08-03"

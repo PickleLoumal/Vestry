@@ -491,7 +491,7 @@ function createWindow(): BrowserWindow {
       },
       unavailable: () => {
         if (win.isDestroyed() || runtimeIsStopping()) return
-        const url = getAppUrl(sidecar?.preferredApiPort() ?? null, workspaceState.route ?? '/quant')
+        const url = getAppUrl(sidecar?.preferredApiPort() ?? null, workspaceState.route ?? '/overview')
         if (!url) return
         const href = url.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
         const background = workspaceState.backgroundColor ?? '#fcfcfc'
@@ -565,7 +565,7 @@ function focusOrCreateMainWindow(navigationPath?: string): void {
   mainWindow = win
   const status = sidecar.getStatus()
   if (status.state === 'ready' && status.apiPort) {
-    const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? workspaceState.route ?? '/quant')
+    const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? workspaceState.route ?? '/overview')
     pendingNavigationPath = null
     if (appUrl) void win.loadURL(appUrl).catch(error => console.error('[vestry] renderer load failed', error))
   }
@@ -608,7 +608,7 @@ function getDevRendererUrl(): string | null {
   }
 }
 
-function getAppUrl(apiPort: number | null, navigationPath = '/quant'): string | null {
+function getAppUrl(apiPort: number | null, navigationPath = '/overview'): string | null {
   const devRendererUrl = getDevRendererUrl()
   const baseUrl = devRendererUrl ?? (apiPort ? `http://127.0.0.1:${apiPort}/` : null)
   if (!baseUrl) return null
@@ -1146,7 +1146,7 @@ function buildMenuBarMenu(): Menu {
     },
     { label: 'Open Vestry', click: () => focusOrCreateMainWindow() },
     { type: 'separator' },
-    { label: 'Overview', click: () => focusOrCreateMainWindow('/quant') },
+    { label: 'Overview', click: () => focusOrCreateMainWindow('/overview') },
     { type: 'separator' },
     {
       label: 'Settings…',
@@ -1414,7 +1414,7 @@ async function boot(): Promise<void> {
   const admitted = waitForBackendAdmission()
   const loadRenderer = async () => {
     const apiPort = sidecar!.preferredApiPort()
-    const appUrl = getAppUrl(apiPort, pendingNavigationPath ?? workspaceState.route ?? '/quant')
+    const appUrl = getAppUrl(apiPort, pendingNavigationPath ?? workspaceState.route ?? '/overview')
     pendingNavigationPath = null
     if (!appUrl) throw new Error('No renderer URL is available')
     const devRendererOrigin = originOf(getDevRendererUrl() ?? '')

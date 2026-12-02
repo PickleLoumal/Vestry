@@ -8,7 +8,7 @@
 import type { DiagMonthResponsePerCurrencyItem } from './diagMonthResponsePerCurrencyItem'
 import type { DiagMonthResponsePerLedgerItem } from './diagMonthResponsePerLedgerItem'
 import type { DiagMonthResponsePerTypeItem } from './diagMonthResponsePerTypeItem'
-import type { DiagMonthResponseQuantSsot } from './diagMonthResponseQuantSsot'
+import type { DiagMonthResponseReportingTotals } from './diagMonthResponseReportingTotals'
 import type { DiagMonthResponseWindow } from './diagMonthResponseWindow'
 
 /**
@@ -22,5 +22,5 @@ export interface DiagMonthResponse {
   net: number
   per_ledger: DiagMonthResponsePerLedgerItem[]
   per_currency: DiagMonthResponsePerCurrencyItem[]
-  quant_ssot: DiagMonthResponseQuantSsot
+  reporting_totals: DiagMonthResponseReportingTotals
 }

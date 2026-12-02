@@ -72,7 +72,7 @@ interface FetcherOptions<TBody = unknown> extends Omit<RequestInit, 'body'> {
    * @example
    * customFetch('/api/report', {
    *   method: 'GET',
-   *   zodSchema: QuantReportSchema,
+   *   zodSchema: FinancialReportSchema,
    * })
    */
   zodSchema?: ZodSchema
@@ -88,7 +88,7 @@ interface FetcherOptions<TBody = unknown> extends Omit<RequestInit, 'body'> {
  *
  * @example
  * // Orval will generate calls like:
- * customFetch<QuantReport>('/quant/deepscan', {
+ * customFetch<FinancialReport>('/financial/report', {
  *   method: 'POST',
  *   body: { limit: 500 }
  * })

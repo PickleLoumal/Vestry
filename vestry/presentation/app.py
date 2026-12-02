@@ -70,7 +70,7 @@ from vestry.presentation.routers import (
     onboarding,
     plugins,
     provider_credentials,
-    quant,
+    financial,
     search,
     subscriptions,
     transactions,
@@ -111,7 +111,7 @@ USER_DATA_WRITE_PREFIXES = (
     "/notifications",
     "/onboarding",
     "/provider-credentials",
-    "/quant",
+    "/financial",
     "/subscriptions",
     "/transactions",
 )
@@ -828,7 +828,7 @@ def create_app() -> FastAPI:
     app.include_router(
         installments.router, prefix="/installments", tags=["Installments"]
     )
-    app.include_router(quant.router, prefix="/quant", tags=["Quant"])
+    app.include_router(financial.router, prefix="/financial", tags=["Financial"])
     app.include_router(search.router, prefix="/search", tags=["Search"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(automations.router, tags=["Automations"])

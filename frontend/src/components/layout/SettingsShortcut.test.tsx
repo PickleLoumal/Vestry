@@ -8,7 +8,7 @@ function LocationProbe() {
   return <output data-testid="location">{location.pathname}</output>
 }
 
-function showShortcut(path = '/quant') {
+function showShortcut(path = '/overview') {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <SettingsShortcut />
@@ -45,11 +45,11 @@ describe('SettingsShortcut', () => {
       { metaKey: true, isComposing: true },
     ]) {
       fireEvent.keyDown(window, { key: ',', ...modifier })
-      expect(screen.getByTestId('location')).toHaveTextContent('/quant')
+      expect(screen.getByTestId('location')).toHaveTextContent('/overview')
     }
     const handled = new KeyboardEvent('keydown', { key: ',', metaKey: true, cancelable: true })
     handled.preventDefault()
     fireEvent(window, handled)
-    expect(screen.getByTestId('location')).toHaveTextContent('/quant')
+    expect(screen.getByTestId('location')).toHaveTextContent('/overview')
   })
 })

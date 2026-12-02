@@ -200,8 +200,8 @@ async def test_owner_resolution_failure_never_reads_another_ledger(monkeypatch):
 async def test_mtd_and_monthly_amounts_agree_through_both_report_encodings(
     monkeypatch, currency, large, quantum
 ):
-    from vestry.agents.quant.flow_summary import QuantFlowSummaryReader
-    from vestry.agents.quant.reports import build_report
+    from vestry.financial.flow_summary import FinancialFlowSummaryReader
+    from vestry.financial.reports import build_report
     from vestry.domain.financial_metrics import MonthlyCashFlow, RunwayMetric
     from vestry.ledger.services.reported_flow import reported_amount
 
@@ -258,7 +258,7 @@ async def test_mtd_and_monthly_amounts_agree_through_both_report_encodings(
             respect_ei_exclusion=True,
         )
         basis = await repo.get_flow_summary_inputs(window=window)
-        summary = await QuantFlowSummaryReader(repo).read(as_of=today)
+        summary = await FinancialFlowSummaryReader(repo).read(as_of=today)
 
     report = build_report(
         expenses=[],

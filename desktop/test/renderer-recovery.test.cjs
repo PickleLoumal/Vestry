@@ -71,7 +71,7 @@ test('never reloads normal exits, untrusted/closing windows, or after destructio
 test('bootstrap cancels blank-page deadline, never counts in-page navigation as a fresh boot', () => {
   let ready = 0, failed = 0
   const f = fixture({ isAppUrl: url => url.startsWith('http://localhost'), ready: () => ready++, unavailable: () => failed++ })
-  f.contents.emit('did-start-navigation', {}, 'http://localhost/quant', false, true)
+  f.contents.emit('did-start-navigation', {}, 'http://localhost/overview', false, true)
   assert.equal(f.timers.size, 1)
   f.dispose.bootstrapComplete()
   f.dispose.bootstrapComplete()
@@ -88,10 +88,10 @@ test('bootstrap cancels blank-page deadline, never counts in-page navigation as 
 test('failed main-frame document opens recovery; canceled/subframe loads do not', () => {
   let failed = 0
   const f = fixture({ isAppUrl: url => url.startsWith('http://localhost'), ready: () => {}, unavailable: () => failed++ })
-  f.contents.emit('did-fail-load', {}, -3, 'aborted', 'http://localhost/quant', true)
+  f.contents.emit('did-fail-load', {}, -3, 'aborted', 'http://localhost/overview', true)
   f.contents.emit('did-fail-load', {}, -2, 'failed', 'http://localhost/frame', false)
   assert.equal(failed, 0)
-  f.contents.emit('did-fail-load', {}, -2, 'failed', 'http://localhost/quant', true)
+  f.contents.emit('did-fail-load', {}, -2, 'failed', 'http://localhost/overview', true)
   assert.equal(failed, 1)
   f.dispose()
 })
@@ -101,7 +101,7 @@ test('renderer deadline begins after slow host preparation without displaying ea
   let ready = 0
   const host = new Promise(resolve => { release = resolve })
   const f = fixture({ isAppUrl: () => true, hostReady: () => host, ready: () => ready++, unavailable: () => {} })
-  f.contents.emit('did-start-navigation', {}, 'http://localhost/quant', false, true)
+  f.contents.emit('did-start-navigation', {}, 'http://localhost/overview', false, true)
   f.advance(45_000)
   assert.equal(f.timers.size, 0, 'migration time must not consume the renderer deadline')
   assert.equal(ready, 0)
@@ -117,7 +117,7 @@ test('renderer deadline begins after slow host preparation without displaying ea
 test('stale host completions cannot arm another navigation or a disposed window', async () => {
   const releases = []
   const f = fixture({ isAppUrl: () => true, hostReady: () => new Promise(resolve => releases.push(resolve)), ready: () => {}, unavailable: () => {} })
-  f.contents.emit('did-start-navigation', {}, 'http://localhost/quant', false, true)
+  f.contents.emit('did-start-navigation', {}, 'http://localhost/overview', false, true)
   f.contents.emit('did-start-navigation', {}, 'http://localhost/accounts', false, true)
   releases[0]()
   await Promise.resolve()

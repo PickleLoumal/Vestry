@@ -92,7 +92,7 @@ def test_public_site_runtime_does_not_expose_product_data_routes(monkeypatch) ->
     assert "/landing/access-requests" in paths
     assert "/feedback" not in paths
     assert "/transactions" not in paths
-    assert "/quant/deepscan" not in paths
+    assert "/financial/report" not in paths
     assert "/agents/ws" not in paths
 
 

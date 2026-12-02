@@ -395,7 +395,7 @@ async def test_calendar_category_comparison_binds_each_window_once(
     monkeypatch.setattr(repo, "reporting_flow_relation", bind)
 
     answer = await expenses(
-        SimpleNamespace(sql_repo=repo),
+        repo,
         as_of=date(2026, 9, 10),
         period="this_month",
         compare_to="calendar_month",

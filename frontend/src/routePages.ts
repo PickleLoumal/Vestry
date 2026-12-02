@@ -42,12 +42,12 @@ export const ResearchPage = preloadable(() =>
 export const LoginPage = preloadable(() =>
   import('@/pages/LoginPage').then((module) => ({ default: module.LoginPage }))
 )
-export const QuantPage = preloadable(() =>
-  import('@/pages/quant').then((module) => ({ default: module.QuantPage }))
+export const OverviewPage = preloadable(() =>
+  import('@/pages/overview').then((module) => ({ default: module.OverviewPage }))
 )
-export const QuantMetricDetailPage = preloadable(() =>
-  import('@/pages/quant/QuantMetricDetailPage').then((module) => ({
-    default: module.QuantMetricDetailPage,
+export const OverviewMetricDetailPage = preloadable(() =>
+  import('@/pages/overview/OverviewMetricDetailPage').then((module) => ({
+    default: module.OverviewMetricDetailPage,
   }))
 )
 export const TransactionsPage = preloadable(() =>
@@ -152,7 +152,7 @@ export const IconSettingsPage = preloadable(() =>
 
 // Exact menu destinations. Detail routes retain their own lazy entrypoints.
 const menuPages = {
-  '/quant': QuantPage,
+  '/overview': OverviewPage,
   '/accounts': AccountsPage,
   '/transactions': TransactionsPage,
   '/chat': ChatPage,

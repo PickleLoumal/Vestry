@@ -38,7 +38,7 @@ def test_build_tool_result_display_omits_invalid_artifact_reference_kind() -> No
         output={
             "kind": "tool_result_reference",
             "reference_id": "tr_fetch_1",
-            "summary": "Cached deep scan",
+            "summary": "Cached health metrics",
             "reference_kind": "binary_ref",
             "fetch_tool": "tool_result_fetch",
         },
@@ -47,7 +47,7 @@ def test_build_tool_result_display_omits_invalid_artifact_reference_kind() -> No
 
     assert display["artifact_ref"] == {
         "reference_id": "tr_fetch_1",
-        "summary": "Cached deep scan",
+        "summary": "Cached health metrics",
         "fetch_tool_name": "tool_result_fetch",
     }
 

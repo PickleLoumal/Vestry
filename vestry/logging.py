@@ -115,7 +115,7 @@ def _shorten_logger_name(logger: Any, method_name: str, event_dict: dict) -> dic
     Examples:
         vestry.ledger.repositories.transaction -> transaction
         vestry.orchestrator.intent_classifier -> intent_classifier
-        vestry.agents.quant.agent -> quant.agent
+        vestry.financial.reports -> reports
     """
     if "logger" in event_dict:
         name = event_dict["logger"]

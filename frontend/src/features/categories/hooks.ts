@@ -19,7 +19,7 @@ const categoryDerivedPaths = [
   '/categories',
   '/transactions',
   '/budgets',
-  '/quant',
+  '/overview',
   '/subscriptions',
   '/installments',
 ] as const

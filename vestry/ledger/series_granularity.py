@@ -25,7 +25,7 @@ def financial_flow_ranges(
     end_date: date,
     granularity: SeriesGranularity | None = None,
 ) -> tuple[tuple[date, date], ...]:
-    """Return exact inclusive buckets shared by Quant and transaction summaries."""
+    """Return exact inclusive buckets shared by financial and transaction summaries."""
 
     resolved = granularity or resolve_series_granularity(start_date, end_date)
     if resolved == "day":

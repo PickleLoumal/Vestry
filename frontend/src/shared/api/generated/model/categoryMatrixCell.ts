@@ -13,9 +13,9 @@ export interface CategoryMatrixCell {
   /** Period identifier (YYYY-MM) */
   period: string
   /** Income total for this category in the period */
-  income?: number
+  income: number
   /** Expense total for this category in the period */
-  expense?: number
+  expense: number
   /** Month-over-month expense change percentage vs previous month; null when the previous month has no comparable expense */
-  expense_mom_pct?: number | null
+  expense_mom_pct: number | null
 }

@@ -591,8 +591,8 @@ async def test_suggestion_failed_research_preserves_run_error_and_child_identity
         output=None,
         error=RunError(
             code="AGENT_FAILED",
-            message="Provider rejected quant_deep_scan",
-            details={"tool": "quant_deep_scan", "field": "source"},
+            message="Provider rejected financial_health",
+            details={"tool": "financial_health", "field": "source"},
         ),
     )
     monkeypatch.setattr(
@@ -603,7 +603,7 @@ async def test_suggestion_failed_research_preserves_run_error_and_child_identity
     service = ChatSuggestionService(None, SimpleNamespace())
     with (
         envelopes(monkeypatch, "vestry.application.services.chat_suggestions") as sent,
-        pytest.raises(RuntimeError, match="quant_deep_scan"),
+        pytest.raises(RuntimeError, match="financial_health"),
     ):
         await service._research_path(
             "actor",
@@ -620,4 +620,4 @@ async def test_suggestion_failed_research_preserves_run_error_and_child_identity
     event = events(sent)[0]
     assert event["tags"]["run_id"]
     assert event["tags"]["stage"] == "research"
-    assert "Provider rejected quant_deep_scan" not in json.dumps(event)
+    assert "Provider rejected financial_health" not in json.dumps(event)

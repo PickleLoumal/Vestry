@@ -5,18 +5,18 @@ import { AppLayoutSpendToolbar } from './AppLayoutSpendToolbar'
 const mocks = vi.hoisted(() => ({
   buildExpenseKpiBlock: vi.fn(),
   useBudgetPlan: vi.fn(),
-  useQuantFlowSummary: vi.fn(),
+  useFinancialFlowSummary: vi.fn(),
   useTransactionSummary: vi.fn(),
   useReportingCurrency: vi.fn(),
 }))
 
 vi.mock('@/components/transactions/api', () => ({
-  QUANT_OVERVIEW_CASH_FLOW_MONTHS: 12,
+  OVERVIEW_CASH_FLOW_MONTHS: 12,
   useTransactionSummary: mocks.useTransactionSummary,
 }))
 
-vi.mock('@/shared/api/quantFlowSummary', () => ({
-  useQuantFlowSummary: mocks.useQuantFlowSummary,
+vi.mock('@/shared/api/financialFlowSummary', () => ({
+  useFinancialFlowSummary: mocks.useFinancialFlowSummary,
 }))
 
 vi.mock('@/hooks/useReportingCurrency', () => ({
@@ -31,7 +31,7 @@ vi.mock('@/shared/api/budgetPlan', () => ({
   useBudgetPlan: mocks.useBudgetPlan,
 }))
 
-vi.mock('@/pages/quant/OverviewKpiRow', async () => {
+vi.mock('@/pages/overview/OverviewKpiRow', async () => {
   const React = await import('react')
   return {
     buildExpenseKpiBlock: mocks.buildExpenseKpiBlock,
@@ -51,7 +51,7 @@ describe('AppLayoutSpendToolbar', () => {
     mocks.useReportingCurrency.mockReturnValue({ currency: 'HKD' })
     mocks.buildExpenseKpiBlock.mockReturnValue({ currency: 'HKD' })
     mocks.useBudgetPlan.mockReturnValue({ data: { currency: 'HKD' } })
-    mocks.useQuantFlowSummary.mockReturnValue({
+    mocks.useFinancialFlowSummary.mockReturnValue({
       data: {
         metrics: {
           expense_mtd_month: { current_mtd_expense: '2167.80' },
@@ -77,7 +77,7 @@ describe('AppLayoutSpendToolbar', () => {
     'renders reported income and expense in %s',
     (currency, income, expense, incomeLabel, expenseLabel) => {
       mocks.useReportingCurrency.mockReturnValue({ currency })
-      mocks.useQuantFlowSummary.mockReturnValue({
+      mocks.useFinancialFlowSummary.mockReturnValue({
         data: {
           metrics: {
             income_mtd_month: { current_mtd_income: income },
@@ -94,7 +94,7 @@ describe('AppLayoutSpendToolbar', () => {
   it('uses the local day key for topbar summary and quant queries after midnight', () => {
     render(<AppLayoutSpendToolbar />)
 
-    expect(mocks.useQuantFlowSummary).toHaveBeenLastCalledWith(12, '2026-07-03')
+    expect(mocks.useFinancialFlowSummary).toHaveBeenLastCalledWith(12, '2026-07-03')
     expect(mocks.useTransactionSummary).toHaveBeenLastCalledWith({
       startDate: '2026-07-03',
       endDate: '2026-07-03',
@@ -107,7 +107,7 @@ describe('AppLayoutSpendToolbar', () => {
       vi.advanceTimersByTime(11_000)
     })
 
-    expect(mocks.useQuantFlowSummary).toHaveBeenLastCalledWith(12, '2026-07-04')
+    expect(mocks.useFinancialFlowSummary).toHaveBeenLastCalledWith(12, '2026-07-04')
     expect(mocks.useTransactionSummary).toHaveBeenLastCalledWith({
       startDate: '2026-07-04',
       endDate: '2026-07-04',

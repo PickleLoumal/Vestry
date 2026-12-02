@@ -12,7 +12,7 @@ describe('analytics redaction', () => {
 
   it('removes query strings and hashes from static routes', () => {
     expect(redactAnalyticsUrl('/login?redirect=/accounts/acct_cash#top')).toBe('/login')
-    expect(redactAnalyticsUrl('/quant/bloomberg?symbol=AAPL')).toBe('/quant/bloomberg')
+    expect(redactAnalyticsUrl('/overview/bloomberg?symbol=AAPL')).toBe('/overview/bloomberg')
   })
 
   it('returns sanitized analytics events', () => {

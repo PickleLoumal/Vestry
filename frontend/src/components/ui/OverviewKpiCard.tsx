@@ -90,7 +90,7 @@ export function OverviewKpiCard({
       layout="kpi"
       padding="md"
       label={title}
-      labelClassName={cn('vestry-type-small quant-overview-title', labelClassName)}
+      labelClassName={cn('vestry-type-small overview-title', labelClassName)}
       contentClassName={cn('!h-auto pt-3 pb-2', contentClassName)}
       className={cn(
         'relative h-full font-normal [--vestry-type-money-weight:var(--font-weight-normal)] [--vestry-type-small-weight:var(--font-weight-normal)]',

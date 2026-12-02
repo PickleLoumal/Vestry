@@ -356,9 +356,9 @@ describe('customFetch', () => {
   it('adds Supabase bearer auth to generated REST calls', async () => {
     const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
 
-    await customFetch('/quant/deepscan', { method: 'POST', body: { horizon: 12 } })
+    await customFetch('/financial/report', { method: 'POST', body: { horizon: 12 } })
 
-    expect(calls[0]?.url).toBe('https://railway.test/quant/deepscan')
+    expect(calls[0]?.url).toBe('https://railway.test/financial/report')
     const headers = new Headers(calls[0]?.init.headers)
     expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
     expect(headers.get('Content-Type')).toBe('application/json')
@@ -382,9 +382,9 @@ describe('customFetch', () => {
     vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
     const { calls } = captureFetch(async () => makeJsonResponse(200, { ok: true }))
 
-    await customFetch('/quant/deepscan', { method: 'POST', body: { horizon: 12 } })
+    await customFetch('/financial/report', { method: 'POST', body: { horizon: 12 } })
 
-    expect(calls[0]?.url).toBe('/quant/deepscan')
+    expect(calls[0]?.url).toBe('/financial/report')
     const headers = new Headers(calls[0]?.init.headers)
     expect(headers.get('Authorization')).toBeNull()
     expect(headers.get('Content-Type')).toBe('application/json')

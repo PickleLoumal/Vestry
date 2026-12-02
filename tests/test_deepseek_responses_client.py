@@ -624,8 +624,8 @@ async def test_program_output_remains_selected_across_provider_continuations():
     "first_name,first_arguments,recovery_code",
     [
         ("calculate", '{"amount": 100 "currency": "HKD"}', "invalid_arguments_json"),
-        ("quant_deep_scan", "{}", "unknown_tool"),
-        ("quant_deep_scan", "{}", "search_required"),
+        ("financial_health", "{}", "unknown_tool"),
+        ("financial_health", "{}", "search_required"),
     ],
 )
 async def test_correctable_calls_recover_through_loop_and_finish_usage_accounting(
@@ -702,7 +702,7 @@ async def test_correctable_calls_recover_through_loop_and_finish_usage_accountin
 
     handlers = {"calculate": calculate}
     if recovery_code == "search_required":
-        handlers["quant_deep_scan"] = calculate
+        handlers["financial_health"] = calculate
         handlers["tool_search"] = calculate
     snapshot = _tool_snapshot(handlers)
     if recovery_code == "search_required":
@@ -710,7 +710,7 @@ async def test_correctable_calls_recover_through_loop_and_finish_usage_accountin
             handlers,
             tool_defs=tuple(
                 replace(tool, catalog=replace(tool.catalog, exposure="searchable"))
-                if tool.name == "quant_deep_scan"
+                if tool.name == "financial_health"
                 else tool
                 for tool in snapshot.tool_defs
             ),

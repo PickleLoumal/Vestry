@@ -87,7 +87,7 @@ def test_calculation_keeps_transitive_inputs_goal_state_and_simulation_assumptio
 ):
     from decimal import Decimal
 
-    from vestry.agents.quant.evidence import extract_goal_evidence
+    from vestry.financial.evidence import extract_goal_evidence
     from vestry.attribution.contracts import (
         CanonicalQuantity,
         DecimalExpressionFormulaRecord,

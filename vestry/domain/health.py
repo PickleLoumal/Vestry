@@ -11,7 +11,7 @@ Architecture:
 - UNAVAILABLE: Critical data sources completely failed
 
 Usage:
-    Quant returns (QuantReport, DataHealthReport) tuple.
+    Financial reads attach availability to their results.
     Pipeline routes based on health status to appropriate Presenter.
 """
 
@@ -48,7 +48,7 @@ class DataHealthReport:
     """
     Structured report of data health for Pipeline routing decisions.
 
-    This object accompanies QuantReport to provide metadata about
+    This object accompanies FinancialReport to provide metadata about
     data quality and availability, enabling:
     1. Graceful degradation (show partial data with warnings)
     2. User guidance (onboarding for empty state)

@@ -37,8 +37,8 @@ describe('UserDataCacheBoundary', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const view = renderBoundary(queryClient)
 
-    queryClient.setQueryData(['quant', 'deepscan'], { owner: 'user-a' })
-    expect(queryClient.getQueryData(['quant', 'deepscan'])).toEqual({ owner: 'user-a' })
+    queryClient.setQueryData(['financial', 'report'], { owner: 'user-a' })
+    expect(queryClient.getQueryData(['financial', 'report'])).toEqual({ owner: 'user-a' })
 
     authState.current = {
       status: 'authed',
@@ -52,7 +52,7 @@ describe('UserDataCacheBoundary', () => {
       </QueryClientProvider>
     )
 
-    expect(queryClient.getQueryData(['quant', 'deepscan'])).toBeUndefined()
+    expect(queryClient.getQueryData(['financial', 'report'])).toBeUndefined()
   })
 
   it('remounts user-owned state when the authenticated user changes', () => {

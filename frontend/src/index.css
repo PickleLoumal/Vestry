@@ -280,10 +280,6 @@ input[type="number"] {
   background-color: #3b82f6;
   opacity: 0.4;
 }
-.line-quant {
-  background-color: #10b981;
-  opacity: 0.4;
-}
 .line-strategist {
   background-color: #8b5cf6;
   opacity: 0.4;
@@ -669,8 +665,6 @@ input[type="number"] {
     [data-slot="budget-history"] *,
     [data-slot="budget-monthly-pace"],
     [data-slot="budget-monthly-pace"] *,
-    .quant-overview-monthly-pace .font-light,
-    .quant-overview-monthly-pace .font-light *,
     [data-slot="vestry-account-pill"],
     [data-slot="vestry-account-pill"] *,
     [data-slot="vestry-decision-request"],
@@ -704,17 +698,15 @@ input[type="number"] {
     h4,
     h5,
     h6,
-    .quant-overview-title,
-    .quant-overview-title *,
+    .overview-title,
+    .overview-title *,
     nav[aria-label="Breadcrumb"],
-    nav[aria-label="Breadcrumb"] *,
-    .quant-overview-monthly-pace > div:first-child > span:first-child
+    nav[aria-label="Breadcrumb"] *
   ) {
   letter-spacing: var(--vestry-type-title-tracking);
 }
 
-.vestry-compact-typography .vestry-type-money,
-.vestry-compact-typography .quant-overview-monthly-pace .font-light {
+.vestry-compact-typography .vestry-type-money {
   font-size: var(--vestry-type-money-size);
   font-weight: var(--vestry-type-money-weight);
   line-height: var(--vestry-type-money-line-height);
@@ -949,8 +941,8 @@ input[type="number"] {
   right: 16px;
 }
 
-/* Quant's grey text is supporting information, never the default UI voice. */
-.vestry-compact-typography.vestry-quant-typography
+/* Overview grey text is supporting information, never the default UI voice. */
+.vestry-compact-typography.vestry-overview-typography
   :is(.text-muted-foreground, .text-disabled, .text-subtle, .text-secondary-text):not(
     [data-slot="budget-history"],
     [data-slot="budget-history"] *,

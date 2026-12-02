@@ -1,15 +1,15 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
 import {
-  QUANT_OVERVIEW_CASH_FLOW_MONTHS,
+  OVERVIEW_CASH_FLOW_MONTHS,
   useTransactionSummary,
 } from '@/components/transactions/api'
 import { useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
-import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/quant/OverviewKpiRow'
+import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/overview/OverviewKpiRow'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
-import { useQuantFlowSummary } from '@/shared/api/quantFlowSummary'
+import { useFinancialFlowSummary } from '@/shared/api/financialFlowSummary'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import type { CashFlowItem } from '@/shared/api/generated/model/cashFlowItem'
 import { useMemo } from 'react'
@@ -46,8 +46,8 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
   const today = useLocalDateKey(useProfileTimezone())
   const month = today.slice(0, 7)
 
-  const quantQuery = useQuantFlowSummary(QUANT_OVERVIEW_CASH_FLOW_MONTHS, today)
-  const { data: report } = quantQuery
+  const financialQuery = useFinancialFlowSummary(OVERVIEW_CASH_FLOW_MONTHS, today)
+  const { data: report } = financialQuery
   const { data: budgetPlan } = useBudgetPlan(month, { asOfDate: today })
   const availableBudgetPlan = budgetPlan?.availability === 'available' ? budgetPlan : null
   const todaySummaryQuery = useTransactionSummary({

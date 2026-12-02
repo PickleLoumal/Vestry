@@ -95,16 +95,16 @@ async def _month_summary(year: int, month: int) -> None:
         )
     console.print(by_currency)
 
-    quant = payload["quant_ssot"]
-    reporting_currency = quant["reporting_currency"]
-    quant_table = Table(title=f"Quant SSOT (FX→{reporting_currency})")
-    quant_table.add_column("Metric", style="cyan")
-    quant_table.add_column(
+    totals = payload["reporting_totals"]
+    reporting_currency = totals["reporting_currency"]
+    reporting_table = Table(title=f"Ledger totals (FX→{reporting_currency})")
+    reporting_table.add_column("Metric", style="cyan")
+    reporting_table.add_column(
         f"Value ({reporting_currency})", justify="right", style="bold"
     )
     for label, key in (("Income", "income"), ("Expense", "expense"), ("Net", "net")):
-        quant_table.add_row(label, f"{quant[key]:,.2f}")
-    console.print(quant_table)
+        reporting_table.add_row(label, f"{totals[key]:,.2f}")
+    console.print(reporting_table)
 
 
 @app.command("month")

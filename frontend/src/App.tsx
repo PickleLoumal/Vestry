@@ -11,8 +11,8 @@ import {
   BudgetPage,
   ResearchPage,
   LoginPage,
-  QuantPage,
-  QuantMetricDetailPage,
+  OverviewPage,
+  OverviewMetricDetailPage,
   TransactionsPage,
   GoalsPage,
   GoalCreatePage,
@@ -109,7 +109,7 @@ function AppContent() {
       <Routes>
         <Route
           path="/"
-          element={isLocalAppMode() ? <Navigate to="/quant" replace /> : <LandingPage />}
+          element={isLocalAppMode() ? <Navigate to="/overview" replace /> : <LandingPage />}
         />
         <Route path="/articles" element={<ArticlesPage />} />
         <Route path="/budget" element={<BudgetPage />} />
@@ -120,8 +120,8 @@ function AppContent() {
             <Route element={<OnboardingGate />}>
               <Route path="/onboarding" element={<OnboardingPage />} />
               <Route element={<AuthenticatedAppLayout />}>
-                <Route path="/quant" element={<QuantPage />} />
-                <Route path="/quant/:metric" element={<QuantMetricDetailPage />} />
+                <Route path="/overview" element={<OverviewPage />} />
+                <Route path="/overview/:metric" element={<OverviewMetricDetailPage />} />
                 <Route path="/transactions" element={<TransactionsPage />} />
                 <Route path="/goals" element={<GoalsPage />} />
                 <Route path="/goals/new" element={<GoalCreatePage />} />

@@ -13995,14 +13995,14 @@
         }
       }
     },
-    "/quant/position": {
+    "/financial/position": {
       "get": {
         "tags": [
-          "Quant"
+          "Financial"
         ],
-        "summary": "Quant Position",
+        "summary": "Financial Position",
         "description": "Return stock KPIs at an explicit date boundary for period-aware dashboards.",
-        "operationId": "quant_position_quant_position_get",
+        "operationId": "financial_position_financial_position_get",
         "parameters": [
           {
             "name": "as_of",
@@ -14055,7 +14055,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuantPositionResponse"
+                  "$ref": "#/components/schemas/FinancialPositionResponse"
                 }
               }
             }
@@ -14073,14 +14073,14 @@
         }
       }
     },
-    "/quant/overview-period": {
+    "/financial/overview-period": {
       "get": {
         "tags": [
-          "Quant"
+          "Financial"
         ],
-        "summary": "Quant Overview Period",
+        "summary": "Overview Period",
         "description": "Return the canonical position, flow, and comparison read for Overview.",
-        "operationId": "quant_overview_period_quant_overview_period_get",
+        "operationId": "overview_period_financial_overview_period_get",
         "parameters": [
           {
             "name": "start_date",
@@ -14145,7 +14145,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuantOverviewPeriodResponse"
+                  "$ref": "#/components/schemas/OverviewPeriodResponse"
                 }
               }
             }
@@ -14163,14 +14163,14 @@
         }
       }
     },
-    "/quant/flow-summary": {
+    "/financial/flow-summary": {
       "post": {
         "tags": [
-          "Quant"
+          "Financial"
         ],
-        "summary": "Quant Flow Summary",
-        "description": "Read the canonical flow facts without constructing a full deep scan.",
-        "operationId": "quant_flow_summary_quant_flow_summary_post",
+        "summary": "Financial Flow Summary",
+        "description": "Read the canonical flow facts without constructing a full financial report.",
+        "operationId": "financial_flow_summary_financial_flow_summary_post",
         "parameters": [
           {
             "name": "authorization",
@@ -14209,7 +14209,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/QuantFlowSummaryRequest"
+                "$ref": "#/components/schemas/FinancialFlowSummaryRequest"
               }
             }
           }
@@ -14220,7 +14220,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuantFlowSummary"
+                  "$ref": "#/components/schemas/FinancialFlowSummary"
                 }
               }
             }
@@ -14238,14 +14238,14 @@
         }
       }
     },
-    "/quant/deepscan": {
+    "/financial/report": {
       "post": {
         "tags": [
-          "Quant"
+          "Financial"
         ],
-        "summary": "Quant Deepscan",
-        "description": "Run Quant deep scan analysis directly.\n\nThis endpoint bypasses the full agent pipeline and returns\nraw Quant metrics for faster dashboard rendering.\n\nArgs:\n    agent: QuantAgent injected via DI (singleton).\n    body: Canonical snapshot parameters.\n\nReturns:\n    QuantReport: Strongly-typed Quant analysis results.",
-        "operationId": "quant_deepscan_quant_deepscan_post",
+        "summary": "Financial Report",
+        "description": "Read the selected dashboard window in the authenticated ledger.",
+        "operationId": "financial_report_financial_report_post",
         "parameters": [
           {
             "name": "authorization",
@@ -14284,7 +14284,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/QuantDeepScanRequest"
+                "$ref": "#/components/schemas/FinancialReportRequest"
               }
             }
           }
@@ -14295,7 +14295,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/QuantReport"
+                  "$ref": "#/components/schemas/FinancialReport"
                 }
               }
             }
@@ -14313,14 +14313,14 @@
         }
       }
     },
-    "/quant/category-matrix": {
+    "/financial/category-matrix": {
       "get": {
         "tags": [
-          "Quant"
+          "Financial"
         ],
-        "summary": "Quant Category Matrix",
+        "summary": "Financial Category Matrix",
         "description": "Category x month matrix for the Accounts overview.\n\nReturns per-category income/expense totals per month (with parent subtree\nrollups), plus aligned ``cash_series`` and ``net_series`` for the summary\nrows. Powers the Mercury-style ledger matrix on the Accounts page.",
-        "operationId": "quant_category_matrix_quant_category_matrix_get",
+        "operationId": "financial_category_matrix_financial_category_matrix_get",
         "parameters": [
           {
             "name": "months",
@@ -31955,7 +31955,10 @@
         },
         "type": "object",
         "required": [
-          "period"
+          "period",
+          "income",
+          "expense",
+          "expense_mom_pct"
         ],
         "title": "CategoryMatrixCell",
         "description": "A single category x month cell, in reporting currency."
@@ -32062,7 +32065,15 @@
         },
         "type": "object",
         "required": [
-          "currency"
+          "months",
+          "currency",
+          "cash_series",
+          "net_series",
+          "burn_series",
+          "expense_mom_pct_series",
+          "zero_income_coverage_series",
+          "survival_runway_series",
+          "rows"
         ],
         "title": "CategoryMatrixResponse",
         "description": "Category x month matrix for the Accounts overview page."
@@ -32138,9 +32149,14 @@
         },
         "type": "object",
         "required": [
+          "category_id",
           "category_name",
           "category_path",
-          "type"
+          "parent_id",
+          "type",
+          "icon_key",
+          "depth",
+          "monthly"
         ],
         "title": "CategoryMatrixRow",
         "description": "One category row in the Accounts overview matrix (subtree rollup)."
@@ -38470,6 +38486,269 @@
         ],
         "title": "CsvReviewResolutionStartRequest"
       },
+      "DashboardMetrics": {
+        "properties": {
+          "burn_rate": {
+            "$ref": "#/components/schemas/BurnRate"
+          },
+          "survival_runway": {
+            "$ref": "#/components/schemas/RunwayMetric"
+          },
+          "cash_flow": {
+            "items": {
+              "$ref": "#/components/schemas/CashFlowItem"
+            },
+            "type": "array",
+            "title": "Cash Flow"
+          },
+          "net_worth": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NetWorth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "avg_monthly_income": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "currency_field": "currency",
+                "per_unit": "month",
+                "unit": "currency"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Monthly Income"
+          },
+          "avg_monthly_expense": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "currency_field": "currency",
+                "per_unit": "month",
+                "unit": "currency"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Monthly Expense"
+          },
+          "avg_monthly_net_flow": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "currency_field": "currency",
+                "per_unit": "month",
+                "unit": "currency"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Monthly Net Flow"
+          },
+          "resilience_floor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResilienceFloor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "savings_rate_ratio": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "unit": "ratio"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Savings Rate Ratio",
+            "description": "Savings divided by income as a ratio (0.2 means 20%)."
+          },
+          "savings_rate_percent": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+                  }
+                ],
+                "unit": "percent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Savings Rate Percent",
+            "description": "Savings divided by income as a percentage (20 means 20%)."
+          },
+          "top_expenses": {
+            "items": {
+              "$ref": "#/components/schemas/CategorySummary"
+            },
+            "type": "array",
+            "title": "Top Expenses"
+          },
+          "income_summary": {
+            "items": {
+              "$ref": "#/components/schemas/CategorySummary"
+            },
+            "type": "array",
+            "title": "Income Summary"
+          },
+          "account_activity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountActivitySeries"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expense_overview_1m": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseOverviewOneMonth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "income_overview_1m": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IncomeOverviewOneMonth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expense_chart_averages": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseChartAverages"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expense_mtd_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseMtdMonthComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "income_mtd_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IncomeMtdMonthComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "burn_rate",
+          "survival_runway",
+          "cash_flow",
+          "top_expenses",
+          "income_summary"
+        ],
+        "title": "DashboardMetrics"
+      },
       "DateBucketDerivationDraft": {
         "properties": {
           "kind": {
@@ -38593,10 +38872,10 @@
             "type": "array",
             "title": "Per Currency"
           },
-          "quant_ssot": {
+          "reporting_totals": {
             "additionalProperties": true,
             "type": "object",
-            "title": "Quant Ssot"
+            "title": "Reporting Totals"
           }
         },
         "type": "object",
@@ -38608,7 +38887,7 @@
           "net",
           "per_ledger",
           "per_currency",
-          "quant_ssot"
+          "reporting_totals"
         ],
         "title": "DiagMonthResponse",
         "description": "Response for diagnostic month summary."
@@ -40422,6 +40701,119 @@
         "title": "ExpenseOverviewOneMonth",
         "description": "Daily expense series for the overview 1M tab."
       },
+      "FinancialFlowMetrics": {
+        "properties": {
+          "cash_flow": {
+            "items": {
+              "$ref": "#/components/schemas/CashFlowItem"
+            },
+            "type": "array",
+            "title": "Cash Flow"
+          },
+          "avg_monthly_expense": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
+            "title": "Avg Monthly Expense",
+            "currency_field": "currency",
+            "per_unit": "month",
+            "unit": "currency"
+          },
+          "expense_mtd_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpenseMtdMonthComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "income_mtd_month": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IncomeMtdMonthComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "cash_flow",
+          "avg_monthly_expense",
+          "expense_mtd_month",
+          "income_mtd_month"
+        ],
+        "title": "FinancialFlowMetrics",
+        "description": "Canonical flow facts without unrelated balance or resilience analysis."
+      },
+      "FinancialFlowSummary": {
+        "properties": {
+          "reporting_currency": {
+            "type": "string",
+            "title": "Reporting Currency"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "cash_flow_months": {
+            "type": "integer",
+            "enum": [
+              3,
+              6,
+              12
+            ],
+            "title": "Cash Flow Months"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/FinancialFlowMetrics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "reporting_currency",
+          "as_of",
+          "cash_flow_months",
+          "metrics"
+        ],
+        "title": "FinancialFlowSummary"
+      },
+      "FinancialFlowSummaryRequest": {
+        "properties": {
+          "cash_flow_months": {
+            "type": "integer",
+            "enum": [
+              3,
+              6,
+              12
+            ],
+            "title": "Cash Flow Months",
+            "description": "Complete cash-flow look-back: 3, 6, or 12 months.",
+            "default": 3
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FinancialFlowSummaryRequest",
+        "description": "Complete-month flow read at the authenticated actor's business date."
+      },
       "FinancialMission": {
         "properties": {
           "id": {
@@ -41219,6 +41611,156 @@
           "cancelled"
         ],
         "title": "FinancialMissionStatus"
+      },
+      "FinancialPositionResponse": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "net_worth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Worth"
+          },
+          "liquid_assets": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquid Assets"
+          },
+          "reporting_currency": {
+            "type": "string",
+            "title": "Reporting Currency"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "net_worth",
+          "liquid_assets",
+          "reporting_currency"
+        ],
+        "title": "FinancialPositionResponse",
+        "description": "Net-worth and liquid-cash position at one business-date boundary."
+      },
+      "FinancialReport": {
+        "properties": {
+          "focus": {
+            "type": "string",
+            "title": "Focus",
+            "default": "Financial Health"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/DashboardMetrics"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta",
+            "description": "Metadata (timestamp, tx_count, etc.)"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Issues",
+            "description": "Data integrity warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "metrics"
+        ],
+        "title": "FinancialReport",
+        "description": "Complete Financial Analysis Report.\n\nThis is the canonical response model for /financial/report endpoint.\nFastAPI uses this via response_model for automatic JSON serialization."
+      },
+      "FinancialReportRequest": {
+        "properties": {
+          "cash_flow_months": {
+            "type": "integer",
+            "enum": [
+              3,
+              6,
+              12
+            ],
+            "title": "Cash Flow Months",
+            "description": "Complete cash-flow look-back: 3, 6, or 12 months.",
+            "default": 3
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id",
+            "description": "Optional account whose daily activity should be included."
+          },
+          "account_activity_days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 7.0,
+            "title": "Account Activity Days",
+            "description": "Calendar days of activity to include for account_id.",
+            "default": 30
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag",
+            "description": "Optional exact canonical business-tag filter."
+          },
+          "overview_anchor_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview Anchor Date",
+            "description": "ISO date anchoring daily overview windows."
+          },
+          "overview_range_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overview Range Start",
+            "description": "Optional ISO start date for a custom overview range."
+          }
+        },
+        "type": "object",
+        "title": "FinancialReportRequest",
+        "description": "Scope for the financial metrics snapshot."
       },
       "FinancialStructure": {
         "properties": {
@@ -52952,6 +53494,42 @@
         "title": "OnboardingStep",
         "description": "Recoverable screens in the production onboarding flow."
       },
+      "OverviewFlowBucket": {
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "income": {
+            "type": "number",
+            "title": "Income"
+          },
+          "expense": {
+            "type": "number",
+            "title": "Expense"
+          },
+          "is_partial": {
+            "type": "boolean",
+            "title": "Is Partial"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date",
+          "income",
+          "expense",
+          "is_partial"
+        ],
+        "title": "OverviewFlowBucket",
+        "description": "Exact date-clipped flow bucket used by Overview flow charts."
+      },
       "OverviewInsights": {
         "properties": {
           "timezone": {
@@ -52972,6 +53550,227 @@
           "daily_transactions"
         ],
         "title": "OverviewInsights"
+      },
+      "OverviewMetricComparison": {
+        "properties": {
+          "current": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "absolute_change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Absolute Change"
+          },
+          "percentage_change": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage Change"
+          },
+          "percentage_state": {
+            "$ref": "#/components/schemas/MetricAvailability"
+          },
+          "percentage_unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "zero_baseline",
+                  "crosses_zero",
+                  "missing_position"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage Unavailable Reason"
+          },
+          "basis": {
+            "type": "string",
+            "enum": [
+              "range_start",
+              "prior_period"
+            ],
+            "title": "Basis"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current",
+          "baseline",
+          "absolute_change",
+          "percentage_change",
+          "percentage_state",
+          "percentage_unavailable_reason",
+          "basis"
+        ],
+        "title": "OverviewMetricComparison",
+        "description": "Availability-aware comparison for one Overview period metric."
+      },
+      "OverviewPeriodResponse": {
+        "properties": {
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "End Date"
+          },
+          "previous_start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Previous Start Date"
+          },
+          "previous_end_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Previous End Date"
+          },
+          "reporting_currency": {
+            "type": "string",
+            "title": "Reporting Currency"
+          },
+          "position_granularity": {
+            "type": "string",
+            "enum": [
+              "day",
+              "month"
+            ],
+            "title": "Position Granularity"
+          },
+          "flow_granularity": {
+            "type": "string",
+            "enum": [
+              "day",
+              "month"
+            ],
+            "title": "Flow Granularity"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewPositionPoint"
+            },
+            "type": "array",
+            "title": "Positions"
+          },
+          "flows": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewFlowBucket"
+            },
+            "type": "array",
+            "title": "Flows"
+          },
+          "net_worth": {
+            "$ref": "#/components/schemas/OverviewMetricComparison"
+          },
+          "liquid_assets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewMetricComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "income": {
+            "$ref": "#/components/schemas/OverviewMetricComparison"
+          },
+          "expense": {
+            "$ref": "#/components/schemas/OverviewMetricComparison"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start_date",
+          "end_date",
+          "previous_start_date",
+          "previous_end_date",
+          "reporting_currency",
+          "position_granularity",
+          "flow_granularity",
+          "positions",
+          "flows",
+          "net_worth",
+          "liquid_assets",
+          "income",
+          "expense"
+        ],
+        "title": "OverviewPeriodResponse",
+        "description": "Canonical period read consumed by every date-aware Overview surface."
+      },
+      "OverviewPositionPoint": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "net_worth": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Worth"
+          },
+          "liquid_assets": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquid Assets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "net_worth",
+          "liquid_assets"
+        ],
+        "title": "OverviewPositionPoint",
+        "description": "Actual end-of-day position used by the Overview stock chart."
       },
       "ParseAccount": {
         "properties": {
@@ -54973,790 +55772,6 @@
           "inserted"
         ],
         "title": "ProviderStatementResponse"
-      },
-      "QuantDeepScanRequest": {
-        "properties": {
-          "cash_flow_months": {
-            "type": "integer",
-            "enum": [
-              3,
-              6,
-              12
-            ],
-            "title": "Cash Flow Months",
-            "description": "Complete cash-flow look-back: 3, 6, or 12 months.",
-            "default": 3
-          },
-          "account_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Id",
-            "description": "Optional account whose daily activity should be included."
-          },
-          "account_activity_days": {
-            "type": "integer",
-            "maximum": 365.0,
-            "minimum": 7.0,
-            "title": "Account Activity Days",
-            "description": "Calendar days of activity to include for account_id.",
-            "default": 30
-          },
-          "tag": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tag",
-            "description": "Optional exact canonical business-tag filter."
-          },
-          "overview_anchor_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Overview Anchor Date",
-            "description": "ISO date anchoring daily overview windows."
-          },
-          "overview_range_start": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Overview Range Start",
-            "description": "Optional ISO start date for a custom overview range."
-          }
-        },
-        "type": "object",
-        "title": "QuantDeepScanRequest",
-        "description": "Scope for the canonical Quant metrics snapshot."
-      },
-      "QuantFlowMetrics": {
-        "properties": {
-          "cash_flow": {
-            "items": {
-              "$ref": "#/components/schemas/CashFlowItem"
-            },
-            "type": "array",
-            "title": "Cash Flow"
-          },
-          "avg_monthly_expense": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-              },
-              {
-                "type": "string",
-                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
-              }
-            ],
-            "title": "Avg Monthly Expense",
-            "currency_field": "currency",
-            "per_unit": "month",
-            "unit": "currency"
-          },
-          "expense_mtd_month": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ExpenseMtdMonthComparison"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "income_mtd_month": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IncomeMtdMonthComparison"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "cash_flow",
-          "avg_monthly_expense",
-          "expense_mtd_month",
-          "income_mtd_month"
-        ],
-        "title": "QuantFlowMetrics",
-        "description": "Canonical flow facts without unrelated balance or resilience analysis."
-      },
-      "QuantFlowSummary": {
-        "properties": {
-          "reporting_currency": {
-            "type": "string",
-            "title": "Reporting Currency"
-          },
-          "as_of": {
-            "type": "string",
-            "title": "As Of"
-          },
-          "cash_flow_months": {
-            "type": "integer",
-            "enum": [
-              3,
-              6,
-              12
-            ],
-            "title": "Cash Flow Months"
-          },
-          "metrics": {
-            "$ref": "#/components/schemas/QuantFlowMetrics"
-          }
-        },
-        "type": "object",
-        "required": [
-          "reporting_currency",
-          "as_of",
-          "cash_flow_months",
-          "metrics"
-        ],
-        "title": "QuantFlowSummary"
-      },
-      "QuantFlowSummaryRequest": {
-        "properties": {
-          "cash_flow_months": {
-            "type": "integer",
-            "enum": [
-              3,
-              6,
-              12
-            ],
-            "title": "Cash Flow Months",
-            "description": "Complete cash-flow look-back: 3, 6, or 12 months.",
-            "default": 3
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "QuantFlowSummaryRequest",
-        "description": "Complete-month flow read at the authenticated actor's business date."
-      },
-      "QuantMetrics": {
-        "properties": {
-          "burn_rate": {
-            "$ref": "#/components/schemas/BurnRate"
-          },
-          "survival_runway": {
-            "$ref": "#/components/schemas/RunwayMetric"
-          },
-          "cash_flow": {
-            "items": {
-              "$ref": "#/components/schemas/CashFlowItem"
-            },
-            "type": "array",
-            "title": "Cash Flow"
-          },
-          "top_expenses": {
-            "items": {
-              "$ref": "#/components/schemas/CategorySummary"
-            },
-            "type": "array",
-            "title": "Top Expenses"
-          },
-          "income_summary": {
-            "items": {
-              "$ref": "#/components/schemas/CategorySummary"
-            },
-            "type": "array",
-            "title": "Income Summary"
-          },
-          "net_worth": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/NetWorth"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "avg_monthly_income": {
-            "anyOf": [
-              {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
-                  }
-                ],
-                "currency_field": "currency",
-                "per_unit": "month",
-                "unit": "currency"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avg Monthly Income"
-          },
-          "avg_monthly_expense": {
-            "anyOf": [
-              {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
-                  }
-                ],
-                "currency_field": "currency",
-                "per_unit": "month",
-                "unit": "currency"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avg Monthly Expense"
-          },
-          "avg_monthly_net_flow": {
-            "anyOf": [
-              {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
-                  }
-                ],
-                "currency_field": "currency",
-                "per_unit": "month",
-                "unit": "currency"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avg Monthly Net Flow"
-          },
-          "resilience_floor": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ResilienceFloor"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "savings_rate_ratio": {
-            "anyOf": [
-              {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
-                  }
-                ],
-                "unit": "ratio"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Savings Rate Ratio",
-            "description": "Savings divided by income as a ratio (0.2 means 20%)."
-          },
-          "savings_rate_percent": {
-            "anyOf": [
-              {
-                "anyOf": [
-                  {
-                    "type": "integer"
-                  },
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
-                  }
-                ],
-                "unit": "percent"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Savings Rate Percent",
-            "description": "Savings divided by income as a percentage (20 means 20%)."
-          },
-          "account_activity": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AccountActivitySeries"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "expense_overview_1m": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ExpenseOverviewOneMonth"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "income_overview_1m": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IncomeOverviewOneMonth"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "expense_chart_averages": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ExpenseChartAverages"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "expense_mtd_month": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ExpenseMtdMonthComparison"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "income_mtd_month": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IncomeMtdMonthComparison"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "type": "object",
-        "required": [
-          "burn_rate",
-          "survival_runway",
-          "cash_flow",
-          "top_expenses",
-          "income_summary"
-        ],
-        "title": "QuantMetrics",
-        "description": "Canonical financial metrics returned by the deep-scan read."
-      },
-      "QuantOverviewFlowBucket": {
-        "properties": {
-          "start_date": {
-            "type": "string",
-            "format": "date",
-            "title": "Start Date"
-          },
-          "end_date": {
-            "type": "string",
-            "format": "date",
-            "title": "End Date"
-          },
-          "income": {
-            "type": "number",
-            "title": "Income"
-          },
-          "expense": {
-            "type": "number",
-            "title": "Expense"
-          },
-          "is_partial": {
-            "type": "boolean",
-            "title": "Is Partial"
-          }
-        },
-        "type": "object",
-        "required": [
-          "start_date",
-          "end_date",
-          "income",
-          "expense",
-          "is_partial"
-        ],
-        "title": "QuantOverviewFlowBucket",
-        "description": "Exact date-clipped flow bucket used by Overview flow charts."
-      },
-      "QuantOverviewMetricComparison": {
-        "properties": {
-          "current": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current"
-          },
-          "baseline": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Baseline"
-          },
-          "absolute_change": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Absolute Change"
-          },
-          "percentage_change": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Percentage Change"
-          },
-          "percentage_state": {
-            "$ref": "#/components/schemas/MetricAvailability"
-          },
-          "percentage_unavailable_reason": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "zero_baseline",
-                  "crosses_zero",
-                  "missing_position"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Percentage Unavailable Reason"
-          },
-          "basis": {
-            "type": "string",
-            "enum": [
-              "range_start",
-              "prior_period"
-            ],
-            "title": "Basis"
-          }
-        },
-        "type": "object",
-        "required": [
-          "current",
-          "baseline",
-          "absolute_change",
-          "percentage_change",
-          "percentage_state",
-          "percentage_unavailable_reason",
-          "basis"
-        ],
-        "title": "QuantOverviewMetricComparison",
-        "description": "Availability-aware comparison for one Overview period metric."
-      },
-      "QuantOverviewPeriodResponse": {
-        "properties": {
-          "start_date": {
-            "type": "string",
-            "format": "date",
-            "title": "Start Date"
-          },
-          "end_date": {
-            "type": "string",
-            "format": "date",
-            "title": "End Date"
-          },
-          "previous_start_date": {
-            "type": "string",
-            "format": "date",
-            "title": "Previous Start Date"
-          },
-          "previous_end_date": {
-            "type": "string",
-            "format": "date",
-            "title": "Previous End Date"
-          },
-          "reporting_currency": {
-            "type": "string",
-            "title": "Reporting Currency"
-          },
-          "position_granularity": {
-            "type": "string",
-            "enum": [
-              "day",
-              "month"
-            ],
-            "title": "Position Granularity"
-          },
-          "flow_granularity": {
-            "type": "string",
-            "enum": [
-              "day",
-              "month"
-            ],
-            "title": "Flow Granularity"
-          },
-          "positions": {
-            "items": {
-              "$ref": "#/components/schemas/QuantOverviewPositionPoint"
-            },
-            "type": "array",
-            "title": "Positions"
-          },
-          "flows": {
-            "items": {
-              "$ref": "#/components/schemas/QuantOverviewFlowBucket"
-            },
-            "type": "array",
-            "title": "Flows"
-          },
-          "net_worth": {
-            "$ref": "#/components/schemas/QuantOverviewMetricComparison"
-          },
-          "liquid_assets": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/QuantOverviewMetricComparison"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "income": {
-            "$ref": "#/components/schemas/QuantOverviewMetricComparison"
-          },
-          "expense": {
-            "$ref": "#/components/schemas/QuantOverviewMetricComparison"
-          }
-        },
-        "type": "object",
-        "required": [
-          "start_date",
-          "end_date",
-          "previous_start_date",
-          "previous_end_date",
-          "reporting_currency",
-          "position_granularity",
-          "flow_granularity",
-          "positions",
-          "flows",
-          "net_worth",
-          "liquid_assets",
-          "income",
-          "expense"
-        ],
-        "title": "QuantOverviewPeriodResponse",
-        "description": "Canonical period read consumed by every date-aware Overview surface."
-      },
-      "QuantOverviewPositionPoint": {
-        "properties": {
-          "date": {
-            "type": "string",
-            "format": "date",
-            "title": "Date"
-          },
-          "net_worth": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Worth"
-          },
-          "liquid_assets": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Liquid Assets"
-          }
-        },
-        "type": "object",
-        "required": [
-          "date",
-          "net_worth",
-          "liquid_assets"
-        ],
-        "title": "QuantOverviewPositionPoint",
-        "description": "Actual end-of-day position used by the Overview stock chart."
-      },
-      "QuantPositionResponse": {
-        "properties": {
-          "as_of": {
-            "type": "string",
-            "format": "date",
-            "title": "As Of"
-          },
-          "net_worth": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Net Worth"
-          },
-          "liquid_assets": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Liquid Assets"
-          },
-          "reporting_currency": {
-            "type": "string",
-            "title": "Reporting Currency"
-          }
-        },
-        "type": "object",
-        "required": [
-          "as_of",
-          "net_worth",
-          "liquid_assets",
-          "reporting_currency"
-        ],
-        "title": "QuantPositionResponse",
-        "description": "Net-worth and liquid-cash position at one business-date boundary."
-      },
-      "QuantReport": {
-        "properties": {
-          "focus": {
-            "type": "string",
-            "title": "Focus",
-            "default": "Financial Health"
-          },
-          "metrics": {
-            "$ref": "#/components/schemas/QuantMetrics"
-          },
-          "meta": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Meta",
-            "description": "Metadata (timestamp, tx_count, etc.)"
-          },
-          "issues": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Issues",
-            "description": "Data integrity warnings"
-          }
-        },
-        "type": "object",
-        "required": [
-          "metrics"
-        ],
-        "title": "QuantReport",
-        "description": "Complete Quant Analysis Report.\n\nThis is the canonical response model for /quant/deepscan endpoint.\nFastAPI uses this via response_model for automatic JSON serialization."
       },
       "QuantityPresentationTransform": {
         "properties": {
