@@ -8,7 +8,6 @@ import pytest
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
     construction_only_proposal_service,
 )
 from vestry.orchestrator.tool_contract import (
@@ -897,9 +896,9 @@ def test_canonical_tool_registry_exposes_core_and_defers_searchable_capabilities
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-        )
+        ),
+        ToolPoolRequest(provider="openai", model="gpt-6.1-sol"),
     )
 
     tools = registry.provider_tools()
@@ -907,19 +906,13 @@ def test_canonical_tool_registry_exposes_core_and_defers_searchable_capabilities
 
     function_tools = [tool for tool in tools if tool.get("type") == "function"]
     function_names = {tool["name"] for tool in function_tools}
-    assert "web_search" in function_names
+    assert {"type": "web_search"} in tools
+    assert "web_search" not in function_names
     assert "analysis_exec" in function_names
     assert "analysis_write" in function_names
     assert {"vql", "vql_write"}.isdisjoint(function_names)
     assert "vql_propose" not in function_names
 
-    web_search_tool = next(
-        tool for tool in function_tools if tool["name"] == "web_search"
-    )
-    assert web_search_tool["parameters"]["oneOf"] == [
-        {"required": ["query"]},
-        {"required": ["url"]},
-    ]
     assert "web_fetch" not in function_names
     # Searchable proposal capabilities are intentionally absent from the
     # provider's initial schema payload. The model resolves them through
@@ -941,7 +934,6 @@ def test_normal_agent_tool_surface_keeps_specialized_flows_searchable(
     registry = create_tool_registry(
         proposal_service=construction_only_proposal_service(),
         analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-        web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     snapshot = compile_tool_execution_snapshot(
@@ -1141,7 +1133,6 @@ def test_canonical_tool_registry_uses_stable_search_and_dispatch_protocol() -> N
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -1169,7 +1160,6 @@ def test_ask_user_question_error_display_uses_short_summary() -> None:
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )

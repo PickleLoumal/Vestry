@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from vestry.runtime.model_routing.catalog import (
+    PREFERENCE_ALIASES,
     ModelSlot,
     ProviderId,
     get_option,
@@ -23,6 +24,19 @@ class SlotOverride:
 
     mode: str | None = None
     """Optional Chat-composer mode id (e.g. ``glm-5.2-effort-high``) for UI."""
+
+    def __post_init__(self) -> None:
+        if self.provider != "deepseek":
+            return
+        model = PREFERENCE_ALIASES["models"].get(self.model, self.model)
+        if self.mode is not None and self.mode in PREFERENCE_ALIASES["modes"]:
+            mode = PREFERENCE_ALIASES["modes"][self.mode]
+            if mode.rpartition("-effort-")[0] != model:
+                raise ValueError(
+                    "Persisted model mode does not match its provider/model"
+                )
+            object.__setattr__(self, "mode", mode)
+        object.__setattr__(self, "model", model)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,20 +81,7 @@ class UserModelPreferences:
                 continue
             provider = str(raw_value.get("provider") or "").strip().lower()
             model = str(raw_value.get("model") or "").strip()
-            if (
-                provider
-                not in {
-                    "xai",
-                    "gemini",
-                    "glm",
-                    "deepseek",
-                    "qwen",
-                    "openai",
-                    "chatgpt",
-                    "typesafe",
-                }
-                or not model
-            ):
+            if not model:
                 continue
             try:
                 definition = get_slot_definition(slot)
@@ -109,41 +110,20 @@ class UserModelPreferences:
                     enabled=enabled_raw if isinstance(enabled_raw, bool) else None,
                 )
                 continue
-            if provider == "deepseek" and model in {
-                "deepseek-v4-flash",
-                "deepseek-v4-flash-vision-exp",
-            }:
-                from vestry.orchestrator.chat_model_modes import (
-                    resolve_chat_model_mode_strict,
-                )
-
-                raw_value = dict(raw_value)
-                old_mode = raw_value.get("mode")
-                if isinstance(old_mode, str) and old_mode.strip():
-                    profile = resolve_chat_model_mode_strict(old_mode)
-                    if (
-                        profile.provider.value != provider
-                        or profile.provider_model != model
-                    ):
-                        raise ValueError(
-                            "Persisted model mode does not match its provider/model"
-                        )
-                    raw_value["mode"] = (
-                        f"deepseek-flash-effort-{profile.reasoning_effort}"
-                    )
-                model = "deepseek-flash"
-            if not model_allowed_for_slot(definition, provider, model):
-                continue
-            if get_option(provider, model) is None:
-                continue
             enabled_raw = raw_value.get("enabled")
-            enabled = enabled_raw if isinstance(enabled_raw, bool) else None
-            mode_raw = raw_value.get("mode")
-            mode = (
-                mode_raw.strip()
-                if isinstance(mode_raw, str) and mode_raw.strip()
-                else None
+            raw_mode = raw_value.get("mode")
+            override = SlotOverride(
+                provider=provider,
+                model=model,
+                enabled=enabled_raw if isinstance(enabled_raw, bool) else None,
+                mode=(raw_mode.strip() or None) if isinstance(raw_mode, str) else None,
             )
+            model, mode = override.model, override.mode
+            if (
+                not model_allowed_for_slot(definition, provider, model)
+                or get_option(provider, model) is None
+            ):
+                continue
             if mode is not None:
                 from vestry.orchestrator.chat_model_modes import (
                     resolve_chat_model_mode,
@@ -157,13 +137,9 @@ class UserModelPreferences:
                     raise ValueError(
                         "Persisted model mode does not match its provider/model"
                     )
-                mode = profile.id
-            overrides[slot] = SlotOverride(
-                provider=provider,  # type: ignore[arg-type]
-                model=model,
-                enabled=enabled,
-                mode=mode,
-            )
+                if profile.id != mode:
+                    override = replace(override, mode=profile.id)
+            overrides[slot] = override
         return cls(overrides=overrides, version=_as_version(payload.get("version")))
 
 

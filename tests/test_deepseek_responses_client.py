@@ -1665,7 +1665,20 @@ async def test_tool_free_stream_preserves_native_text_without_forcing_tool_choic
 
 
 @pytest.mark.asyncio
-async def test_native_web_search_preserves_one_identified_lifecycle() -> None:
+@pytest.mark.parametrize(
+    ("model", "search_type", "expected_tools"),
+    [
+        ("deepseek-v4-pro", "web_search", ["web_search"]),
+        (
+            "deepseek-flash",
+            "deepseek_web_search",
+            ["deepseek_web_search", "deepseek_read_url"],
+        ),
+    ],
+)
+async def test_native_web_search_preserves_one_identified_lifecycle(
+    model: str, search_type: str, expected_tools: list[str]
+) -> None:
     search_item = {
         "id": "ws_1",
         "type": "web_search_call",
@@ -1682,7 +1695,10 @@ async def test_native_web_search_preserves_one_identified_lifecycle() -> None:
         },
     }
 
-    async def handler(_request: httpx.Request) -> httpx.Response:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert [
+            tool["type"] for tool in json.loads(request.content)["tools"]
+        ] == expected_tools
         response = {
             "id": "resp_search",
             "status": "completed",
@@ -1705,13 +1721,13 @@ async def test_native_web_search_preserves_one_identified_lifecycle() -> None:
                     "type": "response.web_search_call.searching",
                     "item_id": "ws_1",
                     "output_index": 0,
-                    "action": search_item["action"],
+                    "action": {"type": "search"},
                 },
                 {
                     "type": "response.web_search_call.completed",
                     "item_id": "ws_1",
                     "output_index": 0,
-                    "item": search_item,
+                    "action": {"type": "search"},
                 },
                 {
                     "type": "response.output_item.done",
@@ -1724,9 +1740,9 @@ async def test_native_web_search_preserves_one_identified_lifecycle() -> None:
 
     client = _client(handler)
     stream = await client.create(
-        model="deepseek-v4-pro",
+        model=model,
         input=[{"role": "user", "content": "Search the market."}],
-        tools=[{"type": "web_search"}],
+        tools=[{"type": search_type}],
         stream=True,
     )
     search_events = [

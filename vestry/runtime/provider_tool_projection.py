@@ -230,7 +230,7 @@ def _deepseek_responses_declarations(
         if tool_type not in {
             "function",
             "web_search",
-            "web_search_2025_08_26",
+            "deepseek_web_search",
         }:
             continue
         if tool_type == "function":
@@ -241,6 +241,8 @@ def _deepseek_responses_declarations(
         if tool_type == "function":
             thawed["strict"] = False
         projected.append(thawed)
+        if tool_type == "deepseek_web_search":
+            projected.append({"type": "deepseek_read_url"})
     return projected
 
 
@@ -352,6 +354,15 @@ def project_provider_tools(
     elif provider in {"glm", "qwen"}:
         wire_format: ProviderToolWireFormat = "openai_chat"
         projected = _openai_chat_declarations(materialized)
+        if provider == "glm" and any(
+            tool.get("type") == "web_search" for tool in materialized
+        ):
+            projected.append(
+                {
+                    "type": "web_search",
+                    "web_search": {"enable": True, "search_result": True},
+                }
+            )
     elif provider == "deepseek":
         wire_format = "responses"
         projected = _deepseek_responses_declarations(materialized)
@@ -462,7 +473,7 @@ def _has_native_required_candidate(
         provider == "deepseek"
         and required_name is None
         and any(
-            declaration.get("type") in {"web_search", "web_search_2025_08_26"}
+            declaration.get("type") in {"web_search", "deepseek_web_search"}
             for declaration in projection.declarations
         )
     )

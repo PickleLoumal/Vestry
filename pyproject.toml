@@ -66,12 +66,12 @@ dependencies = [
     "opentelemetry-exporter-otlp>=1.20.0",
     "opentelemetry-instrumentation-fastapi>=0.41b0",
     "opentelemetry-instrumentation-httpx>=0.41b0",
-    "xai-sdk>=1.5.0", # x.ai Agent Tools SDK
     "celery[redis]>=5.5.0,<6.0.0",
 ]
 
 # Hugging Face / Parquet sampling for demo-seed data (install in venv: pip install -e ".[demo-datasets]")
 [project.optional-dependencies]
+xai-probe = ["xai-sdk>=1.5.0"]
 demo-datasets = [
     "datasets>=3.0.0",
 ]
@@ -124,6 +124,7 @@ vestry = [
     "prompts/*.yaml",
     "prompts/**/*.md",
     "runtime/plugins/*/plugin.json",
+    "runtime/model_routing/preference_aliases.json",
     "runtime/skills/library/**/*.md",
     "runtime/skills/library/**/LICENSE",
     "memories/UPSTREAM.json",

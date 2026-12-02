@@ -45,6 +45,9 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseReasoningUpdate,
     ResponseStreamEvent,
     ResponseToolCall,
+    ResponseWebSearchActivity,
+    ResponseWebSearchSource,
+    merge_web_search_source,
 )
 from vestry.infrastructure.clients.sse import iter_sse_data_payloads
 from vestry.infrastructure.clients.streaming_tool_calls import (
@@ -376,6 +379,7 @@ class _GLMStreamAssembler:
 
     response_id: str
     tool_policy: ProviderToolPolicy
+    search_sources: dict[str, ResponseWebSearchSource] = field(default_factory=dict)
     assistant_content: str = ""
     assistant_reasoning_content: str = ""
     reasoning_started: bool = False
@@ -395,6 +399,14 @@ class _GLMStreamAssembler:
         return f"glm_message_{self.response_id}_0"
 
     def accept(self, data: Mapping[str, Any]) -> list[ResponseStreamEvent]:
+        for result in data.get("web_search") or ():
+            if isinstance(result, Mapping):
+                merge_web_search_source(
+                    self.search_sources,
+                    url=result.get("link"),
+                    title=result.get("title"),
+                    snippet=result.get("content"),
+                )
         self.finish_reason = _finish_reason(data) or self.finish_reason
         self._accept_usage(data.get("usage"))
         events = self._reasoning_events(data)
@@ -504,6 +516,14 @@ class _GLMStreamAssembler:
         )
         if protocol_error is not None:
             raise _GLMRetryableProtocolError(f"GLM {protocol_error}")
+        if self.search_sources:
+            events.append(
+                ResponseWebSearchActivity(
+                    item_id=f"glm_search_{self.response_id}",
+                    status="completed",
+                    sources=tuple(self.search_sources.values()),
+                )
+            )
         events.extend(self._assistant_done_events())
         events.extend(self._reasoning_done_events())
         tool_calls = self.tool_buffers.assistant_tool_calls_openai(

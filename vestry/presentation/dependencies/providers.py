@@ -45,7 +45,6 @@ if TYPE_CHECKING:
     )
     from vestry.market.engine import MarketDataEngine
     from vestry.orchestrator.tool_pool import ToolExecutionSnapshot
-    from vestry.orchestrator.tools_web import WebSearchClient
     from vestry.runtime.loop.engine import VestryLoop
     from vestry.runtime.model_routing import ModelPreferencesRepository
     from vestry.runtime.providers import ProviderRegistry
@@ -98,15 +97,6 @@ def get_typesafe_client() -> TypeSafeClient:
     )
 
 
-@lru_cache(maxsize=1)
-def get_web_search_client() -> WebSearchClient:
-    """Return the process-owned provider-neutral web-search client."""
-
-    from vestry.infrastructure.clients.deepseek_web_search import (
-        DeepSeekWebSearchClient,
-    )
-
-    return DeepSeekWebSearchClient()
 
 
 @lru_cache(maxsize=1)
@@ -334,7 +324,7 @@ def _build_tool_definition_registry():
         automation_service=automation_service,
         financial_mission_service=financial_mission_service,
         analysis_workspace_service=get_analysis_workspace_service(),
-        web_search_client=get_web_search_client(),
+
     )
 
 

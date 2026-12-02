@@ -7,10 +7,7 @@ from decimal import Decimal
 import pytest
 
 from tests.support.analysis_runtime import (
-    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
-    construction_only_proposal_service,
 )
 from vestry.application.services.bookkeeping_defaults_contract import (
     validate_bookkeeping_defaults_result,
@@ -200,7 +197,9 @@ async def test_suggest_empty_when_no_keyword_signal(monkeypatch: pytest.MonkeyPa
 
 @pytest.mark.asyncio
 async def test_bookkeeping_defaults_native_relation(monkeypatch):
-    from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
     from vestry.application.services.vql import build_catalog
     async def suggest(_self, **kwargs):
         assert kwargs['query'] == 'coffee'
@@ -235,8 +234,9 @@ def test_suggest_line_item_title_from_noisier_query() -> None:
 
 @pytest.mark.asyncio
 async def test_defaults_reject_invalid_query_before_read():
-    from vestry.application.services.vql import build_domain_engine
     from pydantic import ValidationError
+
+    from vestry.application.services.vql import build_domain_engine
     with pytest.raises(ValidationError):
         await build_domain_engine(None).execute({'queries': [{'name': 'defaults', 'domain': 'transaction', 'view': 'defaults', 'parameters': {'query': '', 'as_of': '2026-03-31'}}]})
 
@@ -245,6 +245,7 @@ async def test_defaults_reject_invalid_query_before_read():
 async def test_expanding_income_history_scores_each_row_once_and_skips_transfer_history(monkeypatch):
     from collections import Counter
     from unittest.mock import AsyncMock
+
     from vestry.application.services import bookkeeping_defaults as defaults
 
     income = [

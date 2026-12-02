@@ -22,6 +22,8 @@ class ProviderModelInfo:
     auto_compact_token_limit_override: int | None = None
     effective_context_window_percent: int = 95
 
+    web_search_tool: str | None = None
+
     def __post_init__(self) -> None:
         for field_name in (
             "context_window",
@@ -62,8 +64,14 @@ class ProviderModelInfo:
         return context_limit if configured is None else min(configured, context_limit)
 
 
-def _info(context_window: int, source_url: str) -> ProviderModelInfo:
-    return ProviderModelInfo(context_window=context_window, source_url=source_url)
+def _info(
+    context_window: int, source_url: str, web_search_tool: str | None = None
+) -> ProviderModelInfo:
+    return ProviderModelInfo(
+        context_window=context_window,
+        source_url=source_url,
+        web_search_tool=web_search_tool,
+    )
 
 
 _XAI_PRICING = "https://docs.x.ai/developers/pricing"
@@ -79,26 +87,29 @@ _MODEL_INFO: dict[tuple[str, str], ProviderModelInfo] = {
         (provider, model.id): _info(
             model.context_window,
             f"https://developers.openai.com/api/docs/models/{model.id}",
+            "web_search",
         )
         for provider in ("openai", "chatgpt")
         for model in OPENAI_MODELS
     },
-    ("xai", "grok-4.3"): _info(1_000_000, _XAI_PRICING),
-    ("xai", "grok-4.3-latest"): _info(1_000_000, _XAI_PRICING),
-    ("xai", "grok-4.5"): _info(500_000, _XAI_PRICING),
-    ("xai", "grok-4.5-latest"): _info(500_000, _XAI_PRICING),
-    ("gemini", "gemini-3.5-flash"): _info(1_048_576, _GEMINI_35),
-    ("gemini", "gemini-3-flash-preview"): _info(1_048_576, _GEMINI_35),
-    ("glm", "glm-5.2"): _info(1_000_000, _GLM_52),
-    ("glm", "glm-5.1"): _info(200_000, _GLM_51),
-    ("glm", "glm-4.7"): _info(200_000, _GLM_47),
-    ("glm", "glm-4.7-flash"): _info(200_000, _GLM_47),
-    ("glm", "glm-4.7-flashx"): _info(200_000, _GLM_47),
+    ("xai", "grok-4.3"): _info(1_000_000, _XAI_PRICING, "web_search"),
+    ("xai", "grok-4.3-latest"): _info(1_000_000, _XAI_PRICING, "web_search"),
+    ("xai", "grok-4.5"): _info(500_000, _XAI_PRICING, "web_search"),
+    ("xai", "grok-4.5-latest"): _info(500_000, _XAI_PRICING, "web_search"),
+    ("gemini", "gemini-3.5-flash"): _info(1_048_576, _GEMINI_35, "web_search"),
+    ("gemini", "gemini-3-flash-preview"): _info(1_048_576, _GEMINI_35, "web_search"),
+    ("glm", "glm-5.2"): _info(1_000_000, _GLM_52, "web_search"),
+    ("glm", "glm-5.1"): _info(200_000, _GLM_51, "web_search"),
+    ("glm", "glm-4.7"): _info(200_000, _GLM_47, "web_search"),
+    ("glm", "glm-4.7-flash"): _info(200_000, _GLM_47, "web_search"),
+    ("glm", "glm-4.7-flashx"): _info(200_000, _GLM_47, "web_search"),
     ("deepseek", "deepseek-v4-flash-vision-exp"): _info(1_000_000, _DEEPSEEK_V4),
     ("deepseek", "deepseek-flash"): _info(
-        1_048_576, "https://api-docs.deepseek.com/api/list-models/"
+        1_048_576,
+        "https://api-docs.deepseek.com/api/list-models/",
+        "deepseek_web_search",
     ),
-    ("deepseek", "deepseek-v4-pro"): _info(1_000_000, _DEEPSEEK_V4),
+    ("deepseek", "deepseek-v4-pro"): _info(1_000_000, _DEEPSEEK_V4, "web_search"),
     ("qwen", "qwen3.6-27b"): _info(262_144, _QWEN_36_27B),
 }
 

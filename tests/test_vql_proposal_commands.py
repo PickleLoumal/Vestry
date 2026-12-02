@@ -14,7 +14,6 @@ from pydantic import ValidationError
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
 )
 from tests.support.budget_forecast import scope_forecast
 from tests.support.vql_commands import command_harness, patch_command_dependency
@@ -291,7 +290,6 @@ def _compile_test_tool_registry(proposal_service: object):
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -1163,7 +1161,6 @@ async def test_all_tools_register_proposal_transaction_flow(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -1243,7 +1240,6 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -1652,7 +1648,6 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
             create_tool_registry(
                 proposal_service=proposal_service,
                 analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-                web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
                 market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             )
         )
@@ -1825,7 +1820,6 @@ async def test_propose_budget_plan_accepts_complete_replacement_snapshot(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -1907,7 +1901,6 @@ async def test_propose_budget_plan_can_create_the_first_plan(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2021,7 +2014,6 @@ async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2171,7 +2163,6 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2291,7 +2282,6 @@ async def test_propose_installment_rejects_invalid_inputs_before_persisting(
         create_tool_registry(
             proposal_service=service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2372,7 +2362,6 @@ async def test_propose_installment_creates_single_item_group(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2442,7 +2431,6 @@ async def test_propose_installment_excludes_principal_when_source_transaction_ex
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2566,7 +2554,6 @@ async def test_propose_installment_statement_conversion_uses_create_action(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2676,7 +2663,6 @@ async def test_propose_installment_resolves_account_and_category_labels(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )

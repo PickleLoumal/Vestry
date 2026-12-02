@@ -85,18 +85,8 @@ class ConstructionOnlyMarketDataProvider:
 CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER = ConstructionOnlyMarketDataProvider()
 
 
-class ConstructionOnlyWebSearchClient:
-    """Fail clearly if a registry-shape test executes a web search."""
-
-    async def search(self, query: str, *, max_results: int = 10):
-        del query, max_results
-        raise AssertionError("construction-only web-search client was invoked")
-
-    async def fetch(self, url: str):
-        raise AssertionError("construction-only page reader was invoked")
 
 
-CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT = ConstructionOnlyWebSearchClient()
 
 
 def construction_only_proposal_service():
@@ -109,9 +99,7 @@ def construction_only_proposal_service():
 __all__ = [
     "CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR",
     "CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER",
-    "CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT",
     "ConstructionOnlyAnalysisExecutor",
     "ConstructionOnlyMarketDataProvider",
-    "ConstructionOnlyWebSearchClient",
     "construction_only_proposal_service",
 ]

@@ -462,10 +462,6 @@ class Settings(BaseSettings):
         default="grok-4.3-latest",
         description="x.ai reasoning model for Responses-native deep analysis",
     )
-    xai_inline_citations_enabled: bool = Field(
-        default=True,
-        description="Enable inline citations in agent responses",
-    )
     dev_bearer_fallback_enabled: bool = Field(
         default=False,
         validation_alias=AliasChoices(
@@ -1489,17 +1485,6 @@ class Settings(BaseSettings):
             return None
         return 0
 
-    def gemini_openai_compatible_base(self) -> str:
-        """Return the Gemini OpenAI SDK base for Google AI Studio or Vertex."""
-        native = self.gemini_base_url
-        if native and "aiplatform.googleapis.com" in native:
-            root = native.rstrip("/")
-            if root.endswith("/endpoints/openapi"):
-                return root
-            if "/v1beta1/" in root:
-                root = root.replace("/v1beta1/", "/v1/")
-            return f"{root}/endpoints/openapi"
-        return "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 
 @lru_cache(maxsize=1)

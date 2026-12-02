@@ -2050,7 +2050,7 @@ class ModelToolLoop:
             )
             advertised_native_web_search = bool(
                 advertised_tool_types.intersection(
-                    {"web_search", "web_search_2025_08_26"}
+                    {"web_search", "deepseek_web_search"}
                 )
             )
             provider_metadata = dict(metadata or {})
@@ -2377,12 +2377,15 @@ class ModelToolLoop:
                 if activity.sources:
                     payload["sources"] = [
                         {
-                            "url": source.url,
-                            **(
-                                {"title": source.title}
-                                if source.title is not None
-                                else {}
-                            ),
+                            key: value
+                            for key, value in (
+                                ("url", source.url),
+                                ("title", source.title),
+                                ("snippet", source.snippet),
+                                ("published_at", source.published_at),
+                                ("source", source.source),
+                            )
+                            if value is not None
                         }
                         for source in activity.sources
                     ]

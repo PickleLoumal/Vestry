@@ -64,8 +64,6 @@ async def route_request(provider: str, request: httpx.Request) -> None:
             "/responses": "responses",
             "/chat/completions": "chat-completions",
             "/systemone": "systemone",
-            "/tools/search": "search",
-            "/tools/fetch": "fetch",
         }
         operation = next(
             (value for suffix, value in endings.items() if path.endswith(suffix)), None

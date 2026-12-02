@@ -1,24 +1,4 @@
-"""
-Infrastructure Clients - External API Integrations.
-
-Clients for third-party APIs and services. Each client handles authentication,
-rate limiting, retry logic, and response transformation.
-
-LLM Clients:
-    AsyncLLMClient:
-        Unified interface for OpenAI and Anthropic APIs.
-        Supports streaming, function calling, and structured output.
-        Emits through Vestry's structured usage and telemetry layers.
-
-Configuration:
-    API keys loaded from `vestry.config.settings`:
-    - `OPENAI_API_KEY`: OpenAI API access
-    - `ANTHROPIC_API_KEY`: Anthropic Claude access
-    - `XAI_API_KEY`: x.ai Agent Tools access
-
-Note:
-    Prompt management (previously here) has moved to `vestry.prompts`.
-"""
+"""External service clients."""
 
 from __future__ import annotations
 
@@ -29,24 +9,16 @@ if TYPE_CHECKING:
     from vestry.infrastructure.clients.deepseek_responses import (
         DeepSeekResponsesClient,
     )
-    from vestry.infrastructure.clients.deepseek_web_search import (
-        DeepSeekWebSearchClient,
-    )
     from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
     from vestry.infrastructure.clients.llm import AsyncLLMClient
     from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
     from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
-    from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
 
 _EXPORTS = {
     "AsyncLLMClient": ("vestry.infrastructure.clients.llm", "AsyncLLMClient"),
     "DeepSeekResponsesClient": (
         "vestry.infrastructure.clients.deepseek_responses",
         "DeepSeekResponsesClient",
-    ),
-    "DeepSeekWebSearchClient": (
-        "vestry.infrastructure.clients.deepseek_web_search",
-        "DeepSeekWebSearchClient",
     ),
     "GLMResponsesClient": (
         "vestry.infrastructure.clients.glm_responses",
@@ -59,10 +31,6 @@ _EXPORTS = {
     "XAIResponsesClient": (
         "vestry.infrastructure.clients.xai_responses",
         "XAIResponsesClient",
-    ),
-    "XAISDKResponsesClient": (
-        "vestry.infrastructure.clients.xai_sdk_responses",
-        "XAISDKResponsesClient",
     ),
 }
 
@@ -84,9 +52,7 @@ def __dir__() -> list[str]:
 __all__ = [
     "AsyncLLMClient",
     "DeepSeekResponsesClient",
-    "DeepSeekWebSearchClient",
     "GLMResponsesClient",
     "QwenResponsesClient",
     "XAIResponsesClient",
-    "XAISDKResponsesClient",
 ]

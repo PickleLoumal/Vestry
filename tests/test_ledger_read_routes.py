@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
 )
 from tests.support.vql_projection import evidence_projection
 from tests.support.vql_reads import (
@@ -516,7 +515,6 @@ def test_ledger_queries_are_native_code_capabilities_without_old_tool_entries() 
                 store=InMemoryProposalStore(), executors={}
             ),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )

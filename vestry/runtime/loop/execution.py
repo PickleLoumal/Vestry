@@ -209,6 +209,7 @@ from vestry.runtime.loop.models import (
 )
 from vestry.runtime.loop.source_evidence import (
     current_turn_evidence_sources,
+    native_search_evidence_sources,
     persist_and_ingest_current_turn_evidence,
 )
 from vestry.runtime.providers.contracts import ProviderName, ResolvedProvider
@@ -1698,7 +1699,8 @@ def _transcript_compaction_plan(
         compactable_history=provider_input[history_start:-1],
         # The installed window can still be compacted at the hard limit.
         # Only history accumulated since that boundary counts toward the soft limit.
-        prefill_input_tokens=fixed_prefill_tokens + sum(
+        prefill_input_tokens=fixed_prefill_tokens
+        + sum(
             component.estimated_tokens
             for component in snapshot.budget.components
             if component.name == "compacted_history"
@@ -1776,6 +1778,8 @@ def _request_tool_pool_for_turn(
         )
         return replace(
             request,
+            provider=provider.name.value,
+            model=provider.model,
             provider_tool_variant=(
                 projection_variant
                 if isinstance(projection_variant, str) and projection_variant
@@ -3452,6 +3456,21 @@ class AgentTurnExecutor:
             ),
             recommended_skill_ids=recommended_skill_ids,
         )
+        web_sources = native_search_evidence_sources(
+            collected.rollout_response_items, run_id=context.request.run_id
+        )
+        if web_sources:
+            if checkpoint_user_id is None:
+                raise AttributionContractError(
+                    "Web evidence requires an authenticated proof owner"
+                )
+            await persist_and_ingest_current_turn_evidence(
+                attribution_run=attribution.run,
+                user_id=checkpoint_user_id,
+                ledger_id=turn_context.active_ledger_id,
+                sources=web_sources,
+                snapshot_sink=attribution.source_snapshots.persist,
+            )
         persisted_tool_state = (
             tool_runtime_state.to_dict()
             if tool_runtime_state.has_persisted_state
@@ -4135,7 +4154,8 @@ class AgentTurnExecutor:
                 "retains its display and source link; cell.value is for selection "
                 "and data export. For a paraphrase, place [cite:<ref>] next "
                 "to the supported statement using the relevant cell's ref. "
-                "For web sources use their citation_marker at the supported sentence. "
+                "For a web claim, cite the URL returned by the search tool at the "
+                "end of the supported sentence. "
                 "Use ordinary URL links for navigation. "
                 "For rounded figures, percentages or scaled amounts, use cell.format() "
                 "to produce the corresponding source-preserving link. "

@@ -61,8 +61,7 @@
     "spreadsheet_read",
     "tool_result_fetch",
     "tool_search",
-    "view_image",
-    "web_search"
+    "view_image"
   ],
   "handler_keys": [
     "Skill",
@@ -103,8 +102,7 @@
     "tool_result_fetch",
     "tool_search",
     "view_image",
-    "vql_propose",
-    "web_search"
+    "vql_propose"
   ],
   "tool_names": [
     "Skill",
@@ -4494,14 +4492,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "5",
+        "contract_version": "6",
         "exposure": "direct",
         "namespace": "web",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:776c7034524a93a2ac9a3141df585e8071738d8b2ea74c0b41dc63bbd6f72e20",
-        "tool_ref": "web_search@5"
+        "schema_digest": "sha256:efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
+        "tool_ref": "web_search@6"
       },
       "display": {
         "activity_surface": "work",
@@ -4514,13 +4512,11 @@
         "user_facing_name": "Web Search"
       },
       "evidence": {
-        "default_summary": "Searching the web",
-        "extractors": [
-          "_web_search_evidence"
-        ],
-        "source_override": "web"
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
       },
-      "is_native": false,
+      "is_native": true,
       "name": "web_search",
       "permission": {
         "decision": "allow",
@@ -4529,46 +4525,13 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "model_view": "evidence_only",
-        "never_persist": true,
+        "model_view": "full",
+        "never_persist": false,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Supply either query to find sources with available text, or url to open one public page. Use the returned evidence directly when it supports the answer. Open a page for a supplied link or a specific fact missing from the search results.",
-        "name": "web_search",
-        "parameters": {
-          "additionalProperties": false,
-          "oneOf": [
-            {
-              "required": [
-                "query"
-              ]
-            },
-            {
-              "required": [
-                "url"
-              ]
-            }
-          ],
-          "properties": {
-            "query": {
-              "description": "One web query; supports site:, lang:, after: and before: filters.",
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
-            },
-            "url": {
-              "description": "Exact public HTTP(S) page to open.",
-              "maxLength": 8192,
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          "type": "object"
-        },
-        "strict": false,
-        "type": "function"
+        "type": "web_search"
       }
     }
   ]

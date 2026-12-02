@@ -126,8 +126,6 @@ async def test_other_http_errors_do_not_invalidate_the_online_session(payload):
             "stream-generate-content",
         ),
         ("typesafe", "/v1/systemone", "systemone"),
-        ("deepseek", "/v1/tools/search", "search"),
-        ("deepseek", "/v1/tools/fetch", "fetch"),
     ],
 )
 async def test_all_protocols_only_reach_cloud_with_fresh_user_token(
@@ -185,7 +183,7 @@ async def test_managed_session_follows_chat_context_across_turns_tools_and_retri
             bind_online_session(OWNER, token(), username="用户甲")
             for run_id in ("turn-1", "turn-2"):
                 with ai_usage_scope(session_id="chat-1", run_id=run_id):
-                    for path in ("/responses", "/responses", "/v1/tools/search"):
+                    for path in ("/responses", "/responses"):
                         await client.post(
                             "https://upstream.example" + path,
                             json={"model": "deepseek-flash"},
@@ -201,7 +199,7 @@ async def test_managed_session_follows_chat_context_across_turns_tools_and_retri
             await client.post("https://upstream.example/responses", json={})
 
     assert [r.headers.get("x-vestry-session-id") for r in requests] == [
-        *(["chat-1"] * 6),
+        *(["chat-1"] * 4),
         "chat-2",
         "background-run",
         None,
@@ -462,17 +460,12 @@ def test_provider_adapters_preserve_online_session_exception(provider):
 
 @pytest.mark.asyncio
 async def test_other_inference_adapters_preserve_online_session_exception():
-    from vestry.infrastructure.clients.deepseek_web_search import (
-        DeepSeekWebSearchClient,
-    )
     from vestry.infrastructure.clients.llm import AsyncLLMClient
     from vestry.infrastructure.clients.openai_responses import OpenAIResponsesClient
     from vestry.infrastructure.clients.typesafe import TypeSafeClient
 
     clear_online_session()
     with ledger_owner_scope(OWNER):
-        with pytest.raises(OnlineSessionRequired):
-            DeepSeekWebSearchClient()._credential()
         with pytest.raises(OnlineSessionRequired):
             AsyncLLMClient(provider="deepseek")._require_enabled()
         with pytest.raises(OnlineSessionRequired):

@@ -470,7 +470,6 @@ vestry/infrastructure/clients/response_turn_adapter.py
 vestry/infrastructure/clients/responses_types.py
 vestry/infrastructure/clients/xai_agent.py
 vestry/infrastructure/clients/xai_responses.py
-vestry/infrastructure/clients/xai_sdk_responses.py
 vestry/infrastructure/rag/__init__.py
 vestry/infrastructure/rag/attribution_evaluations.py
 vestry/infrastructure/rag/collections.py

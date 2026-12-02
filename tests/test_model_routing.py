@@ -232,6 +232,8 @@ async def test_open_llm_csv_requests_use_resolved_model(
     requests: list[dict[str, Any]] = []
 
     class RecordingResponsesClient:
+        enabled = True
+
         def __init__(self, **_kwargs: Any) -> None:
             pass
 
@@ -244,9 +246,9 @@ async def test_open_llm_csv_requests_use_resolved_model(
 
     monkeypatch.setattr(llm_module.settings, "deepseek_model", deployment_model)
     monkeypatch.setattr(
-        llm_module, "resolve_provider_api_key", lambda *_args, **_kwargs: "test"
+        "vestry.infrastructure.clients.deepseek_responses.DeepSeekResponsesClient",
+        RecordingResponsesClient,
     )
-    monkeypatch.setattr(llm_module, "DeepSeekResponsesClient", RecordingResponsesClient)
     prefs = UserModelPreferences(
         overrides={
             ModelSlot.CSV_IMPORT: SlotOverride(
@@ -748,7 +750,7 @@ def test_screenshot_parse_uses_deepseek_while_preserving_text_override(monkeypat
     assert text_binding.provider == "deepseek"
     assert image_binding.provider == "deepseek"
     assert image_binding.model == "deepseek-flash"
-    assert image_binding.mode == "deepseek-flash-effort-low"
+    assert image_binding.mode == text_binding.mode == "deepseek-flash-effort-high"
 
 
 def test_visual_binding_is_shared_across_consumers(monkeypatch):
@@ -857,7 +859,7 @@ def test_retired_deployment_choices_use_retained_default(monkeypatch, slot, valu
     assert binding.model == "deepseek-flash"
 
 
-@pytest.mark.parametrize("model", ["deepseek-v4-flash-vision-exp"])
+@pytest.mark.parametrize("model", ["deepseek-v4-flash", "deepseek-v4-flash-vision-exp"])
 @pytest.mark.parametrize("effort", ["low", "high", "max"])
 def test_retired_deepseek_preferences_keep_effort_and_feature_flag(model, effort):
     prefs = UserModelPreferences.from_payload(

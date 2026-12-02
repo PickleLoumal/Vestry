@@ -406,3 +406,24 @@ test('parallel users have separate admission buckets and do not wait for another
   for (const controller of controllers) controller.close()
   await Promise.all(responses.map(r => r.text()))
 })
+
+test('native tools follow an enrolled deployment and cannot use a separate search route', async () => {
+  const calls = []
+  const app = createGateway({ authenticate: async () => user, upstreamFetch: async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) })
+    return Response.json({})
+  } })
+  const env = { ...environment(), PROVIDER_ROUTES: {
+    studio: { ...route, models: ['owner/model'], keyHeader: 'x-goog-api-key',
+      endpoints: { 'generate-content': 'models/{model}:generateContent' } },
+  } }
+  const body = { contents: [], tools: [{ googleSearch: {} }] }
+  const send = (model) => app.fetch(request(body, 'studio/generate-content', { 'x-vestry-model': model }), env)
+  assert.equal((await send('unlisted')).status, 403)
+  assert.equal((await send('owner/model')).status, 200)
+  assert.equal((await app.fetch(request(body, 'studio/search'), env)).status, 403)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].url, 'https://api.openai.com/models/owner%2Fmodel:generateContent')
+  assert.deepEqual(calls[0].body.tools, body.tools)
+  assert.equal(calls[0].body.generationConfig.maxOutputTokens, route.maxOutputTokens)
+})

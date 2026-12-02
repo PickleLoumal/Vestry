@@ -44,9 +44,7 @@ from vestry.orchestrator.tools.spec import (
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
 from vestry.orchestrator.tools_mission import make_financial_mission_tool_defs
-from vestry.orchestrator.tools_web import (
-    make_web_search_tool_def,
-)
+from vestry.orchestrator.tools_web import WEB_SEARCH_TOOL
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 if TYPE_CHECKING:
@@ -57,7 +55,6 @@ if TYPE_CHECKING:
     from vestry.automation.service import AutomationService
     from vestry.market.tools import MarketDataProvider
     from vestry.mission.service import FinancialMissionService
-    from vestry.orchestrator.tools_web import WebSearchClient
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
 # ---------------------------------------------------------------------------
@@ -74,7 +71,6 @@ def create_tool_registry(
     financial_mission_service: FinancialMissionService | None = None,
     analysis_workspace_service: AnalysisWorkspaceExecutor,
     market_data_provider: MarketDataProvider,
-    web_search_client: WebSearchClient,
 ) -> ToolRegistry:
     # -- Assemble registry ----------------------------------------------------
 
@@ -87,7 +83,7 @@ def create_tool_registry(
     custom_tool_groups = (("market", _MARKET_TOOLS),)
 
     tool_defs: list[ToolDef] = [
-        make_web_search_tool_def(web_search_client),
+        WEB_SEARCH_TOOL,
         _tool_result_fetch_def(),
     ]
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs

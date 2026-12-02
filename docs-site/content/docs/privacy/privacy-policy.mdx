@@ -69,7 +69,7 @@ Weekly summary and Budget insight generate automatically from recent transaction
 
 ### Market data and external research
 
-- **Web research:** Web searches send the query to DeepSeek Search, and public-page reads send the requested URL to DeepSeek Fetch through Vestry’s managed service. Retrieval does not use your signed-in browser session or its cookies. The retrieval service can contact the page host, and captured page text can become part of an AI request. Search and fetch usage is recorded separately from model tokens.
+- **Web research:** The selected model provider receives the conversation request and executes any web search supported by that deployment. Search terms or URLs can be sent to its retrieval services and page hosts. Returned sources can become part of your conversation and its evidence record.
 - **Market data and exchange rates:** A market-data request sends the minimum required parameters—such as the asset symbol, market identifier, quote currency, and date range—to sources such as Yahoo Finance.
 
 AI context may be assembled from ledger reads, Memory, conversation history, and tool results as well as text you type. Avoid external AI features when you require a record to remain entirely local. Memory learning and use have separate switches; see [Memory](/docs/vestry-intelligence/memory).

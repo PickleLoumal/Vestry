@@ -10,7 +10,6 @@ import pytest
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
 )
 from tests.support.tool_evidence import materialize_configured_evidence
 from vestry.agents.quant.balance_evidence import extract_balance_evidence
@@ -47,7 +46,6 @@ def empty_registry():
                 market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
             ),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
