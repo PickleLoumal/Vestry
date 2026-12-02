@@ -10,6 +10,7 @@ from collections.abc import (
     Awaitable,
     Callable,
     Collection,
+    Iterable,
     Mapping,
     Sequence,
 )
@@ -126,6 +127,7 @@ from vestry.runtime.loop_state import (
     ResponsesLoopState,
 )
 from vestry.runtime.ordered_rollout import OrderedRollout
+from vestry.runtime.plugin_mentions import selected_plugin_instructions
 from vestry.runtime.provider_tool_projection import PreparedProviderTools
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
@@ -1496,16 +1498,6 @@ class ModelToolLoop:
                     {"role": "system", "content": instructions},
                 )
             compaction_initial_input = tuple(initial_input)
-        if compaction_prefill is None:
-            compaction_prefill = CompactionPrefill(
-                source="estimated",
-                input_tokens=estimate_provider_input_budget(
-                    compaction_initial_input,
-                    request_overhead=self.request_overhead(
-                        text=text, tool_choice=tool_choice
-                    ),
-                ).estimated_tokens,
-            )
         empty_response_count = (
             restored_loop_state.empty_response_count if restored_loop_state else 0
         )
@@ -1519,6 +1511,18 @@ class ModelToolLoop:
         )
         final_response_identity: dict[str, Any] | None = None
 
+        def plugin_hints(items: Iterable[Mapping[str, Any]]) -> list[ModelResponseItem]:
+            return [
+                response_item_from_message(
+                    role="developer", content=hint, run_id=rollout_scope
+                )
+                for hint in selected_plugin_instructions(
+                    items,
+                    snapshot=self._execution_snapshot,
+                    actor=turn_runtime_metadata.get("actor"),
+                )
+            ]
+
         async def _drain_pending_turn_input(
             *,
             provider_turn: int,
@@ -1530,22 +1534,8 @@ class ModelToolLoop:
             accepted = await pending_input_source()
             accepted_items: list[ModelResponseItem] = []
             for pending in accepted:
-                text_parts = [
-                    str(item.get("text", ""))
-                    for item in pending.input
-                    if item.get("type") == "text" and str(item.get("text", "")).strip()
-                ]
-                if not text_parts:
-                    text_parts = [
-                        f"@{item.get('name')}"
-                        for item in pending.input
-                        if item.get("type") == "mention" and item.get("name")
-                    ]
                 content = provider_message_content_from_chat_input(
-                    pending.input,
-                    fallback_text="\n".join(
-                        part.strip() for part in text_parts if part.strip()
-                    ),
+                    pending.input, fallback_text=""
                 )
                 if not content:
                     raise ValueError(
@@ -1561,6 +1551,7 @@ class ModelToolLoop:
                         provider_turn=provider_turn,
                     )
                 )
+                accepted_items.extend(plugin_hints(pending.input))
                 if pending.ordinal is not None:
                     consumed_input_ordinal = max(
                         consumed_input_ordinal or 0, pending.ordinal
@@ -1624,6 +1615,33 @@ class ModelToolLoop:
             input_count if current_previous_response_id is None else 0,
             0,
         )
+        initial_hint_input = []
+        if restored_loop_state is None and current_previous_response_id is None:
+            initial_items = turn_runtime_metadata.get("input_items") or (
+                {
+                    "type": "text",
+                    "text": turn_runtime_metadata.get("original_query", ""),
+                },
+            )
+            hints = plugin_hints(initial_items)
+            if hints:
+                rollout_response_items.extend(hints)
+                initial_hint_input = provider_input_from_response_items(hints)
+                current_input = [
+                    *_provider_input_items(current_input),
+                    *initial_hint_input,
+                ]
+                current_input_ownership = (input_count, len(hints))
+        if compaction_prefill is None:
+            compaction_prefill = CompactionPrefill(
+                source="estimated",
+                input_tokens=estimate_provider_input_budget(
+                    (*compaction_initial_input, *initial_hint_input),
+                    request_overhead=self.request_overhead(
+                        text=text, tool_choice=tool_choice
+                    ),
+                ).estimated_tokens,
+            )
         last_compacted_turn = turn_index if input_kind == "compacted_history" else None
 
         async def _commit_frontier(
@@ -1913,7 +1931,10 @@ class ModelToolLoop:
             # Its committed inbox inputs still precede the recovered first call.
             accepted = await _drain_pending_turn_input(provider_turn=turn_index)
             rollout_response_items.extend(accepted)
-            current_input_ownership = (input_count, len(accepted))
+            current_input_ownership = (
+                input_count,
+                current_input_ownership[1] + len(accepted),
+            )
             current_input = [
                 *_provider_input_items(current_input),
                 *provider_input_from_response_items(accepted),

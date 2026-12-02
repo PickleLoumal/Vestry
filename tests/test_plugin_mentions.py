@@ -12,7 +12,7 @@ from vestry.runtime.loop.execution import (
 from vestry.runtime.plugin_mentions import (
     PLUGIN_MENTION_DEFINITIONS,
     get_plugin_mention,
-    render_plugin_mention_context,
+    selected_plugin_instructions,
 )
 from vestry.runtime.skills.registry import SkillRegistry
 from vestry.runtime.transcript_items import provider_message_content_from_chat_input
@@ -45,7 +45,7 @@ def test_every_mentionable_plugin_maps_to_installed_capabilities() -> None:
         ("spreadsheets", "Spreadsheets", "spreadsheets"),
     ],
 )
-def test_plugin_mention_round_trip_supplies_description_and_workflow(
+def test_plugin_identity_round_trip_keeps_instructions_out_of_user_text(
     plugin_id, label, skill
 ) -> None:
     context = TurnContextSnapshot.from_chat_stream(
@@ -79,34 +79,14 @@ def test_plugin_mention_round_trip_supplies_description_and_workflow(
     definition = PLUGIN_MENTION_DEFINITIONS[plugin_id]
     assert definition.overview not in (fragment or "")
     message = _current_user_provider_message(restored, fallback_query=restored.query)
-    assert definition.overview in message["content"]
-    assert f"plugin://{plugin_id}" in message["content"]
-    assert f"Runtime skill: `{skill}`" in message["content"]
-
-
-def test_untrusted_plugin_mention_without_server_skill_mapping_is_dropped() -> None:
-    context = TurnContextSnapshot.from_chat_stream(
-        run_id="run-2",
-        query="@Unknown",
-        provider="glm",
-        provider_model=None,
-        session_id="session-1",
-        actor="user-1",
-        mentions=[
-            {
-                "type": "plugin",
-                "id": "unknown",
-                "label_snapshot": "Unknown",
-            }
-        ],
+    assert message["content"] == restored.query
+    assert restored.mentions == (
+        {"type": "plugin", "id": plugin_id, "label_snapshot": label},
     )
-
-    assert context.mentions == ()
 
 
 @pytest.mark.parametrize("plugin_id", list(PLUGIN_MENTION_DEFINITIONS))
 def test_input_projection_preserves_canonical_plugin_identity(plugin_id) -> None:
-    definition = PLUGIN_MENTION_DEFINITIONS[plugin_id]
     message = provider_message_content_from_chat_input(
         [
             {"type": "mention", "path": f"plugin://{plugin_id}", "name": "forged"},
@@ -116,12 +96,7 @@ def test_input_projection_preserves_canonical_plugin_identity(plugin_id) -> None
         ],
         fallback_text="这是什么",
     )
-    assert message.startswith("这是什么\n\nReferenced plugins:")
-    assert message.count(definition.overview) == 1
-    assert f"[{definition.label}](plugin://{plugin_id})" in message
-    assert "forged" not in message
-    assert "unknown" not in message
-    assert "Attached workspace files" not in message
+    assert message == "这是什么"
     assert (
         provider_message_content_from_chat_input(
             [{"type": "mention", "path": "plugin://unknown"}], fallback_text="hello"
@@ -154,7 +129,7 @@ def test_plugin_and_file_are_distinct_in_multimodal_input() -> None:
     )
     assert isinstance(content, list)
     text = "\n".join(part.get("text", "") for part in content)
-    assert "[PDF](plugin://pdf)" in text
+    assert "plugin://pdf" not in text
     assert "Attached workspace files:" in text
     assert "sourceId=source-pdf" in text
     assert sum(part["type"] == "input_image_ref" for part in content) == 1
@@ -163,13 +138,13 @@ def test_plugin_and_file_are_distinct_in_multimodal_input() -> None:
 def test_compound_plugin_mention_exposes_all_skills_and_tool_namespace(
     tmp_path, monkeypatch
 ):
-    from types import SimpleNamespace
-
+    from tests.test_tools_registry_golden import _build_registry
     from vestry.plugins.platform.models import (
         ConnectorSpec,
         PluginManifest,
         SkillComponent,
     )
+    from vestry.plugins.platform.runtime import PluginPlatform
     from vestry.plugins.platform.store import PluginStore
     from vestry.runtime.skills.context import skill_invocation_scope
 
@@ -195,9 +170,10 @@ def test_compound_plugin_mention_exposes_all_skills_and_tool_namespace(
         },
     )
     installation = store.install_revision("alice", revision.revision_id)
+    platform = PluginPlatform(store)
     monkeypatch.setattr(
         "vestry.plugins.platform.runtime.get_plugin_platform",
-        lambda: SimpleNamespace(store=store),
+        lambda: platform,
     )
     definition = get_plugin_mention(installation.id, actor="alice")
     expected_skills = tuple(
@@ -206,11 +182,18 @@ def test_compound_plugin_mention_exposes_all_skills_and_tool_namespace(
     assert definition.skill_ids == expected_skills
     assert definition.plugin_namespace == installation.id
     assert get_plugin_mention(installation.id, actor="bob") is None
-    with skill_invocation_scope(actor="alice"):
-        text = render_plugin_mention_context((installation.id,))
-    for skill_id in expected_skills:
-        assert f"Runtime skill: `{skill_id}`" in text
-    assert f"tool_search namespace `{installation.id}`" in text
+    ref = [{"type": "mention", "path": f"plugin://{installation.id}"}]
+    snapshot = _build_registry()
+    registry = platform.skill_registry("alice", SkillRegistry.default())
+    with skill_invocation_scope(
+        actor="alice", registry=registry, allowed_skill_ids=expected_skills[:1]
+    ):
+        (hint,) = selected_plugin_instructions(ref, snapshot=snapshot, actor="alice")
+        assert expected_skills[0] in hint and expected_skills[1] not in hint
+        assert "MCP tools" not in hint and "tool_search" not in hint
+        assert not list(
+            selected_plugin_instructions(ref, snapshot=snapshot, actor="bob")
+        )
     context = TurnContextSnapshot.from_chat_stream(
         run_id="compound",
         query="Research",
@@ -232,4 +215,26 @@ def test_compound_plugin_mention_exposes_all_skills_and_tool_namespace(
         TurnContextSnapshot.from_turn_request(context.to_turn_request()).mentions
         == context.mentions
     )
-    assert context.mentions[0]["skill_ids"] == list(expected_skills)
+    assert set(context.mentions[0]) == {"type", "id", "label_snapshot"}
+
+
+def test_explicit_plugin_links_use_exact_id_and_admitted_capabilities():
+    from tests.test_tools_registry_golden import _build_registry
+    from vestry.orchestrator.tool_pool import (
+        ToolRegistry,
+        compile_tool_execution_snapshot,
+    )
+
+    items = [
+        {
+            "type": "text",
+            "text": "@pdf [@pdf](plugin://unknown) [@alias](plugin://spreadsheets)",
+        }
+    ]
+    empty = compile_tool_execution_snapshot(ToolRegistry(tool_defs=()))
+    assert not list(selected_plugin_instructions(items, snapshot=empty, actor=None))
+    (hint,) = selected_plugin_instructions(
+        items, snapshot=_build_registry(), actor=None
+    )
+    assert "`Spreadsheets` plugin" in hint
+    assert "tool_search" not in hint

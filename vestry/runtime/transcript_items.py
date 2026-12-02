@@ -52,7 +52,6 @@ from vestry.runtime.contracts import (
     RuntimeModel,
 )
 from vestry.runtime.json_types import thaw_json_value
-from vestry.runtime.plugin_mentions import render_plugin_mention_context
 
 ModelMessageRole = Literal["system", "developer", "user", "assistant"]
 ModelMessagePhase = Literal["commentary", "final_answer"]
@@ -325,17 +324,20 @@ def provider_message_content_from_chat_input(
 
     items = list(input_items)
     if not fallback_text:
-        fallback_text = "\n".join(
-            str(
-                item.get("text")
-                or (
-                    f"@{item['name']}"
-                    if item.get("type") == "mention" and item.get("name")
-                    else ""
-                )
-            )
+        texts = [
+            text.strip()
             for item in items
-            if item.get("type") in {"text", "mention"}
+            if item.get("type") == "text"
+            and isinstance(text := item.get("text"), str)
+            and text.strip()
+        ]
+        fallback_text = "\n".join(
+            texts
+            or [
+                f"@{item['name']}"
+                for item in items
+                if item.get("type") == "mention" and item.get("name")
+            ]
         )
     attachments: list[str] = []
     for item in items:
@@ -405,17 +407,7 @@ def provider_message_content_from_chat_input(
             "use the analysis runtime for edits and legacy-format conversion. "
             "Saved formula caches are not proof of recalculation."
         )
-    plugin_context = render_plugin_mention_context(
-        path.removeprefix("plugin://")
-        for item in items
-        if item.get("type") == "mention"
-        and isinstance(path := item.get("path"), str)
-        and path.startswith("plugin://")
-    )
-    reference_context = (
-        f"\n\n{plugin_context}" if plugin_context else ""
-    ) + attachment_context
-    provider_text = f"{fallback_text}{reference_context}"
+    provider_text = f"{fallback_text}{attachment_context}"
     if not any(item.get("type") == "image" for item in items):
         return provider_text
     content: list[dict[str, object]] = []
@@ -440,8 +432,8 @@ def provider_message_content_from_chat_input(
                         "detail": detail,
                     }
                 )
-    if reference_context:
-        content.append({"type": "input_text", "text": reference_context.lstrip()})
+    if attachment_context:
+        content.append({"type": "input_text", "text": attachment_context.lstrip()})
         has_text = True
     if not has_text and provider_text:
         content.insert(0, {"type": "input_text", "text": provider_text})

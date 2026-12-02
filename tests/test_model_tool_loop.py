@@ -109,6 +109,7 @@ async def test_structured_answer_request_preserves_markdown_and_follow_ups(
     "plugin_id", ["budget", "pdf", "spreadsheets", "gmail", "goal"]
 )
 async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> None:
+    from tests.test_tools_registry_golden import _build_registry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeAssistantMessage,
@@ -116,7 +117,7 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> 
         RuntimeTextDelta,
     )
     from vestry.runtime.loop.models import PendingTurnInput
-    from vestry.runtime.plugin_mentions import render_plugin_mention_context
+    from vestry.runtime.plugin_mentions import PLUGIN_MENTION_DEFINITIONS
 
     client = _FakeResponsesClient(
         streams=[
@@ -154,20 +155,35 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> 
 
     events = [
         event
-        async for event in ModelToolLoop(client=client).run(
+        async for event in ModelToolLoop(
+            client=client, tool_registry=_build_registry()
+        ).run(
             model="qwen-test",
             input=[{"role": "user", "content": "原始问题"}],
             metadata={"run_id": "turn-1", "provider": "qwen"},
+            runtime_metadata={
+                "input_items": [
+                    {"type": "text", "text": "[@pdf](plugin://pdf)"},
+                    {"type": "mention", "path": "plugin://pdf"},
+                ]
+            },
             pending_input_source=pending_input_source,
         )
     ]
 
     assert len(client.create_calls) == 2
-    assert client.create_calls[1]["input"][-1] == {
-        "type": "message",
-        "role": "user",
-        "content": "补充条件\n\n" + render_plugin_mention_context([plugin_id]),
-    }
+    first_hints = [
+        m for m in client.create_calls[0]["input"] if m.get("role") == "developer"
+    ]
+    assert len(first_hints) == 1
+    assert "`PDF` plugin" in first_hints[0]["content"]
+    second = client.create_calls[1]["input"]
+    assert second[-2] == {"type": "message", "role": "user", "content": "补充条件"}
+    assert second[-1]["role"] == "developer"
+    assert (
+        f"`{PLUGIN_MENTION_DEFINITIONS[plugin_id].label}` plugin"
+        in second[-1]["content"]
+    )
     assert not any(
         item.get("role") == "system" for item in client.create_calls[1]["input"]
     )
@@ -188,9 +204,12 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> 
         if getattr(item, "client_user_message_id", None) == "message-2"
     ]
     assert len(steered) == 1
-    assert steered[0].content == (
-        "补充条件\n\n" + render_plugin_mention_context([plugin_id])
-    )
+    assert steered[0].content == "补充条件"
+    assert [
+        m.content
+        for m in completed.response_items
+        if getattr(m, "role", None) == "developer"
+    ] == [first_hints[0]["content"], second[-1]["content"]]
 
 
 @pytest.mark.asyncio

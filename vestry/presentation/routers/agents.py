@@ -1222,8 +1222,6 @@ async def _resolve_chat_mentions(
                     "type": "plugin",
                     "id": definition.plugin_id,
                     "label_snapshot": definition.label,
-                    "skill_ids": list(definition.skill_ids),
-                    "plugin_namespace": definition.plugin_namespace,
                 }
             )
             continue
