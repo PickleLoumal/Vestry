@@ -114,11 +114,17 @@ class ListOutput(MemoryArguments):
     truncated: bool
 
 
+class WikiReadReferences(MemoryArguments):
+    body_start: int
+    paths: list[str]
+
+
 class ReadOutput(MemoryArguments):
     path: str
     title: str | None = None
     start_line_number: int
     content: str
+    wiki_references: WikiReadReferences | None = None
     truncated: bool
 
 
@@ -129,6 +135,7 @@ class SearchMatch(MemoryArguments):
     content_start_line_number: int
     content: str
     matched_queries: list[str]
+    wiki_references: WikiReadReferences | None = None
 
 
 class SearchOutput(MemoryArguments):

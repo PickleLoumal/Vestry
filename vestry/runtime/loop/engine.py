@@ -24,6 +24,7 @@ from vestry.attribution.evaluation import (
 from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.infrastructure.sentry_telemetry import runtime_trace
 from vestry.logging import get_logger
+from vestry.memories.citations import cited_memories
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -390,7 +391,20 @@ class VestryLoop:
                     else ProviderAttemptSummary()
                 ),
             )
+            memory = cited_memories(verification.answer.attribution)
             published_final_identity = agent.final_response_identity
+            if memory:
+                published_final_identity = published_final_identity.model_copy(
+                    update={"memory_citation": memory}
+                )
+                if (
+                    memory.rollout_ids
+                    and turn_snapshot.user_id
+                    and self._services.record_memory_usage
+                ):
+                    await self._services.record_memory_usage(
+                        turn_snapshot.user_id, memory
+                    )
             for artifact in artifacts:
                 emitter.emit(
                     ArtifactEvent,

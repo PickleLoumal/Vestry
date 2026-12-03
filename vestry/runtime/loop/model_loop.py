@@ -47,9 +47,6 @@ from vestry.infrastructure.clients.responses_types import (
     response_terminal_disposition as _response_terminal_disposition,
 )
 from vestry.logging import get_logger
-from vestry.memories.citations import (
-    MemoryCitation,
-)
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     merge_user_answers_into_arguments,
@@ -314,7 +311,6 @@ class RuntimeAssistantMessage:
     text: str
     output_index: int = 0
     status: Literal["completed", "retracted"] = "completed"
-    memory_citation: MemoryCitation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -383,9 +379,6 @@ class _AssistantItemState:
     def control_artifact(self) -> bool:
         return self._projection.control_artifact
 
-    @property
-    def memory_citation(self) -> MemoryCitation | None:
-        return self._projection.memory_citation
 
 
 def _assistant_preview_retractions(
@@ -904,8 +897,6 @@ class ModelToolLoop:
         initial_visible_evidence_ids: Collection[str] = (),
         provider_retry_policy: ProviderRetryPolicy | None = None,
         progress_policy: LoopProgressPolicy | None = None,
-        memory_usage_recorder: Callable[[MemoryCitation], Awaitable[None]]
-        | None = None,
         memory_external_context_recorder: Callable[[], Awaitable[None]] | None = None,
         prompt_usage_recorder: Callable[[], None] | None = None,
         on_context_window_exceeded: Callable[[str], Awaitable[None]] | None = None,
@@ -915,7 +906,6 @@ class ModelToolLoop:
         self._on_context_window_exceeded = on_context_window_exceeded
         self._prepared_tools_key: tuple[object, ...] | None = None
         self._prepared_tools: PreparedProviderTools | None = None
-        self._memory_usage_recorder = memory_usage_recorder
         self._memory_external_context_recorder = memory_external_context_recorder
         self._execution_snapshot = tool_registry or compile_tool_execution_snapshot(
             ToolRegistry(tool_defs=())
@@ -2284,7 +2274,6 @@ class ModelToolLoop:
                     phase="commentary",
                     text=state.text,
                     output_index=state.output_index,
-                    memory_citation=state.memory_citation,
                 )
 
             def _register_final_candidate(
@@ -3015,7 +3004,6 @@ class ModelToolLoop:
                                 phase="commentary",
                                 text=state.text,
                                 output_index=state.output_index,
-                                memory_citation=state.memory_citation,
                             )
                         continue
 
@@ -3379,11 +3367,6 @@ class ModelToolLoop:
                                 raise RuntimeError(error)
                             selected_final_item = state
 
-            for state in assistant_items.values():
-                citation = state.memory_citation
-                if citation is not None and self._memory_usage_recorder is not None:
-                    await self._memory_usage_recorder(citation)
-
             native_output_by_id = {
                 item["id"]: item
                 for item in last_completed.provider_output
@@ -3423,7 +3406,6 @@ class ModelToolLoop:
                 return {"native_provider": _provider, "provider_item": dict(native)}
 
             if selected_final_item is not None:
-                citation = selected_final_item.memory_citation
                 final_response_identity = {
                     "response_id": last_completed.response_id,
                     "item_id": selected_final_item.item_id,
@@ -3434,11 +3416,6 @@ class ModelToolLoop:
                         "message",
                         item_id=selected_final_item.item_id,
                         output_index=selected_final_item.output_index,
-                    ),
-                    **(
-                        {"memory_citation": citation.model_dump(mode="json")}
-                        if citation
-                        else {}
                     ),
                 }
 
@@ -3466,7 +3443,6 @@ class ModelToolLoop:
                         response_item_from_message(
                             role="assistant",
                             content=state.text,
-                            memory_citation=state.memory_citation,
                             run_id=rollout_scope,
                             response_id=last_completed.response_id,
                             phase="commentary",

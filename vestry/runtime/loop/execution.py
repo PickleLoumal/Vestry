@@ -1125,7 +1125,6 @@ class _RuntimeEventCollector:
             status=event.status,
             text=text,
             output_index=output_index,
-            memory_citation=event.memory_citation,
         )
 
     def _forget_assistant_item(self, item_id: str) -> None:
@@ -3341,13 +3340,6 @@ class AgentTurnExecutor:
                 if turn_context.surface == "chat_suggestions"
                 else None
             ),
-            memory_usage_recorder=(
-                lambda citation: self._memories.record_usage(
-                    turn_context.user_id, citation
-                )
-            )
-            if self._memories is not None and turn_context.user_id
-            else None,
             memory_external_context_recorder=(
                 lambda: self._memories.mark_external_context(
                     turn_context.user_id, turn_context.session_id
@@ -4551,6 +4543,7 @@ def build_loop_services(
         tool_pool=executor.prepare_tool_pool,
         agent=executor,
         verification=AnswerVerifier(guardian_agent=guardian_agent),
+        record_memory_usage=memories.record_usage if memories is not None else None,
     )
 
 

@@ -1472,6 +1472,15 @@ export const NotificationMemorySourceNotificationsNotificationIdMemorySourceGetR
     title: zod.union([zod.string(), zod.null()]).optional(),
     start_line_number: zod.number(),
     content: zod.string(),
+    wiki_references: zod
+      .union([
+        zod.object({
+          body_start: zod.number(),
+          paths: zod.array(zod.string()),
+        }),
+        zod.null(),
+      ])
+      .optional(),
     truncated: zod.boolean(),
   })
 
@@ -2606,6 +2615,15 @@ export const ReadMemoryFileMemoryFileGetResponse = zod.object({
   title: zod.union([zod.string(), zod.null()]).optional(),
   start_line_number: zod.number(),
   content: zod.string(),
+  wiki_references: zod
+    .union([
+      zod.object({
+        body_start: zod.number(),
+        paths: zod.array(zod.string()),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   truncated: zod.boolean(),
   source: zod
     .union([

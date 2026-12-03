@@ -52065,6 +52065,16 @@
             "type": "string",
             "title": "Content"
           },
+          "wiki_references": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WikiReadReferences"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "truncated": {
             "type": "boolean",
             "title": "Truncated"
@@ -56000,6 +56010,16 @@
           "content": {
             "type": "string",
             "title": "Content"
+          },
+          "wiki_references": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WikiReadReferences"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "truncated": {
             "type": "boolean",
@@ -62664,6 +62684,28 @@
           "use_in_answers"
         ],
         "title": "WikiPreferences"
+      },
+      "WikiReadReferences": {
+        "properties": {
+          "body_start": {
+            "type": "integer",
+            "title": "Body Start"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paths"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "body_start",
+          "paths"
+        ],
+        "title": "WikiReadReferences"
       },
       "WikiRestore-Input": {
         "properties": {

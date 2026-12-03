@@ -37,6 +37,7 @@ from vestry.runtime.json_types import (
 from vestry.runtime.providers.contracts import ProviderName, ResolvedProvider
 
 if TYPE_CHECKING:
+    from vestry.memories.citations import MemoryCitation
     from vestry.runtime.loop.event_stream import RunEventEmitter
 
 
@@ -441,6 +442,7 @@ class VestryLoopServices:
     tool_pool: TurnToolPoolService
     agent: AgentTurnService
     verification: AnswerVerificationService
+    record_memory_usage: Callable[[str, MemoryCitation], Awaitable[None]] | None = None
 
 
 __all__ = [

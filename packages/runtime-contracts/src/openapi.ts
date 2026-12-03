@@ -14286,6 +14286,7 @@ export interface components {
             start_line_number: number;
             /** Content */
             content: string;
+            wiki_references?: components["schemas"]["WikiReadReferences"] | null;
             /** Truncated */
             truncated: boolean;
             source?: components["schemas"]["MemoryFileSource"] | null;
@@ -15691,6 +15692,7 @@ export interface components {
             start_line_number: number;
             /** Content */
             content: string;
+            wiki_references?: components["schemas"]["WikiReadReferences"] | null;
             /** Truncated */
             truncated: boolean;
         };
@@ -18148,6 +18150,13 @@ export interface components {
             learn_from_conversations: boolean;
             /** Use In Answers */
             use_in_answers: boolean;
+        };
+        /** WikiReadReferences */
+        WikiReadReferences: {
+            /** Body Start */
+            body_start: number;
+            /** Paths */
+            paths: string[];
         };
         /** WikiRestore */
         "WikiRestore-Input": {
