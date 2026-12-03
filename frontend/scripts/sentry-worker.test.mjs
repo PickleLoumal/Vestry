@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,7 +7,7 @@ import test from 'node:test'
 import { build, loadConfigFromFile } from 'vite'
 
 test('the release worker build emits an identifiable chunk with its own hidden map', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'vestry-worker-'))
+  const root = await mkdtemp(join(await realpath(tmpdir()), 'vestry-worker-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   // Select the release config. Only its worker pipeline runs; the upload belongs to the parent.
   process.env.SENTRY_AUTH_TOKEN = 'test'
