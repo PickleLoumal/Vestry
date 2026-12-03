@@ -183,6 +183,7 @@ class ToolResultRecord:
     output: JsonValue | None = None
     artifacts: tuple[ArtifactPayload, ...] = ()
     duration_ms: int | None = None
+    proposal_group_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.output is not None:
@@ -374,6 +375,14 @@ class AgentOutcome:
     rollout_response_items: tuple[Mapping[str, JsonValue], ...] = ()
     automation_finalization: AutomationFinalizationDraft | None = None
     suggested_actions: tuple[SuggestedAction, ...] = ()
+
+    @property
+    def proposal_group_ids(self) -> tuple[str, ...]:
+        return tuple(
+            result.proposal_group_id
+            for result in self.tool_results
+            if result.proposal_group_id is not None
+        )
 
     def __post_init__(self) -> None:
         if not self.draft_markdown.strip():

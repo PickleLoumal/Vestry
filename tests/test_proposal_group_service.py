@@ -82,7 +82,7 @@ async def test_approval_canonicalizes_executor_result_for_durable_json(
     assert reloaded.items[0].execution_result == execution_result
 
 
-def test_grouped_tool_result_fails_closed_on_anchor_mismatch() -> None:
+def test_grouped_tool_result_has_one_group_identity() -> None:
     document = build_proposal_group_document(
         session_id="s1",
         actor="a1",
@@ -99,7 +99,7 @@ def test_grouped_tool_result_fails_closed_on_anchor_mismatch() -> None:
     output = grouped_tool_result(document=document, summary="Ready for approval")
     output["answer_token"] = "[proposal:another-group]"
 
-    with pytest.raises(ValueError, match="answer token"):
+    with pytest.raises(ValueError, match="Extra inputs"):
         validate_grouped_proposal_tool_result(output)
 
 

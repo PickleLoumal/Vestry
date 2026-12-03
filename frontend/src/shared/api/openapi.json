@@ -46392,32 +46392,16 @@
           },
           "proposal_group": {
             "$ref": "#/components/schemas/ProposalToolGroup"
-          },
-          "answer_part": {
-            "$ref": "#/components/schemas/ProposalToolAnswerPart"
-          },
-          "answer_token": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Answer Token"
-          },
-          "render_contract": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Render Contract"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "summary",
-          "proposal_group",
-          "answer_part",
-          "answer_token",
-          "render_contract"
+          "proposal_group"
         ],
         "title": "GroupedProposalToolResult",
-        "description": "Exact server-owned proposal interaction returned to the tool runtime."
+        "description": "A single server-owned group is the receipt and the card identity."
       },
       "HTTPValidationError": {
         "properties": {
@@ -54812,27 +54796,6 @@
         ],
         "title": "ProposalRejectItemRequest",
         "description": "Request body for rejecting one proposal group row."
-      },
-      "ProposalToolAnswerPart": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "proposal_ref",
-            "title": "Type"
-          },
-          "group_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Group Id"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "type",
-          "group_id"
-        ],
-        "title": "ProposalToolAnswerPart"
       },
       "ProposalToolGroup": {
         "properties": {

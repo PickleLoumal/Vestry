@@ -485,11 +485,7 @@ async def test_account_reconciliation_proposal_freezes_exact_server_snapshot(
         "trigger_source": "chat_account_reconciliation",
     }
     assert payload["idempotency_key"].startswith("proposal:account-reconciliation:")
-    assert result["answer_part"] == {
-        "type": "proposal_ref",
-        "group_id": group["group_id"],
-    }
-    assert result["answer_token"]
+    assert set(result) == {"summary", "proposal_group"}
 
 
 @pytest.mark.asyncio
@@ -553,7 +549,7 @@ async def test_reconciliation_batch_reuses_group_and_approval_mode(
     await service.approve_all(group["group_id"], actor="owner", expected_version=2)
     assert execute.await_count == 2
     projected = project_model_output(result, "interaction_ref")
-    assert projected["answer_token"] == f"[proposal:{group['group_id']}]"
+    assert "answer_token" not in projected
     assert projected["proposal_state"]["status"] == group["status"]
 
 

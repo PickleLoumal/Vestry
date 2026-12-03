@@ -378,4 +378,4 @@ async def test_transaction_proposal_survives_event_history_and_protocol(
     item = control.writes[0].payload["item"]
     assert item["type"] == "dynamicToolCall" and item["tool"] == "vql_propose"
     assert item["output"]["proposal_group"] == group
-    assert item["output"]["answer_part"]["group_id"] == group["group_id"]
+    assert collector._tool_results[-1].proposal_group_id == group["group_id"]

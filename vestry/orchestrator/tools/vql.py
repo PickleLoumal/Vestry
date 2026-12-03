@@ -348,8 +348,7 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
         description_builder=(
             "Prepare a VQL domain command in the existing proposal card. "
             "Manual mode waits for card approval; Approve for me uses the saved "
-            "approval preference. Domain and action select the command contract. "
-            "A proposal block selects the returned group_id and places the card in the answer."
+            "approval preference. Domain and action select the command contract."
         ),
         runtime=ToolRuntimeSpec(
             execution_mode=ExecutionMode.EXTERNAL_WRITE,
@@ -368,7 +367,7 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
             result_kind="approval",
         ),
         catalog=ToolCatalogSpec(
-            contract_version="6",
+            contract_version="7",
             open_input_schema_paths=("$.properties.parameters",),
             namespace="ledger",
             permission_class="write",

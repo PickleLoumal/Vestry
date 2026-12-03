@@ -1324,6 +1324,15 @@ class _RuntimeEventCollector:
                 provider_turn=event.provider_turn,
                 summary=event.summary,
                 output=event.output,
+                proposal_group_id=(
+                    event.output["proposal_group"]["group_id"]
+                    if event.outcome.succeeded
+                    and event.tool_def is not None
+                    and event.tool_def.display.interaction_kind == "proposal"
+                    and isinstance(event.output, Mapping)
+                    and "proposal_group" in event.output
+                    else None
+                ),
                 artifacts=artifacts,
                 duration_ms=event.duration_ms,
             )
@@ -2458,25 +2467,45 @@ async def _restore_proposal_tool_results(
         if not outcome.succeeded:
             continue
         canonical = outcome.canonical_payload()
+        # Earlier journals also stored presentation fields. The receipt's group
+        # is authoritative across releases, including when its call was compacted.
+        previous_token = None
+        if isinstance(canonical, dict) and "answer_part" in canonical:
+            from vestry.attribution.anchors import proposal_anchor
+
+            group_id = canonical["proposal_group"]["group_id"]
+            previous_token = proposal_anchor(group_id)
+            if (
+                canonical.pop("answer_part")
+                != {"type": "proposal_ref", "group_id": group_id}
+                or canonical.pop("answer_token", None) != previous_token
+            ):
+                raise RuntimeError(
+                    "The proposal checkpoint has an inconsistent receipt"
+                )
+            canonical.pop("render_contract", None)
         if definition.results.validate_output is not None:
             definition.results.validate_output(canonical)
-        if outcome.server_owned_answer_token(tool_def=definition) is None:
-            raise RuntimeError(
-                "The committed proposal receipt has no valid proposal identity"
-            )
         aliases = (row["call_id"], *row["replay_call_ids"])
         retained_calls = [calls[alias] for alias in aliases if alias in calls]
         # The immutable journal is the source even when model history was compacted.
         for call in retained_calls or [{"call_id": row["call_id"]}]:
             call_id = call["call_id"]
-            if call_id in outputs and (
-                call.get("tool_ref") != definition.tool_ref
-                or call.get("provider_turn") != row["provider_turn"]
-                or project_tool_model_output(canonical, definition) != outputs[call_id]
-            ):
-                raise RuntimeError(
-                    "The proposal checkpoint differs from its committed receipt"
-                )
+            if call_id in outputs:
+                expected = project_tool_model_output(canonical, definition)
+                tool_refs = {definition.tool_ref}
+                if previous_token is not None:
+                    expected["answer_token"] = previous_token
+                    if definition.name == "vql_propose":
+                        tool_refs.add("vql_propose@6")
+                if (
+                    call.get("tool_ref") not in tool_refs
+                    or call.get("provider_turn") != row["provider_turn"]
+                    or expected != outputs[call_id]
+                ):
+                    raise RuntimeError(
+                        "The proposal checkpoint differs from its committed receipt"
+                    )
             restored.append(
                 SchedulerToolResult(
                     call_id=call_id,
@@ -4357,6 +4386,7 @@ class AnswerVerifier:
                 AnswerAttributor.prepare,
                 raw_markdown=agent.draft_markdown,
                 evidence=agent.attribution_snapshot,
+                proposal_group_ids=agent.proposal_group_ids,
             )
             return await asyncio.to_thread(
                 self._verify,

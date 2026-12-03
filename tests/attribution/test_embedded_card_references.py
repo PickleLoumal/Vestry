@@ -12,6 +12,7 @@ from vestry.attribution.run import AttributionRun
 @pytest.mark.parametrize("spacing", ["", " ", "\n", "\n\n"])
 def test_card_reference_placement_preserves_surrounding_text(spacing):
     answer = AnswerAttributor.compile(
+        proposal_group_ids=("grp_dinner",),
         raw_markdown=f"已记录晚餐。{spacing}[proposal:grp_dinner]{spacing}可查看记录。",
         evidence=AttributionRun.open(
             run_id="inline-card", session_id="inline-card"
@@ -32,6 +33,7 @@ def test_card_reference_placement_preserves_surrounding_text(spacing):
 def test_adjacent_references_share_the_same_compilation_path():
     answer = AnswerAttributor.compile(
         raw_markdown="[proposal:grp_dinner][artifact:receipt]",
+        proposal_group_ids=("grp_dinner",),
         evidence=AttributionRun.open(run_id="cards", session_id="cards").freeze(),
     )
     blocks = answer.document.blocks
@@ -39,3 +41,19 @@ def test_adjacent_references_share_the_same_compilation_path():
     assert blocks[0].group_id == "grp_dinner"
     assert blocks[1].artifact_id == "receipt"
     assert blocks[0].block_id != blocks[1].block_id
+
+
+def test_cards_follow_receipt_order_and_replays_display_once():
+    answer = AnswerAttributor.compile(
+        raw_markdown="Changes are ready.",
+        evidence=AttributionRun.open(run_id="ordering", session_id="ordering").freeze(),
+        proposal_group_ids=("second-day", "first-day", "second-day"),
+    )
+
+    assert [
+        b.group_id for b in answer.document.blocks if isinstance(b, ProposalRefBlock)
+    ] == [
+        "second-day",
+        "first-day",
+    ]
+    assert not answer.attribution.issues

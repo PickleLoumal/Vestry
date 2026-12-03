@@ -9335,14 +9335,8 @@ export const ProposeLedgerHistoryRepairLedgersHistoryProposalsPostResponse = zod
         )
         .min(1),
     }),
-    answer_part: zod.object({
-      type: zod.literal('proposal_ref'),
-      group_id: zod.string().min(1),
-    }),
-    answer_token: zod.string().min(1),
-    render_contract: zod.string().min(1),
   })
-  .describe('Exact server-owned proposal interaction returned to the tool runtime.')
+  .describe('A single server-owned group is the receipt and the card identity.')
 
 /**
  * @summary List Ledgers

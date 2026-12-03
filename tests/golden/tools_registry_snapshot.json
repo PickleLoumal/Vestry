@@ -4474,14 +4474,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "6",
+        "contract_version": "7",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:0b4da3b4656f0d1d98f48431e8d937a10c46e279fa2d53b180cb67dfe2566f8b",
-        "tool_ref": "vql_propose@6"
+        "tool_ref": "vql_propose@7"
       },
       "display": {
         "activity_surface": "work",
@@ -4515,7 +4515,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a VQL domain command in the existing proposal card. Manual mode waits for card approval; Approve for me uses the saved approval preference. Domain and action select the command contract. A proposal block selects the returned group_id and places the card in the answer.",
+        "description": "Prepare a VQL domain command in the existing proposal card. Manual mode waits for card approval; Approve for me uses the saved approval preference. Domain and action select the command contract.",
         "name": "vql_propose",
         "parameters": {
           "$defs": {

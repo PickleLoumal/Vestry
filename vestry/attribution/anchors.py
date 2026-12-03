@@ -42,14 +42,6 @@ REFERENCE_LINK_RE = re.compile(
 # Server-authored blocks use normal Markdown paragraph spacing.
 BLOCK_ANCHOR_SEPARATOR = "\n\n"
 
-BLOCK_ANCHOR_RENDER_CONTRACT = (
-    "Place answer_token once at the position where the card belongs in the "
-    "final answer. Text before the token renders above the card and text "
-    "after it renders below; keep any relative wording consistent with that "
-    "position."
-)
-
-
 def _validated_reference_id(reference_id: str, *, kind: str) -> str:
     normalized = reference_id.strip()
     if not normalized or re.search(r"[\[\]\n,]", normalized):
@@ -90,7 +82,6 @@ def fact_anchor(reference: str) -> str:
 
 
 __all__ = [
-    "BLOCK_ANCHOR_RENDER_CONTRACT",
     "BLOCK_ANCHOR_SEPARATOR",
     "MARKER_RE",
     "REFERENCE_LINK_RE",

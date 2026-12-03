@@ -12351,17 +12351,12 @@ export interface components {
         };
         /**
          * GroupedProposalToolResult
-         * @description Exact server-owned proposal interaction returned to the tool runtime.
+         * @description A single server-owned group is the receipt and the card identity.
          */
         GroupedProposalToolResult: {
             /** Summary */
             summary: string;
             proposal_group: components["schemas"]["ProposalToolGroup"];
-            answer_part: components["schemas"]["ProposalToolAnswerPart"];
-            /** Answer Token */
-            answer_token: string;
-            /** Render Contract */
-            render_contract: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -15254,16 +15249,6 @@ export interface components {
         ProposalRejectItemRequest: {
             /** Expected Version */
             expected_version: number;
-        };
-        /** ProposalToolAnswerPart */
-        ProposalToolAnswerPart: {
-            /**
-             * Type
-             * @constant
-             */
-            type: "proposal_ref";
-            /** Group Id */
-            group_id: string;
         };
         /** ProposalToolGroup */
         ProposalToolGroup: {
