@@ -52,6 +52,7 @@ tests/test_chat_run_events_rollout_items.py
 tests/test_clean_architecture_import_boundaries.py
 tests/test_cleanup_orphaned_opposite_root_categories_migration.py
 tests/test_cli_account_reconcile.py
+tests/test_cli_booking.py
 tests/test_cli_migration_admin_api.py
 tests/test_context_assembly.py
 tests/test_context_compaction.py
@@ -136,7 +137,6 @@ tests/test_goal_savings_funding_math.py
 tests/test_goal_savings_postgres_integration.py
 tests/test_goal_savings_repository_funding.py
 tests/test_goal_schemas.py
-tests/test_habit_service.py
 tests/test_historical_drawdown_integration.py
 tests/test_import_cookie_normalization.py
 tests/test_installment_exposure.py
@@ -329,7 +329,6 @@ vestry/application/services/goal_evaluation.py
 vestry/application/services/goal_evaluator.py
 vestry/application/services/goal_funding_math.py
 vestry/application/services/goal_prompt.py
-vestry/application/services/habit.py
 vestry/application/services/installment_policy.py
 vestry/application/services/installments.py
 vestry/application/services/journal.py
@@ -386,6 +385,7 @@ vestry/automation/triggers.py
 vestry/cli/__init__.py
 vestry/cli/_runner.py
 vestry/cli/accounts.py
+vestry/cli/booking.py
 vestry/cli/bootstrap_user.py
 vestry/cli/budgets.py
 vestry/cli/categories.py

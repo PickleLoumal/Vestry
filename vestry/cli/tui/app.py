@@ -5,35 +5,27 @@ Textual-powered interactive Vestry CLI application.
 from __future__ import annotations
 
 import asyncio
-import re
 import shlex
 from dataclasses import dataclass
-from datetime import date
-from decimal import Decimal, InvalidOperation
 from typing import Any, ClassVar
 
 from rich.panel import Panel
 from rich.table import Table
 from textual.app import App, ComposeResult
 from textual.containers import Vertical
-from textual.widgets import Footer, Input, OptionList, RichLog
+from textual.widgets import Footer, Input, OptionList, RichLog, Select
 from typer.testing import CliRunner
 
-from vestry.application.services.habit import HabitService
-from vestry.application.services.transaction_parse import (
-    TransactionParseService,
-    _fuzzy_match_account,
-)
+from vestry.cli.booking import BookingDraft, prepare_booking
+from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.cli.main import app as typer_app
 from vestry.cli.transaction_query import query_transactions
 from vestry.cli.tui.commands import VestryCommandProvider
 from vestry.cli.tui.theme import APP_CSS
 from vestry.cli.tui.widgets import StatusBar
-from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.db import initialize_ledger_engine
 from vestry.ledger.repositories.ledger import LedgerRepository
-from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.market.engine import MarketDataEngine
 
 
@@ -41,21 +33,6 @@ from vestry.market.engine import MarketDataEngine
 class PendingLedgerSelection:
     text: str
     ledgers: list[dict[str, Any]]
-
-
-@dataclass(slots=True)
-class PendingBooking:
-    ledger_id: str
-    ledger_name: str
-    tx_type: str
-    amount: Decimal
-    description: str
-    tx_date: date
-    source_id: str
-    source_name: str
-    currency: str
-    category_id: str | None
-    category_name: str | None
 
 
 class VestryApp(App[None]):
@@ -79,7 +56,7 @@ class VestryApp(App[None]):
         self._active_currency: str = "—"
 
         self._pending_ledger: PendingLedgerSelection | None = None
-        self._pending_booking: PendingBooking | None = None
+        self._pending_booking: BookingDraft | None = None
         self._ledger_index_map: dict[int, dict[str, Any]] = {}
 
     def compose(self) -> ComposeResult:
@@ -91,6 +68,15 @@ class VestryApp(App[None]):
         with Vertical():
             yield RichLog(id="output-log", markup=True, wrap=True)
             yield OptionList(id="ledger-picker")
+            for name, label in (
+                ("account", "Account"),
+                ("destination", "To account"),
+                ("category", "Category"),
+                ("tag", "Budget tag"),
+            ):
+                yield Select(
+                    [], id=f"booking-{name}", classes="booking-field", prompt=label
+                )
         yield Input(placeholder="Type a command or description...", id="command-input")
         yield Footer()
 
@@ -186,11 +172,12 @@ class VestryApp(App[None]):
 
         self._write_line(f"[#ef4444]Unknown command: {command}[/]")
 
-
     async def _run_query_flow(self, scope: str) -> None:
         self._write_line("[#a1a1aa]Processing query...[/]")
         result = await query_transactions(
-            scope, self._active_ledger_id, market_data_provider=self._market_data_provider
+            scope,
+            self._active_ledger_id,
+            market_data_provider=self._market_data_provider,
         )
         self.query_one("#output-log", RichLog).write(result, expand=True)
 
@@ -219,139 +206,89 @@ class VestryApp(App[None]):
             ledger_id=ledger_id, ledger_name=ledger_name, currency=ledger_currency
         )
 
-        repo = LedgerTransactionRepository(
-            ledger_id=ledger_id,
-            market_data_provider=self._market_data_provider,
-        )
-        defaults = await HabitService(
-            market_data_provider=self._market_data_provider
-        ).get_defaults(text, ledger_id=ledger_id)
-        parsed = await TransactionParseService(
-            market_data_provider=self._market_data_provider
-        ).parse(text)
-
-        tx_type = str(parsed.get("type") or "expense")
-        amount = _to_decimal(parsed.get("amount"))
-        if amount <= 0:
-            amount = extract_amount_from_text(text)
-        if amount <= 0:
-            self._write_line("[#ef4444]Unable to infer amount. Try: /book lunch 50[/]")
-            return
-
-        description = str(parsed.get("description") or text).strip()[:120]
-        if not description:
-            description = text.strip()[:120]
-
-        tx_date = _coerce_date(parsed.get("date"))
-        category_name = _normalize_optional_str(parsed.get("category_name"))
-        if category_name is None and defaults.category_name:
-            category_name = defaults.category_name
-        category_id = None
-        if category_name is not None:
-            normalized_category = category_name.strip().casefold()
-            category_matches = [
-                category
-                for category in await repo.get_categories()
-                if category.get("type") == tx_type
-                and normalized_category
-                in {
-                    str(category.get("name") or "").strip().casefold(),
-                    str(category.get("full_path") or "").strip().casefold(),
-                }
-            ]
-            if len(category_matches) != 1:
-                self._write_line(
-                    "[#ef4444]Category must resolve to one category path.[/]"
-                )
-                return
-            category_id = str(category_matches[0]["id"])
-            category_name = str(
-                category_matches[0].get("full_path") or category_matches[0].get("name")
+        draft = await prepare_booking(text, ledger, self._market_data_provider)
+        entry = draft.entry
+        accounts = [(a.name, a.id) for a in draft.context.accounts]
+        if not accounts or (entry.type != "transfer" and not draft.categories):
+            self._write_line(
+                "[#ef4444]The ledger needs an account and a category for this transaction type.[/]"
             )
-
-        accounts = await repo.get_all_accounts()
-        source_id = _normalize_optional_str(parsed.get("source_account_id"))
-        if source_id is None and defaults.account_name:
-            source_id = _fuzzy_match_account(defaults.account_name, accounts)
-        if source_id is None and accounts:
-            source_id = _normalize_optional_str(accounts[0].get("id"))
-
-        if source_id is None:
-            self._write_line("[#ef4444]Unable to determine source account.[/]")
             return
+        self._pending_booking = draft
 
-        account_row = next(
-            (acc for acc in accounts if str(acc.get("id")) == source_id), None
-        )
-        source_name = str(account_row.get("name") if account_row else "Unknown")
-        account_currency = str(
-            account_row.get("currency_code") if account_row else ledger_currency
-        )
+        def show(name, options, selected):
+            field = self.query_one(f"#booking-{name}", Select)
+            field.set_options(options)
+            field.value = selected if selected is not None else Select.NULL
+            field.display = True
 
-        pending = PendingBooking(
-            ledger_id=ledger_id,
-            ledger_name=ledger_name,
-            tx_type=tx_type,
-            amount=amount,
-            description=description,
-            tx_date=tx_date,
-            source_id=source_id,
-            source_name=source_name,
-            currency=account_currency,
-            category_id=category_id,
-            category_name=category_name,
-        )
-        self._pending_booking = pending
+        show("account", accounts, entry.source_account_id)
+        if entry.type == "transfer":
+            show("destination", accounts, entry.destination_account_id)
+        else:
+            show(
+                "category",
+                [(c.full_path, c.id) for c in draft.categories],
+                entry.category_id,
+            )
+            show("tag", [(tag, tag) for tag in CANONICAL_LEDGER_TAGS], draft.budget_tag)
+        self.query_one("#output-log", RichLog).write(self._build_preview_panel(draft))
+        self._write_line("[#ffb000]Review your selections. Confirm booking? (y/n)[/]")
 
-        self.query_one("#output-log", RichLog).write(self._build_preview_panel(pending))
-        self._write_line("[#ffb000]Confirm booking? (y/n)[/]")
+    def _close_booking(self) -> None:
+        self._pending_booking = None
+        for widget in self.query(".booking-field"):
+            widget.display = False
 
     async def _handle_booking_confirmation(self, answer: str) -> None:
-        pending = self._pending_booking
-        if pending is None:
+        draft = self._pending_booking
+        if draft is None:
             return
-
         normalized = answer.strip().lower()
-        if normalized not in {"y", "yes", "n", "no"}:
+        if normalized in {"n", "no"}:
+            self._close_booking()
+            self._write_line("[#a1a1aa]Transaction cancelled.[/]")
+            return
+        if normalized not in {"y", "yes"}:
             self._write_line("[#a1a1aa]Please answer with y or n.[/]")
             return
 
-        if normalized in {"n", "no"}:
-            self._pending_booking = None
-            self._write_line("[#a1a1aa]Transaction cancelled.[/]")
+        def selected(name):
+            value = self.query_one(f"#booking-{name}", Select).value
+            return value if isinstance(value, str) else None
+
+        entry = draft.entry
+        entry.source_account_id = selected("account")
+        if not entry.source_account_id:
+            self._write_line("[#ef4444]Select the account.[/]")
             return
-
-        payload = {
-            "type": pending.tx_type,
-            "amount": pending.amount,
-            "description": pending.description,
-            "date": pending.tx_date.isoformat(),
-            "transaction_date": pending.tx_date.isoformat(),
-            "category_id": pending.category_id,
-            "tags": [],
-        }
-        if pending.tx_type == "income":
-            payload["destination_account_id"] = pending.source_id
+        if entry.type == "transfer":
+            entry.destination_account_id = selected("destination")
+            if (
+                not entry.destination_account_id
+                or entry.source_account_id == entry.destination_account_id
+            ):
+                self._write_line("[#ef4444]Select two distinct transfer accounts.[/]")
+                return
         else:
-            payload["source_account_id"] = pending.source_id
+            entry.category_id = selected("category")
+            draft.budget_tag = selected("tag")
+            if not entry.category_id or (
+                entry.type == "expense" and not draft.budget_tag
+            ):
+                self._write_line(
+                    "[#ef4444]Select a category. Expenses also need one budget tag.[/]"
+                )
+                return
         created = await LedgerTransactionModule(
-            pending.ledger_id,
-            market_data_provider=self._market_data_provider,
-        ).create(payload)
-        self._pending_booking = None
-
+            draft.ledger_id, market_data_provider=self._market_data_provider
+        ).create(draft.payload())
+        self._close_booking()
         if not created.get("success") or created.get("transaction") is None:
             self._write_line("[#ef4444]Create transaction failed.[/]")
             return
-
         self._write_line(
-            f"[#22c55e]✓[/] {pending.description} "
-            f"{pending.currency} {pending.amount:,.2f}"
-            + (
-                f" [#71717a][{pending.category_name}][/]"
-                if pending.category_name
-                else ""
-            )
+            f"[#22c55e]✓[/] {entry.description} {entry.currency} {entry.amount_decimal}"
         )
 
     async def _run_typer_command(self, command_line: str) -> None:
@@ -443,17 +380,15 @@ class VestryApp(App[None]):
         picker = self.query_one("#ledger-picker", OptionList)
         picker.styles.display = "none"
 
-    def _build_preview_panel(self, pending: PendingBooking) -> Panel:
+    def _build_preview_panel(self, draft: BookingDraft) -> Panel:
         rows = Table(box=None, show_header=False, padding=(0, 1))
         rows.add_column(style="#71717a", width=14)
         rows.add_column(style="bold #ffb000")
-        rows.add_row("Ledger", pending.ledger_name)
-        rows.add_row("Type", pending.tx_type)
-        rows.add_row("Amount", f"{pending.currency} {pending.amount:,.2f}")
-        rows.add_row("Description", pending.description)
-        rows.add_row("Account", pending.source_name)
-        rows.add_row("Category", pending.category_name or "-")
-        rows.add_row("Date", pending.tx_date.isoformat())
+        rows.add_row("Ledger", draft.ledger_name)
+        rows.add_row("Type", draft.entry.type)
+        rows.add_row("Amount", f"{draft.entry.currency} {draft.entry.amount_decimal}")
+        rows.add_row("Description", draft.entry.description)
+        rows.add_row("Date", draft.entry.date)
         return Panel(
             rows, title="[bold #ffb000]Transaction Preview[/]", border_style="#3f3f46"
         )
@@ -480,39 +415,3 @@ class VestryApp(App[None]):
 
     def _write_line(self, message: str) -> None:
         self.query_one("#output-log", RichLog).write(message)
-
-
-def _to_decimal(value: Any) -> Decimal:
-    try:
-        return Decimal(str(value))
-    except (InvalidOperation, TypeError, ValueError):
-        return Decimal("0")
-
-
-def _coerce_date(value: Any) -> date:
-    if isinstance(value, date):
-        return value
-    if not value:
-        return ledger_business_date()
-    try:
-        return date.fromisoformat(str(value))
-    except ValueError:
-        return ledger_business_date()
-
-
-def _normalize_optional_str(value: Any) -> str | None:
-    if value is None:
-        return None
-    text = str(value).strip()
-    return text or None
-
-
-def extract_amount_from_text(text: str) -> Decimal:
-    """Fallback amount parser when LLM parse returns zero."""
-    numbers = re.findall(r"\d+(?:\.\d+)?", text)
-    if not numbers:
-        return Decimal("0")
-    try:
-        return Decimal(numbers[-1])
-    except InvalidOperation:
-        return Decimal("0")

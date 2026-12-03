@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from vestry.application.services.transaction_parse import (
     TransactionParseService,
-    validate_legacy_parse_result,
+    require_bookable_parse,
 )
 from vestry.application.services.transaction_parse import (
     load_transaction_parse_context as _desktop_context,
@@ -70,7 +70,7 @@ async def parse_transaction(
             )
         response = TransactionParseResponse(**result)
         if request.context is None:
-            validate_legacy_parse_result(response)
+            require_bookable_parse(response, uses_float_amount=True)
         return response
     except TransactionParseError as exc:
         raise HTTPException(

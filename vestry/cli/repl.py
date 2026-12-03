@@ -8,9 +8,7 @@ Uses non-full-screen Application so layout renders at cursor — natural flow.
 from __future__ import annotations
 
 import asyncio
-from contextlib import suppress
-from datetime import date
-from decimal import Decimal
+import re
 from pathlib import Path
 
 from prompt_toolkit.application import Application
@@ -36,17 +34,15 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
-from vestry.application.services.habit import HabitService
+from vestry.cli.booking import prepare_booking
+from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS
 from vestry.application.services.transaction_parse import (
-    TransactionParseService,
     _fuzzy_match_account,
 )
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.cli.transaction_query import query_transactions
-from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.db import initialize_ledger_engine
 from vestry.ledger.repositories.ledger import LedgerRepository
-from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.market.engine import MarketDataEngine
 from vestry.market.tools import MarketDataProvider
 
@@ -255,219 +251,117 @@ async def _cmd_book(
     market_data_provider: MarketDataProvider,
 ) -> str:
     await initialize_ledger_engine()
-    repo = LedgerTransactionRepository(
-        ledger_id=ledger_id,
-        market_data_provider=market_data_provider,
-    )
-    clean_text = text.split("@", 1)[0].strip() if "@" in text else text.strip()
-    habit_defaults = await HabitService(
-        market_data_provider=market_data_provider
-    ).get_defaults(clean_text, ledger_id=ledger_id)
-
-    # ── Step 1: Ledger ──────────────────────────────────────────────────
-    effective_ledger_id = ledger_id
     ledgers = await LedgerRepository().list_ledgers()
-
-    if not effective_ledger_id:
-        if len(ledgers) == 1:
-            effective_ledger_id = ledgers[0].get("id")
-        else:
-            return "  [red]Canonical ledger is unavailable[/]"
-
-    # Scope repo to selected ledger
-    repo = LedgerTransactionRepository(
-        ledger_id=effective_ledger_id,
-        market_data_provider=market_data_provider,
-    )
-
-    # ── Step 2: AI Parse (with correct ledger context) ──────────────────
-    svc = TransactionParseService(market_data_provider=market_data_provider)
-    p = await svc.parse(clean_text)
-
-    tx_type = p.get("type", "expense")
-    amount = Decimal(str(p.get("amount", 0)))
-    desc = p.get("description", "")
-    date_str = p.get("date", ledger_business_date().isoformat())
-    src_id = p.get("source_account_id")
-    cat_name = p.get("category_name")
-
-    # ── Step 3: Fill missing fields interactively ───────────────────────
-    selected_ledger = next(
-        (ledger for ledger in ledgers if ledger.get("id") == effective_ledger_id),
+    ledger = next(
+        (
+            row
+            for row in ledgers
+            if row["id"] == ledger_id or (ledger_id is None and len(ledgers) == 1)
+        ),
         None,
     )
-    if not selected_ledger or not selected_ledger.get("reporting_currency"):
-        raise RuntimeError("Selected ledger Settings currency is missing")
-    ledger_ccy = str(selected_ledger["reporting_currency"])
-    # Amount
-    while amount <= 0:
-        res = await _ask_input(f"Amount ({ledger_ccy}):", history)
-        if not res:
-            return "  [red]Cancelled[/]"
-        with suppress(Exception):
-            amount = Decimal(res)
+    if ledger is None:
+        return "  [red]Canonical ledger is unavailable[/]"
+    draft = await prepare_booking(text, ledger, market_data_provider)
+    entry = draft.entry
+    accounts = [a.model_dump() for a in draft.context.accounts]
 
-    # Description
-    if not desc or not desc.strip():
-        res = await _ask_input("Description:", history)
-        if not res:
-            return "  [red]Cancelled[/]"
-        desc = res
-
-    # Account (with inline ghost-text + alias matching)
-    accs = await repo.get_all_accounts()
-    if not src_id:
-        acc_names = [a.get("name") for a in accs if a.get("name")]
-        # Build aliases: common English abbreviations → full Chinese name
-        # e.g. "hsbc" → "汇丰ONE(3197)", extract from parentheses or known patterns
-        acc_aliases: dict[str, str] = {}
-        for a in accs:
-            name = a.get("name", "")
-            if not name:
-                continue
-            # Use lowercase full name as alias too
-            acc_aliases[name.lower()] = name
-            # Extract content in parentheses as alias: "汇丰ONE(3197)" → "3197"
-            import re as _re
-
-            paren = _re.search(r"\(([^)]+)\)", name)
-            if paren:
-                acc_aliases[paren.group(1).lower()] = name
-            # Common bank abbreviations
-            _bank_map = {
-                "hsbc": "汇丰",
-                "boc": "中银",
-                "icbc": "工商",
-                "ccb": "建设",
-                "cmb": "招商",
-                "citi": "花旗",
-                "sc": "渣打",
-                "hang seng": "恒生",
-                "dbs": "星展",
-            }
-            for abbr, cn in _bank_map.items():
-                if cn in name.lower() or abbr in name.lower():
-                    acc_aliases[abbr] = name
-        res = await _ask_select(
-            "Account:",
-            acc_names,
-            history,
-            aliases=acc_aliases,
-            default=habit_defaults.account_name,
-        )
-        if not res:
-            return "  [red]Cancelled[/]"
-        src_id = _fuzzy_match_account(res, accs)
-        if not src_id:
-            return "  [red]Invalid account[/]"
-
-    # Category (with fuzzy auto-complete from real DB)
-    cats = [
-        category
-        for category in await repo.get_categories()
-        if category.get("type") == tx_type
-    ]
-    cat_options = [
-        str(category.get("full_path") or category.get("name"))
-        for category in cats
-        if category.get("name")
-    ]
-    if not cat_name:
-        res = await _ask_select(
-            "Category:",
-            cat_options,
-            history,
-            default=habit_defaults.category_name,
-        )
-        if not res:
-            return "  [red]Cancelled[/]"
-        cat_name = res
-    normalized_category = str(cat_name or "").strip().casefold()
-    category_matches = [
-        category
-        for category in cats
-        if normalized_category
-        in {
-            str(category.get("name") or "").strip().casefold(),
-            str(category.get("full_path") or "").strip().casefold(),
+    async def select_account(label, account_id):
+        if account_id:
+            return account_id
+        bank_names = {
+            "hsbc": "汇丰",
+            "boc": "中银",
+            "icbc": "工商",
+            "ccb": "建设",
+            "cmb": "招商",
+            "citi": "花旗",
+            "sc": "渣打",
+            "hang seng": "恒生",
+            "dbs": "星展",
         }
-    ]
-    if len(category_matches) != 1:
-        return "  [red]Category must resolve to one category path[/]"
-    selected_category = category_matches[0]
-    category_id = str(selected_category["id"])
-    cat_name = str(selected_category.get("full_path") or selected_category["name"])
+        names = [a.name for a in draft.context.accounts]
+        aliases = {}
+        for name in names:
+            if match := re.search(r"\(([^)]+)\)", name):
+                aliases[match[1].casefold()] = name
+        for alias, bank in bank_names.items():
+            matches = [n for n in names if bank in n or alias in n.casefold()]
+            if len(matches) == 1:
+                aliases[alias] = matches[0]
+        name = await _ask_select(label, names, history, aliases=aliases)
+        return _fuzzy_match_account(
+            aliases.get((name or "").casefold(), name or ""), accounts
+        )
 
-    # ── Step 4: Confirmation Card ───────────────────────────────────────
-    try:
-        tx_date = date.fromisoformat(date_str)
-    except Exception:
-        tx_date = ledger_business_date()
-
-    acc_name = next((a.get("name") for a in accs if a.get("id") == src_id), "Unknown")
-    selected_account = next((a for a in accs if a.get("id") == src_id), None)
-    if not selected_account or not selected_account.get("currency_code"):
-        raise RuntimeError("Selected account currency is missing")
-    acc_ccy = str(selected_account["currency_code"])
-    ledger_name = next(
-        (
-            ledger.get("name")
-            for ledger in ledgers
-            if ledger.get("id") == effective_ledger_id
-        ),
-        "Default",
-    )
+    entry.source_account_id = await select_account("Account:", entry.source_account_id)
+    if not entry.source_account_id:
+        return "  [red]Source account required[/]"
+    if entry.type == "transfer":
+        entry.destination_account_id = await select_account(
+            "To account:", entry.destination_account_id
+        )
+        if (
+            not entry.destination_account_id
+            or entry.source_account_id == entry.destination_account_id
+        ):
+            return "  [red]Select two distinct transfer accounts[/]"
+    else:
+        categories = {c.full_path: c.id for c in draft.categories}
+        default_category = next(
+            (c.full_path for c in draft.categories if c.id == entry.category_id), None
+        )
+        choice = await _ask_select(
+            "Category:", list(categories), history, default=default_category
+        )
+        if choice not in categories:
+            return "  [red]Select a category path from this ledger[/]"
+        entry.category_id = categories[choice]
+        optional = ["None"] if entry.type == "income" else []
+        tags = optional + list(CANONICAL_LEDGER_TAGS)
+        choice = await _ask_select(
+            "Budget tag:",
+            tags,
+            history,
+            default=draft.budget_tag or (optional[0] if optional else None),
+        )
+        if choice not in tags:
+            return "  [red]Select a budget tag or cancel[/]"
+        draft.budget_tag = choice if choice in CANONICAL_LEDGER_TAGS else None
 
     confirm_table = Table(box=None, show_header=False, padding=(0, 2))
     confirm_table.add_column(style="#71717a", width=15)
     confirm_table.add_column(style="bold #ffb000")
-    confirm_table.add_row("Ledger", ledger_name.capitalize())
-    confirm_table.add_row("Type", tx_type.capitalize())
-    confirm_table.add_row("Amount", f"{acc_ccy} {amount:,.2f}")
-    confirm_table.add_row("Description", desc.capitalize())
-    confirm_table.add_row("Account", acc_name.capitalize())
-    confirm_table.add_row("Category", cat_name.capitalize() if cat_name else "None")
-    confirm_table.add_row("Date", tx_date.isoformat())
-
-    console.print("\n")
-    console.print(
-        Panel(
-            confirm_table,
-            title="[bold #ffb000] Transaction preview [/]",
-            border_style="#3f3f46",
-            padding=(1, 2),
-            width=60,
+    account_names = {a.id: a.name for a in draft.context.accounts}
+    confirm_table.add_row("Ledger", draft.ledger_name)
+    confirm_table.add_row("Type", entry.type)
+    confirm_table.add_row("Amount", f"{entry.currency} {entry.amount_decimal}")
+    confirm_table.add_row("Description", entry.description)
+    confirm_table.add_row("Account", account_names[entry.source_account_id])
+    if entry.destination_account_id:
+        confirm_table.add_row("To account", account_names[entry.destination_account_id])
+    if entry.category_id:
+        confirm_table.add_row(
+            "Category",
+            next(c.full_path for c in draft.categories if c.id == entry.category_id),
         )
+    if draft.budget_tag:
+        confirm_table.add_row("Budget tag", draft.budget_tag)
+    confirm_table.add_row("Date", entry.date)
+    console.print(
+        Panel(confirm_table, title="Transaction preview", border_style="#3f3f46")
     )
-    console.print("\n")
 
-    # ── Step 5: Confirm & Execute ───────────────────────────────────────
-    ans = await _ask_input("Confirm? (y/n):", history)
-    if not ans or ans.lower() not in ("y", "yes"):
+    answer = await _ask_input("Confirm? (y/n):", history)
+    if not answer or answer.lower() not in ("y", "yes"):
         return "  [red]Transaction cancelled[/]"
 
-    payload = {
-        "type": tx_type,
-        "amount": amount,
-        "description": desc,
-        "date": tx_date.isoformat(),
-        "transaction_date": tx_date.isoformat(),
-        "category_id": category_id,
-        "tags": [],
-    }
-    if tx_type == "income":
-        payload["destination_account_id"] = src_id
-    else:
-        payload["source_account_id"] = src_id
     result = await LedgerTransactionModule(
-        effective_ledger_id,
-        market_data_provider=market_data_provider,
-    ).create(payload)
+        draft.ledger_id, market_data_provider=market_data_provider
+    ).create(draft.payload())
     if not result.get("success") or result.get("transaction") is None:
         return "  [red]Create failed[/]"
-
-    cat_disp = f" [dim][{cat_name.capitalize()}][/]" if cat_name else ""
-    return f"\n\n  [green]✓[/] {desc.capitalize()} {acc_ccy} {amount:,.2f}{cat_disp}"
+    return f"  [green]✓[/] {entry.description} {entry.currency} {entry.amount_decimal}"
 
 
 async def _dispatch(
@@ -510,8 +404,6 @@ async def _dispatch(
             market_data_provider=market_data_provider,
         )
     return f"\n  [red]Unknown command: {cmd}[/]\n"
-
-
 
 
 # ── One-shot input app (input + slash panel, no gap) ────────────────────
