@@ -33,7 +33,7 @@ explicit pair. Do not present it as a complete revision history.
 
 ## Structured calculations
 
-Use current-turn evidence refs in `analysis_exec`:
+Bind current-turn numeric source references as `vql_query` inputs:
 
 ```text
 range_midpoint = (low + high) / 2
@@ -45,11 +45,11 @@ forecast_growth = (forecast - comparable_actual) / abs(comparable_actual)
 surprise_percent = (actual - pre_event_estimate) / abs(pre_event_estimate)
 ```
 
-If the source provides a contributor-level series, dispersion may be computed
-from those observations. A published high/low range is not enough to claim a
+If the source provides a contributor-level series and standard deviation is requested,
+use `analysis_exec` on those observations with the specified denominator. A published high/low range is not enough to claim a
 standard deviation.
 
-Use `analysis_exec` under its tool contract, preserving capture dates and comparison scope.
+Preserve capture dates and comparison scope.
 
 ## Interpretation
 

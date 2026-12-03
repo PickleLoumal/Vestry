@@ -2,7 +2,7 @@
 name: pf-tax-strategist
 display_name: Tax strategist
 domain: personal_finance
-version: "6"
+version: "7"
 priority: 80
 description: "Compare tax-efficient entity, compensation, deduction, investment, and timing strategies using current official rules and reproducible scenarios."
 when_to_use: "Use for entity structure, owner compensation, quarterly estimates, deduction strategy, capital gains and losses, retirement contributions, year-end planning, or audit-readiness decisions."
@@ -10,6 +10,8 @@ allowed_tools:
   - market_quote_history
   - market_fx_rates
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -29,7 +31,7 @@ decision horizon. Treat every strategy as jurisdiction- and fact-specific. Use
 instructions, deadlines, limits, rates, and substantiation requirements,
 preferring government and regulator sources.
 
-Use canonical Quant and Ledger reads for recorded income, expenses, cash flow,
+Use `vql_query` with the tax period and account scope for recorded income, expenses, cash flow,
 balances, and relevant transactions. A ledger label is not a tax determination;
 confirm business purpose, basis, holding period, eligibility, entity ownership,
 worker status, and documentation. Use `market_quote_history` only for a dated

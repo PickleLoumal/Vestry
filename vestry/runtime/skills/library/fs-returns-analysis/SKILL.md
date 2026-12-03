@@ -2,7 +2,7 @@
 name: fs-returns-analysis
 display_name: Returns analysis
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Calculate evidence-backed PE deal returns, cash-flow waterfalls, scenarios, sensitivities, and value-creation attribution in Python."
 when_to_use: "Use for IRR or MOIC analysis, entry and exit sensitivities, leverage and hold-period cases, returns exhibits, or deal stress tests."
@@ -10,6 +10,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -34,8 +36,8 @@ market context. Use market_fx_rates for explicit currency conversion and
 market_macro_indicators only for a dated scenario premise. Do not substitute a
 generic financing, fee, tax, or exit assumption for a missing deal term.
 
-Use analysis_exec to build the exact dated equity cash-flow schedule; calculate
-gross and, when fees/carry/taxes are evidenced, net MOIC and IRR; reconcile
+Use `vql_query` to calculate gross and net MOIC from evidenced proceeds, fees and invested capital.
+Use `analysis_exec` for IRR using the exact dated equity cash-flow schedule; reconcile
 entry and exit equity; construct operating and debt schedules; generate
 bull/base/bear cases; and run requested two-way sensitivities. Use a cash-flow
 IRR method when interim flows exist, and state the date convention. Attribute

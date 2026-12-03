@@ -5,7 +5,7 @@
 Do not fill a missing company fact with a generic default. State which filed
 period, unit, currency, share count, debt/cash observation, or forecast
 assumption is missing. If periods or definitions differ, either reconcile them
-with cited inputs in `analysis_exec` or omit the affected method.
+with cited inputs in `vql_query` or omit the affected method.
 
 ## Calculation failures
 

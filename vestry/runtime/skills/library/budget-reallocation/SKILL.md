@@ -2,15 +2,15 @@
 name: budget-reallocation
 display_name: Budget reallocation
 domain: personal_finance
-version: "8"
+version: "9"
 priority: 82
 description: "Prepare budget changes and advise on allocations using the user's objective and current plan."
 when_to_use: "Create or change category allocations or a total budget. Use Finance manager for budget execution and spending analysis."
 allowed_tools:
   - ask_user_question
   - vql_propose
-  - analysis_exec
-  - analysis_write
+  - vql_query
+  - vql_describe
 ---
 
 # Budget reallocation
@@ -19,7 +19,7 @@ To apply an agreed plan, use its target month, amounts and scope from the
 conversation. Read the target month's `budget.definition`,
 `budget.definition_categories` and `budget.definition_tags` together with the
 same explicit `as_of`. Reuse current results when they already cover that
-scope. Inspect `describe('budget', action='plan')` for the write contract.
+scope. Use `vql_query` for these reads and `vql_describe` with domain `budget` and action `plan` for the write contract.
 
 Use the definition table's `result_id` as `source_result_id`. An explicit
 `no_effective_plan` permits a first plan. Apply the agreed changes by category

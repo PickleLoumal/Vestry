@@ -121,18 +121,16 @@ async def test_two_thousand_subscription_schedules_are_loaded_in_three_queries(
     assert projected == [(Decimal("10.25"), "HKD", date(2026, 11, 1))] * 1995
 
 
-async def test_subscription_editor_example_reads_one_contract_through_sdk(
+async def test_subscription_editor_example_reads_one_contract_with_native_query(
     card_case, monkeypatch
 ):
-    import asyncio
-    import sys
+    import json
 
     from tests.support.vql_publication import NativeRuntime
-    from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
     from vestry.application.services.ledger_reads import LedgerReadService
     from vestry.application.services.vql import build_domain_engine
+    from vestry.orchestrator.tools.vql import make_vql_read_tools
     from vestry.runtime.skills.registry import SkillRegistry
-    from vestry.vql.sdk import ledger_client
 
     today = date(2026, 11, 17)
     provider = card_case["transactions"]._market_data_provider
@@ -181,26 +179,22 @@ async def test_subscription_editor_example_reads_one_contract_through_sdk(
         LedgerReadService, "subscriptions_summary", unexpected_inventory
     )
     runtime = NativeRuntime(build_domain_engine(provider))
-    bridge = LedgerExecutionBridge(domain_query=runtime.query)
-    monkeypatch.setitem(sys.modules, "ledger_client", ledger_client)
+    query, _ = make_vql_read_tools(runtime.engine, None)
     body = SkillRegistry.default().load_source_file_markdown(
         "subscription-editor", "lookup.md"
     )
-    example = body.split("```python\n")[1].split("```")[0]
-    scope = {"subscription_id": selected_id, "as_of": today.isoformat()}
-    monkeypatch.setenv("VESTRY_LEDGER_SOCKET", str(await bridge.start()))
-    try:
-        await asyncio.to_thread(exec, example, scope)
-    finally:
-        await bridge.close()
-
-    table = scope["table"]
-    assert table["row_count"].value == 1
+    arguments = json.loads(body.split("```json\n", 1)[1].split("```", 1)[0])
+    arguments["parameters"]["as_of"] = today.isoformat()
+    arguments["where"][0]["value"] = selected_id
+    prepared = query.runtime.prepare_arguments(arguments, runtime.context)
+    result = await query.handler(prepared.handler_arguments)
+    table = result["items"]["selected"]
+    assert Decimal(table["row_count"]["value"]) == 1
     (row,) = table["rows"]
-    assert row["id"].value == selected_id
-    assert row["amount"].value == Decimal("88.00")
-    assert row["amount"].ref
-    assert row["frequency"].value == "quarterly"
-    assert row["schedule.timezone"].value == "Europe/London"
-    assert row["schedule.subscription_date"].value == next_start
-    assert row["schedule.subscription_date"].ref
+    assert row["id"]["value"] == selected_id
+    assert Decimal(row["amount"]["value"]) == Decimal("88.00")
+    assert row["amount"]["ref"]
+    assert row["frequency"]["value"] == "quarterly"
+    assert row["schedule.timezone"]["value"] == "Europe/London"
+    assert row["schedule.subscription_date"]["value"] == next_start.isoformat()
+    assert row["schedule.subscription_date"]["ref"]

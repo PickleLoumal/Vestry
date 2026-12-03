@@ -2,7 +2,7 @@
 name: fs-fx-carry-trade
 display_name: FX carry trade
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Evaluate FX carry from evidenced spot, forward, rate, volatility, and historical observations with traceable Python calculations."
 when_to_use: "Use for FX carry, forward points, interest-rate differentials, carry-to-vol comparisons, tenor selection, or currency-pair scenario analysis."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -32,10 +34,9 @@ Current FX crosses are not forward prices, and public rate differentials are not
 dealer forward quotes. If a forward, volatility, or dated rate observation is
 missing, mark that part of the analysis unavailable.
 
-Use `analysis_exec` to normalize pair direction, annualize evidenced carry,
-calculate covered-interest-parity illustrations, align historical observations,
-measure realized volatility and drawdown, compare tenors, and run explicit
-spot/vol/rate scenarios. Label a parity-derived forward as theoretical, with its
+Normalize pair direction and day-count basis before computing carry, parity forwards
+and spot/rate sensitivities from sourced values with `vql_query`. For historical volatility
+or pathwise drawdown, align the series in `analysis_exec`. Label a parity-derived forward as theoretical, with its
 rate and day-count assumptions, and keep it separate from an observed forward.
 Calculate carry-to-vol only when carry and volatility share a compatible tenor,
 annualization, and percentage basis. Do not infer risk reversal, butterfly, or

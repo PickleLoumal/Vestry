@@ -2,7 +2,7 @@
 name: fs-fixed-income-portfolio
 display_name: Fixed-income portfolio
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Review a fixed-income portfolio from evidenced holdings, public bond facts, canonical market reads, and traceable Python calculations."
 when_to_use: "Use for bond-portfolio composition, yield and duration exposure, DV01, cash-flow ladders, benchmark comparison, or rate-stress analysis."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -33,9 +35,9 @@ regulator, exchange, offering-document, benchmark, and fund facts, preferring
 primary sources. If a required bond observation cannot be sourced, mark that
 holding or metric unavailable instead of substituting a proxy.
 
-Use `analysis_exec` to calculate market values, weights, weighted yield or
-duration, additive DV01, convexity exposure, concentration, maturity ladders,
-cash-flow waterfalls, benchmark differences, and explicit stress scenarios.
+Use `vql_query` for holding values, weights, weighted duration and additive DV01
+when the holding-level inputs are sourced. Use `analysis_exec` for security repricing,
+cash-flow waterfalls and stress paths that require full payment schedules.
 Weight yield, duration, and convexity by evidenced market value; aggregate DV01
 by summing same-currency holding DV01 and convert only with an evidenced FX
 rate. Reprice from full terms and cash flows when available; otherwise label a

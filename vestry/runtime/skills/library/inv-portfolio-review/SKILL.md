@@ -2,7 +2,7 @@
 name: inv-portfolio-review
 display_name: Portfolio review
 domain: investing
-version: "5"
+version: "6"
 priority: 58
 description: "Review an investment portfolio's performance, allocation, concentration, diversification, and rebalancing choices from explicit holdings and market evidence."
 when_to_use: "Use for portfolio performance, allocation, benchmark comparison, risk metrics, concentration, overlap, tax-lot-aware scenarios, or rebalancing analysis."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -40,7 +42,8 @@ distribution, and classification facts. Preserve corporate actions, price
 currency, total-return versus price-return semantics, benchmark methodology,
 and observation calendars.
 
-Use `analysis_exec` for positions and weights, time- or money-weighted return as
+Use `vql_query` for the account context, grouped exposures, weights and target drift on cited holdings.
+Use `analysis_exec` for time- or money-weighted return as
 supported by the inputs, contribution, allocation drift, volatility, beta,
 tracking error, drawdowns, Sharpe/Sortino/Calmar ratios, correlation, overlap,
 factor or sector exposures, income projections, fees, and rebalancing

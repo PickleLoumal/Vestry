@@ -2,7 +2,7 @@
 name: fs-model-update
 display_name: Financial model update
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Update an evidenced financial-model analysis for new actuals, guidance, macro data, or assumptions while preserving prior-versus-current lineage."
 when_to_use: "Use after earnings, guidance changes, macro updates, transactions, or assumption revisions to refresh forecasts and valuation."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -29,7 +31,8 @@ for dated prices, FX, and macro observations. Reconcile GAAP versus adjusted,
 instant versus duration facts, restatements, segments, diluted shares, and
 one-time items before changing a forecast.
 
-Use analysis_exec to reproduce the prior case, replace evidenced actuals or
+Use `vql_query` for like-for-like changes from the prior case. Use `analysis_exec`
+to recalculate the supplied workbook: replace evidenced actuals or
 explicit assumptions, recalculate linked schedules, and compare prior versus
 updated revenue, margins, earnings, cash flow, balance sheet, valuation, and
 scenario outputs. Enforce all model tie-outs represented in the source model.

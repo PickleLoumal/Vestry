@@ -2,7 +2,7 @@
 name: fs-bond-relative-value
 display_name: Bond relative value
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Compare bonds on an evidenced, like-for-like basis using public terms, prices, curves, peers, and traceable Python calculations."
 when_to_use: "Use for bond richness or cheapness, peer spread comparison, curve-relative value, duration and convexity stress, or relative-value screening."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -33,8 +35,9 @@ yield. Use `market_fx_rates` only for current provider-backed conversions, and
 If exact price, terms, or comparable curve data cannot be sourced, keep the
 corresponding metric unavailable rather than filling it with a sector proxy.
 
+Compute matched-maturity spreads from same-date yield references with `vql_query`.
 Use `analysis_exec` for cash-flow schedules, yield under an explicit convention,
-duration, convexity, matched-maturity spread, peer dispersion, historical
+duration, convexity, peer dispersion, historical
 percentiles, and rate or spread scenarios. A G-spread needs a same-date,
 same-currency government curve; a Z-spread needs a full spot curve; OAS needs an
 explicit option model and volatility inputs. Never relabel a simpler spread as

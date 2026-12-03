@@ -2,7 +2,7 @@
 name: inv-dividend-analysis
 display_name: Dividend analysis
 domain: investing
-version: "4"
+version: "5"
 priority: 58
 description: "Evaluate dividend safety, growth, yield, stress resilience, and portfolio income from cited company and market evidence."
 when_to_use: "Use for dividend safety, payout coverage, dividend growth, yield context, income projections, peer comparisons, or yield-trap analysis."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -36,10 +38,11 @@ context underlying yield calculations. Use `market_macro_indicators` for a
 dated risk-free benchmark and `market_fx_rates` only when cash flows or holdings
 require an explicit cited currency conversion.
 
-Use `analysis_exec` to calculate trailing and forward yield, earnings/FCF/AFFO
+Use `vql_query` on sourced dividend, price and cash flow values to calculate
+trailing and forward yield, earnings/FCF/AFFO
 payout ratios where the matching denominator is available, cash coverage,
-dividend-growth CAGRs, yield spreads, income schedules, yield on cost, DRIP
-illustrations, peer comparisons, and user-defined stress cases. Reconcile per
+yield spreads and yield on cost. Model income schedules, DRIP paths and growth
+over irregular periods in `analysis_exec`. Reconcile per
 share versus total amounts, fiscal periods, recurring versus special payments,
 stock splits, currencies, and reported versus adjusted measures. Sector
 thresholds and stress assumptions are heuristics: identify their source or

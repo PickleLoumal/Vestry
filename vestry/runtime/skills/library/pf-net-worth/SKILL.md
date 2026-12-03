@@ -2,13 +2,15 @@
 name: pf-net-worth
 display_name: Net worth
 domain: personal_finance
-version: "5"
+version: "6"
 priority: 80
 description: "Produce an evidence-backed point-in-time net-worth statement and comparable change analysis from canonical balances and explicit external assets or liabilities."
 when_to_use: "Use for net worth, assets and liabilities, balance-sheet composition, account coverage gaps, or change between comparable balance snapshots."
 allowed_tools:
   - market_fx_rates
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -30,10 +32,9 @@ user supplies a current amount or asks for a cited public estimate. Use
 methodology, and uncertainty. Use `market_fx_rates` for an explicit cited
 conversion; retain the original currency and rate date.
 
-Use `analysis_exec` to combine canonical balances with current-turn
-user-provided external items, normalize currencies, calculate subtotals,
-composition ratios, liquidity, and changes between genuinely comparable dated
-snapshots. A current balance plus historical cash flow does not prove
+Use `vql_query` to compare balance snapshots at the requested dates. Use typed source
+references for external values when available and VQL metrics for comparable subtotals,
+composition ratios and changes. Preserve each conversion date and currency. A current balance plus historical cash flow does not prove
 historical net worth. If the previous snapshot has a different scope, disclose
 the difference or use comparison scope rather than presenting a clean growth
 rate.

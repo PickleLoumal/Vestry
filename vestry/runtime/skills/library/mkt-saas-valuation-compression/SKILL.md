@@ -2,7 +2,7 @@
 name: mkt-saas-valuation-compression
 display_name: SaaS valuation compression
 domain: markets
-version: "4"
+version: "5"
 priority: 50
 description: "Analyze changes in SaaS valuation multiples across dated financing or market observations using cited inputs."
 when_to_use: "Use for ARR-multiple compression or expansion, round-to-round SaaS valuation comparisons, and evidence-based attribution of multiple changes."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -34,7 +36,7 @@ wants an assumption-driven scenario, label the assumption and show a range.
 Never use a preloaded multiple table, future-dated market event, social-media
 claim, or stale comparator as current evidence.
 
-Use `analysis_exec` to calculate valuation/ARR multiples, round-to-round
+Use `vql_query` metrics from the financing and ARR source references for valuation/ARR multiples, round-to-round
 changes, ARR and valuation growth, decomposition identities, peer comparisons,
 and sensitivities. Reconcile currency, valuation definition, ARR period, diluted
 ownership, and transaction date. A requested chart is generated with installed

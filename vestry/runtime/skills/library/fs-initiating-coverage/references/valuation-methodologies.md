@@ -25,5 +25,4 @@ ownership, corporate costs, net debt, taxes, and cross-holdings.
 
 No method receives an automatic weight. Explain why a method is informative,
 show the effect of excluding it, and present a range rather than false
-precision. All arithmetic runs in `analysis_exec` from current-turn evidence
-inputs.
+precision. Bind current-turn evidence to `vql_query` valuation metrics.

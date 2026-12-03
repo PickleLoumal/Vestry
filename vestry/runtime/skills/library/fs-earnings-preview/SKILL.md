@@ -2,7 +2,7 @@
 name: fs-earnings-preview
 display_name: Earnings preview
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Prepare a cited pre-earnings framework with dated expectations, operating drivers, scenarios, valuation effects, and market-implied context."
 when_to_use: "Use before a public company reports results to identify what matters, compare expectations, and frame bull, base, and bear outcomes."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -28,7 +30,7 @@ number.
 Use `market_quote_history` for one aligned pre-event price history and any
 evidenced post-event analog windows. Use `market_fx_rates` only for explicit
 currency conversion and `market_macro_indicators` only for relevant dated macro
-context. Use `analysis_exec` to normalize periods and definitions; compare
+context. Align periods and definitions. Use `vql_query` metrics to compare
 guidance with expectations; derive growth, margins, and KPI bridges; calculate
 historical reactions; and construct explicit bull, base, and bear cases. An
 options-implied move is available only when the option contract, expiry, spot,

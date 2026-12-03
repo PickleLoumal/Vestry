@@ -2,7 +2,7 @@
 name: fs-tax-loss-harvesting
 display_name: Tax-loss harvesting
 domain: finance
-version: "5"
+version: "6"
 priority: 80
 description: "Identify evidence-backed tax-loss harvesting candidates, model tax and exposure trade-offs, and document wash-sale review windows without executing trades."
 when_to_use: "Use for unrealized-loss review, gain/loss budgeting, wash-sale screening, replacement-exposure analysis, or year-round tax-aware portfolio planning."
@@ -10,6 +10,8 @@ allowed_tools:
   - market_quote_history
   - market_fx_rates
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -30,9 +32,8 @@ prices and market_fx_rates for explicit currency conversion. Do not state that
 two securities are not substantially identical, that a loss is deductible, or
 that a statutory limit applies without current jurisdiction-specific evidence.
 
-Use analysis_exec to reconcile quantities and basis, calculate unrealized and
-realized gains/losses by tax character, rank candidates under an explicit
-benefit-versus-cost policy, construct lookback and forward review windows,
+Use `vql_query` to reconcile sourced quantities and basis, calculate lot gains or losses and rank candidates.
+Use `analysis_exec` to apply the applicable tax character rules, construct lookback and forward review windows,
 identify evidenced repurchases or reinvestments, and compare replacement
 exposure and tracking risk when sufficient data exist. Estimated tax benefit
 must show the rate and offset assumptions; keep deferred tax, economic loss,

@@ -2,7 +2,7 @@
 name: office-dcf-valuation
 display_name: DCF valuation
 domain: finance
-version: "4"
+version: "5"
 priority: 56
 description: "Build an evidence-backed discounted-cash-flow valuation with reproducible projections, enterprise-to-equity bridge, sensitivities, and optional spreadsheet artifact."
 when_to_use: "Use for DCF valuation, WACC, terminal value, implied per-share value, scenario analysis, or a sourced valuation workbook."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -31,7 +33,8 @@ regulator, exchange, and government sources. Use `market_quote_history` for a
 dated comparison price, `market_fx_rates` for explicit currency normalization,
 and `market_macro_indicators` only for a dated macro input.
 
-Use `analysis_exec` to normalize historical periods and units; derive operating
+Use `vql_query` for named financial inputs and derived values. To generate the
+requested editable valuation workbook, use `analysis_exec` to normalize periods and units; derive operating
 drivers; project revenue, margins, taxes, reinvestment, and unlevered free cash
 flow; calculate WACC; calculate Gordon-growth and/or exit-multiple terminal
 value; discount cash flows; bridge enterprise value to equity value; derive

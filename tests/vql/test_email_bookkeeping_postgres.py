@@ -1,7 +1,5 @@
-"""One bank notice through Gmail, the published VQL example and both write modes."""
+"""One bank notice through readable Gmail, native VQL and both write modes."""
 
-import ast
-import asyncio
 import os
 from decimal import Decimal
 from uuid import UUID
@@ -11,20 +9,17 @@ import pytest
 from sqlalchemy import select
 
 from tests.plugins.test_gmail import auth_fixture, email_raw
-from tests.support.analysis_runtime import CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR
 from tests.support.vql_commands import command_harness
 from tests.support.vql_publication import NativeRuntime
 from tests.test_credit_card_lifecycle_postgres import TODAY
 from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
-from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
 from vestry.application.services.ledger_commands import service as command_service
 from vestry.application.services.vql import build_domain_engine
 from vestry.application.services.vql_commands import build_command_executor
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, CurrentTransactionModel
-from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
+from vestry.orchestrator.tools.vql import make_vql_read_tools
 from vestry.plugins.gmail.service import GmailService
-from vestry.vql.sdk import ledger_client
 
 card_case = _card_case
 pytestmark = pytest.mark.skipif(
@@ -53,7 +48,8 @@ async def test_one_notification_one_lunch(card_case, tmp_path, monkeypatch, mode
         "read_email", {"message_id": found["messages"][0]["id"]}
     )
     (message,) = result["messages"]
-    currency, amount, _, _, last4 = message["payload"]["body"]["content"].split()
+    (body,) = message["body"]
+    currency, amount, _, _, last4 = body["text"].split()
     assert len(paths) == 3  # list, search metadata, then selected full body
 
     async with session_scope() as db:
@@ -63,23 +59,22 @@ async def test_one_notification_one_lunch(card_case, tmp_path, monkeypatch, mode
         card.card_last4 = cash.card_last4 = last4
     provider = card_case["transactions"]._market_data_provider
     engine = build_domain_engine(provider)
-    # Run the model-visible lookup against both accounts with the same card suffix.
-    tool, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
-    example = tool.render_tool()["description"].split("Example: ", 1)[1].splitlines()[0]
-    call = ast.parse(example, mode="eval").body
-    assert call.func.id == "read"
-    bridge = LedgerExecutionBridge(domain_query=NativeRuntime(engine).query)
-    monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
-    try:
-        table = await asyncio.to_thread(
-            ledger_client.read,
-            *(ast.literal_eval(arg) for arg in call.args),
-            **{kw.arg: ast.literal_eval(kw.value) for kw in call.keywords},
-        )
-    finally:
-        await bridge.close()
-    (row,) = table["rows"]
-    match = {key: cell.value for key, cell in row.items()}
+    query_tool, _ = make_vql_read_tools(engine, None)
+    query_args = {
+        "domain": "account",
+        "where": [
+            {"field": "card_last4", "value": last4},
+            {"field": "currency_code", "value": currency},
+        ],
+        "columns": ["id", "currency_code"],
+    }
+    prepared = query_tool.runtime.prepare_arguments(
+        query_args, NativeRuntime(engine).context
+    )
+    result = await query_tool.handler(prepared.handler_arguments)
+    output = query_tool.results.model_projector(result)
+    (row,) = output["items"]["selected"]["rows"]
+    match = {key: cell["value"] for key, cell in row.items()}
     assert match["id"] == card_case["card"] and match["currency_code"] == currency
     command = {
         "domain": "transaction",
@@ -93,6 +88,7 @@ async def test_one_notification_one_lunch(card_case, tmp_path, monkeypatch, mode
                     "date": TODAY.isoformat(),
                     "currency": currency,
                     "amount": amount,
+                    "category_id": card_case["expense_category"],
                     "tags": ["Daily Expenses"],
                     "sources": [{"provider": "gmail", "external_id": message["id"]}],
                 }
@@ -144,19 +140,11 @@ async def test_one_notification_one_lunch(card_case, tmp_path, monkeypatch, mode
     else:
         runtime = NativeRuntime(session_id="lunch")
 
-        async def write(arguments):
-            return await runtime.publish(await executor.execute(arguments), arguments)
-
-        bridge = LedgerExecutionBridge(domain_write=write)
-        try:
-            monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
-            receipt = await asyncio.to_thread(ledger_client.write, command)
-            assert receipt["committed"]
-            # A replay of a bank notice after a lost reply uses its source identity.
-            await asyncio.to_thread(ledger_client.write, command)
-            assert len(bridge.results) == 2 and bridge.errors == []
-        finally:
-            await bridge.close()
+        receipt = await runtime.write(command, executor)
+        assert receipt["committed"]
+        # Repeating a bank notice after a lost reply uses its source identity.
+        await runtime.write(command, executor)
+        assert len(runtime.proofs) == 2
 
     assert sorted((entry.description, entry.amount) for entry in await purchases()) == [
         ("秋田冰室 午餐", Decimal("72.00")),

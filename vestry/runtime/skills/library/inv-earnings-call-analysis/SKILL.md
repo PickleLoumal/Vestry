@@ -2,7 +2,7 @@
 name: inv-earnings-call-analysis
 display_name: Earnings call analysis
 domain: investing
-version: "5"
+version: "6"
 priority: 58
 description: "Analyze an earnings call from cited transcripts, filings, prepared remarks, and Q&A, with reproducible comparisons and investment implications."
 when_to_use: "Use for earnings-call transcripts, management tone, guidance changes, Q&A analysis, messaging shifts, or post-call thesis updates."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -39,7 +41,7 @@ when a comparable source is available. Use `market_quote_history` for an
 aligned pre/post-call price window, `market_macro_indicators` only for a dated
 macro premise, and `market_fx_rates` only for an explicit cited conversion.
 
-Use `analysis_exec` for guidance midpoints, beat/miss arithmetic, growth and
+Use `vql_query` with supported source references for guidance midpoints, beat/miss arithmetic, growth and
 margin bridges, repeated-theme counts, prior-period comparisons, estimate
 changes, and scenario sensitivities. Reconcile reported versus adjusted
 definitions, units, currency, fiscal calendars, and expectation timestamps.

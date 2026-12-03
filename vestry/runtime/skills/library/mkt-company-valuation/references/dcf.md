@@ -44,7 +44,7 @@ explicit scenario assumption.
 
 ## Structured execution
 
-Use `analysis_exec` under its tool contract. Validate compatible currency, units, period grain, and fiscal calendar; preserve the scenario or comparison scope.
+Bind comparable numeric source references or explicitly labeled scenario assumptions in `vql_query`. Validate compatible currency, units, period grain, and fiscal calendar; preserve the scenario or comparison scope.
 
 Run sensitivities over the material drivers.
 

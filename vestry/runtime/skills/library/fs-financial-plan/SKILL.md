@@ -2,7 +2,7 @@
 name: fs-financial-plan
 display_name: Financial plan
 domain: finance
-version: "6"
+version: "7"
 priority: 80
 description: "Build an evidence-backed household financial plan from canonical ledger, budget, goal, and market reads with transparent Python projections."
 when_to_use: "Use for comprehensive planning, retirement or education funding, cash-flow projections, goal trade-offs, insurance gaps, and plan reviews."
@@ -10,6 +10,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -18,9 +20,7 @@ allowed_tools:
 
 Establish one household scope: actor and ledger, as-of date, timezone,
 reporting currency, planning horizon, included people and accounts, tax
-jurisdiction, goals, and transaction exclusions. Use canonical Ledger, Quant,
-Budget, and Goal reads for recorded facts. Load missing searchable tools by exact
-name with `tool_search`, then call their native schemas directly. Establish which
+jurisdiction, goals, and transaction exclusions. Use `vql_query` for balances, cash flow, budget and goal funding within that scope. Establish which
 household assets and obligations the ledger covers. Keep missing accounts, benefit
 estimates, policies, tax rules and estate documents explicitly unavailable.
 
@@ -30,7 +30,9 @@ effective dates. Treat user-supplied ages, future income, spending changes,
 returns, inflation, longevity, benefits, education costs, insurance coverage,
 and estate facts as explicit assumptions or user evidence.
 
-Use `analysis_exec` to construct annual cash flows, accumulation and
+Use native VQL metrics for the funding gap and annualized contribution. Fixed-rate, level-payment
+scenarios use pmt, nper, pv and fv with a common periodic basis. Use
+`analysis_exec` for multiyear accumulation and
 distribution schedules, goal-funding paths, debt and benefit schedules,
 deterministic sensitivities, and—only with fully stated distributions and
 methodology—probabilistic simulations. Reconcile starting balances and the

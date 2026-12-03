@@ -2,7 +2,7 @@
 name: fs-swap-curve-strategy
 display_name: Swap-curve strategy
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Analyze public swap, government, and inflation-curve observations with explicit conventions and traceable Python calculations."
 when_to_use: "Use for swap-curve shape, swap spreads, nominal and real-rate decomposition, steepener or flattener structures, butterflies, or cross-currency curve comparison."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -32,7 +34,8 @@ rate. `market_fx_rates` supplies current currency conversion, not swap quotes,
 forward curves, or historical FX. When no comparable public observation exists,
 return the affected curve section as unavailable.
 
-Use `analysis_exec` to align tenors, interpolate only under a disclosed method,
+Use `vql_query` for slope and butterfly spreads between sourced tenors on the same curve.
+Use `analysis_exec` to interpolate only under a disclosed method,
 calculate slopes and butterflies, compare curves, and build tables or charts.
 Calculate a swap spread only from same-date, same-currency, maturity-matched
 swap and government observations. Label nominal minus breakeven as an implied

@@ -25,7 +25,7 @@ def test_write_skill_uses_available_native_tools(skill_id: str) -> None:
             tool.name for tool in registry.tool_defs if is_tool_admitted(tool, request)
         }
         assert set(manifest.allowed_tools) <= admitted
-    assert {"Skill", "ask_user_question", "analysis_exec"} <= set(
+    assert {"Skill", "ask_user_question", "vql_query"} <= set(
         manifest.allowed_tools
     )
     assert "vql_propose" not in skills.load_body(skill_id)

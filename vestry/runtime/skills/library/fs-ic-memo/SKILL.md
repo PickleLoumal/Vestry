@@ -2,7 +2,7 @@
 name: fs-ic-memo
 display_name: Investment committee memo
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Draft a balanced, evidence-backed private-equity investment committee memo with traceable deal economics, returns, risks, and decision conditions."
 when_to_use: "Use for PE deal write-ups, investment committee materials, approval recommendations, or updates that synthesize diligence and returns work."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -28,9 +30,8 @@ Keep confirmed facts, management claims, user assumptions,
 calculated outputs, and analyst judgment visibly distinct. Missing deal terms
 or diligence cannot be filled with industry defaults.
 
-Use `analysis_exec` for financial normalization, operating bridges, sources and
-uses, leverage, debt paydown, IRR/MOIC, valuation, scenario tables, and tie-out
-checks. Every scenario must expose its entry, operating, financing, exit, fee,
+Use `vql_query` for sourced operating bridges, sources and uses, leverage, MOIC and tie-outs.
+Use `analysis_exec` for debt waterfalls and irregular-date IRR. Every scenario must expose its entry, operating, financing, exit, fee,
 tax, and timing assumptions. Recommend proceed, pass, or conditional proceed
 only against the user's criteria and state the evidence gaps that could change
 the decision. If requested, create a new Markdown, HTML, workbook, or chart

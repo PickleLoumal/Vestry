@@ -2,20 +2,23 @@
 name: installment-plans
 display_name: Installment plans
 domain: personal_finance
-version: "4"
+version: "5"
 priority: 95
 description: "Intake and command contract for credit-card and merchant installment plans: manual plan creation vs statement-level conversion, required commercial fields, confirmed contract terms, bank-preset tenors, and focused field collection and installment.create submission."
 when_to_use: "Use only to create an installment plan or convert a statement to installments. Existing-plan inventory, remaining principal/fees and payment coverage use ledger read tools."
 allowed_tools:
   - Skill
   - ask_user_question
-  - analysis_exec
+  - vql_query
+  - vql_describe
 aliases:
   - installments
   - installment
 ---
 
 # Installment plans
+
+Use `vql_query` for account and plan lookups. Inspect the `installment.create` contract with `vql_describe` before collecting the terms.
 
 Create an installment plan through VQL `installment.create`. Recognize a staged
 payment setup from the user's financial context, including `分期`, `分期付款`

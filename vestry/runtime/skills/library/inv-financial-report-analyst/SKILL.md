@@ -2,7 +2,7 @@
 name: inv-financial-report-analyst
 display_name: Financial report analyst
 domain: investing
-version: "5"
+version: "6"
 priority: 58
 description: "Extract cited financial, accounting, risk, governance, and investment insights from company filings and issuer reports."
 when_to_use: "Use to analyze or compare a 10-K, 10-Q, 8-K, proxy, annual report, earnings release, investor presentation, or a specific filing section."
@@ -10,6 +10,8 @@ allowed_tools:
   - market_quote_history
   - market_fx_rates
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -52,7 +54,7 @@ recording accession or stable URL, period, and retrieval date. Use
    comparable period and prior guidance. Distinguish management claim, reported
    fact, calculated metric, and analytical interpretation.
 
-Use `analysis_exec` for period changes, common-size statements, margins, DSO/DIO,
+Use `vql_query` metrics on aligned reporting facts for period changes, common-size statements, margins, DSO/DIO,
 cash conversion, leverage, coverage, dilution, non-GAAP bridges, segment tables,
 and comparable-period scoring. Align fiscal periods, units, currency, definitions,
 and sign conventions. Never infer a missing line item from a summary feed.

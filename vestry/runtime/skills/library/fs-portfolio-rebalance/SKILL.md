@@ -2,7 +2,7 @@
 name: fs-portfolio-rebalance
 display_name: Portfolio rebalance
 domain: finance
-version: "5"
+version: "6"
 priority: 80
 description: "Analyze evidenced portfolio drift and produce a tax- and constraint-aware illustrative rebalance without executing trades."
 when_to_use: "Use for allocation drift, rebalance sizing, cash-flow-aware trade illustrations, asset-location review, or before-and-after exposure analysis."
@@ -10,6 +10,8 @@ allowed_tools:
   - market_quote_history
   - market_fx_rates
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -29,9 +31,8 @@ currency conversion, and web_search for current official fund, security, and
 tax-rule facts when needed. Never treat a fund name as proof of exposure or a
 generic tax rule as household-specific advice.
 
-Use analysis_exec to reconcile total portfolio value, map holdings to evidenced
-asset classes, calculate current weights and drift, identify breached bands,
-allocate contributions or withdrawals, and solve an illustrative trade set
+Use `vql_query` for evidenced holdings, current weights, target drift and breached bands.
+Use `analysis_exec` to optimize an illustrative trade set
 under the stated account, tax, lot, restriction, and cost constraints. Compare
 pre/post allocation, concentration, realized gain/loss, fees, and residual
 drift. Preserve whole-share, fractional-share, and currency rules. Do not
