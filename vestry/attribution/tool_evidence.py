@@ -335,7 +335,7 @@ def tool_result_payload_hash(*, tool_name: str, payload: Mapping[str, Any]) -> s
 def canonical_tool_result_hash(*, tool_name: str, payload: dict[str, Any]) -> str:
     """Seal an already normalized source payload without normalizing it again."""
 
-    if payload.get("protocol") == "vql/1":
+    if tool_name == "vql":
         from vestry.vql.observation_storage import observation_records
 
         # The proof identity covers logical facts, not their physical encoding.

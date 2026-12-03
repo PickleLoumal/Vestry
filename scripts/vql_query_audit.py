@@ -53,7 +53,7 @@ async def main(path):
         payload = snapshot.canonical_payload
         bundles = (
             [payload]
-            if payload.get("protocol") == "vql/1"
+            if snapshot.tool_name == "vql"
             else [
                 r["bundle"] for r in payload.get("ledger_results", []) if "bundle" in r
             ]

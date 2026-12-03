@@ -67,7 +67,6 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
 
 import { ChatScrollLayoutProvider } from '../ChatScrollLayoutContext'
 import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
-import { ThinkingTimelineRow } from '../ThinkingTimelineRow'
 
 describe('ThinkingBlock', () => {
   it('shows a read memory topic title once', () => {
@@ -248,84 +247,6 @@ describe('ThinkingBlock', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(toggle)
     await waitFor(() => expect(diffText()).toContain('Corrected preference.'))
-  })
-
-  it('keeps interrupted partial reasoning visible but inactive', () => {
-    const { container } = render(
-      <ThinkingTimelineRow
-        item={{
-          kind: 'thinking',
-          itemId: 'thinking-interrupted',
-          text: 'Preserved thought',
-          completedAtMs: null,
-          durationMs: 1_200,
-        }}
-      />
-    )
-
-    expect(screen.getByText('Thinking')).toBeInTheDocument()
-    expect(screen.queryByText(/cancelled|interrupted/i)).not.toBeInTheDocument()
-    expect(container.querySelector('[data-thinking-active="false"]')).not.toBeNull()
-    expect(container.querySelector('[data-shimmer]')).toBeNull()
-  })
-
-  it('follows streaming thought text internally until the user scrolls away', () => {
-    const initialItem = {
-      kind: 'thinking' as const,
-      itemId: 'thinking-scroll',
-      text: 'First line',
-      completedAtMs: null,
-    }
-    const { container, rerender } = render(<ThinkingTimelineRow item={initialItem} runActive />)
-    const scrollContainer = container.querySelector<HTMLDivElement>(
-      '[data-thinking-scroll-container]'
-    )
-    expect(scrollContainer).not.toBeNull()
-    if (!scrollContainer) return
-
-    let scrollHeight = 500
-    Object.defineProperty(scrollContainer, 'scrollHeight', {
-      configurable: true,
-      get: () => scrollHeight,
-    })
-    Object.defineProperty(scrollContainer, 'clientHeight', {
-      configurable: true,
-      value: 200,
-    })
-    Object.defineProperty(scrollContainer, 'scrollTop', {
-      configurable: true,
-      writable: true,
-      value: 0,
-    })
-
-    rerender(
-      <ThinkingTimelineRow item={{ ...initialItem, text: 'First line\nSecond line' }} runActive />
-    )
-    expect(scrollContainer.scrollTop).toBe(300)
-
-    fireEvent.wheel(scrollContainer)
-    scrollContainer.scrollTop = 100
-    fireEvent.scroll(scrollContainer)
-    scrollHeight = 700
-    rerender(
-      <ThinkingTimelineRow
-        item={{ ...initialItem, text: 'First line\nSecond line\nThird line' }}
-        runActive
-      />
-    )
-    expect(scrollContainer.scrollTop).toBe(100)
-
-    fireEvent.wheel(scrollContainer)
-    scrollContainer.scrollTop = 500
-    fireEvent.scroll(scrollContainer)
-    scrollHeight = 800
-    rerender(
-      <ThinkingTimelineRow
-        item={{ ...initialItem, text: 'First line\nSecond line\nThird line\nFourth line' }}
-        runActive
-      />
-    )
-    expect(scrollContainer.scrollTop).toBe(600)
   })
 
   it('expands a user-facing tool result without exposing invocation JSON', async () => {
@@ -1118,11 +1039,7 @@ describe('ThinkingBlock', () => {
 
     const timeline = screen.getByRole('region', { name: 'Work timeline' })
     const rendered = within(timeline).getAllByTestId(/rendered-/)
-    expect(rendered.map((node) => node.textContent)).toEqual([
-      'thinking',
-      'steering_user_message',
-      'thinking',
-    ])
+    expect(rendered.map((node) => node.textContent)).toEqual(['steering_user_message'])
     expect(steerDisclosure).toHaveClass('is-open')
     expect(steerDisclosure).toHaveAttribute('aria-hidden', 'false')
 
@@ -1391,7 +1308,6 @@ describe('ThinkingBlock', () => {
         ]}
         startTime={0}
         isComplete={false}
-        reasoningText="first chunk middle chunk last chunk"
       />
     )
 
@@ -1478,57 +1394,6 @@ describe('ThinkingBlock', () => {
     expect(screen.getByRole('region', { name: 'Work timeline' })).toHaveTextContent(
       'Matched 1 skill'
     )
-  })
-
-  it('moves the only shimmer from stale preparation to an empty streaming thought', () => {
-    shimmerMountCount = 0
-    render(
-      <ThinkingBlock
-        steps={[]}
-        runTimeline={[
-          {
-            kind: 'work_activity',
-            itemId: 'work:run-1:preparing',
-            activityKey: 'preparing',
-            status: 'started',
-            durationMs: null,
-            metadata: {},
-          },
-          {
-            kind: 'thinking',
-            itemId: 'thinking-1',
-            text: '',
-            completedAtMs: null,
-          },
-        ]}
-        messageScopeId="message-latest-thinking"
-        startTime={0}
-        isComplete={false}
-        renderRunItem={(item, context) => {
-          if (item.kind === 'work_activity') {
-            return (
-              <ToolActivityRow
-                isActive={context.isActive && item.status === 'started'}
-                step={{
-                  type: 'log',
-                  agent: 'orchestrator',
-                  action: 'Preparing your request',
-                }}
-              />
-            )
-          }
-          if (item.kind === 'thinking') {
-            return <ThinkingTimelineRow item={item} runActive={context.timelineActive} />
-          }
-          return null
-        }}
-      />
-    )
-
-    expect(screen.queryByText('Preparing your request')).not.toBeInTheDocument()
-    expect(screen.getAllByTestId('thinking-shimmer')).toHaveLength(1)
-    expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Thinking')
-    expect(shimmerMountCount).toBe(1)
   })
 
   it('keeps asking count inline after the verb without a fixed verb column', () => {

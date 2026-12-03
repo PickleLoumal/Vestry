@@ -3030,7 +3030,6 @@ interface ThinkingBlockProps {
   messageScopeId?: string
   startTime: number
   isComplete: boolean
-  reasoningText?: string
   /** End-to-end run duration when deltas omit elapsed (common for history). */
   completedDurationMs?: number | null
   /** Rich renderer used by the ordered runtime timeline (permissions, proposals, etc.). */
@@ -3321,7 +3320,6 @@ const areThinkingBlockPropsEqual = (prev: ThinkingBlockProps, next: ThinkingBloc
   prev.messageScopeId === next.messageScopeId &&
   prev.startTime === next.startTime &&
   prev.isComplete === next.isComplete &&
-  prev.reasoningText === next.reasoningText &&
   prev.completedDurationMs === next.completedDurationMs &&
   prev.renderRunItem === next.renderRunItem &&
   prev.collapseOnComplete === next.collapseOnComplete

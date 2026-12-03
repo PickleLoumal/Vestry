@@ -135,3 +135,45 @@ async def test_native_preview_preserves_complete_reuse_and_respects_turn_budget(
     rows = match["items"]["matched"]["rows"]
     assert [row["transaction_id"]["value"] for row in rows] == ["t29"]
     assert len(reads) == 1
+
+
+@pytest.mark.asyncio
+async def test_journal_seals_catalog_and_preview_and_stores_only_the_owned_proof():
+    from vestry.orchestrator.tool_pool import ToolRegistry
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.runtime.durable_intent import NullDurableIntentCheckpointStore
+
+    query_engine, _ = engine()
+    runtime = NativeRuntime(query_engine)
+    registry = ToolRegistry(tool_defs=make_vql_read_tools(query_engine, None))
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers=registry.handlers,
+        tool_defs=registry.tool_defs,
+        registry=registry,
+        attribution_run=runtime.run,
+        intent_store=NullDurableIntentCheckpointStore(),
+        intent_user_id="user",
+        intent_session_id=runtime.run.session_id,
+        intent_run_id=runtime.run.run_id,
+        intent_lease_id="test-lease",
+        snapshot_user_id="user",
+        source_snapshot_sink=runtime.persist,
+        source_snapshot_resolver=runtime.resolve,
+    )
+    schema = await handlers["vql_describe"](
+        {"domain": "transaction", "view": "default"}, call_id="describe"
+    )
+    assert schema.succeeded
+    assert "transaction.default" in schema.canonical_payload()["relations"]
+    assert runtime.proofs == []
+
+    reply = await handlers["vql_query"](
+        {"domain": "transaction", "columns": ["amount"], "limit": 1}, call_id="read"
+    )
+    assert reply.succeeded
+    output = reply.canonical_payload()
+    assert len(output["items"]["selected"]["rows"]) == 1
+    assert len(runtime.proofs) == 1
+    proof = runtime.proofs[0]
+    assert proof.tool_name == "vql"
+    assert [ref["call_id"] for ref in output["proof_refs"]] == [proof.call_id]

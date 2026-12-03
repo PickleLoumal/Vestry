@@ -7602,4 +7602,19 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.41',
+    'December 3, 2026',
+    ['Chat', 'Bookkeeping'],
+    'Get ledger answers and review expenses in Chat',
+    'Chat can read your ledger when you ask for your net worth or prepare an expense. The conversation keeps tool activity and approvals visible without repeating a thinking row between calls.',
+    [
+      group('Highlights', [
+        item('Read balances and prepare an expense', 'Chat can use successful account and transaction lookups to answer a question or prepare a bookkeeping proposal. The lookup keeps its original evidence for inspection.'),
+      ]),
+      group('Changed', [
+        item('Inspect tool failures on demand', 'Groups of failed calls start collapsed. Expand a group to inspect the individual errors, including when you reopen the conversation.'),
+      ]),
+    ]
+  ),
 ]

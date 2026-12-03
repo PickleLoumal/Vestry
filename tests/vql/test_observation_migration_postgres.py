@@ -103,12 +103,11 @@ async def test_existing_proof_ids_hashes_and_answers_survive_migration(
         rows,
     )
     unrelated = {
-        "canonical_payload": json.dumps(
-            {"protocol": "market/1", "observations": [1, 2]}
-        )
+        "tool_name": "vql_query",
+        "canonical_payload": json.dumps({"protocol": "vql/1", "items": {}}),
     }
     await database.execute(
-        "INSERT INTO rag_tool_result_snapshots VALUES ('market', $1::jsonb)",
+        "INSERT INTO rag_tool_result_snapshots VALUES ('receipt', $1::jsonb)",
         json.dumps(unrelated),
     )
     assert await migrate_vql_observations(database) == 130
@@ -141,7 +140,7 @@ async def test_existing_proof_ids_hashes_and_answers_survive_migration(
         json.loads(
             await database.fetchval(
                 "SELECT payload FROM rag_tool_result_snapshots "
-                "WHERE snapshot_id = 'market'"
+                "WHERE snapshot_id = 'receipt'"
             )
         )
         == unrelated
@@ -156,11 +155,12 @@ async def test_existing_proof_ids_hashes_and_answers_survive_migration(
 
 async def test_invalid_record_rolls_back_the_entire_conversion(database):
     good = {
+        "tool_name": "vql",
         "canonical_payload": json.dumps(
             {"protocol": "vql/1", "observations": [{"locator": "a"}]}
         )
     }
-    bad = {"canonical_payload": json.dumps({"protocol": "vql/1", "observations": [42]})}
+    bad = {"tool_name": "vql", "canonical_payload": json.dumps({"protocol": "vql/1", "observations": [42]})}
     await database.executemany(
         "INSERT INTO rag_tool_result_snapshots VALUES ($1, $2::jsonb)",
         [("a", json.dumps(good)), ("z", json.dumps(bad))],
