@@ -686,6 +686,26 @@ async def test_source_projection_points_to_view_and_unknown_columns_report_toget
     read.assert_not_called()
 
 
+def test_account_projection_reports_only_the_currency_outside_the_relation():
+    from vestry.vql.sdk.ledger_client import read_program
+
+    engine = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
+    columns = ["name", "account_type", "default_currency"]
+
+    def prepare():
+        program = read_program("account", "default", {}, False, {"columns": columns})
+        return engine.prepare(Program.model_validate(program))
+
+    with pytest.raises(ValidationError) as raised:
+        prepare()
+    (error,) = raised.value.errors()
+    assert error["loc"] == ("views", 0, "columns", 2)
+    assert error["input"] == "default_currency"
+    assert "account.default" in error["msg"] and "currency_code" in error["msg"]
+    columns[2] = "currency_code"
+    prepare()
+
+
 def test_invalid_reduction_reports_independent_input_fields():
     engine = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
     query = {"name": "tx", "domain": "transaction"}

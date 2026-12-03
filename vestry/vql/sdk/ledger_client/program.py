@@ -294,3 +294,31 @@ class Program(TypedDict):
     """
     Named relations to return. Omit to return terminal relations (those not consumed by another operator).
     """
+
+
+__all__ = [
+    "Aggregate",
+    "Analytic",
+    "AssumptionInput",
+    "DateBucket",
+    "Derive",
+    "Expression",
+    "FactInput",
+    "Identifier",
+    "Inputs",
+    "Join",
+    "Metric",
+    "Order",
+    "Predicate",
+    "PredicateGroup",
+    "Program",
+    "QuantityUnit",
+    "Query",
+    "Reuse",
+    "RowExpression",
+    "SetUnion",
+    "SourceAddress",
+    "TextSimilarity",
+    "View",
+    "WindowField",
+]

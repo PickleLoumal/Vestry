@@ -45,6 +45,7 @@ def test_account_wire_keeps_change_scope_and_decimal_values():
             "id": "cash",
             "name": "Cash",
             "type": "asset",
+            "is_liquid": True,
             "currency_code": "HKD",
             "current_balance": Decimal("120.25"),
             "balance_changes": {
@@ -104,7 +105,12 @@ async def test_list_changes_use_two_batched_canonical_snapshots(
     async def fake_session():
         yield session
 
-    repo = LedgerAccountRepository(ledger_id=str(ledger_id))
+    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+
+    repo = LedgerAccountRepository(
+        ledger_id=str(ledger_id),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.account.session_scope", fake_session
     )

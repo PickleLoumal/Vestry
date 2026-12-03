@@ -333,8 +333,10 @@ def test_account_catalog_exposes_stored_type_and_balance_semantics():
     from vestry.application.services.vql import build_catalog
 
     columns = build_catalog(None).resolve("account").columns
-    assert columns["type"]["enum"] == ["asset", "liability", "credit_card"]
-    assert "positive balance remains credit_card" in columns["type"]["description"]
+    assert columns["account_type"]["enum"] == ["asset", "liability", "credit_card"]
+    assert (
+        "positive balance remains credit_card" in columns["account_type"]["description"]
+    )
     assert "unposted installment" in columns["current_balance"]["description"]
     assert (
         "does not establish a specific withdrawal date"

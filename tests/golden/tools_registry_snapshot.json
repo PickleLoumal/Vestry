@@ -4433,7 +4433,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Discover VQL relations and commands. Supply domain and view for parameters, columns, and selection syntax, domain and action for command parameters, or program=true for the graph grammar.",
+        "description": "Discover VQL relations and commands. Supply domain for views and default columns, domain and view for all fields and parameters, domain and action for command parameters, or program=true for the graph grammar.",
         "name": "vql_describe",
         "parameters": {
           "additionalProperties": false,

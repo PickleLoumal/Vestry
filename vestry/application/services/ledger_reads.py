@@ -792,19 +792,19 @@ class LedgerReadService:
     ) -> dict[str, Any]:
         effective_date = as_of or self._today()
         ledger_id = await self._account_repo.resolved_ledger_id()
-        accounts = await self._account_repo.list_accounts(
-            balance_as_of=effective_date, selection=selection
+        items = await self._account_repo.list_account_positions(
+            as_of=effective_date, selection=selection
         )
-        items = [self._json_safe_account(account) for account in accounts]
         statements = await self._statement_repo.list_statements_many(
             [str(item["id"]) for item in items if item["type"] == "credit_card"],
             as_of=effective_date,
         )
         for item in items:
-            if item["type"] == "credit_card":
-                item["statement_payment_status"] = statement_payment_status(
-                    statements[str(item["id"])]
-                )
+            item["statement_payment_status"] = (
+                statement_payment_status(statements[str(item["id"])])
+                if item["type"] == "credit_card"
+                else None
+            )
         return {
             "accounts": items,
             "count": len(items),
@@ -1652,39 +1652,6 @@ class LedgerReadService:
                 )
             )
         return accounts
-
-    @staticmethod
-    def _json_safe_account(account: dict[str, Any]) -> dict[str, Any]:
-        payload = {
-            "id": str(account.get("id") or ""),
-            "name": str(account.get("name") or ""),
-            "type": str(account.get("type") or ""),
-            "currency_code": str(account.get("currency_code") or "").upper(),
-            "posted_balance": account["posted_balance"],
-            "current_balance": account["current_balance"],
-            "statement_payment_status": None,
-            "installment_outstanding_amount": None,
-            "opening_balance_as_of": account.get("opening_balance_as_of"),
-            "is_liquid": account.get("is_liquid"),
-            "debt_class": account.get("debt_class"),
-            "include_net_worth": bool(account.get("include_net_worth", True)),
-            "is_system": bool(account.get("is_system", False)),
-            "system_purpose": account.get("system_purpose"),
-            "managed_by_goal_id": account.get("managed_by_goal_id"),
-            "card_network": str(account.get("card_network") or "generic"),
-            "card_last4": str(account.get("card_last4") or "").strip() or None,
-            "last_activity_date": account.get("last_activity_date"),
-        }
-        profile = account.get("credit_card")
-        if account.get("type") == "credit_card" and isinstance(profile, dict):
-            payload["installment_outstanding_amount"] = profile.get(
-                "installment_outstanding_amount"
-            )
-        for field_name in ("opening_balance_as_of", "last_activity_date"):
-            field_value = payload.get(field_name)
-            if isinstance(field_value, date):
-                payload[field_name] = field_value.isoformat()
-        return payload
 
     def _subscription_read_payload(
         self,

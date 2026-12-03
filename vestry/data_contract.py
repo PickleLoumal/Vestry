@@ -48,11 +48,14 @@ def _numeric_annotation(annotation, path):
     return None
 
 
-def columns_for_model(model, path="", *, element=None):
+def columns_for_model(model, path="", *, element=None, column_paths=None):
     """Publish field shapes before execution, including empty relations."""
     # Relation declarations specialize the returned shapes for their own units
     # and presentation. Keep the process-wide structural contract immutable.
-    return deepcopy(_model_columns(model, path, element))
+    columns = deepcopy(_model_columns(model, path, element))
+    for name, source in (column_paths or {}).items():
+        columns[name] = columns.pop(source)
+    return columns
 
 
 @lru_cache(maxsize=256)

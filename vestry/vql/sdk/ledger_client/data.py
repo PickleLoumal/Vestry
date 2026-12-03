@@ -120,8 +120,6 @@ class RuntimeOperation(TypedDict):
     """
     columns: NotRequired[dict[str, dict[str, Any]]]
     """Maps each result field name directly to its schema and financial meaning."""
-    selection: NotRequired[dict[str, Any]]
-    """JSON Schema for read() selection keywords, including predicates and order."""
     detail_output: NotRequired[bool]
     """This detail source requires a scoped read or an explicit full export."""
     default_columns: NotRequired[list[str]]
@@ -141,5 +139,7 @@ class RuntimeCatalog(TypedDict):
     """Available read relations keyed by domain.view; select one for its full schema."""
 
     protocol: Literal["vql/1"]
+    selection: NotRequired[dict[str, Any]]
+    """Shared read() grammar, available in unscoped catalog discovery."""
     relations: dict[str, RuntimeOperation]
     commands: dict[str, RuntimeOperation]

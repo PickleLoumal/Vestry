@@ -3,12 +3,15 @@
 import os
 from collections import Counter
 from dataclasses import replace
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import event, func, select
 
+from tests.support.vql_projection import scalar_datasets
 from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
 from tests.vql.test_domain_protocol import materialize
+from vestry.application.services.vql import build_vql_engines
 from vestry.application.services.vql_commands import build_command_executor
 from vestry.attribution.anchors import result_anchor
 from vestry.ledger.db import initialize_ledger_engine, session_scope
@@ -70,6 +73,78 @@ async def test_account_set_is_one_write_with_native_table_evidence(card_case):
     )
 
 
+async def test_account_write_receipt_and_both_read_paths_share_fields(
+    card_case, monkeypatch
+):
+    from vestry.ledger.repositories.account import LedgerAccountRepository
+
+    query, commands = build_vql_engines(
+        card_case["transactions"]._market_data_provider, None
+    )
+    result = await commands.execute(
+        {
+            "domain": "account",
+            "action": "insert",
+            "parameters": {
+                "rows": [
+                    {
+                        "name": "EUR test wallet",
+                        "account_type": "asset",
+                        "currency_code": "EUR",
+                        "opening_balance": "123.45",
+                        "opening_balance_as_of": "2026-10-01",
+                        "notes": "receipt only",
+                    }
+                ]
+            },
+        }
+    )
+    receipt = scalar_datasets(result)["written"]
+    (row,) = receipt["rows"]
+    assert row["notes"] == "receipt only"
+    assert "type" not in row and "current_balance_reporting" not in receipt["columns"]
+
+    def unexpected_profile(*_args, **_kwargs):
+        pytest.fail("A native-currency position requested presentation-only card data")
+
+    monkeypatch.setattr(
+        LedgerAccountRepository, "_serialize_credit_card_profile", unexpected_profile
+    )
+    fields = ["id", "account_type", "currency_code", "opening_balance_as_of"]
+    where = [
+        {"field": "account_type", "value": "asset"},
+        {"field": "currency_code", "value": "EUR"},
+        {"field": "opening_balance_as_of", "op": "gte", "value": "2026-10-01"},
+    ]
+    for columns in (fields, [*fields, "posted_balance", "current_balance"]):
+        found = await query.execute(
+            {
+                "queries": [{"name": "accounts", "domain": "account"}],
+                "views": [
+                    {
+                        "name": "matched",
+                        "source": "accounts",
+                        "where": where,
+                        "columns": columns,
+                    }
+                ],
+            }
+        )
+        table = scalar_datasets(found)["matched"]
+        (matched,) = table["rows"]
+        assert matched == {key: row[key] for key in columns}
+    assert row["account_type"] == "asset" and row["currency_code"] == "EUR"
+    assert str(row["opening_balance_as_of"]) == "2026-10-01"
+    assert receipt["columns"]["opening_balance_as_of"]["format"] == "date"
+    for name in ("posted_balance", "current_balance"):
+        assert Decimal(row[name]) == Decimal("123.45")
+        for shape in (
+            commands.commands["account", "insert"],
+            query.catalog.resolve("account"),
+        ):
+            assert shape.columns[name]["currency_field"] == "currency_code"
+
+
 async def test_category_sets_preserve_hierarchy_and_rollback_together(card_case):
     case = card_case
     executor = build_command_executor(case["transactions"]._market_data_provider)
@@ -84,17 +159,15 @@ async def test_category_sets_preserve_hierarchy_and_rollback_together(card_case)
     result = await insert([{"name": "Dining", "parent_id": row["id"]} for row in roots])
     rows = result["sources"][0]["data"]["items"]
     assert [row["full_path"] for row in rows] == ["Food / Dining", "Travel / Dining"]
+    category_ids = select(CategoryModel.id).where(
+        CategoryModel.ledger_id == case["ledger"]
+    )
+    async with session_scope() as session:
+        before = set(await session.scalars(category_ids))
     with pytest.raises(ValueError, match="unique within the same parent"):
         await insert([{"name": "New"}, {"name": "Dining", "parent_id": roots[0]["id"]}])
     async with session_scope() as session:
-        assert (
-            await session.scalar(
-                select(func.count())
-                .select_from(CategoryModel)
-                .where(CategoryModel.ledger_id == case["ledger"])
-            )
-            == 4
-        )
+        assert set(await session.scalars(category_ids)) == before
     snapshot, model = materialize(result)
     answer = _compile_answer_for_delivery(
         draft=result_anchor(model["items"]["written"]["ref"]),
