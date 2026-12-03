@@ -93,7 +93,7 @@ async def test_row_context_is_not_expanded_again_outside_selected_relations():
     bundle, snapshot, model = await project_source("account", ["default"], payload)
     fields = rows(model, "default")[0]
     assert inspect_cell(fields["name"]) == "Cash"
-    assert inspect_cell(fields["type"]) == "asset"
+    assert inspect_cell(fields["account_type"]) == "asset"
     assert inspect_cell(fields["current_balance"]) == "100.00 HKD"
     assert model["context"] == []
     assert any(o["kind"] == "context" for o in observation_records(bundle))

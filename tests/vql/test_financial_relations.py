@@ -1051,7 +1051,7 @@ def test_account_classification_has_one_semantic_contract_across_relations():
     catalog = build_catalog(None)
     expected = TypeAdapter(AccountType).json_schema()
     for domain, view, field in (
-        ("account", "default", "type"),
+        ("account", "default", "account_type"),
         ("financial", "positions", "account_type"),
         ("payment", "default", "account_type"),
     ):

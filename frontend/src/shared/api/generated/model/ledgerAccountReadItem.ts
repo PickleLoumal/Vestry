@@ -20,9 +20,6 @@ export interface LedgerAccountReadItem {
   posted_balance: number
   /** Current balance in currency_code. For credit cards this is posted ledger balance minus unposted installment commitments: positive means overpayment, negative means accounting liability. It is not the statement amount due or the posted balance used by net-worth positions. */
   current_balance: number
-  statement_payment_status?: LedgerAccountReadItemStatementPaymentStatus
-  /** Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities. */
-  installment_outstanding_amount?: number | null
   opening_balance_as_of?: string | null
   /** Whether the account is designated as liquid. Only positive balances of included asset accounts contribute to liquid assets. This flag does not establish a specific withdrawal date or investment risk. */
   is_liquid?: boolean
@@ -34,4 +31,7 @@ export interface LedgerAccountReadItem {
   card_network?: LedgerAccountReadItemCardNetwork
   card_last4?: string | null
   last_activity_date?: string | null
+  statement_payment_status?: LedgerAccountReadItemStatementPaymentStatus
+  /** Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities. */
+  installment_outstanding_amount?: number | null
 }

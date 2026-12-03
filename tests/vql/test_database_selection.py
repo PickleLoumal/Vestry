@@ -72,7 +72,7 @@ async def test_account_selection_returns_only_requested_scope_with_evidence(
     else:
         assert [row["id"]["value"] for row in rows] == [account_id]
         assert [row["id"] for row in captured] == [account_id]
-        assert rows[0]["type"]["value"] == (
+        assert rows[0]["account_type"]["value"] == (
             "credit_card" if selection == "card" else "asset"
         )
         replay(bundle)

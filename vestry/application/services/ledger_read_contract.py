@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
@@ -18,6 +19,7 @@ from vestry.financial_types import ExactDecimal
 from vestry.ledger.account_classification import AccountType, DebtClass
 from vestry.presentation.schemas.accounts import (
     CardNetwork,
+    CreditCardProfileResponse,
     normalize_card_last4,
 )
 from vestry.presentation.schemas.installments import (
@@ -288,7 +290,7 @@ StatementPaymentStatus = Literal[
 ]
 
 
-class LedgerAccountReadItem(BaseModel):
+class LedgerAccountPosition(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     id: str
@@ -296,33 +298,25 @@ class LedgerAccountReadItem(BaseModel):
     type: AccountType
     currency_code: str
     posted_balance: ExactDecimal = Field(
+        json_schema_extra={"currency_field": "currency_code"},
         description=(
             "Posted journal balance in currency_code, including the opening "
             "balance as of the observation date. This is the account position "
             "used for net worth. Positive credit-card balances are accounting "
             "credits; negative balances are liabilities. Unposted installment "
             "commitments and statement settlement amounts are separate measures."
-        )
+        ),
     )
     current_balance: ExactDecimal = Field(
+        json_schema_extra={"currency_field": "currency_code"},
         description=(
             "Current balance in currency_code. For credit cards this is posted "
             "ledger balance minus unposted installment commitments: positive means "
             "overpayment, negative means accounting liability. It is not the "
             "statement amount due or the posted balance used by net-worth positions."
-        )
-    )
-    statement_payment_status: StatementPaymentStatus | None = None
-    installment_outstanding_amount: ExactDecimal | None = Field(
-        default=None,
-        description=(
-            "Unposted installment commitments in the account currency. For credit "
-            "cards, current_balance is posted ledger balance minus this amount; "
-            "net-worth asset breakdowns use posted balances and carry installments "
-            "separately as liabilities."
         ),
     )
-    opening_balance_as_of: str | None = None
+    opening_balance_as_of: BusinessDate | None = None
 
     is_liquid: bool = Field(
         default=False,
@@ -347,7 +341,7 @@ class LedgerAccountReadItem(BaseModel):
         return normalize_card_last4(value)
 
     @model_validator(mode="after")
-    def validate_system_identity(self) -> LedgerAccountReadItem:
+    def validate_system_identity(self) -> LedgerAccountPosition:
         if self.is_system != (self.system_purpose is not None):
             raise ValueError("ledger account system identity is inconsistent")
         if (
@@ -359,6 +353,28 @@ class LedgerAccountReadItem(BaseModel):
                 "only virtual Goal funding accounts can be system-managed by a Goal"
             )
         return self
+
+
+class LedgerAccountReadItem(LedgerAccountPosition):
+    statement_payment_status: StatementPaymentStatus | None = None
+    installment_outstanding_amount: ExactDecimal | None = Field(
+        default=None,
+        json_schema_extra={"currency_field": "currency_code"},
+        description=(
+            "Unposted installment commitments in the account currency. For credit "
+            "cards, current_balance is posted ledger balance minus this amount; "
+            "net-worth asset breakdowns use posted balances and carry installments "
+            "separately as liabilities."
+        ),
+    )
+
+
+class CreatedAccountRecord(LedgerAccountPosition):
+    """Fields returned by the repository at account creation."""
+
+    archived_at: datetime | None
+    notes: str | None
+    credit_card: CreditCardProfileResponse | None
 
 
 class LedgerAccountsReadResponse(BaseModel):
@@ -380,7 +396,20 @@ class LedgerSubscriptionReadItem(SubscriptionResponse, LedgerAccountIdentitySnap
 
     amount: ExactDecimal = Field(
         description="Contract charge for one recurrence, in the contract currency.",
-        json_schema_extra={"label": "Contract charge per occurrence"},
+        json_schema_extra={
+            "label": "Contract charge per occurrence",
+            "currency_field": "currency",
+            "measure": "cash_flow_amount",
+            "per_unit_field": "frequency",
+            "per_unit_values": {
+                "daily": "day",
+                "weekly": "week",
+                "monthly": "month",
+                "quarterly": "quarter",
+                "yearly": "year",
+                "annual": "year",
+            },
+        },
     )
     frequency: str
     category_name: str | None = Field(

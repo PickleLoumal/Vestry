@@ -29,7 +29,10 @@ from vestry.application.services.ledger_evidence import (
     extract_accounts_read_evidence,
     extract_categories_read_evidence,
 )
-from vestry.application.services.ledger_read_contract import LedgerStatementHistoryItem
+from vestry.application.services.ledger_read_contract import (
+    CreatedAccountRecord,
+    LedgerStatementHistoryItem,
+)
 from vestry.application.services.ledger_transaction_query_contract import (
     PostedTransactionFields,
 )
@@ -47,7 +50,6 @@ from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.category import LedgerCategoryRepository
 from vestry.ledger.transaction_sources import source_record
 from vestry.presentation.schemas.accounts import (
-    AccountResponse,
     CreditCardStatementResponse,
 )
 from vestry.vql.catalog import Command, ParentColumn, ResultShape
@@ -250,23 +252,26 @@ def build_command_executor(market_data_provider):
             default_columns=("description", "transaction_date", "amount", "category"),
         ),
     ]
-    for domain, columns, extractor, rows, defaults in (
+    for domain, extractor, rows, defaults in (
         (
             "account",
-            columns_for_model(AccountResponse),
             extract_accounts_read_evidence,
             "accounts",
-            ("name", "type", "currency_code", "current_balance"),
+            ("name", "account_type", "currency_code", "current_balance"),
         ),
         (
             "category",
-            record_relations.resolve("category").columns,
             extract_categories_read_evidence,
             "items",
             ("name", "category_type", "full_path"),
         ),
     ):
         record = record_relations.resolve(domain)
+        columns = (
+            columns_for_model(CreatedAccountRecord, column_paths=record.column_paths)
+            if domain == "account"
+            else record.columns
+        )
         commands.append(
             Command(
                 domain=domain,

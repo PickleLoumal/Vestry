@@ -13090,13 +13090,6 @@ export interface components {
              * @description Current balance in currency_code. For credit cards this is posted ledger balance minus unposted installment commitments: positive means overpayment, negative means accounting liability. It is not the statement amount due or the posted balance used by net-worth positions.
              */
             current_balance: number;
-            /** Statement Payment Status */
-            statement_payment_status?: ("payment_required" | "forecast_only" | "no_payment_required") | null;
-            /**
-             * Installment Outstanding Amount
-             * @description Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities.
-             */
-            installment_outstanding_amount?: number | null;
             /** Opening Balance As Of */
             opening_balance_as_of?: string | null;
             /**
@@ -13128,6 +13121,13 @@ export interface components {
             card_last4?: string | null;
             /** Last Activity Date */
             last_activity_date?: string | null;
+            /** Statement Payment Status */
+            statement_payment_status?: ("payment_required" | "forecast_only" | "no_payment_required") | null;
+            /**
+             * Installment Outstanding Amount
+             * @description Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities.
+             */
+            installment_outstanding_amount?: number | null;
         };
         /** LedgerAccountsReadResponse */
         LedgerAccountsReadResponse: {
