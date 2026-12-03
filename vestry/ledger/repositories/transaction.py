@@ -4,6 +4,7 @@ Transaction repository backed by self-hosted ledger tables.
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from collections.abc import AsyncIterator
@@ -12,7 +13,19 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import Date, Integer, String, and_, case, cast, func, or_, select, true
+from sqlalchemy import (
+    Date,
+    Integer,
+    String,
+    and_,
+    case,
+    cast,
+    func,
+    or_,
+    select,
+    text,
+    true,
+)
 from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
 from sqlalchemy.orm import aliased, load_only
 
@@ -303,59 +316,80 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             source.transaction_id, source.is_primary.desc(), source.id
         )
 
-    async def source_snapshot(self) -> list[dict[str, Any]]:
-        """Native amounts and provenance in one owner-scoped import read."""
+    async def import_match_evidence(self, probes):
+        """Find every posted identity or financial candidate in one ledger snapshot."""
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            rows = (
+            return (
                 await session.execute(
-                    select(CurrentTransactionModel, FxExecutionContextModel)
-                    .outerjoin(
-                        FxExecutionContextModel,
-                        FxExecutionContextModel.journal_entry_id
-                        == CurrentTransactionModel.journal_entry_id,
+                    text("""
+                    WITH input AS (
+                        SELECT * FROM jsonb_to_recordset(CAST(:probes AS jsonb))
+                        AS i(ordinal int, account_id uuid, destination uuid, day date,
+                             direction text, currency text, amount numeric,
+                             sources jsonb)
+                    ), sources AS (
+                        SELECT i.ordinal, s.*
+                        FROM input i CROSS JOIN LATERAL jsonb_to_recordset(i.sources)
+                        AS s(provider text, account_id uuid, external_id text)
+                    ), exact AS (
+                        SELECT DISTINCT s.ordinal, t.id
+                        FROM sources s
+                        JOIN LATERAL (
+                            SELECT transaction_id FROM transaction_source_identities
+                            WHERE ledger_id = :ledger AND provider = s.provider
+                              AND source_account_id = s.account_id
+                              AND external_id = s.external_id
+                            OFFSET 0
+                        ) x ON true
+                        JOIN LATERAL (
+                            SELECT id FROM current_transactions
+                            WHERE ledger_id = :ledger AND id = x.transaction_id
+                            OFFSET 0
+                        ) t ON true
+                    ), unresolved AS (
+                        SELECT i.* FROM input i WHERE NOT EXISTS (
+                            SELECT 1 FROM exact e WHERE e.ordinal = i.ordinal
+                        )
+                    ), posted AS MATERIALIZED (
+                        -- Scan each requested journal date once, regardless of the
+                        -- number of notifications for that day.
+                        SELECT t.id, d.day, t.account_id, t.counter_account_id, t.type,
+                               COALESCE(fx.original_currency, t.currency) AS currency,
+                               COALESCE(fx.original_amount, t.amount) AS amount
+                        FROM (
+                            SELECT DISTINCT day FROM unresolved WHERE day IS NOT NULL
+                        ) d
+                        CROSS JOIN LATERAL (
+                            SELECT id, account_id, counter_account_id, type,
+                                   journal_entry_id, currency, amount
+                            FROM current_transactions
+                            WHERE ledger_id = :ledger AND date = d.day
+                            OFFSET 0
+                        ) t
+                        LEFT JOIN fx_execution_contexts fx
+                          ON fx.journal_entry_id = t.journal_entry_id
                     )
-                    .where(CurrentTransactionModel.ledger_id == ledger_id)
+                    SELECT ordinal, true AS exact_match, id FROM exact
+                    UNION ALL
+                    SELECT i.ordinal, false, t.id FROM unresolved i JOIN posted t
+                      ON t.day = i.day AND t.account_id = i.account_id
+                     AND t.type = i.direction
+                     AND t.currency = i.currency AND t.amount = i.amount
+                     AND t.counter_account_id IS NOT DISTINCT FROM i.destination
+                    WHERE NOT EXISTS (
+                          SELECT 1 FROM sources s
+                          JOIN transaction_source_identities x
+                            ON x.provider = s.provider
+                            AND x.source_account_id = s.account_id
+                          WHERE s.ordinal = i.ordinal AND x.transaction_id = t.id
+                            AND x.ledger_id = :ledger
+                      )
+                    ORDER BY ordinal, id
+                """),
+                    {"probes": json.dumps(probes, default=str), "ledger": ledger_id},
                 )
             ).all()
-            identities = (
-                await session.scalars(
-                    select(TransactionSourceIdentityModel).where(
-                        TransactionSourceIdentityModel.ledger_id == ledger_id
-                    )
-                )
-            ).all()
-            by_transaction: dict[str, list[dict]] = {}
-            for identity in identities:
-                by_transaction.setdefault(str(identity.transaction_id), []).append(
-                    {
-                        "provider": identity.provider,
-                        "account_id": str(identity.source_account_id)
-                        if identity.source_account_id
-                        else None,
-                        "entity_id": identity.entity_id,
-                        "external_id": identity.external_id,
-                    }
-                )
-            return [
-                {
-                    "id": str(row.id),
-                    "account_id": str(row.account_id),
-                    "counter_account_id": str(row.counter_account_id)
-                    if row.counter_account_id
-                    else None,
-                    "date": row.date.isoformat(),
-                    "type": row.type,
-                    "entry_kind": row.entry_kind,
-                    "amount": str(row.amount),
-                    "currency": row.currency,
-                    "external_ref": row.external_ref,
-                    "original_amount": str(fx.original_amount) if fx else None,
-                    "original_currency": fx.original_currency if fx else None,
-                    "source_identities": by_transaction.get(str(row.id), []),
-                }
-                for row, fx in rows
-            ]
 
     async def list_business_tag_counts(self) -> dict[str, Any]:
         """Count the three budget tags among current revisions in this ledger."""
