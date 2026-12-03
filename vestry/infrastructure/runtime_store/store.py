@@ -2005,7 +2005,10 @@ class RuntimeStore:
 
         from vestry.vql.source_storage import split_sources
 
-        body, sources, references = split_sources(snapshot.canonical_payload)
+        body = snapshot.canonical_payload
+        sources, references = {}, []
+        if snapshot.tool_name == "vql":
+            body, sources, references = split_sources(body)
         payload = snapshot.storage_payload(canonical_payload=body)
         if references:
             payload["source_references"] = references

@@ -555,8 +555,7 @@ def build_runtime_tool_handlers(
         required_snapshot_tools = sorted(
             name
             for name in custom_tool_handlers
-            if defs_by_name[name].results.snapshot_policy
-            is ToolResultSnapshotPolicy.REQUIRED
+            if defs_by_name[name].results.requires_proof_store
         )
     if required_snapshot_tools and (
         source_snapshot_sink is None or not snapshot_user_id

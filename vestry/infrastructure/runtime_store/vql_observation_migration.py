@@ -13,8 +13,6 @@ MIGRATION = "20261108-vql-columnar-observations-v1"
 
 def convert_observations(payload):
     """Migration-only conversion; normal query readers accept only Arrow IPC."""
-    if payload.get("protocol") != "vql/1":
-        return False
     records = payload["observations"]
     if not isinstance(records, list):
         # Already converted records must still be a valid current proof.
@@ -58,7 +56,7 @@ async def migrate_vql_observations(conn):
         changed = 0
         async for row in conn.cursor(
             "SELECT snapshot_id, payload FROM rag_tool_result_snapshots "
-            "ORDER BY snapshot_id",
+            "WHERE payload->>'tool_name' = 'vql' ORDER BY snapshot_id",
             prefetch=1,
         ):
             envelope = row["payload"]

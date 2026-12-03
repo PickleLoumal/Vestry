@@ -507,6 +507,13 @@ class ToolResultSpec:
     # ``None`` means this result is non-terminal (for example, a blocked commit).
     automation_completion_resolver: AutomationCompletionResolver | None = None
 
+    @property
+    def requires_proof_store(self) -> bool:
+        return (
+            self.snapshot_policy is ToolResultSnapshotPolicy.REQUIRED
+            or self.restore_output is not None
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class ToolDisplaySpec:

@@ -41,7 +41,7 @@ def native_vql_result_spec():
             key: value for key, value in output.items() if key != "proof_refs"
         },
         event_projector=project_result_activity,
-        snapshot_policy=ToolResultSnapshotPolicy.REQUIRED,
+        snapshot_policy=ToolResultSnapshotPolicy.NONE,
         restore_output=restore,
     )
 

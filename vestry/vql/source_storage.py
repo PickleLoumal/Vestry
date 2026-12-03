@@ -9,20 +9,14 @@ from pathlib import Path
 
 
 def split_sources(payload):
-    sources = {}
-    references = []
-
-    def bundle(value, prefix):
-        nodes = []
-        for index, node in enumerate(value["sources"]):
-            identity = node["capture_id"]
-            sources[identity] = node
-            references.append({"path": [*prefix, "sources", index], "id": identity})
-            nodes.append(None)
-        return {**value, "sources": nodes}
-
-    stored = bundle(payload, []) if payload.get("protocol") == "vql/1" else payload
-    return stored, sources, references
+    """Replace producer records in a VQL proof with their storage coordinates."""
+    nodes = payload["sources"]
+    sources = {node["capture_id"]: node for node in nodes}
+    references = [
+        {"path": ["sources", index], "id": node["capture_id"]}
+        for index, node in enumerate(nodes)
+    ]
+    return {**payload, "sources": [None] * len(nodes)}, sources, references
 
 
 def restore_sources(payload, references, sources):
