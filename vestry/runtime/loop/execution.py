@@ -2331,6 +2331,7 @@ class _LoopInput:
     loop_state: dict[str, Any] | None = None
     input_kind: LoopInputKind = "request"
     frontier_index: int | None = None
+    restored_tool_results: tuple[SchedulerToolResult, ...] = ()
 
 
 def _loop_input_from_resume(
@@ -3068,6 +3069,7 @@ class AgentTurnExecutor:
         attribution: _PreparedAttribution,
         activity: _TurnActivityPublisher,
         reserved_output_tokens: int,
+        durable_frontier: _DurableFrontierSession | None,
         request_overhead: ContextBudget | None = None,
     ) -> _LoopInput:
         if admitted.resume.is_resume:
@@ -3078,7 +3080,19 @@ class AgentTurnExecutor:
                     1,
                     {"role": "system", "content": attribution.initial_evidence_catalog},
                 )
-            return replace(resumed, items=items)
+            receipts = (
+                await _restore_proposal_tool_results(
+                    loop_state=resumed.loop_state,
+                    tool_registry=admitted.tool_registry,
+                    checkpoint_store=durable_frontier.store,
+                    user_id=durable_frontier.user_id,
+                    session_id=durable_frontier.session_id,
+                    run_id=durable_frontier.run_id,
+                )
+                if resumed.loop_state is not None and durable_frontier is not None
+                else ()
+            )
+            return replace(resumed, items=items, restored_tool_results=receipts)
         if admitted.is_direct:
             current_user_message = _current_user_provider_message(
                 admitted.turn_context,
@@ -3382,6 +3396,7 @@ class AgentTurnExecutor:
             attribution=attribution,
             activity=activity,
             reserved_output_tokens=output_budget or 0,
+            durable_frontier=durable_frontier,
             request_overhead=loop.request_overhead(text=answer_format),
         )
         provider_metadata, runtime_metadata = _turn_runtime_metadata(
@@ -3426,6 +3441,7 @@ class AgentTurnExecutor:
                 previous_response_id=loop_input.previous_response_id,
                 continuation_state=loop_input.continuation_state,
                 resume_state=loop_input.loop_state,
+                restored_tool_results=loop_input.restored_tool_results,
                 input_kind=loop_input.input_kind,
                 resume_frontier_index=loop_input.frontier_index,
                 recovering_admission=(

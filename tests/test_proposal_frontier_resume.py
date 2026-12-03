@@ -51,7 +51,10 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
 from vestry.runtime.durable_intent import DurableIntentCheckpointStore
-from vestry.runtime.loop.execution import _restore_proposal_tool_results
+from vestry.runtime.loop.execution import (
+    AgentTurnExecutor,
+    _restore_proposal_tool_results,
+)
 from vestry.runtime.loop.model_loop import (
     ModelToolLoop,
     RuntimeTextDelta,
@@ -245,14 +248,25 @@ async def crashed_frontier(conn, *, mixed=False, deferred=False):
 
 
 async def restore(frontier, snapshot, store):
-    return await _restore_proposal_tool_results(
-        loop_state=frontier.loop_state.to_payload(),
-        tool_registry=snapshot,
-        checkpoint_store=store,
-        user_id="u",
-        session_id="s",
-        run_id="r",
+    payload = {
+        "loop_state": frontier.loop_state.to_payload(),
+        "prepared_outputs": list(frontier.next_input),
+    }
+    executor = AgentTurnExecutor(tool_registry=snapshot, system_prompt_builder=None)
+    resumed = await executor._build_loop_input(
+        context=None,
+        admitted=SimpleNamespace(
+            resume=SimpleNamespace(is_resume=True, payload=payload),
+            tool_registry=snapshot,
+        ),
+        attribution=SimpleNamespace(initial_evidence_catalog=None),
+        activity=None,
+        reserved_output_tokens=0,
+        durable_frontier=SimpleNamespace(
+            store=store, user_id="u", session_id="s", run_id="r"
+        ),
     )
+    return resumed.restored_tool_results
 
 
 @pytest.mark.asyncio
