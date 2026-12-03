@@ -10859,13 +10859,13 @@ export interface components {
              * @default full
              */
             format: string;
-            payload?: components["schemas"]["ReadPart"] | null;
             /** History Id */
             history_id?: string | null;
             /** Size Estimate */
             size_estimate?: number | null;
             /** Classification Label Values */
             classification_label_values?: components["schemas"]["ClassificationLabel"][] | null;
+            payload?: components["schemas"]["ReadPart"] | null;
         };
         /** GmailPreferences */
         GmailPreferences: {

@@ -29037,6 +29037,29 @@ export const PreviewMessagePluginsGmailMessagesMessageIdGetResponse = zod
     format: zod
       .string()
       .default(previewMessagePluginsGmailMessagesMessageIdGetResponseFormatDefault),
+    history_id: zod.union([zod.string(), zod.null()]).optional(),
+    size_estimate: zod.union([zod.number(), zod.null()]).optional(),
+    classification_label_values: zod
+      .union([
+        zod.array(
+          zod.object({
+            label_id: zod.string(),
+            fields: zod
+              .union([
+                zod.array(
+                  zod.object({
+                    field_id: zod.string(),
+                    selection: zod.union([zod.string(), zod.null()]).optional(),
+                  })
+                ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+        ),
+        zod.null(),
+      ])
+      .optional(),
     payload: zod
       .union([
         zod.object({
@@ -29069,29 +29092,6 @@ export const PreviewMessagePluginsGmailMessagesMessageIdGetResponse = zod
           }),
           parts: zod.array(zod.unknown()).optional(),
         }),
-        zod.null(),
-      ])
-      .optional(),
-    history_id: zod.union([zod.string(), zod.null()]).optional(),
-    size_estimate: zod.union([zod.number(), zod.null()]).optional(),
-    classification_label_values: zod
-      .union([
-        zod.array(
-          zod.object({
-            label_id: zod.string(),
-            fields: zod
-              .union([
-                zod.array(
-                  zod.object({
-                    field_id: zod.string(),
-                    selection: zod.union([zod.string(), zod.null()]).optional(),
-                  })
-                ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-        ),
         zod.null(),
       ])
       .optional(),

@@ -42289,16 +42289,6 @@
             "title": "Format",
             "default": "full"
           },
-          "payload": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReadPart"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "history_id": {
             "anyOf": [
               {
@@ -42334,6 +42324,16 @@
               }
             ],
             "title": "Classification Label Values"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadPart"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

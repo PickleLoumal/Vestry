@@ -39,11 +39,6 @@ function Metadata({ values }: { values: Field[] }) {
   ) : null
 }
 
-function attachmentNames(payload: Record<string, unknown>): string[] {
-  const name = text(payload.filename)
-  return [...(name ? [name] : []), ...rows(payload.parts).flatMap(attachmentNames)]
-}
-
 function messageDate(message: Record<string, unknown>, header: string): string {
   const timestamp = Number(message.internal_date)
   const date = message.internal_date && Number.isFinite(timestamp)
@@ -64,17 +59,15 @@ function mailUrl(value: unknown): string | undefined {
 
 function MessageResult({ message }: { message: Record<string, unknown> }) {
   const openSource = useChatSourcePreview()
-  const payload = record(message.payload)
-  const headers = new Map(rows(payload.headers).map(header => [text(header.name).toLowerCase(), text(header.value)]))
-  const subject = headers.has('subject') ? headers.get('subject') || 'No subject' : 'Email'
   const href = mailUrl(message.url)
-  const gmail = gmailPreview(message) ?? (href ? gmailPreviewFromUrl(href, subject) : null)
+  const gmail = gmailPreview(message) ?? (href ? gmailPreviewFromUrl(href) : null)
+  const subject = gmail?.subject ?? 'Email'
   const outgoing = Array.isArray(message.label_ids)
     && message.label_ids.some(label => label === 'SENT' || label === 'DRAFT')
   const participantLabel = outgoing ? 'To' : 'From'
-  const participant = headers.get(outgoing ? 'to' : 'from')
-  const date = messageDate(message, headers.get('date') ?? '')
-  const attachments = attachmentNames(payload).join(', ')
+  const participant = outgoing ? gmail?.to : gmail?.from
+  const date = messageDate(message, gmail?.date ?? '')
+  const attachments = gmail?.attachments.map(part => part.name).join(', ')
   return (
     <li className="flex min-w-0 items-center gap-3 overflow-hidden whitespace-nowrap">
       {openSource && gmail
