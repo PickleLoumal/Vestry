@@ -127,28 +127,16 @@ async def test_inclusive_date_filter_matches_sql_on_live_and_captured_rows(card_
 
 
 async def test_account_filter_membership_is_independent_of_projection(card_case):
-    from datetime import datetime
-    from decimal import Decimal
     from uuid import UUID
 
     from tests.support.vql_projection import scalar_datasets
     from vestry.ledger.db import session_scope
-    from vestry.ledger.models import AccountModel, FxRateModel
+    from vestry.ledger.models import AccountModel
 
     async with session_scope() as db:
         card = await db.get(AccountModel, UUID(card_case["card"]))
         cash = await db.get(AccountModel, UUID(card_case["cash"]))
         card.card_last4 = cash.card_last4 = "1234"
-        db.add(
-            FxRateModel(
-                ledger_id=card_case["ledger"],
-                as_of=datetime(2026, 10, 3),
-                base_currency="USD",
-                quote_currency="HKD",
-                rate=Decimal("7.8"),
-                source="test",
-            )
-        )
         cash.currency = "USD"
         cash.include_in_net_worth = False
         card.include_in_net_worth = True

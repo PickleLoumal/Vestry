@@ -1335,6 +1335,82 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             identities = (await session.execute(stmt)).scalars()
             return [str(identity) for identity in identities]
 
+    async def _account_positions(
+        self,
+        session,
+        *,
+        balance_as_of,
+        account_type=None,
+        include_goal_virtual=True,
+        archived=False,
+        selection=None,
+    ):
+        stmt = self._scope_to_owner(
+            select(AccountModel).where(
+                self._account_visibility_predicate(
+                    include_goal_virtual=include_goal_virtual,
+                    archived=archived,
+                )
+            )
+        )
+        if account_type:
+            if account_type == "liability":
+                stmt = stmt.where(AccountModel.type.in_(("liability", "credit_card")))
+            else:
+                stmt = stmt.where(AccountModel.type == account_type)
+        stmt = stmt.order_by(
+            AccountModel.display_order.asc(), AccountModel.created_at.asc()
+        )
+        if selection is not None:
+            stmt = selection.apply(stmt, AccountModel)
+        stmt = stmt.options(selectinload(AccountModel.credit_card_profile))
+        rows = list((await session.execute(stmt)).scalars().all())
+
+        balances = await self._balance_views_for_accounts_batch(
+            session, rows, as_of=balance_as_of
+        )
+        ids = [account.id for account in rows]
+        activity = await self._last_activity_date_by_account_ids(session, ids)
+        goals = await self._managed_goal_ids_by_account_ids(session, ids)
+        return [
+            (
+                account,
+                balances[account.id],
+                activity.get(account.id),
+                goals.get(account.id),
+            )
+            for account in rows
+        ]
+
+    async def list_account_positions(
+        self, *, as_of: date, selection=None
+    ) -> list[dict[str, Any]]:
+        """Account positions in each account's own currency."""
+        async with session_scope() as session:
+            records = await self._account_positions(
+                session, balance_as_of=as_of, selection=selection
+            )
+            return [
+                {
+                    **self._position_fields(account, balance, activity, goal),
+                    "currency_code": account.currency.upper(),
+                    "card_last4": (account.card_last4 or "").strip() or None,
+                    "opening_balance_as_of": (
+                        account.opening_balance_as_of.isoformat()
+                        if account.opening_balance_as_of
+                        else None
+                    ),
+                    "last_activity_date": activity.isoformat() if activity else None,
+                    "installment_outstanding_amount": (
+                        balance.installment_outstanding_amount
+                        if account.type == "credit_card"
+                        and account.credit_card_profile is not None
+                        else None
+                    ),
+                }
+                for account, balance, activity, goal in records
+            ]
+
     async def list_accounts(
         self,
         account_type: str | None = None,
@@ -1347,73 +1423,46 @@ class LedgerAccountRepository(LedgerRepositoryBase):
     ) -> list[dict[str, Any]]:
         """List accounts visible to the current ledger owner."""
         async with session_scope() as session:
-            stmt = (
-                select(AccountModel)
-                .options(selectinload(AccountModel.credit_card_profile))
-                .where(
-                    self._account_visibility_predicate(
-                        include_goal_virtual=include_goal_virtual,
-                        archived=archived,
-                    )
-                )
+            effective_date = balance_as_of or ledger_business_date()
+            records = await self._account_positions(
+                session,
+                balance_as_of=effective_date
+                if include_balance_changes
+                else balance_as_of,
+                account_type=account_type,
+                include_goal_virtual=include_goal_virtual,
+                archived=archived,
+                selection=selection,
             )
-            stmt = self._scope_to_owner(stmt)
-            if account_type:
-                if account_type == "liability":
-                    stmt = stmt.where(
-                        AccountModel.type.in_(("liability", "credit_card"))
-                    )
-                else:
-                    stmt = stmt.where(AccountModel.type == account_type)
-            stmt = stmt.order_by(
-                AccountModel.display_order.asc(), AccountModel.created_at.asc()
+            rows = [record[0] for record in records]
+            statements = await self._statement_summary_for_accounts_batch(
+                session, rows, as_of=effective_date
             )
-            if selection is not None:
-                stmt = selection.apply(stmt, AccountModel).options(
-                    selectinload(AccountModel.credit_card_profile)
-                )
-            rows = (await session.execute(stmt)).scalars().all()
-
             ledger_id = await self._resolve_ledger_id(session)
             reporting_currency = await load_reporting_currency(session, ledger_id)
             fx_service = LedgerFxService(
                 market_data_provider=self._market_data_provider,
                 ledger_id=self._ledger_id,
             )
-            effective_date = balance_as_of or ledger_business_date()
             purchase_counts = await self._purchase_counts_for_accounts_batch(
-                session, list(rows), as_of=effective_date
-            )
-            balance_views = await self._balance_views_for_accounts_batch(
-                session,
-                list(rows),
-                as_of=effective_date if include_balance_changes else balance_as_of,
+                session, rows, as_of=effective_date
             )
             previous_date = effective_date - timedelta(days=1)
             previous_views = (
                 await self._balance_views_for_accounts_batch(
-                    session, list(rows), as_of=previous_date
+                    session, rows, as_of=previous_date
                 )
                 if include_balance_changes
                 else {}
             )
-            statement_summaries = await self._statement_summary_for_accounts_batch(
-                session, list(rows), as_of=effective_date
-            )
-            activity_by_id = await self._last_activity_date_by_account_ids(
-                session, [a.id for a in rows]
-            )
-            managed_goal_ids = await self._managed_goal_ids_by_account_ids(
-                session, [a.id for a in rows]
-            )
             out: list[dict[str, Any]] = []
-            for account in rows:
+            for account, balance, activity, goal in records:
                 account_payload = self._to_account_dict(
                     account,
-                    balance_views[account.id],
-                    statement_summary=statement_summaries.get(account.id),
-                    last_activity_date=activity_by_id.get(account.id),
-                    managed_by_goal_id=managed_goal_ids.get(account.id),
+                    balance,
+                    statement_summary=statements.get(account.id),
+                    last_activity_date=activity,
+                    managed_by_goal_id=goal,
                 )
                 account_currency = (account.currency or reporting_currency).upper()
                 account_payload["purchase_count_90d"] = purchase_counts.get(
@@ -1426,7 +1475,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         previous = None
                     account_payload["balance_changes"] = asdict(
                         account_balance_changes(
-                            current=balance_views[account.id].current_balance,
+                            current=balance.current_balance,
                             previous=previous,
                             opening=Decimal(str(account.opening_balance)),
                             currency=account_currency,
@@ -1607,6 +1656,32 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 }
         return summaries
 
+    def _position_fields(
+        self,
+        account: AccountModel,
+        balance_view: AccountBalanceView,
+        last_activity_date: date | None,
+        managed_by_goal_id: str | None,
+    ) -> dict[str, Any]:
+        return {
+            "id": self._uuid_str(account.id),
+            "name": account.name,
+            "type": account.type,
+            "is_liquid": account.is_liquid,
+            "debt_class": account.debt_class,
+            "currency_code": account.currency,
+            "posted_balance": balance_view.ledger_balance,
+            "current_balance": balance_view.current_balance,
+            "opening_balance_as_of": account.opening_balance_as_of,
+            "include_net_worth": account.include_in_net_worth,
+            "is_system": bool(account.is_system),
+            "system_purpose": account.system_purpose,
+            "managed_by_goal_id": managed_by_goal_id,
+            "card_network": account.card_network or "generic",
+            "card_last4": account.card_last4,
+            "last_activity_date": last_activity_date,
+        }
+
     def _to_account_dict(
         self,
         account: AccountModel,
@@ -1616,35 +1691,18 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         last_activity_date: date | None = None,
         managed_by_goal_id: str | None = None,
     ) -> dict[str, Any]:
-        effective_current_balance = balance_view.current_balance
-        installment_outstanding_amount = balance_view.installment_outstanding_amount
-        credit_card = self._serialize_credit_card_profile(
-            account.credit_card_profile,
-            current_balance=effective_current_balance,
-            installment_outstanding_amount=installment_outstanding_amount,
-            statement_summary=statement_summary,
-        )
         return {
-            "id": self._uuid_str(account.id),
-            "name": account.name,
-            "type": account.type,
-            "is_liquid": account.is_liquid,
-            "debt_class": account.debt_class,
-            "currency_code": account.currency,
-            "posted_balance": balance_view.ledger_balance,
-            "current_balance": effective_current_balance,
-            "opening_balance_as_of": account.opening_balance_as_of,
+            **self._position_fields(
+                account, balance_view, last_activity_date, managed_by_goal_id
+            ),
             "archived_at": account.archived_at,
-
-            "include_net_worth": account.include_in_net_worth,
-            "is_system": bool(account.is_system),
-            "system_purpose": account.system_purpose,
-            "managed_by_goal_id": managed_by_goal_id,
             "notes": account.notes,
-            "card_network": account.card_network or "generic",
-            "card_last4": account.card_last4,
-            "credit_card": credit_card,
-            "last_activity_date": last_activity_date,
+            "credit_card": self._serialize_credit_card_profile(
+                account.credit_card_profile,
+                current_balance=balance_view.current_balance,
+                installment_outstanding_amount=balance_view.installment_outstanding_amount,
+                statement_summary=statement_summary,
+            ),
         }
 
     def _to_preview_transaction_dict(
@@ -1678,67 +1736,47 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         if profile is None:
             return None
 
-        credit_limit = (
-            profile.credit_limit
-            if profile and profile.credit_limit is not None
-            else None
-        )
-        liability_balance = current_balance
-        current_owed = max(-liability_balance, Decimal(0))
-        card_credit_balance = max(liability_balance, Decimal(0))
-        installment_commitment = max(installment_outstanding_amount, Decimal(0))
-        total_exposure_amount = current_owed
+        credit_limit = profile.credit_limit
+        current_owed = max(-current_balance, Decimal(0))
+        card_credit_balance = max(current_balance, Decimal(0))
         available_credit = (
             (credit_limit - current_owed + card_credit_balance)
             if credit_limit is not None
             else None
         )
         utilization_pct = (
-            (total_exposure_amount / credit_limit) * 100
+            (current_owed / credit_limit) * 100
             if credit_limit is not None and credit_limit > 0
             else None
         )
 
+        statement_summary = statement_summary or {}
         return {
-            "issuer": profile.issuer if profile else None,
+            "issuer": profile.issuer,
             "credit_limit": credit_limit,
-            "statement_day": profile.statement_day if profile else None,
-            "payment_due_day": profile.payment_due_day if profile else None,
+            "statement_day": profile.statement_day,
+            "payment_due_day": profile.payment_due_day,
             **{
-                field: getattr(profile, field, None).isoformat()
-                if profile and getattr(profile, field, None) is not None
-                else None
+                field: value.isoformat() if (value := getattr(profile, field)) else None
                 for field in ("cycle_start_date", "closing_date", "due_date")
             },
-            "default_funding_account_id": (
-                self._uuid_str(profile.default_funding_account_id)
-                if profile and profile.default_funding_account_id is not None
-                else None
+            "default_funding_account_id": self._uuid_str(
+                profile.default_funding_account_id
             ),
-            "repayment_behavior": profile.repayment_behavior if profile else None,
-            "apr": (profile.apr if profile and profile.apr is not None else None),
-            "planned_monthly_payment": (
-                profile.planned_monthly_payment
-                if profile and profile.planned_monthly_payment is not None
-                else None
+            "repayment_behavior": profile.repayment_behavior,
+            "apr": profile.apr,
+            "planned_monthly_payment": profile.planned_monthly_payment,
+            "installment_outstanding_amount": max(
+                installment_outstanding_amount, Decimal(0)
             ),
-            "installment_outstanding_amount": installment_commitment,
-            "total_exposure_amount": total_exposure_amount,
+            "total_exposure_amount": current_owed,
             "available_credit": available_credit,
             "utilization_pct": utilization_pct,
-            "next_statement_amount": (
-                statement_summary.get("next_statement_amount")
-                if statement_summary is not None
-                else None
-            ),
-            "next_statement_new_charges": (
-                statement_summary.get("next_statement_new_charges")
-                if statement_summary is not None
-                else None
-            ),
             **{
-                field: statement_summary.get(field) if statement_summary else None
+                field: statement_summary.get(field)
                 for field in (
+                    "next_statement_amount",
+                    "next_statement_new_charges",
                     "next_statement_previous_balance",
                     "next_statement_payments_credits",
                     "next_statement_balance",
@@ -1746,18 +1784,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     "next_statement_excluded_carry_amount",
                     "next_statement_balance_correction_amount",
                     "next_statement_due_date",
+                    "next_statement_cycle_start",
+                    "next_statement_cycle_end",
                     "current_statement_date",
                     "current_payment_due_date",
                 )
             },
-            "next_statement_cycle_start": (
-                statement_summary.get("next_statement_cycle_start")
-                if statement_summary is not None
-                else None
-            ),
-            "next_statement_cycle_end": (
-                statement_summary.get("next_statement_cycle_end")
-                if statement_summary is not None
-                else None
-            ),
         }

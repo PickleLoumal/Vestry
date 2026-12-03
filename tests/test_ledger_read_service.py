@@ -136,6 +136,11 @@ class _AccountRepo:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
 
+    async def list_account_positions(self, *, as_of, selection=None):
+        assert isinstance(as_of, date)
+        assert selection is None
+        return [dict(row) for row in self.rows]
+
     async def list_accounts(
         self,
         account_type: str | None = None,
@@ -655,16 +660,11 @@ async def test_accounts_summary_keeps_statement_facts_in_the_statement_read() ->
                 "is_liquid": False,
                 "posted_balance": Decimal("-1200.00"),
                 "current_balance": Decimal("-1200.00"),
-                "opening_balance_as_of": date(2026, 5, 4),
-                "last_activity_date": date(2026, 6, 9),
+                "opening_balance_as_of": "2026-05-04",
+                "last_activity_date": "2026-06-09",
                 "include_net_worth": True,
                 "card_network": "visa",
-                "credit_card": {
-                    "payment_due_day": 25,
-                    "installment_outstanding_amount": Decimal("250.00"),
-                    "next_statement_amount": 1200.0,
-                    "next_statement_cycle_end": "2026-06-18",
-                },
+                "installment_outstanding_amount": Decimal("250.00"),
             }
         ]
     ).accounts_summary()
