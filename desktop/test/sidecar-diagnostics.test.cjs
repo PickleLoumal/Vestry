@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
+const fixturePython = require('./fixture-python.cjs')
 const { transformSync } = require('../../frontend/node_modules/esbuild')
 
 function loadSource(file) {
@@ -21,8 +22,11 @@ test('sidecar exit diagnostics follow the open log when its directory moves duri
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-log-rotation-'))
   const logDirectory = path.join(home, 'logs')
   const rotated = path.join(home, 'previous-logs')
-  // Node rejects the Python -m flag. This gives a real, short-lived child.
-  const manager = new SidecarManager({ python: process.execPath, backendRoot: home, staticDir: home },
+  const backend = path.join(home, 'vestry', 'desktop')
+  fs.mkdirSync(backend, { recursive: true })
+  fs.writeFileSync(path.join(home, 'vestry', '__init__.py'), '')
+  fs.writeFileSync(path.join(backend, 'serve.py'), 'raise SystemExit("fixture startup failure")\n')
+  const manager = new SidecarManager({ python: fixturePython(), backendRoot: home, staticDir: home },
     home, { onStateChange() {}, onLog() {} }, path.join(logDirectory, 'backend.log'))
   t.after(async () => {
     await manager.stop(1000)
