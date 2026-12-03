@@ -3518,16 +3518,17 @@ async def test_interrupt_stops_yielded_analysis_before_terminal_without_write_ga
         subscriber = actor.attach(actor="owner")
         subscriber.register_interrupt(run_id, "stop")
         await actor._request_interrupt(run_id)
+        await asyncio.wait_for(cleanup_started.wait(), 1)
+        await actor._request_interrupt(run_id)
+        assert task.cancelling() == 1
+        assert subscriber.responses.empty()
+        assert not observed_at_terminal
+        allow_cleanup.set()
+        await asyncio.wait_for(task, 3)
         assert await asyncio.wait_for(subscriber.responses.get(), 1) == {
             "id": "stop",
             "result": {},
         }
-        await asyncio.wait_for(cleanup_started.wait(), 1)
-        await actor._request_interrupt(run_id)
-        assert task.cancelling() == 1
-        assert not observed_at_terminal
-        allow_cleanup.set()
-        await asyncio.wait_for(task, 3)
         assert observed_at_terminal == [True]
         assert scope.workspace_id not in service.active_workspaces
         next_result = await service.analysis_exec(

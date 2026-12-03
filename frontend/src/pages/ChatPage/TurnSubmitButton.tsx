@@ -1,4 +1,3 @@
-import type { ChatQueueingPreference } from '@/components/chat/chatTurnQueue'
 import { ArrowUp02Icon } from '@/components/common/sharpArrowIcons'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { RunningSpinner } from '@/components/ui/spinner'
@@ -14,7 +13,6 @@ interface TurnSubmitButtonProps {
   blockedReason?: string
   uploading?: boolean
   interruptPending: boolean
-  queueingPreference: ChatQueueingPreference
   onSend: () => void
   onStop?: () => void
 }
@@ -26,17 +24,14 @@ export function TurnSubmitButton({
   blockedReason,
   uploading = false,
   interruptPending,
-  queueingPreference,
   onSend,
   onStop,
 }: TurnSubmitButtonProps) {
   const activeTurn = isProcessing && Boolean(onStop)
   const stopping = activeTurn && !hasDraft
   const enabled = stopping ? !interruptPending : canSend
-  const sendLabel = activeTurn
-    ? { queue: 'Queue message', steer: 'Steer active turn' }[queueingPreference]
-    : 'Send message'
-  const label = stopping ? 'Stop generation' : sendLabel
+  const sendLabel = activeTurn ? 'Steer active turn' : 'Send message'
+  const label = stopping ? (interruptPending ? 'Stopping generation' : 'Stop generation') : sendLabel
 
   const sendIcon = ArrowUp02Icon
   const primaryButton = (
@@ -72,11 +67,11 @@ export function TurnSubmitButton({
             />
           )
         }
-        iconB={
+        iconB={interruptPending ? <RunningSpinner /> : (
           <span className="flex size-5 items-center justify-center" aria-hidden>
             <span className="block size-2.5 shrink-0 rounded-[2px] bg-background" />
           </span>
-        }
+        )}
       />
     </button>
   )
@@ -88,6 +83,7 @@ export function TurnSubmitButton({
         </TooltipTrigger>
         <TooltipContent side="top">
           {!stopping && blockedReason ? blockedReason : label}
+          {activeTurn && !stopping && !blockedReason ? ' · Tab to queue' : null}
         </TooltipContent>
       </Tooltip>
     </>

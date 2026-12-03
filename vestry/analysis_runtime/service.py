@@ -60,7 +60,12 @@ from vestry.analysis_runtime.workspace_store import (
     WorkspaceLayout,
 )
 from vestry.canonical_json import canonical_json_bytes
-from vestry.runtime.command_process import ProcessError, ProcessSession, StdinWriteError
+from vestry.runtime.command_process import (
+    ProcessError,
+    ProcessSession,
+    StdinWriteError,
+    pending_command_input,
+)
 
 _RUNNER_VERSION = "analysis-unified-exec-v4"
 
@@ -1194,6 +1199,9 @@ class AnalysisWorkspaceService:
             execution.stdout.has_pending() or execution.stderr.has_pending()
         ):
             waiters = [asyncio.create_task(execution.done.wait())]
+            activity = pending_command_input.get()
+            if activity is not None:
+                waiters.append(asyncio.create_task(activity.wait()))
             if return_on_output:
                 # The pipe readers append and signal on this event loop. No
                 # await separates the buffer check from clearing the signal.

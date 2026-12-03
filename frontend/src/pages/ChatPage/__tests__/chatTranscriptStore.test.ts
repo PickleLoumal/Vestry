@@ -391,83 +391,6 @@ describe('ChatTranscriptStore canonical projection', () => {
     }
   )
 
-  it('stages steer immediately and reconciles or removes the exact client item', () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-10-16T01:00:00Z'))
-    store.startLocalTurn('thread-1', {
-      requestId: 'start-client',
-      query: 'Question',
-    })
-    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
-
-    store.stageLocalSteer(
-      'thread-1',
-      { requestId: 'steer-client', query: 'Change direction' },
-      'turn-1'
-    )
-    expect(store.getSnapshot('thread-1').messages.map((message) => message.content)).toEqual([
-      'Question',
-      '',
-    ])
-    expect(store.getSnapshot('thread-1').messages[1]?.runTimeline).toContainEqual({
-      kind: 'steering_user_message',
-      itemId: 'steer-client',
-      targetTurnId: 'turn-1',
-      clientUserMessageId: 'steer-client',
-      content: 'Change direction',
-      mentions: undefined,
-      timestamp: '2026-10-16T01:00:00.000Z',
-      status: 'pending',
-    })
-
-    store.ingestCanonical(
-      'thread-1',
-      {
-        type: 'item/started',
-        threadId: 'thread-1',
-        turnId: 'turn-1',
-        startedAtMs: 2,
-        item: {
-          type: 'userMessage',
-          id: 'steer-user-item',
-          clientId: 'steer-client',
-          content: [{ type: 'text', text: 'Change direction' }],
-        },
-      },
-      2
-    )
-    expect(store.getSnapshot('thread-1').messages).toHaveLength(2)
-    expect(store.getSnapshot('thread-1').messages[1]?.runTimeline).toContainEqual({
-      kind: 'steering_user_message',
-      itemId: 'steer-client',
-      targetTurnId: 'turn-1',
-      clientUserMessageId: 'steer-client',
-      serverUserMessageId: 'steer-user-item',
-      content: 'Change direction',
-      mentions: undefined,
-      timestamp: new Date(2).toISOString(),
-      status: 'accepted',
-    })
-
-    store.stageLocalSteer(
-      'thread-1',
-      { requestId: 'rejected-client', query: 'Rejected direction' },
-      'turn-1'
-    )
-    store.rejectLocalSteer('thread-1', 'rejected-client')
-    expect(
-      store
-        .getSnapshot('thread-1')
-        .messages.some((message) =>
-          message.runTimeline?.some(
-            (item) =>
-              item.kind === 'steering_user_message' &&
-              item.clientUserMessageId === 'rejected-client'
-          )
-        )
-    ).toBe(false)
-  })
-
   it('replays later user items as ordered steering items in the same turn', () => {
     store.beginReplay('thread-1')
     ingestFlow(
@@ -508,24 +431,22 @@ describe('ChatTranscriptStore canonical projection', () => {
     expect(snapshot.messages.map((message) => message.content)).toEqual(['Question', ''])
     expect(snapshot.messages[1]?.runTimeline).toContainEqual({
       kind: 'steering_user_message',
-      itemId: 'steer-client',
+      itemId: 'steer-user-item',
       targetTurnId: 'turn-1',
       clientUserMessageId: 'steer-client',
-      serverUserMessageId: 'steer-user-item',
       content: 'Change direction',
       mentions: undefined,
       timestamp: new Date(2).toISOString(),
-      status: 'accepted',
     })
   })
 
-  it('accepts a pending steer by content when the canonical user item omits clientId', () => {
+  it('uses the canonical item id when the user message has no clientId', () => {
     store.startLocalTurn('thread-1', {
       requestId: 'start-client',
       query: 'Question',
     })
     store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
-    store.stageLocalSteer('thread-1', { requestId: 'steer-client', query: 'Use Chinese' }, 'turn-1')
+
 
     store.ingestCanonical(
       'thread-1',
@@ -547,14 +468,12 @@ describe('ChatTranscriptStore canonical projection', () => {
     expect(snapshot.messages.map((message) => message.content)).toEqual(['Question', ''])
     expect(snapshot.messages[1]?.runTimeline).toContainEqual({
       kind: 'steering_user_message',
-      itemId: 'steer-client',
+      itemId: 'server-steer-without-client-id',
       targetTurnId: 'turn-1',
-      clientUserMessageId: 'steer-client',
-      serverUserMessageId: 'server-steer-without-client-id',
+      clientUserMessageId: undefined,
       content: 'Use Chinese',
       mentions: undefined,
       timestamp: new Date(2).toISOString(),
-      status: 'accepted',
     })
   })
 

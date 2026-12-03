@@ -16,6 +16,7 @@ from vestry.runtime.contracts import (
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
+    RunInterruptedEvent,
     RunOutput,
 )
 from vestry.runtime.durable_intent import (
@@ -285,6 +286,37 @@ async def test_steer_remains_open_after_an_empty_drain_until_terminal_commit() -
 
 
 @pytest.mark.asyncio
+async def test_interrupted_unconsumed_steer_can_start_once_under_its_original_id():
+    control = _control()
+    active = await _start(control, "first")
+    payload = ({"type": "text", "text": "change course"},)
+    await control.steer(
+        user_id="user-1",
+        thread_id="thread-1",
+        expected_turn_id=active.id,
+        client_user_message_id="steer",
+        input_items=payload,
+    )
+    await control.commit_terminal(
+        user_id="user-1",
+        thread_id="thread-1",
+        turn_id=active.id,
+        items=(),
+        terminal=RunInterruptedEvent(run_id=active.id, sequence=1),
+    )
+    retried = await _start(control, "second", client_id="steer", text="change course")
+    duplicate = await control.steer(
+        user_id="user-1",
+        thread_id="thread-1",
+        expected_turn_id=active.id,
+        client_user_message_id="steer",
+        input_items=payload,
+    )
+    assert retried.id == "second"
+    assert duplicate.replayed and duplicate.turn.id == retried.id
+
+
+@pytest.mark.asyncio
 async def test_interrupt_targets_the_exact_active_turn() -> None:
     control = _control()
     await _start(control, "turn-1")
@@ -489,7 +521,7 @@ async def test_fork_without_boundary_freezes_snapshot_without_mutating_source() 
     assert source_active.status is ChatTurnStatus.IN_PROGRESS
     assert [
         item.state for item in control._inputs[("user-1", "thread-fork", active.id)]
-    ] == ["committed", "cancelled"]
+    ] == ["committed"]
 
     child_records = await control.protocol_records(
         user_id="user-1", thread_id="thread-fork"

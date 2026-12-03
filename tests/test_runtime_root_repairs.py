@@ -315,9 +315,9 @@ async def test_unsuccessful_terminal_commits_and_replays_accepted_inputs(
     assert (
         await control.get_turn(user_id="user", thread_id="thread", turn_id="run")
     ).status.value == kind
-    assert control._inputs[("user", "thread", "run")][-1].state == (
-        "committed" if kind == "failed" else "cancelled"
-    )
+    retained = control._inputs[("user", "thread", "run")]
+    assert all(item.state == "committed" for item in retained)
+    assert len(retained) == (3 if kind == "failed" else 2)
 
 
 @pytest.mark.asyncio

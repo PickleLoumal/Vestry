@@ -12,7 +12,6 @@ describe('SteeringUserMessageBubble', () => {
           targetTurnId: 'turn-1',
           clientUserMessageId: 'steer-client-1',
           content: 'Change direction',
-          status: 'accepted',
         }}
       />
     )
@@ -29,7 +28,6 @@ describe('SteeringUserMessageBubble', () => {
       'justify-end',
       'gap-1'
     )
-    expect(owner).toHaveAttribute('data-steering-status', 'accepted')
     expect(bubble).toHaveClass(
       'vestry-user-message-bubble',
       'max-w-[77%]',

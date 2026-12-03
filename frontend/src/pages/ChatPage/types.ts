@@ -93,13 +93,11 @@ export type RunTimelineItem =
       itemId: string
       targetTurnId: string
       clientUserMessageId?: string
-      serverUserMessageId?: string
       content: string
       mentions?: ChatMention[]
       images?: ChatImageAttachment[]
       files?: ChatFileAttachment[]
       timestamp?: string
-      status: 'pending' | 'accepted'
     }
   | {
       kind: 'work_update'

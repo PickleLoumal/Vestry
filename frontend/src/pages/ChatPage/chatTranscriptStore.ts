@@ -981,83 +981,6 @@ export class ChatTranscriptStore {
   }
 
   /**
-   * Append a distinct steering item to the active turn before transport. The
-   * canonical user item later accepts this exact item by client identity rather
-   * than becoming another top-level transcript message.
-   */
-  stageLocalSteer(sessionId: string, input: StartLocalTurnInput, targetTurnId: string): number {
-    const runtime = this.ensure(sessionId)
-    const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
-    const existingOwner = current.messages.find((message) =>
-      message.runTimeline?.some(
-        (item) =>
-          item.kind === 'steering_user_message' &&
-          (item.clientUserMessageId ?? item.itemId) === input.requestId
-      )
-    )
-    if (existingOwner) return existingOwner.id
-
-    let owner: ChatMessage | undefined
-    for (let index = current.messages.length - 1; index >= 0; index -= 1) {
-      const candidate = current.messages[index]
-      if (
-        candidate?.role === 'strategist' &&
-        (candidate.interactionId === targetTurnId ||
-          (candidate.isLoading && candidate.id === runtime.activeRun?.loadingMessageId))
-      ) {
-        owner = candidate
-        break
-      }
-    }
-    if (!owner) return -1
-
-    this.dispatchSilent(
-      sessionId,
-      chatPageActions.upsertRunTimelineItem(owner.id, {
-        kind: 'steering_user_message',
-        itemId: input.requestId,
-        targetTurnId,
-        clientUserMessageId: input.requestId,
-        content: input.query,
-        mentions: input.mentions,
-        images: input.images,
-        files: input.files,
-        timestamp: new Date().toISOString(),
-        status: 'pending',
-      })
-    )
-    this.emit()
-    return owner.id
-  }
-
-  /** Remove only an unaccepted optimistic steering item after request failure. */
-  rejectLocalSteer(sessionId: string, clientUserMessageId: string): void {
-    const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
-    let changed = false
-    const messages = current.messages
-      .filter((message) => {
-        const keep = message.clientUserMessageId !== clientUserMessageId
-        changed ||= !keep
-        return keep
-      })
-      .map((message) => {
-        const runTimeline = message.runTimeline?.filter((item) => {
-          const keep =
-            item.kind !== 'steering_user_message' ||
-            (item.clientUserMessageId ?? item.itemId) !== clientUserMessageId
-          changed ||= !keep
-          return keep
-        })
-        return runTimeline?.length === message.runTimeline?.length
-          ? message
-          : { ...message, runTimeline }
-      })
-    if (!changed) return
-    this.patch(sessionId, { messages })
-    this.emit()
-  }
-
-  /**
    * Codex's interrupt fallback settles a locally in-progress turn when the
    * server reports that no active turn exists. No synthetic terminal item or
    * cancellation copy is added; this only reconciles stale client state.
@@ -1153,52 +1076,6 @@ export class ChatTranscriptStore {
     const activeRun = runtime.activeRun
     const canonicalContent =
       text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' ')
-    let steeringMatch:
-      | {
-          owner: ChatMessage
-          item: Extract<RunTimelineItem, { kind: 'steering_user_message' }>
-        }
-      | undefined
-    for (const candidate of activeRun
-      ? [getChatHistoryMessage(current.messages, activeRun.loadingMessageId)]
-      : []) {
-      if (candidate?.role !== 'strategist') continue
-      for (
-        let itemIndex = (candidate.runTimeline?.length ?? 0) - 1;
-        itemIndex >= 0;
-        itemIndex -= 1
-      ) {
-        const item = candidate.runTimeline?.[itemIndex]
-        if (item?.kind !== 'steering_user_message' || item.status !== 'pending') continue
-        const clientIdentityMatches =
-          message.item.clientId != null && item.clientUserMessageId === message.item.clientId
-        const contentMatches = item.content.trim() === canonicalContent.trim()
-        if (clientIdentityMatches || contentMatches) {
-          steeringMatch = { owner: candidate, item }
-          break
-        }
-      }
-    }
-    if (steeringMatch) {
-      this.dispatchSilent(
-        sessionId,
-        chatPageActions.upsertRunTimelineItem(steeringMatch.owner.id, {
-          kind: 'steering_user_message',
-          itemId: steeringMatch.item.itemId,
-          targetTurnId: message.turnId,
-          clientUserMessageId:
-            steeringMatch.item.clientUserMessageId ?? message.item.clientId ?? undefined,
-          serverUserMessageId: message.item.id,
-          content: canonicalContent,
-          mentions: mentions.length > 0 ? mentions : undefined,
-          images: images.length > 0 ? images : undefined,
-          files: files.length > 0 ? files : undefined,
-          timestamp,
-          status: 'accepted',
-        })
-      )
-      return true
-    }
     const clientId = message.item.clientId
     const localMessage = clientId
       ? getChatHistoryClientMessage(current.messages, clientId)
@@ -1224,16 +1101,14 @@ export class ChatTranscriptStore {
         sessionId,
         chatPageActions.upsertRunTimelineItem(activeRun.loadingMessageId, {
           kind: 'steering_user_message',
-          itemId: message.item.clientId ?? message.item.id,
+          itemId: message.item.id,
           targetTurnId: message.turnId,
           clientUserMessageId: message.item.clientId ?? undefined,
-          serverUserMessageId: message.item.id,
           content: text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
           mentions: mentions.length > 0 ? mentions : undefined,
           images: images.length > 0 ? images : undefined,
           files: files.length > 0 ? files : undefined,
           timestamp,
-          status: 'accepted',
         })
       )
       return true

@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 
-import type { ChatQueueingPreference, ChatTurnQueueSnapshot } from '@/components/chat/chatTurnQueue'
+import type { ChatTurnQueueSnapshot } from '@/components/chat/chatTurnQueue'
 import { ChatInput } from './ChatInput'
 import type { ChatMention } from './mentions/types'
 
@@ -19,7 +19,6 @@ const initialQueue: ChatTurnQueueSnapshot = {
   pendingSteers: 1,
   queuedMessages: 1,
   interruptPending: false,
-  queueingPreference: 'steer',
   pausedReason: null,
   supported: true,
   unsupportedReason: null,
@@ -97,10 +96,6 @@ function SteerComposerPreview() {
     )
   }
 
-  const setPreference = (preference: ChatQueueingPreference) => {
-    setQueue((current) => ({ ...current, queueingPreference: preference }))
-  }
-
   return (
     <QueryClientProvider client={queryClient}>
       <div className="vestry-compact-typography vestry-chat-typography vestry-text-primary relative h-screen min-h-[720px] overflow-hidden bg-white [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white">
@@ -137,9 +132,6 @@ function SteerComposerPreview() {
                   removeItem(clientUserMessageId)
                 }}
                 onOpenQueuedTurnInSideChat={() => undefined}
-                onResumeQueuedTurns={() =>
-                  setQueue((current) => ({ ...current, pausedReason: null }))
-                }
                 onReorderQueuedTurns={(orderedIds) =>
                   setQueue((current) => {
                     const byId = new Map(
@@ -154,7 +146,6 @@ function SteerComposerPreview() {
                     )
                   })
                 }
-                onQueueingPreferenceChange={setPreference}
                 model={model}
                 onModelChange={setModel}
                 dropUp
