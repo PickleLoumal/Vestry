@@ -13,5 +13,6 @@ export interface BookkeepingRankedAccount {
   name: string
   /** @minimum 0 */
   count: number
+  /** Share of matched vote weight for history-based account rankings. */
   score?: number | null
 }

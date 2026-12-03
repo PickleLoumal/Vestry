@@ -40,13 +40,6 @@ class PostedTransactions(RecordedObservation):
     pass
 
 
-class TransactionDefaults(Observation):
-    query: str = Field(min_length=1)
-    amount: Decimal | None = None
-    tags: list[str] | None = None
-    transaction_type: Literal["expense", "income", "transfer"] | None = None
-
-
 class TransactionSources(Parameters):
     transaction_ids: list[str] | None = None
 

@@ -29113,7 +29113,8 @@
                 "type": "null"
               }
             ],
-            "title": "Score"
+            "title": "Score",
+            "description": "Share of matched vote weight for history-based account rankings."
           }
         },
         "additionalProperties": false,
@@ -29156,7 +29157,8 @@
                 "type": "null"
               }
             ],
-            "title": "Score"
+            "title": "Score",
+            "description": "Share of matched vote weight, or lexical similarity for a category profile. Model choices carry the selected category probability."
           }
         },
         "additionalProperties": false,
@@ -40322,6 +40324,9 @@
               },
               {
                 "$ref": "#/components/schemas/DateBucketDerivationDraft"
+              },
+              {
+                "$ref": "#/components/schemas/TextSimilarityDerivationDraft"
               },
               {
                 "$ref": "#/components/schemas/PeriodEquivalentDerivationDraft"
@@ -59220,6 +59225,45 @@
           "reconciliation"
         ],
         "title": "TargetBalanceReconcileResponse"
+      },
+      "TextSimilarityDerivationDraft": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "text_similarity",
+            "title": "Kind",
+            "default": "text_similarity"
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Query"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "const": "text-similarity-v1",
+            "title": "Evaluator Version",
+            "default": "text-similarity-v1"
+          },
+          "inputs": {
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/EvidenceDerivationInput"
+              }
+            ],
+            "type": "array",
+            "maxItems": 1,
+            "minItems": 1,
+            "title": "Inputs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query",
+          "inputs"
+        ],
+        "title": "TextSimilarityDerivationDraft"
       },
       "ToolCatalogItem": {
         "properties": {

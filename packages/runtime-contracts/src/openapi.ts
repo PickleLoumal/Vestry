@@ -6427,7 +6427,10 @@ export interface components {
             name: string;
             /** Count */
             count: number;
-            /** Score */
+            /**
+             * Score
+             * @description Share of matched vote weight for history-based account rankings.
+             */
             score?: number | null;
         };
         /** BookkeepingRankedCategory */
@@ -6440,7 +6443,10 @@ export interface components {
             path: string;
             /** Count */
             count: number;
-            /** Score */
+            /**
+             * Score
+             * @description Share of matched vote weight, or lexical similarity for a category profile. Model choices carry the selected category probability.
+             */
             score?: number | null;
         };
         /**
@@ -10098,7 +10104,7 @@ export interface components {
             /** Allowed Display Quantums */
             allowed_display_quantums?: string[];
             /** Derivation */
-            derivation?: components["schemas"]["VerifiableDerivationObservation"] | components["schemas"]["DateBucketDerivationDraft"] | components["schemas"]["PeriodEquivalentDerivationDraft"] | components["schemas"]["LiteralExtremumDerivationDraft"] | components["schemas"]["DomainFunctionDerivationDraft"] | components["schemas"]["DistinctValueDerivationDraft"] | null;
+            derivation?: components["schemas"]["VerifiableDerivationObservation"] | components["schemas"]["DateBucketDerivationDraft"] | components["schemas"]["TextSimilarityDerivationDraft"] | components["schemas"]["PeriodEquivalentDerivationDraft"] | components["schemas"]["LiteralExtremumDerivationDraft"] | components["schemas"]["DomainFunctionDerivationDraft"] | components["schemas"]["DistinctValueDerivationDraft"] | null;
             unresolved_derivation?: components["schemas"]["UnresolvedDerivationObservation"] | null;
         };
         /**
@@ -16960,6 +16966,27 @@ export interface components {
              * @default false
              */
             idempotent_retry: boolean;
+        };
+        /** TextSimilarityDerivationDraft */
+        TextSimilarityDerivationDraft: {
+            /**
+             * Kind
+             * @default text_similarity
+             * @constant
+             */
+            kind: "text_similarity";
+            /** Query */
+            query: string;
+            /**
+             * Evaluator Version
+             * @default text-similarity-v1
+             * @constant
+             */
+            evaluator_version: "text-similarity-v1";
+            /** Inputs */
+            inputs: [
+                components["schemas"]["EvidenceDerivationInput"]
+            ];
         };
         /**
          * ToolCatalogItem

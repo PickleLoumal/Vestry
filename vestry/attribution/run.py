@@ -25,6 +25,7 @@ from vestry.attribution.contracts import (
     SourceRecord,
     StructuredEvidenceSpan,
     TextEvidenceSpan,
+    TextSimilarityFormulaRecord,
 )
 from vestry.attribution.dependencies import EvidenceDependencies
 from vestry.attribution.identity import (
@@ -543,6 +544,8 @@ class AttributionRun:
         record = (
             DateBucketFormulaRecord
             if derivation.kind == "date_bucket"
+            else TextSimilarityFormulaRecord
+            if derivation.kind == "text_similarity"
             else PeriodEquivalentFormulaRecord
             if derivation.kind == "period_equivalent"
             else LiteralExtremumFormulaRecord

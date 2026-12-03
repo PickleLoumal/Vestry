@@ -9,6 +9,7 @@ description = "AI-powered personal finance intelligence"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "beautifulsoup4>=4.12",
     "clevercsv==0.8.5",
     "python-dotenv>=1.0.1",
     "fastapi>=0.115.5",

@@ -552,6 +552,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         *,
         as_of: date | None = None,
         transaction_type: str | None = None,
+        include_fx: bool = True,
     ) -> list[Transaction]:
         total_limit = max(1, limit) * max(1, max_pages)
         async with session_scope() as session:
@@ -569,7 +570,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 CurrentTransactionModel.id.desc(),
             ).limit(total_limit)
             rows = (await session.execute(stmt)).scalars().all()
-            return await self._map_many(session, rows)
+            return await self._map_many(session, rows, include_fx=include_fx)
 
     async def iter_expenses_for_merchant_summary(
         self,

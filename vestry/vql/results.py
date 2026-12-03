@@ -39,6 +39,7 @@ from vestry.vql.field_context import (
     observation_context,
 )
 from vestry.vql.observation_storage import observation_records, pack_observations
+from vestry.vql.quantity_types import projected_columns
 from vestry.vql.runtime_contract import literal_column
 
 OBSERVATION_SOURCE_LOCATORS = (
@@ -49,6 +50,38 @@ OBSERVATION_SOURCE_LOCATORS = (
     "source_currency_locator",
     "vql_result_locator",
 )
+
+
+def bind_view_scope(source, view):
+    """Bind a view to the logical operations used to select its source rows."""
+    fields = {"derive", "where"}
+    if not (view.aggregates or view.group_by):
+        fields.update(("order_by", "limit"))
+    selection = view.model_dump(mode="json", include=fields)
+    return {
+        **source,
+        "result_id": uuid4().hex,
+        "scope": {
+            **source["scope"],
+            "operators": [*source["scope"].get("operators", ()), selection],
+        },
+    }
+
+
+def project_view_columns(item, view, evidence_fields):
+    if view.columns is None:
+        return item
+    selected = [field for field in view.columns if field in evidence_fields]
+    columns = projected_columns(item["columns"], selected)
+    return {
+        **item,
+        "columns": columns,
+        "default_columns": selected,
+        "rows": [
+            {**row, "cells": {f: row["cells"][f] for f in columns if f in row["cells"]}}
+            for row in item["rows"]
+        ],
+    }
 
 
 def combined_result_status(*inputs, has_data):
@@ -806,7 +839,13 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
             parent_parts = parent_pattern.split(".") if parent_pattern else []
             parent_path = ".".join(path.split(".")[: len(parent_parts)])
             locator = ".".join(part for part in (parent_path, parent_field) if part)
-            value = resolve_source_locator_context(data, locator).value
+            try:
+                value = resolve_source_locator_context(data, locator).value
+            except (KeyError, IndexError):
+                # An absent optional parent field has no source witness.
+                if coordinate.key:
+                    raise
+                continue
             if coordinate.key and value is None:
                 raise ValueError(f"Missing parent coordinate: {field_name}")
             if field_name in columns:

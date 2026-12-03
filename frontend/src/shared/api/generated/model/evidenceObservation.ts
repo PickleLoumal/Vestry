@@ -17,6 +17,7 @@ import type { EvidenceObservationSourceAuthority } from './evidenceObservationSo
 import type { EvidenceObservationStructured } from './evidenceObservationStructured'
 import type { LiteralExtremumDerivationDraft } from './literalExtremumDerivationDraft'
 import type { PeriodEquivalentDerivationDraft } from './periodEquivalentDerivationDraft'
+import type { TextSimilarityDerivationDraft } from './textSimilarityDerivationDraft'
 import type { UnresolvedDerivationObservation } from './unresolvedDerivationObservation'
 import type { VerifiableDerivationObservation } from './verifiableDerivationObservation'
 
@@ -62,6 +63,7 @@ export interface EvidenceObservation {
   derivation?:
     | VerifiableDerivationObservation
     | DateBucketDerivationDraft
+    | TextSimilarityDerivationDraft
     | PeriodEquivalentDerivationDraft
     | LiteralExtremumDerivationDraft
     | DomainFunctionDerivationDraft

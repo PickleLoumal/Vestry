@@ -11,23 +11,23 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from functools import cached_property
 from typing import Any
 
 from vestry.attribution.scope import scope_fingerprint
 from vestry.domain.entities.transaction import Transaction
+from vestry.ledger.currencies import normalize_currency_code
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.tag_query import extract_business_tag_from_stored
 from vestry.ledger.transaction_query import transaction_source_revision
-from vestry.ledger.transaction_text_search import (
-    extract_transaction_terms as _extract_match_terms,
-)
-from vestry.ledger.transaction_text_search import (
-    normalize_transaction_text as _normalize_match_text,
-)
-from vestry.ledger.transaction_text_search import (
-    score_transaction_text,
-)
 from vestry.market.tools import MarketDataProvider
+from vestry.query_session import read_source
+from vestry.vql.text_match import (
+    TextFeatures,
+    TextMatch,
+    prepare_texts,
+    text_similarity,
+)
 
 
 def _coerce_amount(value: object) -> Decimal | None:
@@ -50,19 +50,6 @@ def _normalize_tag_set(tags: list[str] | None) -> frozenset[str]:
 
 def _tag_overlap(tx_tags: list[str], wanted: frozenset[str]) -> bool:
     return not wanted or bool(_normalize_tag_set(tx_tags) & wanted)
-
-
-def _top_tags_from_matches(
-    matches: list[Transaction],
-    *,
-    limit: int = 8,
-) -> list[str]:
-    counter: Counter[str] = Counter()
-    for transaction in matches:
-        stored = extract_business_tag_from_stored(transaction.tags)
-        if stored is not None:
-            counter[stored] += 1
-    return [tag for tag, _count in counter.most_common(limit)]
 
 
 _BOOKKEEPING_LEAD = re.compile(
@@ -91,49 +78,37 @@ def _suggest_line_item_title(
     (after noise-stripping) unless the query is clearly noisier (amounts/dates).
     """
     query_clean = (query or "").strip()
-    if not query_clean:
+    if not query_clean or not recent_matches:
         return None, "none"
-
-    query_norm = _normalize_match_text(query_clean)
-    for match in recent_matches[:1]:
-        candidate = str(match.get("description") or "").strip()
-        if not candidate or len(candidate) > 80:
-            continue
-        candidate_norm = _normalize_match_text(candidate)
-        if not candidate_norm:
-            continue
-        same_core = candidate_norm == query_norm
-        query_noisier = _digit_count(query_clean) > _digit_count(candidate) or (
-            len(query_clean) > len(candidate) + 4
-        )
-        if same_core and not query_noisier:
-            continue
-        if candidate.casefold() == query_clean.casefold() and not query_noisier:
-            continue
-        score = match.get("score")
-        if query_noisier or (isinstance(score, int | float) and score >= 0.7):
-            confidence = "medium"
-        elif isinstance(score, int | float) and score >= 0.45:
-            confidence = "low"
-        else:
-            confidence = "none"
-        if confidence == "none":
-            continue
-        return candidate[:80], confidence
+    match = recent_matches[0]
+    candidate = str(match.get("description") or "").strip()
+    if not candidate or len(candidate) > 80:
+        return None, "none"
+    candidate_core = TextFeatures.from_text(candidate).text
+    query_noisier = (
+        _digit_count(query_clean) > _digit_count(candidate)
+        or len(query_clean) > len(candidate) + 4
+    )
+    if not candidate_core or (
+        candidate_core == TextFeatures.from_text(query_clean).text and not query_noisier
+    ):
+        return None, "none"
+    score = match.get("score")
+    if query_noisier or (isinstance(score, int | float) and score >= 0.7):
+        return candidate, "medium"
+    if isinstance(score, int | float) and score >= 0.45:
+        return candidate, "low"
     return None, "none"
 
 
-def _extract_keywords(description: str) -> list[str]:
-    if not description:
-        return []
-    return re.findall(r"[a-zA-Z\u4e00-\u9fff]{2,}", description.lower())
+_EXACT_AMOUNT_WEIGHT = 0.08
 
 
 def _amount_boost(tx_amount: Decimal | None, wanted: Decimal | None) -> float:
     if tx_amount is None or wanted is None:
         return 0.0
     if tx_amount == wanted:
-        return 0.08
+        return _EXACT_AMOUNT_WEIGHT
     if wanted == 0:
         return 0.0
     delta = abs(tx_amount - wanted)
@@ -159,33 +134,15 @@ def _round_score(value: float | None) -> float | None:
 class _ScoredTransaction:
     tx: Transaction
     score: float
-    text_score: float
-    amount_score: float
-    recency_weight: float
-    matched_terms: list[str]
-    candidate_source: str
+    weight: float
+    matched_terms: tuple[str, ...]
 
 
 @dataclass(slots=True)
 class _ProfileSuggestion:
-    category_id: str
-    category_name: str
-    category_path: str
-    score: float
-    matched_terms: list[str]
-
-
-def _confidence_from_counts(counts: list[tuple[Any, int]], total: int) -> str:
-    if total <= 0 or not counts:
-        return "none"
-    top = counts[0][1]
-    second = counts[1][1] if len(counts) > 1 else 0
-    share = top / total
-    if share >= 0.6 and second < top * 0.75:
-        return "high"
-    if top > 0 and top == second:
-        return "low"
-    return "medium"
+    first: Transaction
+    record_ids: list[str]
+    match: TextMatch
 
 
 def _confidence_from_weighted_votes(
@@ -225,106 +182,48 @@ def _overall_confidence(account_confidence: str, category_confidence: str) -> st
     return "none"
 
 
-def _score_transaction(
-    tx: Transaction,
-    *,
-    query_text: str,
-    amount: Decimal | None,
-    index: int,
-    candidate_source: str,
-) -> _ScoredTransaction:
-    text_result = score_transaction_text(
-        query=query_text,
-        candidate=tx.description or "",
-    )
-    matched_terms = list(text_result.matched_terms)
-    text_score = text_result.score
+@dataclass
+class BookkeepingHistory:
+    rows: list[Transaction]
+    revision: str
 
-    amount_score = _amount_boost(tx.amount, amount)
-    score = min(1.0, text_score + amount_score)
-    return _ScoredTransaction(
-        tx=tx,
-        score=score,
-        text_score=text_score,
-        amount_score=amount_score,
-        recency_weight=_recency_weight(index),
-        matched_terms=matched_terms,
-        candidate_source=candidate_source,
-    )
+    @cached_property
+    def descriptions(self) -> dict[str, TextFeatures]:
+        return prepare_texts(row.description for row in self.rows)
 
+    @cached_property
+    def category_profiles(self):
+        term_weights: dict[str, Counter[str]] = {}
+        members: dict[str, list[Transaction]] = {}
+        for index, row in enumerate(self.rows):
+            terms = self.descriptions[row.description].terms
+            if row.category_id and terms:
+                weights = term_weights.setdefault(row.category_id, Counter())
+                members.setdefault(row.category_id, []).append(row)
+                weight = _recency_weight(index)
+                for term in terms:
+                    weights[term] += weight
+        profiles = []
+        for category, weights in term_weights.items():
+            # Break frequency ties by term so replay is independent of hash seed.
+            terms = sorted(weights, key=lambda term: (-weights[term], term))[:60]
+            tokens = " ".join(sorted(terms))
+            profiles.append((members[category], TextFeatures.from_text(tokens)))
+        return profiles
 
-def _text_candidates(scored: list[_ScoredTransaction]) -> list[_ScoredTransaction]:
-    return [
-        item
-        for item in scored
-        if item.text_score >= 0.78 or (item.matched_terms and item.text_score >= 0.40)
-    ]
-
-
-def _amount_only_candidates(
-    scored: list[_ScoredTransaction],
-) -> list[_ScoredTransaction]:
-    return [item for item in scored if item.amount_score >= 0.08]
-
-
-def _category_profile_suggestion(
-    rows: list[Transaction],
-    *,
-    query_terms: set[str],
-) -> _ProfileSuggestion | None:
-    if not query_terms:
-        return None
-
-    profile_terms: dict[str, Counter[str]] = {}
-    category_meta: dict[str, dict[str, str]] = {}
-    category_weights: Counter[str] = Counter()
-    for index, tx in enumerate(rows):
-        cid = (tx.category_id or "").strip()
-        if not cid:
-            continue
-        terms = _extract_match_terms(tx.description or "")
-        if not terms:
-            continue
-        weight = _recency_weight(index)
-        category_weights[cid] += weight
-        counter = profile_terms.setdefault(cid, Counter())
-        for term in terms:
-            counter[term] += weight
-        category_meta.setdefault(
-            cid,
-            {
-                "name": (tx.category_name or "").strip(),
-                "path": (tx.category_path or tx.category or "").strip(),
-            },
-        )
-
-    suggestions: list[_ProfileSuggestion] = []
-    for cid, counter in profile_terms.items():
-        top_terms = {term for term, _count in counter.most_common(60)}
-        matched = sorted(query_terms & top_terms)
-        if not matched:
-            continue
-        term_strength = sum(counter[term] for term in matched)
-        category_weight = max(float(category_weights[cid]), 1.0)
-        score = min(
-            0.76,
-            0.56 + (0.08 * len(matched)) + min(0.12, term_strength / category_weight),
-        )
-        meta = category_meta.get(cid, {})
-        suggestions.append(
-            _ProfileSuggestion(
-                category_id=cid,
-                category_name=meta.get("name", ""),
-                category_path=meta.get("path", ""),
-                score=score,
-                matched_terms=matched[:8],
-            )
-        )
-
-    if not suggestions:
-        return None
-    suggestions.sort(key=lambda item: item.score, reverse=True)
-    return suggestions[0]
+    def match_category_profile(self, query: TextFeatures) -> _ProfileSuggestion | None:
+        if not query.terms:
+            return None
+        winner = None
+        for rows, features in self.category_profiles:
+            match = text_similarity(query, features)
+            if (
+                match.matched_terms
+                and match.is_match
+                and (winner is None or match.score > winner.match.score)
+            ):
+                winner = _ProfileSuggestion(rows[0], [row.id for row in rows], match)
+        return winner
 
 
 _CONFIDENCE_ORDER = {
@@ -333,14 +232,6 @@ _CONFIDENCE_ORDER = {
     "medium": 2,
     "high": 3,
 }
-
-
-def _cap_confidence(confidence: str, maximum: str) -> str:
-    current_rank = _CONFIDENCE_ORDER.get(confidence, 0)
-    max_rank = _CONFIDENCE_ORDER.get(maximum, 0)
-    if current_rank > max_rank:
-        return maximum
-    return confidence if confidence in _CONFIDENCE_ORDER else "none"
 
 
 def _build_reasoning_summary(
@@ -370,15 +261,26 @@ def _build_reasoning_summary(
 async def read_bookkeeping_history(repository, as_of, transaction_type, *, producer):
     ledger_id = await repository.resolved_ledger_id()
     limit = 0 if transaction_type == "transfer" else 1000
-    rows = (
-        await repository.get_all(
-            limit=limit, max_pages=1, as_of=as_of, transaction_type=transaction_type
+
+    async def load():
+        rows = (
+            await repository.get_all(
+                limit=limit,
+                max_pages=1,
+                as_of=as_of,
+                transaction_type=transaction_type,
+                include_fx=False,
+            )
+            if limit
+            else []
         )
-        if limit
-        else []
+        return BookkeepingHistory(rows, transaction_source_revision(rows))
+
+    history, _ = await read_source(
+        ("bookkeeping_history", ledger_id, as_of, transaction_type), load
     )
     scope = {"ledger_id": ledger_id, "as_of": as_of.isoformat()}
-    return rows, {
+    return history, {
         **scope,
         "scope_fingerprint": scope_fingerprint(
             {
@@ -389,7 +291,7 @@ async def read_bookkeeping_history(repository, as_of, transaction_type, *, produ
                 "transaction_type": transaction_type or "any",
             }
         ),
-        "source_revision": transaction_source_revision(rows),
+        "source_revision": history.revision,
     }
 
 
@@ -402,8 +304,9 @@ class BookkeepingDefaultsService:
     async def suggest(
         self,
         *,
-        query: str,
+        query: str = "",
         amount: Decimal | str | float | int | None = None,
+        currency: str | None = None,
         tags: list[str] | None = None,
         transaction_type: str | None = None,
         ledger_id: str | None = None,
@@ -417,128 +320,134 @@ class BookkeepingDefaultsService:
         history, scope_fields = await read_bookkeeping_history(
             repo, as_of, transaction_type, producer="transaction.defaults"
         )
-        amount_dec = _coerce_amount(amount)
+        amount_currency = normalize_currency_code(currency) if currency else None
+        amount_dec = _coerce_amount(amount) if amount_currency else None
         tags_set = _normalize_tag_set(tags)
-        query_text = _normalize_match_text(description)
-        query_terms = _extract_match_terms(description)
-        has_desc_signal = bool(query_text or query_terms)
+        query_features = TextFeatures.from_text(description)
+        # The same merchant wording can occur on many distinct postings. Reuse its
+        # lexical match and apply amount and recency to each posting individually.
+        scores: dict[str, TextMatch] = {}
 
-        def score_rows(start, stop, source):
-            return [
-                _score_transaction(
-                    tx,
-                    query_text=query_text,
-                    amount=amount_dec,
-                    index=index,
-                    candidate_source=source,
+        def candidates_in(start: int, stop: int | None):
+            found = []
+            for index, tx in enumerate(history.rows[start:stop], start=start):
+                comparable_amount = (
+                    amount_dec if tx.currency.upper() == amount_currency else None
                 )
-                for index, tx in enumerate(history[start:stop], start=start)
-            ]
+                if query_features.text:
+                    features = history.descriptions[tx.description]
+                    match = scores.get(features.text)
+                    if match is None:
+                        match = text_similarity(query_features, features)
+                        scores[features.text] = match
+                    if not match.is_match:
+                        continue
+                    score = match.score
+                    if amount_dec is not None:
+                        score = (1.0 - _EXACT_AMOUNT_WEIGHT) * score + _amount_boost(
+                            tx.amount, comparable_amount
+                        )
+                    terms = match.matched_terms
+                elif comparable_amount is not None and tx.amount == comparable_amount:
+                    score, terms = _EXACT_AMOUNT_WEIGHT, ()
+                else:
+                    continue
+                found.append(
+                    _ScoredTransaction(tx, score, score * _recency_weight(index), terms)
+                )
+            return found
 
-        scored = score_rows(0, 200, "recent_rows")
-        candidates = _text_candidates(scored) if has_desc_signal else []
+        candidates = candidates_in(0, 200)
         candidate_source = "recent_rows" if candidates else "none"
-        if len(candidates) < 3:
-            older = score_rows(200, None, "expanded_history")
-            if has_desc_signal and (additional := _text_candidates(older)):
-                candidates.extend(additional)
+        if len(candidates) < 3 or not query_features.text:
+            older = candidates_in(200, None)
+            if older:
+                candidates.extend(older)
                 candidate_source = "expanded_history"
-            scored.extend(older)
-        match_basis = "text_similarity" if candidates else "none"
-
-        if tags_set:
+        match_basis = "none"
+        if candidates:
+            match_basis = "text_similarity" if query_features.text else "amount_only"
+        if tags_set and query_features.text:
             tag_hits = [
                 item for item in candidates if _tag_overlap(item.tx.tags, tags_set)
             ]
             if tag_hits:
                 candidates = tag_hits
 
-        if not candidates and not has_desc_signal and amount_dec is not None:
-            candidates = _amount_only_candidates(scored)
-            if candidates:
-                candidate_source = (
-                    "expanded_history"
-                    if any(
-                        item.candidate_source == "expanded_history"
-                        for item in candidates
-                    )
-                    else "recent_rows"
-                )
-                match_basis = "amount_only"
-
-        profile = _category_profile_suggestion(history, query_terms=query_terms)
         candidates.sort(
-            key=lambda item: (item.score * item.recency_weight, item.tx.date),
+            key=lambda item: (item.weight, item.tx.date),
             reverse=True,
         )
-        matches = [item.tx for item in candidates]
 
         match_count = len(candidates)
-        total_weight = sum(item.score * item.recency_weight for item in candidates)
+        total_weight = sum(item.weight for item in candidates)
 
         acc_counter: Counter[str] = Counter()
         acc_scores: dict[str, float] = {}
         acc_hits: Counter[str] = Counter()
         acc_names: dict[str, str] = {}
-        for item in candidates:
-            tx = item.tx
-            aid = (tx.source_account_id or "").strip()
-            if not aid:
-                continue
-            weight = item.score * item.recency_weight
-            acc_counter[aid] += weight
-            acc_hits[aid] += 1
-            acc_scores[aid] = max(acc_scores.get(aid, 0.0), item.score)
-            acc_names.setdefault(aid, (tx.source_account or aid).strip() or aid)
-
         cat_counter: Counter[str] = Counter()
         cat_scores: dict[str, float] = {}
         cat_hits: Counter[str] = Counter()
         cat_meta: dict[str, dict[str, str]] = {}
+        tag_counter: Counter[str] = Counter()
         for item in candidates:
             tx = item.tx
+            aid = (tx.source_account_id or "").strip()
+            if aid:
+                acc_counter[aid] += item.weight
+                acc_hits[aid] += 1
+                acc_scores[aid] = max(acc_scores.get(aid, 0.0), item.score)
+                acc_names.setdefault(aid, (tx.source_account or aid).strip() or aid)
             cid = (tx.category_id or "").strip()
             if cid:
-                weight = item.score * item.recency_weight
-                cat_counter[cid] += weight
+                cat_counter[cid] += item.weight
                 cat_hits[cid] += 1
                 cat_scores[cid] = max(cat_scores.get(cid, 0.0), item.score)
-                if cid not in cat_meta:
-                    cat_meta[cid] = {
+                cat_meta.setdefault(
+                    cid,
+                    {
                         "name": (tx.category_name or "").strip(),
                         "path": (tx.category_path or tx.category or "").strip(),
-                    }
+                    },
+                )
+            if transaction_type != "income":
+                stored_tag = extract_business_tag_from_stored(tx.tags)
+                if stored_tag is not None:
+                    tag_counter[stored_tag] += item.weight
 
-        profile_only = False
+        # A category vocabulary can relate terms across several historical postings.
+        # Use it only when no individual posting matches, so no row votes twice.
+        profile = (
+            history.match_category_profile(query_features) if not candidates else None
+        )
+        record_ids = [item.tx.id for item in candidates]
         if profile is not None:
-            existing = cat_counter.get(profile.category_id, 0.0)
-            profile_weight = profile.score * 1.25
-            cat_counter[profile.category_id] = max(existing, profile_weight)
-            cat_scores[profile.category_id] = max(
-                cat_scores.get(profile.category_id, 0.0), profile.score
-            )
-            cat_meta.setdefault(
-                profile.category_id,
-                {"name": profile.category_name, "path": profile.category_path},
-            )
-            if not candidates:
-                profile_only = True
-                total_weight = max(total_weight, profile_weight)
-                candidate_source = "category_profile"
-                match_basis = "category_profile"
-                cat_hits[profile.category_id] = 0
+            tx = profile.first
+            cid = tx.category_id
+            record_ids = profile.record_ids
+            match_count = len(record_ids)
+            cat_counter[cid] = profile.match.score
+            cat_scores[cid] = profile.match.score
+            cat_hits[cid] = match_count
+            cat_meta[cid] = {
+                "name": tx.category_name or "",
+                "path": tx.category_path or tx.category or "",
+            }
+            candidate_source = match_basis = "category_profile"
 
         acc_ranked = acc_counter.most_common()
         cat_ranked = cat_counter.most_common()
+        category_total = max(sum(cat_counter.values()), total_weight)
 
         top_accounts = [
             {
                 "id": aid,
                 "name": acc_names.get(aid, aid),
                 "count": acc_hits.get(aid, 0),
-                "score": _round_score(acc_scores.get(aid)),
+                "score": _round_score(weight / total_weight),
             }
-            for aid, _weight in acc_ranked[:3]
+            for aid, weight in acc_ranked[:3]
         ]
         top_categories = [
             {
@@ -546,9 +455,9 @@ class BookkeepingDefaultsService:
                 "name": cat_meta.get(cid, {}).get("name", ""),
                 "path": cat_meta.get(cid, {}).get("path", ""),
                 "count": cat_hits.get(cid, 0),
-                "score": _round_score(cat_scores.get(cid)),
+                "score": _round_score(weight if profile else weight / category_total),
             }
-            for cid, _weight in cat_ranked[:3]
+            for cid, weight in cat_ranked[:3]
         ]
 
         top_account = top_accounts[0] if top_accounts else None
@@ -567,33 +476,20 @@ class BookkeepingDefaultsService:
         )
         cat_conf = _confidence_from_weighted_votes(
             cat_ranked,
-            total_weight=max(total_weight, 0.0001),
+            total_weight=category_total,
             field_score=top_category_score,
         )
-        if profile_only and acc_conf == "none":
-            cat_conf = _cap_confidence(cat_conf, "medium")
+        if profile is not None and cat_conf == "high":
+            cat_conf = "medium"
         confidence = _overall_confidence(acc_conf, cat_conf)
 
-        suggested_tags = (
-            _top_tags_from_matches(matches, limit=8)
-            if transaction_type != "income"
-            else []
+        tag_ranked = tag_counter.most_common()
+        suggested_tags = [tag for tag, _weight in tag_ranked]
+        tag_confidence = _confidence_from_weighted_votes(
+            tag_ranked,
+            total_weight=total_weight,
+            field_score=tag_ranked[0][1] / total_weight if tag_ranked else None,
         )
-        tag_confidence = "none"
-        if suggested_tags and candidates:
-            tag_counter: Counter[str] = Counter()
-            for item in candidates:
-                stored_tag = extract_business_tag_from_stored(item.tx.tags)
-                if stored_tag is not None:
-                    tag_counter[stored_tag] += item.score * item.recency_weight
-            tag_ranked = tag_counter.most_common()
-            tag_confidence = _confidence_from_weighted_votes(
-                tag_ranked,
-                total_weight=max(total_weight, 0.0001),
-                field_score=(
-                    tag_ranked[0][1] / max(total_weight, 0.0001) if tag_ranked else None
-                ),
-            )
 
         recent_matches = [
             {
@@ -607,13 +503,13 @@ class BookkeepingDefaultsService:
                 "category_id": item.tx.category_id,
                 "category_path": item.tx.category_path or item.tx.category,
                 "score": _round_score(item.score),
-                "matched_terms": item.matched_terms,
+                "matched_terms": list(item.matched_terms),
             }
             for item in candidates[:3]
         ]
         matched_terms = sorted(
             {term for item in candidates[:8] for term in item.matched_terms}
-            | (set(profile.matched_terms) if profile else set())
+            | (set(profile.match.matched_terms) if profile else set())
         )[:8]
 
         summary = _build_reasoning_summary(
@@ -640,12 +536,12 @@ class BookkeepingDefaultsService:
             "suggested_title": suggested_title,
             "title_confidence": title_confidence,
             "recent_matches": recent_matches,
-            "matched_transaction_ids": [item.tx.id for item in candidates],
+            "matched_transaction_ids": record_ids,
             "description_signal": description[:500],
             "overall_score": _round_score(
                 max(
                     (item.score for item in candidates),
-                    default=profile.score if profile else None,
+                    default=profile.match.score if profile else None,
                 )
             ),
             "matched_terms": matched_terms,

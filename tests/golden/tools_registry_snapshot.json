@@ -4587,7 +4587,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:ace5ac667c69e2bc203de21e5e18bf7bf665d8a19ace6a1624b3e736946f6a2f",
+        "schema_digest": "sha256:c2543ef864e669937ee9a5939745d41598dc98c87eccb394f14aadad75d0e82f",
         "tool_ref": "vql_query@1"
       },
       "display": {
@@ -4981,6 +4981,38 @@
               ],
               "title": "RowExpression",
               "type": "object"
+            },
+            "TextSimilarity": {
+              "additionalProperties": false,
+              "description": "Lexical relevance in [0,1] after Unicode NFKC and case folding.\n\nThe score preserves digits in merchant names and product codes, using word\ntokens and Chinese n-grams. Compare amounts, card digits, dates and source\nidentities using exact typed predicates.",
+              "properties": {
+                "field": {
+                  "title": "Field",
+                  "type": "string"
+                },
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "op": {
+                  "const": "text_similarity",
+                  "title": "Op",
+                  "type": "string"
+                },
+                "query": {
+                  "description": "Literal text to compare to each field value.",
+                  "minLength": 1,
+                  "title": "Query",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "op",
+                "field",
+                "query"
+              ],
+              "title": "TextSimilarity",
+              "type": "object"
             }
           },
           "additionalProperties": false,
@@ -5015,12 +5047,13 @@
               "title": "Columns"
             },
             "derive": {
-              "description": "Column transformations evaluated in order before filtering/grouping. expression composes Decimal arithmetic, currency and period conversions over named fields. date_bucket groups dates or timestamps into calendar dates (Monday weeks), using its timezone for timestamp instants. Every selected row is transformed, with original evidence retained.",
+              "description": "Column transformations evaluated in order before filtering/grouping. expression composes Decimal arithmetic, currency and period conversions over named fields. text_similarity scores text on [0,1] for filtering or ranking. date_bucket groups dates or timestamps into calendar dates (Monday weeks), using its timezone for timestamp instants. Every selected row is transformed, with original evidence retained.",
               "items": {
                 "discriminator": {
                   "mapping": {
                     "date_bucket": "#/$defs/DateBucket",
-                    "expression": "#/$defs/RowExpression"
+                    "expression": "#/$defs/RowExpression",
+                    "text_similarity": "#/$defs/TextSimilarity"
                   },
                   "propertyName": "op"
                 },
@@ -5030,6 +5063,9 @@
                   },
                   {
                     "$ref": "#/$defs/RowExpression"
+                  },
+                  {
+                    "$ref": "#/$defs/TextSimilarity"
                   }
                 ]
               },

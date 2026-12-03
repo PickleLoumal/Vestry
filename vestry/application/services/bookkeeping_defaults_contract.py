@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from vestry.ledger.currencies import normalize_currency_code
 from vestry.temporal_types import BusinessDate
+from vestry.vql.parameters import Observation
 
 BookkeepingConfidence = Literal["none", "low", "medium", "high"]
 BookkeepingMatchStrategy = Literal[
@@ -27,13 +29,42 @@ BookkeepingCandidateSource = Literal[
 ]
 
 
+class TransactionDefaults(Observation):
+    """Match a description, a same-currency amount, or both against booking history."""
+
+    query: str = Field(
+        default="",
+        description="Description to match. Omit for a same-currency amount search.",
+    )
+    amount: Decimal | None = Field(
+        default=None, description="Amount to compare with historical rows in currency."
+    )
+    currency: Annotated[str, AfterValidator(normalize_currency_code)] | None = Field(
+        default=None,
+        description="ISO 4217 currency of amount. Amount matching requires both.",
+    )
+    tags: list[str] | None = None
+    transaction_type: Literal["expense", "income", "transfer"] | None = None
+
+    @model_validator(mode="after")
+    def matching_input(self):
+        if not self.query.strip() and (self.amount is None or self.currency is None):
+            raise ValueError("Provide a description or an amount and its currency")
+        return self
+
+
 class BookkeepingRankedAccount(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     count: int = Field(ge=0)
-    score: float | None = Field(default=None, ge=0, le=1)
+    score: float | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        description="Share of matched vote weight for history-based account rankings.",
+    )
 
 
 class BookkeepingRankedCategory(BaseModel):
@@ -43,7 +74,15 @@ class BookkeepingRankedCategory(BaseModel):
     name: str
     path: str
     count: int = Field(ge=0)
-    score: float | None = Field(default=None, ge=0, le=1)
+    score: float | None = Field(
+        default=None,
+        ge=0,
+        le=1,
+        description=(
+            "Share of matched vote weight, or lexical similarity for a category "
+            "profile. Model choices carry the selected category probability."
+        ),
+    )
 
 
 class BookkeepingMatchedTransaction(BaseModel):
