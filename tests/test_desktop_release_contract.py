@@ -172,7 +172,11 @@ def test_frontend_release_dependencies_use_the_patched_router_line() -> None:
 
     assert package["dependencies"]["react"] == "19.2.7"
     assert package["dependencies"]["react-dom"] == "19.2.7"
-    assert package["dependencies"]["react-router"] == "8.3.0"
+    lock = json.loads((ROOT / "frontend/package-lock.json").read_text(encoding="utf-8"))
+    router = package["dependencies"]["react-router"]
+    assert router == lock["packages"]["node_modules/react-router"]["version"]
+    major, minor, patch = map(int, router.split("."))
+    assert major == 8 and (minor, patch) >= (5, 1)
     assert "react-router-dom" not in package["dependencies"]
 
 
