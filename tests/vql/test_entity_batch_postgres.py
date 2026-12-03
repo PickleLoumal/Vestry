@@ -159,17 +159,15 @@ async def test_category_sets_preserve_hierarchy_and_rollback_together(card_case)
     result = await insert([{"name": "Dining", "parent_id": row["id"]} for row in roots])
     rows = result["sources"][0]["data"]["items"]
     assert [row["full_path"] for row in rows] == ["Food / Dining", "Travel / Dining"]
+    category_ids = select(CategoryModel.id).where(
+        CategoryModel.ledger_id == case["ledger"]
+    )
+    async with session_scope() as session:
+        before = set(await session.scalars(category_ids))
     with pytest.raises(ValueError, match="unique within the same parent"):
         await insert([{"name": "New"}, {"name": "Dining", "parent_id": roots[0]["id"]}])
     async with session_scope() as session:
-        assert (
-            await session.scalar(
-                select(func.count())
-                .select_from(CategoryModel)
-                .where(CategoryModel.ledger_id == case["ledger"])
-            )
-            == 4
-        )
+        assert set(await session.scalars(category_ids)) == before
     snapshot, model = materialize(result)
     answer = _compile_answer_for_delivery(
         draft=result_anchor(model["items"]["written"]["ref"]),

@@ -398,7 +398,10 @@ async def test_budget_domain_contract_keeps_exact_stored_amounts(card_case):
     )
     result = await BudgetPlanService(repo).get_plan(month="2026-10", as_of_date=TODAY)
     assert result.total_amount == amount
-    assert result.categories[0].allocated_amount == Decimal("1000.01")
+    (allocated,) = (
+        item for item in result.categories if item.category_id == root["id"]
+    )
+    assert allocated.allocated_amount == Decimal("1000.01")
     assert isinstance(result.forecast.expected_amount, Decimal)
     assert result.model_dump(mode="json")["total_amount"] == str(amount)
 

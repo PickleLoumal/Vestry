@@ -130,6 +130,8 @@ def test_shared_proposal_envelope_keeps_command_specific_validation():
         "amount": "10.00",
         "description": "Fixture",
         "transaction_date": "2026-11-17",
+        "category_id": "fixture-category",
+        "tags": ["Daily Expenses"],
         "source_account_id": "fixture-account",
     }
     command = {
@@ -153,6 +155,8 @@ def test_shared_proposal_envelope_keeps_command_specific_validation():
     service = LedgerCommandService(None)
     service.bind(Write.model_validate(command | {"bindings": {}}))
     for invalid in (
+        {**command, "parameters": {"rows": [{**row, "category_id": None}]}},
+        {**command, "parameters": {"rows": [{**row, "tags": []}]}},
         {**command, "domain": "missing"},
         {**command, "parameters": {"rows": [{**row, "unknown": True}]}},
     ):
