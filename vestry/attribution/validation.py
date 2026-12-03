@@ -1451,6 +1451,34 @@ def _distinct_value(item):
     return "display", item.display_value
 
 
+def _verify_text_similarity(formula, output, source, invocations):
+    from vestry.vql.text_match import TextFeatures, text_similarity
+
+    value = source.literal
+    if value is None or value.datatype not in {"string", "identifier", "null"}:
+        raise ValueError("text_similarity requires text or an observed null")
+    if value.datatype == "null":
+        return output.literal is not None and output.literal.datatype == "null"
+    features = invocations.setdefault(("text_similarity", "features"), {})
+    for text in (formula.query, value.lexical_value):
+        if text not in features:
+            features[text] = TextFeatures.from_text(text)
+    key = ("text_similarity", formula.query, value.lexical_value)
+    if key not in invocations:
+        score = text_similarity(
+            features[formula.query], features[value.lexical_value]
+        ).score
+        invocations[key] = Decimal(str(score))
+    quantity = output.quantity
+    return quantity is not None and (
+        quantity.dimension == "ratio"
+        and quantity.canonical_unit == "ratio"
+        and quantity.currency is None
+        and quantity.per_unit is None
+        and quantity.decimal_value == invocations[key]
+    )
+
+
 def _verify_distinct_value(output, inputs):
     from vestry.attribution.semantic_context import (
         combined_period_state,
@@ -1503,6 +1531,7 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
             continue
         if formula.kind in {
             "date_bucket",
+            "text_similarity",
             "literal_extremum",
             "distinct_value",
             "domain_function",
@@ -1517,6 +1546,10 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 matches = (
                     verify_date_bucket(formula, output, inputs[0])
                     if formula.kind == "date_bucket"
+                    else _verify_text_similarity(
+                        formula, output, inputs[0], invocations
+                    )
+                    if formula.kind == "text_similarity"
                     else verify_period_equivalent(formula, output, inputs[0])
                     if formula.kind == "period_equivalent"
                     else _verify_distinct_value(output, inputs)

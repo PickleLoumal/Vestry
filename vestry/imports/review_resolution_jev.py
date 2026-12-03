@@ -34,6 +34,7 @@ _STATE_FIELDS = frozenset(
         "description",
         "amount",
         "currency",
+        "account",
         "recurring_candidate",
         "read_only_dependencies",
         "exact_settlement_candidates",
@@ -74,13 +75,6 @@ def _criterion(value: Any) -> str:
     """Show financial facts, not internal IDs or matcher confidence, to Jev."""
     if not isinstance(value, Mapping):
         return json.dumps(value, ensure_ascii=False)
-    if "transaction_type" in value and "alias" not in value:
-        label = value["transaction_type"]
-        if value.get("source_account"):
-            label += ": " + _criterion(value["source_account"])
-        if value.get("destination_account"):
-            label += " → " + _criterion(value["destination_account"])
-        return label
     if value.get("name"):
         label = " / ".join(value.get("path") or [value["name"]])
         if value.get("currency"):
@@ -149,48 +143,13 @@ def _row_questions(
     path = f"`rows.{alias}`"
     accounts = list(catalogs.get("accounts", ()))
     categories = list(catalogs.get("categories", ()))
-    if caps & {"type_semantic", "transfer_relationship"}:
-        current = row.get("account") or {}
-        confirmed = next(
-            (a for a in accounts if a.get("id") == current.get("id") and a.get("id")),
-            None,
-        )
-        # The confirmed payment account is a fixed identity, but can be either
-        # leg of a redemption/repayment. Never recreate its pre-merge aliases.
-        events = (
-            [
-                {"transaction_type": kind, "source_account": confirmed}
-                for kind in ("expense", "income")
-            ]
-            if confirmed
-            else [
-                {"transaction_type": kind, "source_account": account}
-                for kind in ("expense", "income")
-                for account in accounts
-            ]
-        )
-        events.extend(
-            {
-                "transaction_type": "transfer",
-                "source_account": source,
-                "destination_account": destination,
-            }
-            for source in accounts
-            for destination in accounts
-            if source["alias"] != destination["alias"]
-            and (confirmed is None or confirmed in (source, destination))
-        )
-        events.append({"transaction_type": "exclude"})
+    classify_type = "type_semantic" in caps
+    resolve_transfer = classify_type or "transfer_relationship" in caps
+    if classify_type:
         questions.add(
             f"{alias}:event",
-            TYPE_QUESTION.format(row=alias)
-            + " Select the complete event with debited source "
-            "and credited destination. "
-            "The owner has already merged/confirmed the supplied account identities. "
-            "Use confirmed_source_names to map old statement labels to those accounts. "
-            "The confirmed payment account may be either transfer leg. Do not change "
-            "its identity or currency and never invent a new account.",
-            events,
+            TYPE_QUESTION.format(row=alias),
+            ("expense", "income", "transfer", "exclude"),
         )
     # Speculative categories are independent. Consume only the chosen type's answer.
     for kind in ("expense", "income"):
@@ -205,10 +164,7 @@ def _row_questions(
                 "unrelated category.",
                 [item for item in categories if item.get("transaction_type") == kind],
             )
-    if "source_account_currency" in caps and not caps & {
-        "type_semantic",
-        "transfer_relationship",
-    }:
+    if "source_account_currency" in caps or resolve_transfer:
         questions.add(
             f"{alias}:source",
             f"Select the debited/payment account of {path} from the owner's "
@@ -220,7 +176,15 @@ def _row_questions(
             "debit the paying account, not the loan/card. Read the product "
             "description: "
             "payment-method labels may identify either leg. Never substitute a "
-            "default account.",
+            "default account. Use confirmed_source_names for statement aliases.",
+            accounts,
+        )
+    if resolve_transfer:
+        questions.add(
+            f"{alias}:destination",
+            f"If {path} is a transfer, select the owner's credited account. "
+            "Use confirmed_source_names for statement aliases. The confirmed "
+            "payment account may be either leg. Select unknown for other events.",
             accounts,
         )
     if "source_account_currency" in caps:
@@ -344,16 +308,18 @@ async def resolve_with_jev(
                 ],
             )
 
-    async def evaluate(unit: Mapping[str, Mapping[str, Any]], questions: _Questions):
+    accounts_by_id = {a["id"]: a for a in catalogs.get("accounts", ()) if a.get("id")}
+    shared_state = {
+        "confirmed_source_names": {
+            _criterion(account): account["source_values"]
+            for account in catalogs.get("accounts", ())
+            if account.get("source_values")
+        }
+    }
+
+    async def evaluate(state, questions: _Questions):
         if not questions.questions:
             return {}
-        state = {
-            "confirmed_source_names": {
-                _criterion(account): account.get("source_values", [])
-                for account in catalogs.get("accounts", ())
-            },
-            "rows": _state_rows(unit),
-        }
         if not fits(state, questions.questions):
             return {}
         result = await client.evaluate(
@@ -420,7 +386,9 @@ async def resolve_with_jev(
                 "unknown if a single column cannot supply it unchanged.",
                 headers,
             )
-        answers = await evaluate(mapping_rows, questions)
+        answers = await evaluate(
+            {**shared_state, "rows": _state_rows(mapping_rows)}, questions
+        )
         if fields and all(f"mapping:{field}" in answers for field in fields):
             proposal = {
                 "rows": tuple(mapping_rows),
@@ -447,12 +415,6 @@ async def resolve_with_jev(
         unit = {alias: rows[alias] for alias in aliases if alias not in completed}
         if not unit:
             return
-        questions = _Questions()
-        for alias, row in unit.items():
-            _row_questions(alias, row, catalogs, questions)
-        answers = {
-            key: row_answers[key] for key in questions.questions if key in row_answers
-        }
         transactions: list[dict[str, Any]] = []
         deferred: list[tuple[Family, dict[str, Any]]] = []
         missing = False
@@ -462,21 +424,15 @@ async def resolve_with_jev(
 
             def pick(field: str, *, row_alias=alias, confidences=used) -> Any:
                 nonlocal missing
-                item = answers.get(f"{row_alias}:{field}")
+                item = row_answers.get(f"{row_alias}:{field}")
                 if item is None:
                     missing = True
                     return None
                 confidences.append(item[1])
                 return item[0]
 
-            event = (
-                pick("event")
-                if caps & {"type_semantic", "transfer_relationship"}
-                else None
-            )
-            kind = (
-                event.get("transaction_type") if event else row.get("transaction_type")
-            )
+            classify_type = "type_semantic" in caps
+            kind = pick("event") if classify_type else row.get("transaction_type")
             if group and kind != "transfer":
                 missing = True
             if kind == "exclude":
@@ -495,37 +451,23 @@ async def resolve_with_jev(
                 )
                 continue
             proposal: dict[str, Any] = {"row": alias, "transaction_type": kind}
-            for field, capability in (
-                ("source", "source_account_currency"),
-                ("destination", "transfer_relationship"),
-            ):
-                needed = (
-                    field == "source"
-                    and (
-                        capability in caps
-                        or (
-                            kind == "transfer"
-                            and caps & {"type_semantic", "transfer_relationship"}
-                        )
-                    )
-                ) or (
-                    field == "destination"
-                    and (
-                        capability in caps
-                        or (kind == "transfer" and "type_semantic" in caps)
-                    )
-                )
-                if not needed:
-                    continue
-                entity = (
-                    event.get(
-                        "source_account" if field == "source" else "destination_account"
-                    )
-                    if event
-                    else pick(field)
-                )
-                if not entity:
+            resolve_legs = kind == "transfer" and (
+                classify_type or "transfer_relationship" in caps
+            )
+            confirmed = accounts_by_id.get((row.get("account") or {}).get("id"))
+            selected_accounts = {}
+            if resolve_legs:
+                selected_accounts = {
+                    "source": pick("source"),
+                    "destination": pick("destination"),
+                }
+                if confirmed and confirmed not in selected_accounts.values():
                     missing = True
+            elif "source_account_currency" in caps:
+                selected_accounts["source"] = (
+                    confirmed if classify_type and confirmed else pick("source")
+                )
+            for field, entity in selected_accounts.items():
                 if entity:
                     target = "account" if field == "source" else "counter_account"
                     if entity.get("reference_kind") == "pending_account":
@@ -742,19 +684,11 @@ async def resolve_with_jev(
             _row_questions(alias, row, catalogs, questions)
         values.update(questions.values)
         prepared.append((_state_rows(unit), questions.questions))
-    for state, question_map in pack_choices(
-        prepared,
-        shared={
-            "confirmed_source_names": {
-                _criterion(account): account.get("source_values", [])
-                for account in catalogs.get("accounts", ())
-            }
-        },
-    ):
+    for state, question_map in pack_choices(prepared, shared=shared_state):
         questions = _Questions()
         questions.questions.update(question_map)
         questions.values.update({key: values[key] for key in question_map})
-        row_answers.update(await evaluate(state["rows"], questions))
+        row_answers.update(await evaluate(state, questions))
     for aliases, group in units:
         await resolve_unit(aliases, group)
     return usage, trajectory

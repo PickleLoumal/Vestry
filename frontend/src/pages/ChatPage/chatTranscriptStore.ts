@@ -12,6 +12,7 @@
  * {@link ChatTranscriptStore.subscribe} / {@link ChatTranscriptStore.getSnapshot}.
  */
 
+import { committedVqlReceipts } from './vqlActivity'
 import { LIVE_EVIDENCE_MARKER } from '@/components/widgets/answerMarkdown'
 import { createLiveEvidenceIndex } from '@/components/widgets/liveEvidenceReferences'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
@@ -82,7 +83,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 9
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 11
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -216,6 +217,7 @@ export interface ChatTranscriptReplica {
   runtime: {
     nextMessageId: number
     seenFrameKeys: TranscriptSequenceRanges
+    appliedLedgerReceipts: Set<string>
     seenThreadItemIds: Set<string>
     protocolFailedRunIds: Set<string>
     sessionState: ChatSessionStateMessage | null
@@ -247,6 +249,7 @@ interface SessionRuntime {
   replayFrames: ChatTranscriptFrame[]
   replayFrameKeys: Set<string>
   seenFrameKeys: TranscriptSequences
+  appliedLedgerReceipts: Set<string>
   replaySeq: number
   sessionState: ChatSessionStateMessage | null
   seenThreadItemIds: Set<string>
@@ -354,7 +357,7 @@ const replacesPendingTimeline = (
   previous.itemId === next.itemId
 
 export interface ChatReplayEffects {
-  onDataChanged: (scope?: 'all') => void
+  onDataChanged: () => void
   onFinancialMissionUpdated: (
     sessionId: string,
     mission: FinancialMissionUpdatedEvent['mission'],
@@ -400,7 +403,7 @@ export class ChatTranscriptStore {
   private lru: string[] = []
   private protectedSessionId: string | null = null
   private readonly createReplayEffects?: () => ChatReplayEffects
-  private readonly onDataChanged?: (scope?: 'all') => void
+  private readonly onDataChanged?: () => void
   private readonly maxSessions: number
   private readonly onEvict?: (sessionId: string) => void
   private readonly onFinancialMissionUpdated?: (
@@ -422,7 +425,7 @@ export class ChatTranscriptStore {
     options: {
       resolveEvidence?: ChatTranscriptStore['resolveEvidence']
       createReplayEffects?: () => ChatReplayEffects
-      onDataChanged?: (scope?: 'all') => void
+      onDataChanged?: () => void
       maxSessions?: number
       onEvict?: (sessionId: string) => void
       onFinancialMissionUpdated?: (
@@ -738,6 +741,7 @@ export class ChatTranscriptStore {
         replayFrames: [],
         replayFrameKeys: new Set(),
         seenFrameKeys: new TranscriptSequences(),
+        appliedLedgerReceipts: new Set(),
         replaySeq: 0,
         sessionState: null,
         seenThreadItemIds: new Set(),
@@ -815,6 +819,10 @@ export class ChatTranscriptStore {
 
   /** Apply a reducer action to a session's transcript (structural-sharing aware). */
   dispatch(sessionId: string, action: ChatPageAction): void {
+    if (action.type === 'upsert_proposal_group') {
+      const approved = action.group.items.filter(item => item.status === 'approved')
+      this.applyLedgerReceipts(this.ensure(sessionId), approved.map(item => item.item_id))
+    }
     if (this.reduce(sessionId, action)) this.emit()
   }
 
@@ -981,83 +989,6 @@ export class ChatTranscriptStore {
   }
 
   /**
-   * Append a distinct steering item to the active turn before transport. The
-   * canonical user item later accepts this exact item by client identity rather
-   * than becoming another top-level transcript message.
-   */
-  stageLocalSteer(sessionId: string, input: StartLocalTurnInput, targetTurnId: string): number {
-    const runtime = this.ensure(sessionId)
-    const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
-    const existingOwner = current.messages.find((message) =>
-      message.runTimeline?.some(
-        (item) =>
-          item.kind === 'steering_user_message' &&
-          (item.clientUserMessageId ?? item.itemId) === input.requestId
-      )
-    )
-    if (existingOwner) return existingOwner.id
-
-    let owner: ChatMessage | undefined
-    for (let index = current.messages.length - 1; index >= 0; index -= 1) {
-      const candidate = current.messages[index]
-      if (
-        candidate?.role === 'strategist' &&
-        (candidate.interactionId === targetTurnId ||
-          (candidate.isLoading && candidate.id === runtime.activeRun?.loadingMessageId))
-      ) {
-        owner = candidate
-        break
-      }
-    }
-    if (!owner) return -1
-
-    this.dispatchSilent(
-      sessionId,
-      chatPageActions.upsertRunTimelineItem(owner.id, {
-        kind: 'steering_user_message',
-        itemId: input.requestId,
-        targetTurnId,
-        clientUserMessageId: input.requestId,
-        content: input.query,
-        mentions: input.mentions,
-        images: input.images,
-        files: input.files,
-        timestamp: new Date().toISOString(),
-        status: 'pending',
-      })
-    )
-    this.emit()
-    return owner.id
-  }
-
-  /** Remove only an unaccepted optimistic steering item after request failure. */
-  rejectLocalSteer(sessionId: string, clientUserMessageId: string): void {
-    const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
-    let changed = false
-    const messages = current.messages
-      .filter((message) => {
-        const keep = message.clientUserMessageId !== clientUserMessageId
-        changed ||= !keep
-        return keep
-      })
-      .map((message) => {
-        const runTimeline = message.runTimeline?.filter((item) => {
-          const keep =
-            item.kind !== 'steering_user_message' ||
-            (item.clientUserMessageId ?? item.itemId) !== clientUserMessageId
-          changed ||= !keep
-          return keep
-        })
-        return runTimeline?.length === message.runTimeline?.length
-          ? message
-          : { ...message, runTimeline }
-      })
-    if (!changed) return
-    this.patch(sessionId, { messages })
-    this.emit()
-  }
-
-  /**
    * Codex's interrupt fallback settles a locally in-progress turn when the
    * server reports that no active turn exists. No synthetic terminal item or
    * cancellation copy is added; this only reconciles stale client state.
@@ -1153,52 +1084,6 @@ export class ChatTranscriptStore {
     const activeRun = runtime.activeRun
     const canonicalContent =
       text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' ')
-    let steeringMatch:
-      | {
-          owner: ChatMessage
-          item: Extract<RunTimelineItem, { kind: 'steering_user_message' }>
-        }
-      | undefined
-    for (const candidate of activeRun
-      ? [getChatHistoryMessage(current.messages, activeRun.loadingMessageId)]
-      : []) {
-      if (candidate?.role !== 'strategist') continue
-      for (
-        let itemIndex = (candidate.runTimeline?.length ?? 0) - 1;
-        itemIndex >= 0;
-        itemIndex -= 1
-      ) {
-        const item = candidate.runTimeline?.[itemIndex]
-        if (item?.kind !== 'steering_user_message' || item.status !== 'pending') continue
-        const clientIdentityMatches =
-          message.item.clientId != null && item.clientUserMessageId === message.item.clientId
-        const contentMatches = item.content.trim() === canonicalContent.trim()
-        if (clientIdentityMatches || contentMatches) {
-          steeringMatch = { owner: candidate, item }
-          break
-        }
-      }
-    }
-    if (steeringMatch) {
-      this.dispatchSilent(
-        sessionId,
-        chatPageActions.upsertRunTimelineItem(steeringMatch.owner.id, {
-          kind: 'steering_user_message',
-          itemId: steeringMatch.item.itemId,
-          targetTurnId: message.turnId,
-          clientUserMessageId:
-            steeringMatch.item.clientUserMessageId ?? message.item.clientId ?? undefined,
-          serverUserMessageId: message.item.id,
-          content: canonicalContent,
-          mentions: mentions.length > 0 ? mentions : undefined,
-          images: images.length > 0 ? images : undefined,
-          files: files.length > 0 ? files : undefined,
-          timestamp,
-          status: 'accepted',
-        })
-      )
-      return true
-    }
     const clientId = message.item.clientId
     const localMessage = clientId
       ? getChatHistoryClientMessage(current.messages, clientId)
@@ -1224,16 +1109,14 @@ export class ChatTranscriptStore {
         sessionId,
         chatPageActions.upsertRunTimelineItem(activeRun.loadingMessageId, {
           kind: 'steering_user_message',
-          itemId: message.item.clientId ?? message.item.id,
+          itemId: message.item.id,
           targetTurnId: message.turnId,
           clientUserMessageId: message.item.clientId ?? undefined,
-          serverUserMessageId: message.item.id,
           content: text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
           mentions: mentions.length > 0 ? mentions : undefined,
           images: images.length > 0 ? images : undefined,
           files: files.length > 0 ? files : undefined,
           timestamp,
-          status: 'accepted',
         })
       )
       return true
@@ -1324,7 +1207,7 @@ export class ChatTranscriptStore {
     const staging = new ChatTranscriptStore({
       onDataChanged:
         preparedEffects?.onDataChanged ??
-        ((scope) => effects.push(() => this.onDataChanged?.(scope))),
+        (() => effects.push(() => this.onDataChanged?.())),
       onFinancialMissionUpdated:
         preparedEffects?.onFinancialMissionUpdated ??
         ((...args) => effects.push(() => this.onFinancialMissionUpdated?.(...args))),
@@ -1334,6 +1217,7 @@ export class ChatTranscriptStore {
     Object.assign(staged, {
       replaying: true,
       replayFrames: [...frames],
+      appliedLedgerReceipts: new Set(source.appliedLedgerReceipts),
       pendingSessionState: source.pendingSessionState,
       sessionState: source.sessionState,
     })
@@ -1716,6 +1600,7 @@ export class ChatTranscriptStore {
         turnRows: runtime.turnRows,
         detachedTurns,
         seenFrameKeys: runtime.seenFrameKeys.ranges,
+        appliedLedgerReceipts: runtime.appliedLedgerReceipts,
         seenThreadItemIds: runtime.seenThreadItemIds,
         protocolFailedRunIds: runtime.protocolFailedRunIds,
         sessionState: runtime.sessionState,
@@ -1824,7 +1709,9 @@ export class ChatTranscriptStore {
       checkpoint.snapshot.historyPagination = snapshot.historyPagination
     }
     checkpoint.snapshot.historyPagination ??= EMPTY_SESSION_SNAPSHOT.historyPagination
+    this.applyLedgerReceipts(runtime, checkpoint.runtime.appliedLedgerReceipts)
     Object.assign(runtime, checkpoint.runtime, {
+      appliedLedgerReceipts: runtime.appliedLedgerReceipts,
       seenFrameKeys: new TranscriptSequences(checkpoint.runtime.seenFrameKeys),
       replaying: false,
       replayFrames: [],
@@ -2347,7 +2234,7 @@ export class ChatTranscriptStore {
           }
         )
         if (item.status !== 'inProgress' && item.output !== undefined) {
-          this.applyToolResultEffects(sessionId, run, item.tool, item.output, item.success === true)
+          this.applyToolResultEffects(sessionId, run, item.callId ?? item.id, item.output, item.success === true)
         }
     }
   }
@@ -2615,24 +2502,21 @@ export class ChatTranscriptStore {
     }
   }
 
+  private applyLedgerReceipts(runtime: SessionRuntime, receipts: Iterable<string>): void {
+    const before = runtime.appliedLedgerReceipts.size
+    for (const id of receipts) runtime.appliedLedgerReceipts.add(id)
+    if (runtime.appliedLedgerReceipts.size > before) this.onDataChanged?.()
+  }
+
   private applyToolResultEffects(
     sessionId: string,
     run: ActiveTurn,
-    toolName: string,
+    callId: string,
     output: unknown,
     success: boolean
   ): void {
-    // A command can commit before exiting or yielding, including on failure.
-    if (
-      (toolName === 'analysis_exec' || toolName === 'analysis_write') &&
-      typeof output === 'object' &&
-      output !== null &&
-      !Array.isArray(output) &&
-      'unlimited' in output &&
-      output.unlimited === true
-    ) {
-      this.onDataChanged?.('all')
-    }
+    const proposalGroup = success ? proposalGroupFromToolOutput(output) : null
+    this.applyLedgerReceipts(this.ensure(sessionId), committedVqlReceipts(output, callId))
     const liveEvidence = materializedEvidenceFromToolOutput(output)
     if (liveEvidence.length > 0) {
       this.dispatch(
@@ -2640,15 +2524,8 @@ export class ChatTranscriptStore {
         chatPageActions.upsertLiveEvidence(run.loadingMessageId, liveEvidence)
       )
     }
-    if (success) {
-      const proposalGroup = proposalGroupFromToolOutput(output)
-      if (proposalGroup) {
-        if (proposalGroup.status === 'approved') this.onDataChanged?.()
-        this.dispatch(
-          sessionId,
-          chatPageActions.upsertProposalGroup(run.loadingMessageId, proposalGroup)
-        )
-      }
+    if (proposalGroup) {
+      this.dispatch(sessionId, chatPageActions.upsertProposalGroup(run.loadingMessageId, proposalGroup))
     }
   }
 
@@ -2707,7 +2584,7 @@ export class ChatTranscriptStore {
         this.applyToolResultEffects(
           sessionId,
           run,
-          event.tool_name,
+          event.call_id,
           event.output,
           event.status === 'success'
         )

@@ -4,11 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vestry"
-version = "0.5.30"
+version = "0.5.40"
 description = "AI-powered personal finance intelligence"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "beautifulsoup4>=4.12",
     "clevercsv==0.8.5",
     "python-dotenv>=1.0.1",
     "fastapi>=0.115.5",
@@ -219,7 +220,6 @@ line-ending = "auto"
 "vestry/orchestrator/tools/*.py" = ["E501"]
 # Generated field descriptions preserve the canonical schema text.
 "vestry/vql/sdk/ledger_client/program.py" = ["E501"]
-"vestry/vql/sdk/ledger_client/commands.py" = ["E501"]
 # Alembic migrations: table definitions are intentionally wide.
 "alembic/**/*.py" = ["E501"]
 

@@ -4,6 +4,7 @@ import os
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -22,7 +23,7 @@ from vestry.ledger.db import (
     ledger_unit_of_work_scope,
     session_scope,
 )
-from vestry.ledger.models import AccountModel, JournalEntryModel
+from vestry.ledger.models import AccountModel, CategoryModel, JournalEntryModel
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
@@ -57,7 +58,8 @@ async def scenario():
                         opening_balance=Decimal("0"),
                         opening_balance_as_of=date(2020, 1, 1),
                     )
-                    session.add(account)
+                    electronics = CategoryModel(ledger_id=ledger_id, name="Electronics", type="expense")
+                    session.add_all([account, electronics])
                     await session.flush()
                     options = {
                         "ledger_id": str(ledger_id),
@@ -74,6 +76,8 @@ async def scenario():
                             "currency": "HKD",
                             "source_account_id": str(account.id),
                             "description": "Original purchase",
+                            "category_id": str(electronics.id),
+                            "tags": ["Unexpected Expenses"],
                             "date": "2026-07-01",
                         }
                     )
@@ -174,7 +178,7 @@ async def test_edited_transaction_is_flagged_and_requires_fresh_confirmation(
         # Emulate a historical authorized amendment. Ordinary transaction edits
         # remain protected by the domain guard in production.
         monkeypatch.setattr(
-            writer, "_assert_transaction_user_revisable", lambda *_args: None
+            writer, "_assert_transaction_user_revisable", AsyncMock(return_value=None)
         )
         await writer.revise(item["id"], {"description": "Edited payment"})
         with pytest.raises(ValueError, match="changed"):
@@ -368,7 +372,8 @@ async def test_plan_edit_invalidates_compact_confirmation():
 
 
 async def test_workflow_rejects_an_unrelated_transaction():
-    async with scenario() as (session, repo, writer, _, account, plan, _):
+    async with scenario() as (session, repo, writer, _, account, plan, source_id):
+        source = await writer.get(source_id)
         unrelated = (
             await writer.create(
                 {
@@ -378,6 +383,8 @@ async def test_workflow_rejects_an_unrelated_transaction():
                     "source_account_id": str(account.id),
                     "date": "2026-07-02",
                     "description": "Unrelated purchase",
+                    "category_id": source["transaction"]["category_id"],
+                    "tags": ["Daily Expenses"],
                 }
             )
         )["transaction"]

@@ -173,10 +173,6 @@ def record_reader(domain, names, load, columns, column_paths):
                     )
                 ),
             )
-        if selection is not None:
-            statement = selection.project(statement).columns(
-                *statement.selected_columns
-            )
         scope = {
             "ledger_id": str(ledger_id),
             "as_of": getattr(args, "as_of", ledger_business_date()).isoformat(),
@@ -196,6 +192,7 @@ def record_reader(domain, names, load, columns, column_paths):
             statement,
             ("id",),
             nested_records(root, scope),
+            selection=selection,
             scope=scope,
             unique_keys=(("id",),),
         )

@@ -28,7 +28,8 @@ def test_goal_builder_manifest_maps_only_to_real_registry_tools() -> None:
     assert set(manifest.allowed_tools) <= tool_names
     assert {
         "Skill",
-        "analysis_exec",
+        "vql_query",
+        "vql_describe",
         "ask_user_question",
         "market_fx_rates",
     } <= set(manifest.allowed_tools)

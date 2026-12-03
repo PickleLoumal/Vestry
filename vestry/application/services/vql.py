@@ -6,11 +6,11 @@ of agents, tool registries, proposal workflows, or application repositories.
 
 from pydantic_core import to_jsonable_python
 
-from vestry.financial.evidence import extract_goal_evidence
 from vestry.application.services import ledger_evidence as provenance
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.application.services.bookkeeping_defaults_contract import (
     BookkeepingDefaultsResult,
+    TransactionDefaults,
 )
 from vestry.application.services.budget_history import budget_history_relation
 from vestry.application.services.budget_plan import (
@@ -38,6 +38,7 @@ from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.data_contract import columns_for_model
 from vestry.domain.goals import goal_factor_catalog_payload
+from vestry.financial.evidence import extract_goal_evidence
 from vestry.ledger.business_date import get_actor_timezone, ledger_business_date
 from vestry.ledger.db import session_scope as relational_session
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
@@ -59,6 +60,14 @@ from vestry.query_session import read_source
 from vestry.vql import parameters as p
 from vestry.vql.catalog import Catalog, ParentColumn, Relation
 from vestry.vql.native_plan import NativeSource
+
+
+def build_vql_engines(market_data_provider, workspace):
+    from vestry.application.services.vql_commands import build_command_executor
+
+    return build_domain_engine(market_data_provider, workspace), build_command_executor(
+        market_data_provider
+    )
 
 
 def build_domain_engine(market_data_provider, workspace=None):
@@ -137,13 +146,10 @@ def build_catalog(market_data_provider, workspace=None):
             "include_archived": args.include_archived,
         }
         statement = repo.category_relation(ledger_id, **args.model_dump())
-        if selection is not None:
-            statement = selection.project(statement).columns(
-                *statement.selected_columns
-            )
         return NativeSource(
             statement,
             ("id",),
+            selection=selection,
             unique_keys=(("id",),),
             capture=lambda rows: {
                 "items": to_jsonable_python(rows),
@@ -438,12 +444,31 @@ def build_catalog(market_data_provider, workspace=None):
         "name type posted_balance currency_code is_liquid",
         "Current account stock; not period income or cash flow.",
     )
+    ranked_category = columns_for_model(BookkeepingDefaultsResult, "top_categories")
+    ranked_tag = columns_for_model(
+        BookkeepingDefaultsResult, "suggested_tags", element="tag"
+    )
+    booking_fields = tuple(
+        ParentColumn(
+            name=name,
+            rows="",
+            field=field,
+            schema={**shape, "nullable": True},
+            key=False,
+        )
+        for name, field, shape in (
+            ("category_id", "top_categories.0.id", ranked_category["id"]),
+            ("category_path", "top_categories.0.path", ranked_category["path"]),
+            ("budget_tag", "suggested_tags.0", ranked_tag["tag"]),
+        )
+    )
     for view, rows, keys, defaults in (
         (
             "defaults",
             "",
             "",
-            "confidence match_count match_basis suggested_title",
+            "category_id category_path top_category_confidence "
+            "budget_tag tag_confidence",
         ),
         ("candidate_accounts", "top_accounts", "id", "id name count score"),
         (
@@ -463,7 +488,7 @@ def build_catalog(market_data_provider, workspace=None):
             "transaction",
             view,
             "transaction.defaults",
-            p.TransactionDefaults,
+            TransactionDefaults,
             transaction_defaults,
             provenance.extract_bookkeeping_defaults_evidence,
             rows,
@@ -471,10 +496,10 @@ def build_catalog(market_data_provider, workspace=None):
             BookkeepingDefaultsResult,
             rows,
             defaults,
-            "History-derived account/category candidates and exact contributing "
-            "transaction identities. Scores are ranking evidence, not identity "
-            "confirmation or posted financial amounts. Suggested tags are in "
-            "transaction.suggested_tags from the same defaults result.",
+            "History-derived booking suggestions. transaction.defaults returns the "
+            "leading category and budget tag, each with its confidence. Candidate "
+            "views expose alternatives and matching_history identifies source rows.",
+            parents=booking_fields if view == "defaults" else (),
             column_paths={"category_id": "id"}
             if view == "candidate_categories"
             else {"category": "category_path", "transaction_date": "date"}
@@ -485,7 +510,7 @@ def build_catalog(market_data_provider, workspace=None):
         "transaction",
         "suggested_tags",
         "transaction.defaults",
-        p.TransactionDefaults,
+        TransactionDefaults,
         transaction_defaults,
         provenance.extract_bookkeeping_defaults_evidence,
         "suggested_tags",

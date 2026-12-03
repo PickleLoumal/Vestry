@@ -365,12 +365,10 @@ export default function ChatPage({
     abortActiveStream,
     handleSteerQueuedTurn,
     handleRetryQueuedTurn,
-    handleResumeQueuedTurns,
     handleReorderQueuedTurns,
     handleDeleteQueuedTurn,
     handleEditQueuedTurn,
     handleOpenQueuedTurnInSideChat,
-    handleQueueingPreferenceChange,
     handleSend,
     handleFollowUp,
     handleEditMessage,
@@ -1124,12 +1122,10 @@ export default function ChatPage({
             turnQueue={turnQueueSnapshot}
             onSteerQueuedTurn={handleSteerQueuedTurn}
             onRetryQueuedTurn={handleRetryQueuedTurn}
-            onResumeQueuedTurns={handleResumeQueuedTurns}
             onReorderQueuedTurns={handleReorderQueuedTurns}
             onDeleteQueuedTurn={handleDeleteQueuedTurn}
             onEditQueuedTurn={handleEditQueuedTurn}
             onOpenQueuedTurnInSideChat={handleOpenQueuedTurnInSideChat}
-            onQueueingPreferenceChange={handleQueueingPreferenceChange}
             isEditingMessage={isEditingMessage}
             onCancelEdit={handleCancelMessageEdit}
             focusKey={composerFocusKey}

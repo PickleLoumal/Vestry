@@ -39,7 +39,7 @@ async def test_suggest_prefers_hsbc_for_mcdonalds_and_amount(monkeypatch: pytest
     async def fake_get_all(_self: object, *_a: object, **_k: object):
         return txs
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
-    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='记账:晚餓58麦当劳', amount=58, transaction_type='expense', as_of=date(2026, 3, 31))
+    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='记账:晚餓58麦当劳', amount=58, currency='HKD', transaction_type='expense', as_of=date(2026, 3, 31))
     validate_bookkeeping_defaults_result(out)
     assert set(out['matched_transaction_ids']) >= {item['transaction_id'] for item in out['recent_matches']}
     assert out['top_accounts']
@@ -63,7 +63,7 @@ async def test_suggest_does_not_infer_a_category_from_amount_alone(monkeypatch: 
     async def fake_get_all(_self: object, *_a: object, **_k: object):
         return txs
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
-    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='午餐106.9', amount=106.9, transaction_type='expense', as_of=date(2026, 3, 31))
+    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='午餐106.9', amount=106.9, currency='HKD', transaction_type='expense', as_of=date(2026, 3, 31))
     assert out['top_accounts'] == []
     assert out['top_categories'] == []
     assert out['match_count'] == 0
@@ -79,7 +79,7 @@ async def test_suggested_tags_include_only_canonical_business_tags(monkeypatch: 
     async def fake_get_all(_self: object, *_a: object, **_k: object):
         return txs
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
-    result = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='Linear subscription', amount=Decimal('80'), transaction_type='expense', as_of=date(2026, 3, 31))
+    result = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='Linear subscription', amount=Decimal('80'), currency='HKD', transaction_type='expense', as_of=date(2026, 3, 31))
     assert result['suggested_tags'] == ['Fixed Expenses']
     assert 'personal' not in result['suggested_tags']
 
@@ -97,7 +97,7 @@ async def test_suggest_matches_short_chinese_lifestyle_description_without_same_
     async def fake_get_all(_self: object, *_a: object, **_k: object):
         return txs
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
-    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='午餐', amount=Decimal('150.40'), transaction_type='expense', as_of=date(2026, 3, 31))
+    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='午餐', amount=Decimal('150.40'), currency='HKD', transaction_type='expense', as_of=date(2026, 3, 31))
     assert out['match_basis'] == 'text_similarity'
     assert out['top_accounts'][0]['id'] == hsbc_id
     assert out['top_categories'][0]['id'] == dining_id
@@ -120,7 +120,7 @@ async def test_suggest_amount_only_boost_does_not_block_text_match(monkeypatch: 
     async def fake_get_all(_self: object, *_a: object, **_k: object):
         return txs
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
-    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='早餐麦当劳', amount=Decimal('999.00'), transaction_type='expense', as_of=date(2026, 3, 31))
+    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='早餐麦当劳', amount=Decimal('999.00'), currency='HKD', transaction_type='expense', as_of=date(2026, 3, 31))
     assert out['match_basis'] == 'text_similarity'
     assert out['top_accounts'][0]['id'] == hsbc_id
     assert out['top_categories'][0]['id'] == dining_id
@@ -138,7 +138,7 @@ async def test_suggest_keeps_overall_low_when_account_evidence_is_split(monkeypa
     async def fake_get_all(_self: object, *_a: object, **_k: object):
         return txs
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
-    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='午餐', amount=Decimal('150.40'), transaction_type='expense', as_of=date(2026, 3, 31))
+    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='午餐', amount=Decimal('150.40'), currency='HKD', transaction_type='expense', as_of=date(2026, 3, 31))
     assert out['top_categories'][0]['id'] == dining_id
     assert out['top_category_confidence'] in {'medium', 'high'}
     assert out['top_account_confidence'] == 'low'
@@ -157,7 +157,7 @@ async def test_suggest_applies_new_matcher_to_income_rows(monkeypatch: pytest.Mo
     async def fake_get_all(_self: object, *_a: object, **_k: object):
         return txs
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
-    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='四月工资', amount=Decimal('50000.00'), transaction_type='income', as_of=date(2026, 3, 31))
+    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='四月工资', amount=Decimal('50000.00'), currency='HKD', transaction_type='income', as_of=date(2026, 3, 31))
     assert out['match_basis'] == 'text_similarity'
     assert out['top_accounts'][0]['id'] == account_id
     assert out['top_categories'][0]['id'] == income_id
@@ -176,7 +176,7 @@ async def test_suggest_does_not_replace_description_with_same_amount_history(mon
     async def fake_get_all(_self: object, *_a: object, **_k: object):
         return txs
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, 'get_all', fake_get_all)
-    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='代写定金200', amount=200, transaction_type='expense', as_of=date(2026, 3, 31))
+    out = await BookkeepingDefaultsService(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER).suggest(query='代写定金200', amount=200, currency='HKD', transaction_type='expense', as_of=date(2026, 3, 31))
     assert out['top_accounts'] == []
     assert out['top_categories'] == []
     assert out['match_basis'] == 'none'
@@ -242,7 +242,9 @@ async def test_defaults_reject_invalid_query_before_read():
 
 
 @pytest.mark.asyncio
-async def test_expanding_income_history_scores_each_row_once_and_skips_transfer_history(monkeypatch):
+async def test_expansion_scores_distinct_descriptions_once_and_skips_transfer_history(
+    monkeypatch,
+):
     from collections import Counter
     from unittest.mock import AsyncMock
 
@@ -251,7 +253,7 @@ async def test_expanding_income_history_scores_each_row_once_and_skips_transfer_
     income = [
         _tx(
             tid=str(i),
-            description="现金收入" if i == 200 else "工资",
+            description="现金收入" if i == 200 else ("工资" if i % 2 else "  工资！"),
             amount="15",
             source_id="eur-cash",
             source_name="欧元现金",
@@ -264,14 +266,14 @@ async def test_expanding_income_history_scores_each_row_once_and_skips_transfer_
     ]
     read = AsyncMock(return_value=income)
     monkeypatch.setattr(LedgerTransactionRepository, "get_all", read)
-    score = defaults._score_transaction
+    score = defaults.text_similarity
     counts = Counter()
 
-    def counted(tx, **kwargs):
-        counts[tx.id] += 1
-        return score(tx, **kwargs)
+    def counted(query, candidate):
+        counts[candidate.text] += 1
+        return score(query, candidate)
 
-    monkeypatch.setattr(defaults, "_score_transaction", counted)
+    monkeypatch.setattr(defaults, "text_similarity", counted)
     service = defaults.BookkeepingDefaultsService(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
@@ -281,10 +283,256 @@ async def test_expanding_income_history_scores_each_row_once_and_skips_transfer_
     )
     assert result["matched_transaction_ids"] == ["200"]
     assert result["candidate_source"] == "expanded_history"
-    assert counts == {tx.id: 1 for tx in income}
+    assert counts == {"现金收入": 1, "工资": 1}
     assert result["suggested_tags"] == []
     result = await service.suggest(query="转账", transaction_type="transfer", as_of=day)
     assert result["match_count"] == 0 and result["candidate_source"] == "none"
     read.assert_awaited_once_with(
-        limit=1000, max_pages=1, as_of=day, transaction_type="income"
+        limit=1000, max_pages=1, as_of=day, transaction_type="income", include_fx=False
     )
+
+
+@pytest.mark.asyncio
+async def test_weighted_tag_choice_and_category_rank_use_the_published_scores(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    query = "Kiona hamburger dinner restaurant"
+
+    def transaction(index, description, category, tag, amount):
+        return _tx(
+            tid=str(index),
+            description=description,
+            amount=amount,
+            category_id=category,
+            category_path=category,
+            tags=[tag],
+            source_id="card",
+            source_name="card",
+        )
+
+    # The most frequent tag differs from the one supported by the most weight.
+    recent = [
+        transaction(i, query, "dining", "Daily Expenses", "49") for i in range(11)
+    ]
+    older = [
+        transaction(
+            20 + i,
+            "Kiona taxi across HK island",
+            "transport",
+            "Unexpected Expenses",
+            "200",
+        )
+        for i in range(12)
+    ]
+    read = AsyncMock(return_value=recent + older)
+    monkeypatch.setattr(LedgerTransactionRepository, "get_all", read)
+    service = BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    args = dict(
+        query=query,
+        amount=49,
+        currency="HKD",
+        transaction_type="expense",
+        as_of=date(2026, 3, 31),
+    )
+    result = await service.suggest(**args)
+    assert result["suggested_tags"] == ["Daily Expenses", "Unexpected Expenses"]
+    assert result["tag_confidence"] == "medium"
+
+    # Many weak matches can outweigh one exact one. The displayed scores identify
+    # the same winning category as the ranking even in this case.
+    read.return_value = recent[:1] + older[:4]
+    result = await service.suggest(**args)
+    winner, runner_up = result["top_categories"]
+    assert winner["id"] == "transport" and runner_up["id"] == "dining"
+    assert winner["score"] > runner_up["score"]
+
+
+@pytest.mark.asyncio
+async def test_distinct_descriptions_share_only_matching_history_scope(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    from vestry.application.services import bookkeeping_defaults as defaults
+    from vestry.query_session import (
+        QuerySession,
+        query_session_scope,
+        read_version_scope,
+    )
+
+    read = AsyncMock(return_value=[])
+    revision = Mock(wraps=defaults.transaction_source_revision)
+    monkeypatch.setattr(LedgerTransactionRepository, "get_all", read)
+    monkeypatch.setattr(defaults, "transaction_source_revision", revision)
+    service = defaults.BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    day = date(2026, 3, 31)
+    with query_session_scope(QuerySession(), "actor-ledger"):
+        with read_version_scope(1):
+            for description in ("yogurt", "hamburger", "cream puff"):
+                await service.suggest(
+                    query=description, transaction_type="expense", as_of=day
+                )
+            assert read.await_count == revision.call_count == 1
+            await service.suggest(query="pay", transaction_type="income", as_of=day)
+            await service.suggest(
+                query="yogurt", transaction_type="expense", as_of=date(2026, 3, 30)
+            )
+        with read_version_scope(2):
+            await service.suggest(query="yogurt", transaction_type="expense", as_of=day)
+    assert read.await_count == revision.call_count == 4
+
+
+@pytest.mark.asyncio
+async def test_category_profile_fallback_keeps_its_supporting_frontier(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    # Individual weak terms fail the lexical threshold. They occur together in
+    # the vocabulary of one category, whose exact contributors remain auditable.
+    rows = [
+        _tx(
+            tid=str(i),
+            description=description,
+            amount="4",
+            source_id="card",
+            source_name="card",
+            category_id="meals",
+            category_path="Meals",
+        )
+        for i, description in enumerate(
+            ("ab xxxxxxxxxx", "cd yyyyyyyyyy", "ef zzzzzzzzzz", "gh wwwwwwwwww")
+        )
+    ]
+    read = AsyncMock(return_value=rows)
+    monkeypatch.setattr(LedgerTransactionRepository, "get_all", read)
+    result = await BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).suggest(query="ab cd ef gh", transaction_type="expense", as_of=date(2026, 3, 31))
+    validate_bookkeeping_defaults_result(result)
+    assert result["candidate_source"] == result["match_basis"] == "category_profile"
+    assert result["recent_matches"] == []
+    assert result["match_count"] == result["top_categories"][0]["count"] == len(rows)
+    assert result["matched_transaction_ids"] == [row.id for row in rows]
+    assert result["top_categories"][0]["id"] == "meals"
+    assert not result["top_accounts"] and not result["suggested_tags"]
+
+
+@pytest.mark.asyncio
+async def test_matching_amounts_require_a_shared_currency(monkeypatch):
+    from dataclasses import replace
+    from unittest.mock import AsyncMock
+
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    hkd = _tx(
+        tid="local",
+        description="Lunch",
+        amount="49",
+        source_id="hk",
+        source_name="HK",
+        category_id="meal",
+        category_path="Meals",
+    )
+    usd = replace(hkd, id="foreign", currency="USD", source_account_id="us")
+    monkeypatch.setattr(
+        LedgerTransactionRepository, "get_all", AsyncMock(return_value=[hkd, usd])
+    )
+    service = BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    args = dict(amount=49, transaction_type="expense", as_of=date(2026, 3, 31))
+    no_currency = await service.suggest(query="49", **args)
+    assert no_currency["match_basis"] == "none"
+    one_currency = await service.suggest(currency="USD", **args)
+    assert one_currency["match_basis"] == "amount_only"
+    assert one_currency["matched_transaction_ids"] == ["foreign"]
+    # A numeric merchant description is still a name even when a same-valued
+    # transaction amount was supplied separately.
+    numbered_merchant = await service.suggest(query="49", currency="USD", **args)
+    assert numbered_merchant["match_count"] == 0
+    lexical = await service.suggest(query="lunch", currency="USD", **args)
+    assert lexical["matched_transaction_ids"] == ["foreign", "local"]
+
+
+@pytest.mark.asyncio
+async def test_numeric_merchants_and_price_noise_keep_distinct_category_evidence(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    from vestry.application.services.bookkeeping_defaults import (
+        BookkeepingDefaultsService,
+    )
+
+    def row(tid, title, category):
+        return _tx(
+            tid=tid,
+            description=title,
+            amount="49",
+            source_id="card",
+            source_name="Card",
+            category_id=category,
+            category_path=category,
+        )
+
+    rows = [
+        row("store", "７１１ 旺角店", "food"),
+        row("substring", "17119", "other"),
+        row("decimal", "711.00 HKD", "transfer"),
+        row("coffee", "咖啡 49", "dining"),
+        row("fare", "车票 49", "transit"),
+    ]
+    monkeypatch.setattr(
+        LedgerTransactionRepository, "get_all", AsyncMock(return_value=rows)
+    )
+    service = BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    args = dict(
+        as_of=date(2026, 3, 31), transaction_type="expense", currency="HKD", amount=49
+    )
+    merchant = await service.suggest(query="711", **args)
+    assert merchant["matched_transaction_ids"] == ["store"]
+    assert merchant["top_categories"][0]["id"] == "food"
+    purchase = await service.suggest(query="咖啡 49", **args)
+    assert purchase["matched_transaction_ids"] == ["coffee"]
+    assert purchase["top_categories"][0]["id"] == "dining"
+
+
+def test_lexical_similarity_keeps_numeric_names_models_and_exact_identifiers_distinct():
+    from vestry.vql.text_match import TextFeatures, normalize_literal, text_similarity
+
+    def compare(left, right):
+        return text_similarity(
+            TextFeatures.from_text(left), TextFeatures.from_text(right)
+        )
+
+    assert compare("７１１", "711").score == 1
+    assert compare("711", "711买酸奶").is_match
+    for different in ("17119", "711.00 HKD", "712"):
+        assert not compare("711", different).is_match
+    assert (
+        compare("iPhone 14", "iPhone 14").score
+        > compare("iPhone 14", "iPhone 15").score
+    )
+    assert not compare("2026-12-02", "2026-12-03").is_match
+    assert not compare("4321", "14321").is_match
+    assert not compare("咖啡 49", "车票 49").is_match
+    assert compare("Coffeee 49", "Coffee 49").is_match
+    # Two distinct references can resemble one another lexically. Exact account
+    # and source predicates compare the identifiers themselves.
+    assert normalize_literal("receipt-743") != normalize_literal("receipt-744")
+    assert compare("receipt-743", "receipt-744").is_match

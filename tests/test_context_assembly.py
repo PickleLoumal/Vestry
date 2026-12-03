@@ -312,6 +312,7 @@ def _structured_completed(run_id: str, group_id: str):
     )
     answer = AnswerAttributor.compile(
         raw_markdown=f"[proposal:{group_id}]",
+        proposal_group_ids=(group_id,),
         evidence=attribution_run.freeze(),
         visibility="user",
     )

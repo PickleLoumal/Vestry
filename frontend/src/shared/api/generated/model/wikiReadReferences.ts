@@ -6,8 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export interface ProposalToolAnswerPart {
-  type: 'proposal_ref'
-  /** @minLength 1 */
-  group_id: string
+export interface WikiReadReferences {
+  body_start: number
+  paths: string[]
 }

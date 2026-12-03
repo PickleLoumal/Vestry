@@ -5899,11 +5899,12 @@ wheels = [
 
 [[package]]
 name = "vestry"
-version = "0.5.30"
+version = "0.5.40"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
+    { name = "beautifulsoup4" },
     { name = "celery", extra = ["redis"] },
     { name = "clevercsv" },
     { name = "cryptography" },
@@ -6010,6 +6011,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.13.0" },
     { name = "asyncpg", specifier = ">=0.29.0" },
+    { name = "beautifulsoup4", specifier = ">=4.12" },
     { name = "celery", extras = ["redis"], specifier = ">=5.5.0,<6.0.0" },
     { name = "clevercsv", specifier = "==0.8.5" },
     { name = "cryptography", specifier = ">=42.0.0" },

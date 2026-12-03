@@ -19,7 +19,7 @@ import { webToolAction } from './WebSearchActivity'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
 import { isAnalysisTool, isRenderableRunTimelineItem, toolActivityStatus } from './chatStreamUtils'
 import type { RunTimelineItem } from './types'
-import { vqlActivity, vqlGroupTarget, type VqlActivity } from './vqlActivity'
+import { nativeVqlActivity, vqlActivity, vqlGroupTarget, type VqlActivity } from './vqlActivity'
 
 type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
 type NonCommentaryItem = Exclude<RunTimelineItem, { kind: 'commentary' }>
@@ -184,8 +184,8 @@ function completedActivityLabel(items: ToolItem[]) {
     const analysis = isAnalysisTool(item)
     const status = toolActivityStatus(item)
     const interrupted = status === 'error' || status === 'cancelled'
-    const vql = analysis && (status === 'success' || interrupted)
-      ? vqlActivity(item.details?.output, interrupted) : null
+    const vql = (status === 'success' && nativeVqlActivity(item.toolName, item.details?.arguments ?? item.step.metadata?.arguments)) || (analysis && (status === 'success' || interrupted)
+      ? vqlActivity(item.details?.output, interrupted) : null)
     if (vql) {
       const key = `vql:${vql.operation}`
       const group = vqlGroups.get(key) ?? []
@@ -287,8 +287,9 @@ function ToolActivities({
   const currentAction = current ? TOOL_ACTIONS[current.toolName.split('.').pop() ?? current.toolName] : undefined
   const display = current?.display ?? normalizeToolDisplay(current?.step.metadata?.display)
   const webAction = current && webActionForItem(current)
+  const native = current && nativeVqlActivity(current.toolName, current.details?.arguments ?? current.step.metadata?.arguments)
   const label = running && current
-    ? (webAction === 'open_page' ? 'Reading a page' : webAction === 'search' ? 'Searching sources' : currentAction?.running) || pluginActivityLabel(current.toolName, toolActivityStatus(current),
+    ? (native ? `${native.running} ${native.target}` : undefined) || (webAction === 'open_page' ? 'Reading a page' : webAction === 'search' ? 'Searching sources' : currentAction?.running) || pluginActivityLabel(current.toolName, toolActivityStatus(current),
         current.details?.arguments ?? current.step.metadata?.arguments, current.details?.output)
       || display?.label || current.step.action
     : completedActivityLabel(items)

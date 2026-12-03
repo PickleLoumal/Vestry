@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { AccountPicker, TagPicker, sourceLinkedEntryKind } from './AccountTransactionCreateForm'
 import { CategoryPicker } from './CategoryPicker'
 import { useTransactionAccounts, useUpdateTransaction } from './api'
-import { useTransactionBusinessTags, resolveBusinessTagOptions } from './useTransactionBusinessTags'
+import { BUDGET_TAGS, transactionRequiresBudgetTag } from '@/shared/businessTags'
 import { useCategories } from '@/features/categories/hooks'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
@@ -223,13 +223,16 @@ function TagField({
   pending,
   tag,
 }: FieldProps & { tag: string }) {
-  const tags = useTransactionBusinessTags()
+  const labels = transaction.tags ?? []
+  const editingBudgetTag = BUDGET_TAGS.includes(tag)
+  const choices = editingBudgetTag
+    ? (transactionRequiresBudgetTag(transaction.type) ? BUDGET_TAGS : ['', ...BUDGET_TAGS])
+    : Array.from(new Set(['', ...labels.filter((label) => !BUDGET_TAGS.includes(label)),
+        ...(labels.some((label) => BUDGET_TAGS.includes(label)) ? [] : BUDGET_TAGS)]))
   return (
     <TagPicker
       value={tag}
-      options={Array.from(
-        new Set(['', ...resolveBusinessTagOptions(tags.data), ...(transaction.tags ?? [])])
-      )}
+      options={choices}
       trigger={trigger}
       open={open}
       motion={motion}

@@ -2,13 +2,15 @@
 name: lb-graham
 display_name: Graham value analysis
 domain: investing
-version: "4"
+version: "5"
 priority: 46
 description: "Evaluate balance-sheet value, earnings stability, leverage, and margin of safety using cited filings and market prices."
 when_to_use: "Use for Graham, net-net, NCAV, cigar-butt, liquidation value, or deep-value analysis."
 allowed_tools:
   - market_quote_history
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -30,6 +32,6 @@ count, earnings history, and dividends. Use `market_quote_history` for dated
 market price context. Reconcile reporting periods, currency, corporate actions,
 and diluted shares before comparing value to price.
 
-Use `analysis_exec` for NCAV, working-capital adjustments, valuation ratios,
+Use `vql_query` metrics from source references for NCAV, working-capital adjustments, valuation ratios,
 coverage, stability tests, and margin-of-safety ranges. Report value-trap risks
 and missing liquidation adjustments; do not treat a screen as a recommendation.

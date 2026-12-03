@@ -653,8 +653,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     await act(async () => {
       outcome = await followUp
     })
-    // The interrupt pauses the queue, so the admitted follow-up remains queued
-    // after the replay barrier opens instead of steering the stopped turn.
+    // Input submitted while interruption is pending is held until terminal delivery.
     expect(outcome).toBe('queued')
   })
 
@@ -822,6 +821,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     await act(async () => {
       await result.current.submitTurn('session-1', {
         clientUserMessageId: 'queued-1',
+        queue: true,
         query: 'UI details',
         mentions: [],
         model: 'grok-4.3-latest',
@@ -829,6 +829,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       })
       await result.current.submitTurn('session-1', {
         clientUserMessageId: 'queued-2',
+        queue: true,
         query: 'Multiple queue support',
         mentions: [],
         model: 'grok-4.3-latest',
@@ -849,13 +850,6 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
       pendingSteers: 1,
       queuedMessages: 1,
-      items: [
-        expect.objectContaining({
-          submission: expect.objectContaining({
-            clientUserMessageId: 'queued-1',
-          }),
-        }),
-      ],
     })
     expect(
       result.current.store
@@ -864,7 +858,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         .filter(
           (item) => item.kind === 'steering_user_message' && item.clientUserMessageId === 'queued-2'
         )
-    ).toHaveLength(1)
+    ).toHaveLength(0)
 
     const startedSteer = {
       type: 'item/started' as const,
@@ -884,7 +878,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       wsMocks.FakeChatWsClient.latest?.handlers.onItemStarted?.(startedSteer)
     })
     expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
-      pendingSteers: 1,
+      pendingSteers: 0,
       queuedMessages: 1,
     })
 
@@ -911,7 +905,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     ).toHaveLength(1)
   })
 
-  it('keeps queued messages after interrupt response and pauses them on terminal', async () => {
+  it('keeps queued messages after interrupt response and restores them to the draft on terminal', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
     act(() => {
       result.current.connect('session-1')
@@ -931,6 +925,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       })
       await result.current.submitTurn('session-1', {
         clientUserMessageId: 'queued',
+        queue: true,
         query: 'Keep this follow-up',
         mentions: [],
         model: 'grok-4.3-latest',
@@ -966,19 +961,8 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     await waitFor(() =>
       expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
         interruptPending: false,
-        pausedReason: 'interrupted',
-        items: [
-          expect.objectContaining({
-            submission: expect.objectContaining({
-              clientUserMessageId: 'initial',
-            }),
-          }),
-          expect.objectContaining({
-            submission: expect.objectContaining({
-              clientUserMessageId: 'queued',
-            }),
-          }),
-        ],
+        pausedReason: null,
+        items: [],
       })
     )
   })
@@ -1049,7 +1033,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
       activeTurnId: null,
       interruptPending: false,
-      pausedReason: 'interrupted',
+      pausedReason: null,
     })
   })
 
@@ -1628,7 +1612,6 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         model: 'grok-4.3-latest',
         effort: 'high',
       })
-      result.current.turnQueue.setQueueingPreference('session-1', 'steer')
     })
     act(() => client?.handlers.onStatusChange?.('connecting'))
 

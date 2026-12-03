@@ -169,6 +169,7 @@ def _row(
     raw_data: dict[str, Any] | None = None,
 ) -> CsvImportRow:
     normalized: dict[str, Any] = {
+        "tags": ["Daily Expenses"],
         "date": "2026-07-01",
         "description": f"Merchant {number}",
         "amount": "12.50",

@@ -2,7 +2,7 @@
 name: fs-earnings-preview-single
 display_name: Earnings preview
 domain: finance
-version: "5"
+version: "6"
 priority: 64
 description: "Prepare a sourced pre-earnings briefing for one public company using filings, investor materials, consensus evidence, and canonical price history."
 when_to_use: "Use for an upcoming earnings preview, expectations check, KPI watchlist, guidance bridge, or pre-results risk brief."
@@ -10,6 +10,8 @@ allowed_tools:
   - market_quote_history
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -31,7 +33,7 @@ available, and covered period. Use `market_quote_history` once for the widest
 required price window and `market_macro_indicators` only when a named macro
 exposure is material.
 
-Use `analysis_exec` for guidance midpoints, like-for-like growth, margin and
+Use `vql_query` metrics from source references for guidance midpoints, like-for-like growth, margin and
 EPS bridges, peer return comparisons, surprise thresholds, and scenario tables.
 Align fiscal calendars, currencies, split-adjusted prices, reported-versus-
 adjusted metrics, and common price dates. Never fabricate a missing estimate,

@@ -144,13 +144,17 @@ def transaction_relations(provider):
                     known_at=args.known_at,
                 )
             )
-            if selection is not None:
-                statement = selection.project(statement).columns(
-                    *statement.selected_columns
-                )
             rates = []
             currency = None
+            native_selection = selection
             if any(name.startswith("reporting_amount.") for name in fields):
+                # FX acquisition consumes the selected relation before the native
+                # graph is built. Apply its selection once at that boundary.
+                if selection is not None:
+                    statement = selection.project(statement).columns(
+                        *statement.selected_columns
+                    )
+                    native_selection = None
                 analytics = LedgerAnalyticsRepository(market_data_provider=provider)
                 currency = await analytics.get_reporting_currency()
                 rates = await analytics.reporting_rates(
@@ -237,6 +241,7 @@ def transaction_relations(provider):
                 statement,
                 ("transaction_id", "position") if tags else ("transaction_id",),
                 capture,
+                selection=native_selection,
                 unique_keys=(("transaction_id", "position"),)
                 if tags
                 else (("transaction_id",),),

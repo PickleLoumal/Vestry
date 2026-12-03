@@ -324,7 +324,6 @@ export const SteeringUserMessageBubble = memo(function SteeringUserMessageBubble
     <div
       className="group group/user-message flex w-full flex-col items-end justify-end gap-1"
       data-steering-user-message
-      data-steering-status={item.status}
     >
       <div className="flex w-full min-w-0 flex-col items-end gap-2" data-user-message-content>
         <UserMessageImages msg={msg} />

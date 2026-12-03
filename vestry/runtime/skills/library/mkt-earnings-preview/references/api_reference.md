@@ -40,7 +40,7 @@ not a numeric input.
 
 ## Structured comparisons
 
-Run calculations in `analysis_exec` using source-preserving VQL inputs:
+Bind dated source values as reference inputs to `vql_query` metrics:
 
 ```text
 year_over_year_growth = (current - prior_comparable) / abs(prior_comparable)
@@ -49,6 +49,6 @@ historical_surprise = (reported - pre_event_estimate) / abs(pre_event_estimate)
 event_return = event_window_end / event_window_start - 1
 ```
 
-Use `analysis_exec` under its tool contract. Handle zero or sign-changing denominators explicitly and preserve the comparison periods.
+Handle zero or sign-changing denominators explicitly and preserve the comparison periods.
 
 Historical reactions describe observations, not a forecast of the next event.

@@ -27,6 +27,7 @@ from vestry.presentation.schemas.categories import CategoryCreateRequest
 from vestry.presentation.schemas.transactions import (
     TransactionCreateFields,
     TransactionCreateRequest,
+    TransactionDraftFields,
     TransactionUpdateRequest,
 )
 
@@ -47,7 +48,7 @@ class LedgerHistoryRepair(CommandParameters):
         return self
 
 
-class TransactionWriteRow(TransactionCreateFields):
+class TransactionSourceRow(TransactionDraftFields):
     model_config = ConfigDict(loc_by_alias=False)
 
     sources: list[TransactionSource] = Field(
@@ -66,11 +67,15 @@ class TransactionWriteRow(TransactionCreateFields):
     )
 
 
+class TransactionWriteRow(TransactionCreateFields, TransactionSourceRow):
+    """A source-linked transaction ready for booking."""
+
+
 class TransactionRows(CommandParameters):
     rows: list[TransactionWriteRow] = Field(min_length=1)
 
 
-class TransactionInsertRow(TransactionCreateRequest, TransactionWriteRow):
+class TransactionInsertRow(TransactionCreateRequest, TransactionSourceRow):
     """Direct writes own retry and settlement metadata; proposals derive it."""
 
 

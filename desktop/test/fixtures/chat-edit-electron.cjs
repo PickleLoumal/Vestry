@@ -77,7 +77,8 @@ async function run() {
       ['turn/start', source], ['thread/revert', source], ['turn/start', source],
     ])
     assert.equal(requests('vestry/subscribe').filter(frame => frame.params.sessionId === source).length, 1)
-    await send(side, 'Queue message')
+    await composer.fill('Reply with this exact word: ' + side)
+    await composer.press('Tab')
     await win.getByRole('button', { name: /More options for/ }).click()
     await win.getByText('Open in side chat', { exact: true }).click()
     await until(() => requests('thread/fork').length === 1, 'side chat fork')

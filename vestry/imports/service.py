@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import PurePath
+from typing import Any
 
 from vestry.imports.contracts import (
     MAX_CSV_IMPORT_BYTES,
@@ -532,22 +533,22 @@ class CsvImportService:
             decisions=decisions,
         )
 
-    async def update_row_description(
+    async def update_row_details(
         self,
         *,
         owner_user_id: str,
         session_id: uuid.UUID,
         version: int,
         row_id: uuid.UUID,
-        description: str,
+        details: dict[str, Any],
     ) -> CsvImportSession:
         await self._ensure_dispatcher_ready()
-        return await self._store.update_row_description(
+        return await self._store.update_row_details(
             session_id=session_id,
             owner_user_id=owner_user_id,
             version=version,
             row_id=row_id,
-            description=description,
+            details=details,
         )
 
     async def update_row_currency(

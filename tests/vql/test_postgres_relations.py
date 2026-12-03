@@ -101,7 +101,7 @@ async def test_unicode_contains_uses_database_contract_and_binary_extrema(
         selected = filter_relation(
             table,
             [Predicate(field="name", op="contains", value=needle)],
-            {"name": table.name},
+            {"name": "name"},
         )
         actual = await plan.execute(database, selected.order_by("name"))
         assert [row["name"] for row in actual] == expected
@@ -175,7 +175,7 @@ async def test_source_filter_join_aggregate_and_evidence_execute_as_one_statemen
     selected = filter_relation(
         transaction,
         [Predicate(field="amount", op="gte", value="19.80")],
-        {"amount": transaction.amount},
+        {"amount": "amount"},
     )
     joined = selected.join(account, selected.account_id == account.id).select(
         transaction_id=selected.id,

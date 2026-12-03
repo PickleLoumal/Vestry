@@ -26,12 +26,10 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
     abortActiveStream,
     handleSteerQueuedTurn,
     handleRetryQueuedTurn,
-    handleResumeQueuedTurns,
     handleReorderQueuedTurns,
     handleDeleteQueuedTurn,
     handleEditQueuedTurn,
     handleOpenQueuedTurnInSideChat,
-    handleQueueingPreferenceChange,
     handleSend,
     handleCancelMessageEdit,
   } = useChatPageController({ navigateOnSend: true })
@@ -67,12 +65,10 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
           turnQueue={turnQueueSnapshot}
           onSteerQueuedTurn={handleSteerQueuedTurn}
           onRetryQueuedTurn={handleRetryQueuedTurn}
-          onResumeQueuedTurns={handleResumeQueuedTurns}
           onReorderQueuedTurns={handleReorderQueuedTurns}
           onDeleteQueuedTurn={handleDeleteQueuedTurn}
           onEditQueuedTurn={handleEditQueuedTurn}
           onOpenQueuedTurnInSideChat={handleOpenQueuedTurnInSideChat}
-          onQueueingPreferenceChange={handleQueueingPreferenceChange}
           isEditingMessage={isEditingMessage}
           onCancelEdit={handleCancelMessageEdit}
           focusKey={composerFocusKey}

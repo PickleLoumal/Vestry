@@ -27,7 +27,7 @@ async def test_journal_business_time_and_recorded_time_survive_revision_and_void
 ):
     case = card_case
     created = await case["transactions"].create(
-        payload(case, amount="10", notes="Original note", tags=["original"])
+        payload(case, amount="10", notes="Original note", tags=["Daily Expenses", "original"])
     )
     transaction_id = created["transaction"]["id"]
 
@@ -48,7 +48,7 @@ async def test_journal_business_time_and_recorded_time_survive_revision_and_void
             "amount": "25",
             "date": "2026-09-22",
             "notes": "Revised note",
-            "tags": ["revised"],
+            "tags": ["Daily Expenses", "revised"],
         },
     )
     assert changed["success"]

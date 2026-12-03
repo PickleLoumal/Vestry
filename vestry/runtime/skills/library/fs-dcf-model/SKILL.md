@@ -2,7 +2,7 @@
 name: fs-dcf-model
 display_name: DCF model
 domain: finance
-version: "5"
+version: "6"
 priority: 80
 description: "Build an evidence-backed discounted-cash-flow valuation and optional spreadsheet artifact from cited company inputs."
 when_to_use: "Use for intrinsic value, DCF, enterprise-to-equity bridges, WACC, terminal value, or valuation sensitivity analysis."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -31,9 +33,9 @@ cross-currency normalization, and `market_macro_indicators` only for a dated
 macro observation. Separate reported facts, user assumptions, and external
 benchmarks.
 
-Use `analysis_exec` to build historical drivers, projections, WACC, terminal
-value, present values, the enterprise-to-equity bridge, implied per-share value,
-and bear/base/bull sensitivities. Every formula must be reproducible from named
+Bind historical drivers and explicit scenarios as VQL inputs. Use `vql_query` metrics
+for WACC, explicit-period discounting, terminal value and the per-share bridge.
+Use `analysis_exec` for a requested integrated forecasting workbook. Every formula must be reproducible from named
 inputs. Reconcile units, currency, fiscal periods, share counts, net debt, and
 terminal assumptions before publishing a result.
 

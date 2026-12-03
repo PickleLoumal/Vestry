@@ -5,9 +5,20 @@ from collections import Counter
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
+from vestry.application.services.transaction_semantics import (
+    requires_budget_tag,
+    requires_category,
+)
+from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS
+
 from .prompts import EVENTS
 
 MISSING = (None, "", "none", "unknown")
+CLASSIFICATION_CHECKS = (
+    "missing_category",
+    "category_type_mismatch",
+    "missing_budget_tag",
+)
 
 
 def normalize_amount(value):
@@ -49,8 +60,19 @@ def same_account(left, right):
 def validate_rows(rows, categories):
     findings = []
     for row in rows:
-        issues, warnings = [], []
+        issues = []
         direction = row["direction"]
+        classification = dict.fromkeys(
+            CLASSIFICATION_CHECKS,
+            "unknown" if direction == "unknown" else "not_applicable",
+        )
+        findings.append(
+            {
+                "source_row": row["source_row"],
+                "issues": issues,
+                "classification_checks": classification,
+            }
+        )
         event = EVENTS.get(row["event"])
         if event is None or any(row[k] != event[k] for k in ("direction", "is_refund")):
             issues.append("event_contract_mismatch")
@@ -72,13 +94,6 @@ def validate_rows(rows, categories):
                 and Decimal(amount) == 0
             )
             if excluded_zero:
-                findings.append(
-                    {
-                        "source_row": row["source_row"],
-                        "issues": issues,
-                        "quality_warnings": warnings,
-                    }
-                )
                 continue
             if row["selection"] == "exclude_nonmovement":
                 issues.append("monetary_event_excluded")
@@ -98,30 +113,36 @@ def validate_rows(rows, categories):
             elif row.get("counter_account") != "none":
                 issues.append("unexpected_destination_account")
             category = row.get("category")
-            if direction in ("income", "expense"):
-                if category in MISSING:
-                    warnings.append("missing_category")
-                elif category not in categories:
-                    issues.append("category_not_in_catalog")
-                elif categories[category]["type"] != direction:
-                    issues.append("category_type_mismatch")
+            if requires_category(direction):
+                classification["missing_category"] = (
+                    "issue" if category in MISSING else "pass"
+                )
+                if category not in MISSING:
+                    if category not in categories:
+                        issues.append("category_not_in_catalog")
+                        classification["category_type_mismatch"] = "unknown"
+                    else:
+                        classification["category_type_mismatch"] = (
+                            "pass"
+                            if categories[category]["type"] == direction
+                            else "issue"
+                        )
             elif category not in MISSING:
                 issues.append("transfer_category_supplied")
+            if requires_budget_tag(direction):
+                classification["missing_budget_tag"] = (
+                    "pass"
+                    if row.get("budget_tag") in CANONICAL_LEDGER_TAGS
+                    else "issue"
+                )
+            issues.extend(
+                code for code, status in classification.items() if status == "issue"
+            )
             if row.get("is_refund"):
                 issues.append("refund_write_mapping_required")
-        findings.append(
-            {
-                "source_row": row["source_row"],
-                "issues": issues,
-                "quality_warnings": warnings,
-            }
-        )
     return {
         "rows": findings,
         "issue_counts": dict(Counter(code for r in findings for code in r["issues"])),
-        "quality_warning_counts": dict(
-            Counter(code for r in findings for code in r["quality_warnings"])
-        ),
         "integration_blockers": [
             "real_ledger_identity_resolution_not_run",
             "ledger_duplicate_check_not_run",

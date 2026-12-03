@@ -71,6 +71,7 @@ def create_tool_registry(
     financial_mission_service: FinancialMissionService | None = None,
     analysis_workspace_service: AnalysisWorkspaceExecutor,
     market_data_provider: MarketDataProvider,
+    vql_engines=None,
 ) -> ToolRegistry:
     # -- Assemble registry ----------------------------------------------------
 
@@ -92,7 +93,19 @@ def create_tool_registry(
     from vestry.plugins.platform.native import builtin_plugin_tools
 
     tool_defs.extend(builtin_plugin_tools(analysis_workspace_service))
-    from vestry.orchestrator.tools.vql import make_vql_proposal_tool
+    from vestry.application.services.vql import build_vql_engines
+    from vestry.orchestrator.tools.vql import (
+        make_vql_proposal_tool,
+        make_vql_read_tools,
+        make_vql_write_tool,
+    )
+
+    if vql_engines is None:
+        vql_engines = build_vql_engines(
+            market_data_provider, analysis_workspace_service
+        )
+    tool_defs.extend(make_vql_read_tools(*vql_engines))
+    tool_defs.append(make_vql_write_tool(vql_engines[1]))
 
     tool_defs.append(
         make_vql_proposal_tool(

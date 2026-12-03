@@ -5,11 +5,13 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { WikiReadReferences } from './wikiReadReferences'
 
 export interface ReadOutput {
   path: string
   title?: string | null
   start_line_number: number
   content: string
+  wiki_references?: WikiReadReferences | null
   truncated: boolean
 }

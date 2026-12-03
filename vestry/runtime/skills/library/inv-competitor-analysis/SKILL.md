@@ -2,7 +2,7 @@
 name: inv-competitor-analysis
 display_name: Competitor analysis
 domain: investing
-version: "5"
+version: "6"
 priority: 58
 description: "Assess competitive position, moat durability, industry structure, pricing power, and peer economics from cited public evidence."
 when_to_use: "Use for competitor mapping, moat analysis, peer benchmarking, market-share dynamics, Porter's Five Forces, or competitive investment risks."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -56,7 +58,7 @@ consensus.
    leading indicators, disconfirming evidence, and how competitive quality should
    affect growth, margin, reinvestment, and valuation assumptions.
 
-Use `analysis_exec` for normalization, growth/margin/ROIC comparisons, HHI where
+Normalize fiscal periods. Use `vql_query` metrics on referenced values for growth/margin/ROIC comparisons, HHI where
 complete shares exist, weighted scorecards, share trends, relative returns, and
 scenario sensitivities. Never calculate an industry average from an incomplete
 or selectively observed peer set without labeling the coverage.

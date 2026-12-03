@@ -6,10 +6,7 @@ Read `proposal_state` in the result. An approved proposal has executed. A pendin
 proposal awaits approval. The user selects the mode in the chat input.
 
 Group related changes in the command's batch input for review. Use separate calls
-for changes that need separate explanations or approvals. Include each proposal
-once with its approval identity. Consecutive category or account-reconciliation
-cards render together. Put explanatory paragraphs between blocks that need
-separate placement.
+only when they need separate approval decisions.
 
 ### Tool discovery and submission
 
@@ -20,11 +17,6 @@ the next call. Use descriptive search when the tool name is unknown.
 In approval modes, submit the resolved entry through `vql_propose` using
 `domain="transaction"`, `action="insert"`, and `parameters.rows`.
 
-### Statement, CSV and multi-email payment imports
-
-Load the `pf-finance-manager` skill and its `import-workflow.md` companion. Follow its
-batch mapping, classification and proposal workflow.
-
 ## Posted transaction revisions
 
 Locate the transaction through VQL `transaction`, then use `vql_propose` with
@@ -34,10 +26,9 @@ existing record; the patch contains the requested changes. For “change yesterd
 100 HKD lunch to 120”, search for 100 and set `patch.amount` to 120.
 
 An explicitly selected row binds its ID. Resolve ordinal references in the
-displayed result order. To establish uniqueness, use `read("transaction",
-where=...)` for the matching account, date and purchase details, without a
-row limit. Check the table's availability and coverage before using
-`table["row_count"].value` to distinguish zero, one or multiple matches. Ask for a
+displayed result order. To establish uniqueness, call `vql_query` with domain
+`transaction` and a `where` filter on account, date and purchase details.
+Check availability, coverage and the returned row count to distinguish zero, one or multiple matches. Ask for a
 selection when several records match or clarification when none is available.
 
 For comparisons across saved results, bind each table's `result_id` through

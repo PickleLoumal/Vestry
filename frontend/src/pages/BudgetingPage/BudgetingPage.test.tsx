@@ -33,9 +33,6 @@ const budgetsApiMocks = vi.hoisted(() => ({
     params,
   ]),
 }))
-const businessTagsMocks = vi.hoisted(() => ({
-  useBudgetBusinessTags: vi.fn(),
-}))
 const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
@@ -94,9 +91,6 @@ vi.mock('@/shared/api/generated/endpoints/budgets/budgets', () => ({
   useDeleteBudgetBudgetsBudgetIdDelete: budgetsApiMocks.useDeleteBudgetBudgetsBudgetIdDelete,
   useListBudgetsBudgetsGet: budgetsApiMocks.useListBudgetsBudgetsGet,
   useUpsertBudgetBudgetsPut: budgetsApiMocks.useUpsertBudgetBudgetsPut,
-}))
-vi.mock('./useBudgetBusinessTags', () => ({
-  useBudgetBusinessTags: businessTagsMocks.useBudgetBusinessTags,
 }))
 vi.mock('sonner', () => ({
   toast: {
@@ -194,7 +188,7 @@ const PLAN_PAYLOAD = {
   leaf_allocations: [],
   tags: [
     {
-      tag: '固定支出',
+      tag: 'Fixed Expenses',
       allocated_amount: 3200,
       spent: 2800,
       remaining: 400,
@@ -204,7 +198,7 @@ const PLAN_PAYLOAD = {
       daily_budget_amount: 13.79,
     },
     {
-      tag: '日常开支',
+      tag: 'Daily Expenses',
       allocated_amount: 4800,
       spent: 900,
       remaining: 3900,
@@ -214,7 +208,7 @@ const PLAN_PAYLOAD = {
       daily_budget_amount: 134.48,
     },
     {
-      tag: '意外支出',
+      tag: 'Unexpected Expenses',
       allocated_amount: 1000,
       spent: 0,
       remaining: 1000,
@@ -302,18 +296,6 @@ describe('BudgetingPage', () => {
     budgetsApiMocks.useDeleteBudgetBudgetsBudgetIdDelete.mockReturnValue({
       mutateAsync: deleteMutateAsync,
       isPending: false,
-    })
-    businessTagsMocks.useBudgetBusinessTags.mockReturnValue({
-      data: {
-        tags: [
-          { tag: '固定支出', count: 10 },
-          { tag: '日常开支', count: 25 },
-          { tag: '意外支出', count: 3 },
-        ],
-        total_transactions_with_business_tag: 38,
-      },
-      isLoading: false,
-      isError: false,
     })
   })
   it('omits the category allocation table and keeps forecast editing and business tags', async () => {
@@ -607,9 +589,9 @@ describe('BudgetingPage', () => {
           { category_id: 'cat-transport', amount: 4000 },
         ],
         tag_allocations: [
-          { tag: '固定支出', amount: 3200 },
-          { tag: '日常开支', amount: 4800 },
-          { tag: '意外支出', amount: 1000 },
+          { tag: 'Fixed Expenses', amount: 3200 },
+          { tag: 'Daily Expenses', amount: 4800 },
+          { tag: 'Unexpected Expenses', amount: 1000 },
         ],
       })
     })
@@ -687,9 +669,9 @@ describe('BudgetingPage', () => {
           { category_id: 'cat-transport', amount: 4000 },
         ],
         tag_allocations: [
-          { tag: '固定支出', amount: 3500 },
-          { tag: '日常开支', amount: 4800 },
-          { tag: '意外支出', amount: 1000 },
+          { tag: 'Fixed Expenses', amount: 3500 },
+          { tag: 'Daily Expenses', amount: 4800 },
+          { tag: 'Unexpected Expenses', amount: 1000 },
         ],
       })
     })

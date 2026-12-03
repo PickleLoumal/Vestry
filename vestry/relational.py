@@ -24,7 +24,7 @@ def filter_relation(table, predicates, fields):
                 else combine(*(compile_predicate(p) for p in predicate.predicates))
             )
             return ~expression if predicate.negate else expression
-        column = fields[predicate.field]
+        column = table[fields[predicate.field]]
         dtype = column.type()
         value = predicate.value
 
@@ -84,24 +84,26 @@ class DatabaseSelection:
             {name for predicate in self.predicates for name in predicate.fields}
         )
 
-    def _filtered(self, relations, statement, paths):
-        table = relations.bind("vql_source", statement)
+    def filter(self, table, paths):
         bound = {}
         for field in self.predicate_fields:
             column = paths.get(field, field)
             if column not in table.schema():
                 raise SourceBindingError(self.source_name, field, column)
-            bound[field] = table[column]
+            bound[field] = column
         return filter_relation(table, self.predicates, bound)
+
+    def select(self, table):
+        selected = self.filter(table, self.column_paths)
+        if self.limit is not None:
+            selected = selected.order_by(*self.limit_keys).limit(self.limit)
+        return selected
 
     def project(self, statement):
         from vestry.postgres_relations import PostgresRelations
 
         relations = PostgresRelations()
-        selected = self._filtered(relations, statement, self.column_paths)
-        if self.limit is not None:
-            selected = selected.order_by(*self.limit_keys).limit(self.limit)
-        return relations.statement(selected)
+        return relations.statement(self.select(relations.bind("vql_source", statement)))
 
     def apply(self, statement, model):
         from sqlalchemy import select
@@ -118,7 +120,9 @@ class DatabaseSelection:
             self.model_columns[field].label(label) for field, label in paths.items()
         ]
         relations = PostgresRelations()
-        selected = self._filtered(relations, statement.add_columns(*inputs), paths)
+        selected = self.filter(
+            relations.bind("vql_source", statement.add_columns(*inputs)), paths
+        )
         query = relations.compile(selected).select(
             *(exp.column(col.key, quoted=True) for col in statement.selected_columns),
             append=False,

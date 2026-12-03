@@ -45,8 +45,9 @@ import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import type { MarketQuote } from '@/shared/api/generated/model'
 import {
-  ledgerBusinessTagCoveredByOptions,
-  longBusinessTagLabel,
+  BUDGET_TAGS,
+  mergeFormTagsForUpdate,
+  resolveFormTagFromTags,
   shortBusinessTagLabel,
   transactionRequiresBudgetTag,
 } from '@/shared/businessTags'
@@ -104,13 +105,6 @@ import type {
   TransactionResponse,
   TransactionType,
 } from './types'
-import {
-  BUSINESS_TAG_FALLBACK,
-  mergeFormTagsForUpdate,
-  resolveBusinessTagOptions,
-  resolveFormTagFromTags,
-  useTransactionBusinessTags,
-} from './useTransactionBusinessTags'
 
 const CURRENCIES = currencyCodes as string[]
 type HugeiconDefinition = ComponentProps<typeof HugeiconsIcon>['icon']
@@ -142,12 +136,6 @@ const TYPE_META: Record<
     icon: ArrowLeftRightIcon,
     description: 'Money moving between accounts',
   },
-}
-
-function normalizeInitialTag(tag: string | null | undefined): string {
-  const normalized = tag?.trim() ?? ''
-  if (!normalized || normalized === 'all' || normalized === '__untagged__') return ''
-  return normalized
 }
 
 function mergeAccountOptions(accounts: AccountOption[], additional: AccountOption[]) {
@@ -190,13 +178,6 @@ function matchAccountId(
 ): string {
   if (id && options.some((account) => account.id === id)) return id
   return options.find((account) => account.name === name)?.id ?? ''
-}
-
-function resolveExistingBusinessTag(tags: string[] | undefined, options: string[]): string {
-  const tag = (tags ?? []).find((candidate) =>
-    ledgerBusinessTagCoveredByOptions(candidate, options)
-  )
-  return tag ? resolveFormTagFromTags([tag], options) : ''
 }
 
 function isPositiveAmount(value: string): boolean {
@@ -1289,8 +1270,8 @@ export function AccountTransactionCreateForm({
   const initialCategoryIsValid =
     initialCategory != null && categoryMatchesType(initialCategory, initialType)
   const initialFormTag = transaction
-    ? resolveExistingBusinessTag(transaction.tags, [...BUSINESS_TAG_FALLBACK])
-    : normalizeInitialTag(initialTag)
+    ? resolveFormTagFromTags(transaction.tags)
+    : resolveFormTagFromTags(initialTag ? [initialTag.trim()] : [])
 
   const [type, setType] = useState<TransactionType>(initialType)
   const [amount, setAmount] = useState(() =>
@@ -1340,7 +1321,6 @@ export function AccountTransactionCreateForm({
   const submittingRef = useRef(false)
   const amountRef = useRef<HTMLInputElement>(null)
   const [categoryTouched, setCategoryTouched] = useState(initialCategoryIsValid)
-  const [tagTouched, setTagTouched] = useState(Boolean(initialFormTag))
   const [titleSuggestionDismissedKey, setTitleSuggestionDismissedKey] = useState('')
   const [requestedSuggestionInputKey, setRequestedSuggestionInputKey] = useState('')
 
@@ -1374,14 +1354,6 @@ export function AccountTransactionCreateForm({
   const createTransaction = useCreateTransaction()
   const updateTransaction = useUpdateTransaction()
   const transactionPending = isEdit ? updateTransaction.isPending : createTransaction.isPending
-  const { data: businessTagsData } = useTransactionBusinessTags()
-  const tagOptions = useMemo(() => {
-    const resolved = resolveBusinessTagOptions(businessTagsData)
-    return Array.from(
-      new Set([...BUSINESS_TAG_FALLBACK, ...resolved, ...(formTag ? [formTag] : [])])
-    )
-  }, [businessTagsData, formTag])
-
   const sourceAccounts = useMemo(
     () => mergeAccountOptions(accountsData?.source_accounts ?? [], additionalAccounts),
     [accountsData?.source_accounts, additionalAccounts]
@@ -1434,13 +1406,6 @@ export function AccountTransactionCreateForm({
     setCategoryTouched(true)
   }, [categoryRows, categoryTouched, transaction, transactionType, type])
 
-  useEffect(() => {
-    if (!transaction || tagTouched) return
-    const existingTag = resolveExistingBusinessTag(transaction.tags, tagOptions)
-    if (!existingTag) return
-    setFormTag(existingTag)
-    setTagTouched(true)
-  }, [tagOptions, tagTouched, transaction])
   const currencyOptions = useMemo(
     () => (CURRENCIES.includes(currency) ? CURRENCIES : [currency, ...CURRENCIES]),
     [currency]
@@ -1533,8 +1498,8 @@ export function AccountTransactionCreateForm({
       : undefined
   const suggestedTag = suggestion
     ? (suggestion.suggested_tags
-        .map((tag) => longBusinessTagLabel(tag.trim()))
-        .find((tag) => tagOptions.includes(tag) && tag !== formTag) ?? '')
+        .map((tag) => tag.trim())
+        .find((tag) => BUDGET_TAGS.includes(tag) && tag !== formTag) ?? '')
     : ''
   const rawSuggestedTitle = suggestion?.suggested_title?.trim() ?? ''
   const suggestedTitle =
@@ -1557,7 +1522,6 @@ export function AccountTransactionCreateForm({
     setCurrency(reportingCurrency || '')
     setCurrencyTouched(false)
     setCategoryTouched(false)
-    setTagTouched(false)
     if (nextType === 'transfer') setFormTag('')
   }
 
@@ -1650,7 +1614,7 @@ export function AccountTransactionCreateForm({
             : {}),
         category_id: type === 'transfer' ? null : categoryId || null,
         tags: transaction
-          ? mergeFormTagsForUpdate(transaction.tags, type !== 'transfer' ? formTag : '', tagOptions)
+          ? mergeFormTagsForUpdate(transaction.tags, type !== 'transfer' ? formTag : '')
           : type !== 'transfer' && formTag
             ? [formTag]
             : [],
@@ -1916,9 +1880,8 @@ export function AccountTransactionCreateForm({
               <TagPicker
                 invalid={submitAttempted && tagInvalid}
                 value={formTag}
-                options={transactionRequiresBudgetTag(type) ? tagOptions : ['', ...tagOptions]}
+                options={transactionRequiresBudgetTag(type) ? BUDGET_TAGS : ['', ...BUDGET_TAGS]}
                 onValueChange={(value) => {
-                  setTagTouched(true)
                   setFormTag(value)
                   setSubmitError(null)
                 }}
@@ -2185,7 +2148,6 @@ export function AccountTransactionCreateForm({
                     confidence={suggestion?.tag_confidence}
                     label={`Use suggested ledger tag: ${shortBusinessTagLabel(suggestedTag)}`}
                     onSelect={() => {
-                      setTagTouched(true)
                       setFormTag(suggestedTag)
                     }}
                     disabled={transactionPending}

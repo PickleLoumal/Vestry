@@ -1,4 +1,4 @@
-"""Native VQL data returned by query/write, independent of document nodes."""
+"""Native VQL query results, independent of document nodes."""
 
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -128,7 +128,6 @@ class RuntimeOperation(TypedDict):
     grain: NotRequired[list[str]]
     meaning: str
     view: NotRequired[str]
-    action: NotRequired[str]
     effect: NotRequired[str]
     effect_when_present: NotRequired[str]
     execution: NotRequired[str]
@@ -139,10 +138,7 @@ class RuntimeOperation(TypedDict):
 
 
 class RuntimeCatalog(TypedDict):
-    """Operations keyed by domain.view or domain.action.
-
-    Select a view or action for its parameters and result fields.
-    """
+    """Available read relations keyed by domain.view; select one for its full schema."""
 
     protocol: Literal["vql/1"]
     relations: dict[str, RuntimeOperation]

@@ -66,4 +66,4 @@ jobs:
             tests/vql/test_native_result_answer.py::test_code_query_retains_native_facts_without_answer_submission \
             tests/vql/test_result_missing_cells.py::test_missing_null_zero_and_text_have_distinct_source_states \
             tests/orchestrator/test_analysis_workspace_tools.py::test_registered_command_failure_keeps_diagnostics_and_allows_repair \
-            tests/vql/test_transaction_batch_postgres.py::test_coding_runtime_native_set_write_retains_receipt_after_code_failure
+            tests/vql/test_transaction_batch_postgres.py::test_native_set_write_receipt_survives_a_failed_followup

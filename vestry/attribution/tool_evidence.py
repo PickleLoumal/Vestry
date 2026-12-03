@@ -43,6 +43,7 @@ from vestry.attribution.contracts import (
     QuantitySemanticKey,
     QuantitySemanticRole,
     StructuredValue,
+    TextSimilarityDerivationDraft,
 )
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
@@ -216,6 +217,7 @@ class EvidenceObservation(AttributionModel):
     derivation: (
         VerifiableDerivationObservation
         | DateBucketDerivationDraft
+        | TextSimilarityDerivationDraft
         | PeriodEquivalentDerivationDraft
         | LiteralExtremumDerivationDraft
         | DomainFunctionDerivationDraft
@@ -466,6 +468,7 @@ def observation_to_evidence(
         value.derivation,
         (
             DateBucketDerivationDraft,
+            TextSimilarityDerivationDraft,
             PeriodEquivalentDerivationDraft,
             LiteralExtremumDerivationDraft,
             DomainFunctionDerivationDraft,

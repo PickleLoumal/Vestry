@@ -113,6 +113,7 @@ export function useAgentAnalyzeStream({
       const selectedModel = getModelById(modelPreference)
       return submitTurn(sessionId, {
         clientUserMessageId,
+        ...(payload?.queue ? { queue: true } : {}),
         query,
         mentions: queryMentions,
         images,

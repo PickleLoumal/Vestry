@@ -4,12 +4,13 @@ import type { EvidenceItem } from '@vestry/runtime-contracts'
 export function gmailCitationPreview(items: readonly EvidenceItem[]): string | null {
   const mail = items.filter((item) => item.metadata?.plugin === 'gmail')
   const bodies = mail.filter((item) =>
-    /\.body\.content$/.test(item.locator) || /\.parts\.\d+\.(?:text|html)$/.test(item.locator)
+    /\.body\.\d+\.text$/.test(item.locator) || /\.body\.content$/.test(item.locator) || /\.parts\.\d+\.(?:text|html)$/.test(item.locator)
   )
   const snippets = mail.filter((item) => item.metadata?.snippet_only === true || /\.snippet$/.test(item.locator))
   for (const item of [...bodies, ...snippets]) {
     const value = item.display_value.trim()
     if (!value) continue
+    if (item.metadata?.format === 'readable') return value
     if (/<(?:!doctype|html|head|body|div|p|table|br|span|a)(?:\s|>)/i.test(value)) {
       const document = new DOMParser().parseFromString(value, 'text/html')
       document.querySelectorAll('style, script, head').forEach((node) => node.remove())

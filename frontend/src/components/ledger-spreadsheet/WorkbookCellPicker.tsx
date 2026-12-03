@@ -10,13 +10,7 @@ import {
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
 import { useTransactionAccounts } from '@/components/transactions/api'
 import type { TransactionAccounts, TransactionType } from '@/components/transactions/types'
-import {
-  BUSINESS_TAG_FALLBACK,
-  mergeFormTagsForUpdate,
-  resolveBusinessTagOptions,
-  resolveFormTagFromTags,
-  useTransactionBusinessTags,
-} from '@/components/transactions/useTransactionBusinessTags'
+import { BUDGET_TAGS, mergeFormTagsForUpdate, resolveFormTagFromTags } from '@/shared/businessTags'
 import type { CategoryRecord } from '@/features/categories/types'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import currencyCodes from '@/shared/currency-codes.json'
@@ -108,7 +102,6 @@ export const WorkbookCellPicker = memo(function WorkbookCellPicker(props: Workbo
 function StandalonePicker(props: WorkbookCellPickerProps & { type: TransactionType }) {
   const accounts = useTransactionAccounts()
   const categories = useListCategoriesCategoriesGet()
-  const tags = useTransactionBusinessTags()
   const options = useMemo(
     () =>
       typeOptions(props.type, accounts.data, (categories.data?.items ?? []) as CategoryRecord[]),
@@ -119,9 +112,7 @@ function StandalonePicker(props: WorkbookCellPickerProps & { type: TransactionTy
       {...props}
       {...options}
       loading={accounts.isPending}
-      tagOptions={Array.from(
-        new Set([...BUSINESS_TAG_FALLBACK, ...resolveBusinessTagOptions(tags.data)])
-      )}
+      tagOptions={BUDGET_TAGS}
     />
   )
 }
@@ -205,10 +196,10 @@ function PickerContent({
       <TagPicker
         previousValue={previousValue}
         disabled={disabled}
-        value={resolveFormTagFromTags(currentTags, tagOptions)}
+        value={resolveFormTagFromTags(currentTags)}
         options={tagOptions}
         onValueChange={(next) =>
-          select(mergeFormTagsForUpdate(currentTags, next, tagOptions).join(', '))
+          select(mergeFormTagsForUpdate(currentTags, next).join(', '))
         }
       />
     )

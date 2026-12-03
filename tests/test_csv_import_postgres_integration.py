@@ -19,7 +19,7 @@ from vestry.imports.models import (
 )
 from vestry.imports.service import CsvImportService
 from vestry.imports.store import PostgresCsvImportStore
-from vestry.ledger.db import session_scope
+from vestry.ledger.db import close_ledger_engine, session_scope
 from vestry.ledger.models import AccountModel
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
@@ -28,6 +28,12 @@ pytestmark = pytest.mark.skipif(
     not os.getenv("VESTRY_TEST_POSTGRES_DSN"),
     reason="Set VESTRY_TEST_POSTGRES_DSN to run PostgreSQL CSV import integration.",
 )
+
+
+@pytest.fixture(autouse=True)
+async def dispose_engine():
+    yield
+    await close_ledger_engine()
 
 
 class ImmediateRecordingDispatcher:
@@ -79,21 +85,62 @@ async def test_postgres_new_user_import_commits_through_the_journal_writer() -> 
             filename="Integration current account.csv",
             content_type="text/csv",
             raw_bytes=(
-                b"Date,Description,Amount,Currency\n2026-07-01,Coffee,-42.50,HKD\n"
+                b"Date,Description,Amount,Currency,Category,Tag\n"
+                b"2026-07-01,Coffee,-42.50,HKD,Food,Daily Expenses\n"
             ),
         )
-        analyzed = await CsvImportAnalysisService(
-            store=store,
-            context_provider=load_csv_import_analysis_context,
-        ).analyze_import(
+        analyzer = CsvImportAnalysisService(
+            store=store, context_provider=load_csv_import_analysis_context
+        )
+        analyzed = await analyzer.analyze_import(
             session_id=created.id,
             owner_user_id=owner_user_id,
             version=created.version,
         )
+        mapped = await service.update_mapping(
+            session_id=created.id,
+            owner_user_id=owner_user_id,
+            version=analyzed.version,
+            mapping={
+                **analyzed.mapping,
+                "clarification_answers": {"default_account_currency": "HKD"},
+            },
+        )
+        queued = await service.reanalyze(
+            session_id=created.id, owner_user_id=owner_user_id, version=mapped.version
+        )
+        remapped = await analyzer.analyze_import(
+            session_id=created.id, owner_user_id=owner_user_id, version=queued.version
+        )
+        accounts = await service.confirm_accounts(
+            session_id=created.id,
+            owner_user_id=owner_user_id,
+            version=remapped.version,
+            assignments=[
+                {
+                    "source_value": m["source_value"],
+                    "proposal_key": m["proposal_key"],
+                    "name": m["entity_name"],
+                    "account_type": "asset",
+                    "currency": "HKD",
+                }
+                for m in remapped.account_matches
+            ],
+        )
+        classified = await service.confirm_categories(
+            session_id=created.id,
+            owner_user_id=owner_user_id,
+            version=accounts.version,
+            source="csv",
+            strategy_id=None,
+            tree=[
+                {"name": "Food", "category_type": "expense", "source_values": ["Food"]}
+            ],
+        )
         committing = await service.approve(
             owner_user_id=owner_user_id,
             session_id=created.id,
-            version=analyzed.version,
+            version=classified.version,
             idempotency_key="integration-approval-key",
         )
         committed = await CsvImportCommitService(
@@ -138,18 +185,18 @@ async def test_postgres_new_user_import_commits_through_the_journal_writer() -> 
                 )
             )
 
-    assert analyzed.status.value == "ready"
-    assert analyzed.account_matches[0]["resolution"] == "create"
+    assert classified.status.value == "ready"
+    assert remapped.account_matches[0]["resolution"] == "create"
     assert committing.status.value == "committing"
     assert committed.status.value == "committed"
     assert committed.counts["committed"] == 1
-    assert committed.mapping["reconciliation_accounts"][0]["name"] == (
-        "Integration current account"
-    )
     assert rows[1].transaction_id is not None
+    assert rows[1].normalized_data["tags"] == ["Daily Expenses"]
     assert len(context.accounts) == 1
     assert context.accounts[0].name == "Integration current account"
     assert len(context.transactions) == 1
+    assert context.transactions[0].account_id == context.accounts[0].account_id
+    assert context.transactions[0].transaction_id == str(rows[1].transaction_id)
     assert scrubbed_rows[1].raw_data == {}
     assert "sampled_rows" not in source_profile
     assert all(
@@ -257,5 +304,7 @@ async def test_postgres_commit_guard_loads_existing_account_currencies() -> None
         )
 
     assert result.status.value == "needs_input"
-    assert rows[1].decision == "pending"
+    assert rows[1].decision == "include"
+    assert result.counts["to_review"] == 1
+    assert rows[1].transaction_id is None
     assert rows[1].issues[0]["code"] == ("cross_currency_transfer_missing_settlement")

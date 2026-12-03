@@ -2,10 +2,7 @@ import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspace
 import { CategoryTreeBranch } from '@/components/common/CategoryTreeBranch'
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
 import { TransactionFilterChipShell } from '@/components/transactions/TransactionFilterChips'
-import {
-  resolveBusinessTagOptions,
-  useTransactionBusinessTags,
-} from '@/components/transactions/useTransactionBusinessTags'
+import { BUDGET_TAGS } from '@/shared/businessTags'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
@@ -1528,6 +1525,8 @@ function triggerNodeFromEditor(
   return schedule ? { kind: 'schedule', schedule } : null
 }
 
+const transactionTagOptions = BUDGET_TAGS.map((tag) => ({ value: tag, label: tag }))
+
 /** Page-level editor used by the automation create and edit child routes. */
 export function AutomationForm({ automation, saving, onCancel, onSubmit }: AutomationFormProps) {
   const profileTimezone = useProfileTimezone()
@@ -1538,18 +1537,8 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
   const skills = useAutomationSkills()
   const capabilities = useAutomationToolCapabilities()
   const categories = useCategories()
-  const businessTags = useTransactionBusinessTags()
 
   const enabledToolNames = useMemo(() => [...new Set(form.toolNames)].sort(), [form.toolNames])
-
-  const transactionTagOptions = useMemo(
-    () =>
-      resolveBusinessTagOptions(businessTags.data).map((tag) => ({
-        value: tag,
-        label: tag,
-      })),
-    [businessTags.data]
-  )
 
   useEffect(() => {
     const nextForm = formFromAutomation(automation, profileTimezone)

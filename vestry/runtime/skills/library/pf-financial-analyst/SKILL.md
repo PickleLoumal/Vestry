@@ -2,7 +2,7 @@
 name: pf-financial-analyst
 display_name: Financial analyst
 domain: personal_finance
-version: "5"
+version: "6"
 priority: 72
 description: "Analyze household, business, or public-company financial data with source-aware ratios, variance analysis, forecasts, valuation, and decision scenarios."
 when_to_use: "Use for financial-statement analysis, ratios, budgets and variances, cash-flow forecasting, financial models, investment analysis, or due diligence."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -28,7 +30,7 @@ date, accounting basis, fiscal calendar, reporting currency, comparison or
 budget baseline, and requested decision. Do not mix household ledger facts,
 business records, and public-company disclosures without an explicit bridge.
 
-For Vestry data, use the narrowest canonical Quant, Ledger, and Budget reads.
+Query recorded cash flow, balances and budget comparisons with `vql_query`.
 Use `vql` relation `budget.history` only for comparable completed-month history and keep
 current-month pace separate. For public-company or open-world facts, use
 `web_search`, preferring issuer, regulator, exchange, and government sources.
@@ -36,10 +38,8 @@ Use market tools only for dated prices, macro premises, or explicit FX
 conversion. Preserve source authority, periods, units, definitions, and
 availability.
 
-Use `analysis_exec` for statement normalization, common-size and trend
-analysis, ratios, working-capital and cash conversion, quality of earnings,
-budget variance and bridges, forecasts, integrated models, DCF/comparable
-valuation, IRR/MOIC, scenarios, and sensitivities. Reconcile cash and accrual
+Use VQL metrics for sourced ratios, common-size statements, period changes and budget variances.
+Use `analysis_exec` for integrated forecasts, valuation models and IRR calculations requiring a numerical solver. Reconcile cash and accrual
 semantics, signs, fiscal periods, instant versus duration facts, currency,
 one-time items, and partial inputs. Never convert missing facts to zero or
 reuse a generic threshold as company-specific evidence.

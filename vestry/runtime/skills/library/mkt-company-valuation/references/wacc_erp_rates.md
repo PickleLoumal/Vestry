@@ -48,7 +48,7 @@ perpetual rate.
 
 ## Structured execution
 
-Use `analysis_exec` under its tool contract. Publish rate components and WACC with percentage units, observation period, and scenario scope.
+Bind comparable numeric source references or explicitly labeled scenario assumptions in `vql_query`. Publish rate components and WACC with percentage units, observation period, and scenario scope.
 
 At minimum, show the sourced date and currency for the risk-free rate, ERP
 source date, beta window or source, debt-cost basis, tax-rate basis, capital

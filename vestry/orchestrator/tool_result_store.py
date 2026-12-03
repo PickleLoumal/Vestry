@@ -414,9 +414,6 @@ def project_model_output(
         projected = {key: output[key] for key in ("summary",) if key in output}
         group = output.get("proposal_group")
         if isinstance(group, dict):
-            from vestry.attribution.anchors import proposal_anchor
-
-            projected["answer_token"] = proposal_anchor(group["group_id"])
             projected["proposal_state"] = {
                 key: group[key]
                 for key in ("group_id", "status", "version", "automatic_approval_error")

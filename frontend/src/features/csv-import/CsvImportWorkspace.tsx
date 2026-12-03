@@ -70,6 +70,7 @@ const FIELD_LABELS: Record<CsvImportCanonicalField, string> = {
   currency: 'Currency',
   account: 'Account',
   category: 'Category',
+  tags_source: 'Budget tag',
   merchant: 'Merchant',
   transaction_id: 'Transaction ID',
   balance: 'Balance',
@@ -273,6 +274,7 @@ function ClarificationPanel({
     'currency',
     'account',
     'category',
+    'tags_source',
     'transaction_id',
     'balance',
   ])
@@ -825,6 +827,7 @@ export function CsvImportWorkspace({
         'currency',
         'account',
         'category',
+        'tags_source',
         'transaction_id',
         'balance',
       ])

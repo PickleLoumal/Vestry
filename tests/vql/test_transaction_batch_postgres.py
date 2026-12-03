@@ -40,6 +40,8 @@ def payload(case, index=0, **changes):
     return {
         "type": "expense",
         "source_account_id": case["cash"],
+        "category_id": case["expense_category"],
+        "tags": ["Daily Expenses"],
         "amount": "1.23",
         "currency": "HKD",
         "date": "2026-09-21",
@@ -56,6 +58,42 @@ async def write(case, rows):
                 rows, session=session, ledger_id=case["ledger"]
             )
         ).rows
+
+
+async def test_business_tag_counts_ignore_user_labels_and_untagged_income(card_case):
+    from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+
+    repo = LedgerTransactionRepository(
+        ledger_id=card_case["ledger"],
+        market_data_provider=card_case["transactions"]._market_data_provider,
+    )
+    before = await repo.list_business_tag_counts()
+    await write(
+        card_case,
+        [
+            payload(card_case, 1, tags=["Trip", "Daily Expenses"]),
+            payload(card_case, 2, tags=["Fixed Expenses"]),
+            payload(
+                card_case,
+                3,
+                type="income",
+                category_id=card_case["income_category"],
+                tags=["Trip"],
+            ),
+        ],
+    )
+    after = await repo.list_business_tag_counts()
+    counts = {row["tag"]: row["count"] for row in before["tags"]}
+    for tag in ("Daily Expenses", "Fixed Expenses"):
+        counts[tag] = counts.get(tag, 0) + 1
+    assert after["tags"] == [
+        {"tag": tag, "count": count}
+        for tag, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
+    assert (
+        after["total_transactions_with_business_tag"]
+        == before["total_transactions_with_business_tag"] + 2
+    )
 
 
 async def test_two_thousand_sources_use_set_io_and_replay_without_new_postings(
@@ -162,6 +200,48 @@ async def test_source_replay_single_batch_and_concurrent_calls_share_one_identit
     assert UUID(replay["transaction"]["id"]) == first[0].id
     with pytest.raises(ValueError, match="different payload"):
         await write(case, [payload(case, amount="5")])
+
+
+async def test_expense_classification_survives_batch_rejection_edits_and_replay(
+    card_case,
+):
+    case = card_case
+    original = payload(case, 1)
+    for changes, expected in (
+        ({"category_id": None}, "category_id"),
+        ({"tags": ["Personal"]}, "budget tag"),
+    ):
+        with pytest.raises(ValueError, match=expected):
+            await write(case, [original, payload(case, 2, **changes)])
+    async with session_scope() as session:
+        assert (
+            await session.scalar(
+                select(func.count())
+                .select_from(CurrentTransactionModel)
+                .where(CurrentTransactionModel.ledger_id == case["ledger"])
+            )
+            == 0
+        )
+    transaction = (await write(case, [original]))[0]
+    writer = case["transactions"]
+    for patch, expected in (
+        ({"category_id": None}, "category_id"),
+        ({"tags": []}, "budget tag"),
+    ):
+        with pytest.raises(ValueError, match=expected):
+            await writer.revise(str(transaction.id), patch)
+    revised = await writer.revise(
+        str(transaction.id), {"tags": ["Fixed Expenses", "Personal"]}
+    )
+    assert revised["transaction"]["category_id"] == case["expense_category"]
+    assert revised["transaction"]["tags"] == ["Fixed Expenses", "Personal"]
+    replay = await writer.create(original)
+    assert replay["idempotent_replay"]
+    assert (
+        replay["transaction"]["journal_entry_id"]
+        == revised["transaction"]["journal_entry_id"]
+    )
+    assert replay["transaction"]["tags"] == revised["transaction"]["tags"]
 
 
 async def test_source_content_has_one_owner_and_replay_compares_original_data(
@@ -285,10 +365,14 @@ async def test_pre_upgrade_manual_replay_requires_verifiable_request(
         current = await session.get(CurrentTransactionModel, transaction_id)
         assert current.amount == Decimal("1.23")
         assert str(current.account_id) == case["cash"]
-        assert await session.scalar(
-            select(func.count()).select_from(TransactionAggregateModel)
-            .where(TransactionAggregateModel.ledger_id == case["ledger"])
-        ) == 1
+        assert (
+            await session.scalar(
+                select(func.count())
+                .select_from(TransactionAggregateModel)
+                .where(TransactionAggregateModel.ledger_id == case["ledger"])
+            )
+            == 1
+        )
 
 
 async def test_batch_preserves_dated_balance_with_one_shared_observation(card_case):
@@ -344,8 +428,9 @@ async def test_batch_preserves_dated_balance_with_one_shared_observation(card_ca
         )
 
 
+@pytest.mark.parametrize("row_count", [10, 200])
 async def test_multicurrency_batch_resolves_dates_once_without_per_row_reads(
-    card_case, monkeypatch
+    card_case, monkeypatch, row_count
 ):
     from unittest.mock import AsyncMock
 
@@ -356,13 +441,13 @@ async def test_multicurrency_batch_resolves_dates_once_without_per_row_reads(
     monkeypatch.setattr(provider, "get_historical_fx_pair_rates", fetch)
     rows = [
         payload(case, i, amount="2", currency="USD", date=days[i % 10].isoformat())
-        for i in range(200)
+        for i in range(row_count)
     ]
     engine = await initialize_ledger_engine()
     statements = []
 
     def observed(_conn, _cursor, statement, _parameters, _context, _executemany):
-        statements.append(statement.split()[0].upper())
+        statements.append(statement)
 
     event.listen(engine.sync_engine, "before_cursor_execute", observed)
     try:
@@ -370,12 +455,18 @@ async def test_multicurrency_batch_resolves_dates_once_without_per_row_reads(
     finally:
         event.remove(engine.sync_engine, "before_cursor_execute", observed)
     fetch.assert_awaited_once_with("USD", "HKD", as_of_dates=days, max_lookback_days=7)
-    assert len(committed) == 200
+    assert len(committed) == row_count
     assert {row.amount for row in committed} == {Decimal("15.60")}
     assert {row.currency for row in committed} == {"HKD"}
-    assert Counter(statements)["SELECT"] < 12
-    assert "SAVEPOINT" not in statements
-    print({"multicurrency_rows": 200, "sql": dict(Counter(statements))})
+    kinds = Counter(sql.split()[0].upper() for sql in statements)
+    # Classified expenses additionally read the assigned category set and its history snapshot.
+    category_reads = sum(
+        "FROM categories" in sql for sql in statements if sql.startswith("SELECT")
+    )
+    assert category_reads <= 2
+    assert kinds["SELECT"] - category_reads < 12
+    assert "SAVEPOINT" not in kinds
+    print({"multicurrency_rows": row_count, "sql": dict(kinds)})
 
 
 async def test_category_and_fee_resolution_are_set_reads(card_case, monkeypatch):
@@ -530,6 +621,7 @@ async def test_multiple_sources_commit_and_return_bound_evidence_in_one_batch(
             case,
             i,
             type="transfer",
+            category_id=None,
             destination_account_id=case["card"],
             notes=f"Original note {i}",
             tags=["Daily Expenses"],
@@ -664,124 +756,109 @@ async def test_source_identity_set_exceeds_expanded_bind_limit(card_case):
         )
 
 
-async def test_coding_runtime_native_set_write_retains_receipt_after_code_failure(
-    card_case, tmp_path
-):
+async def test_native_set_write_receipt_survives_a_failed_followup(card_case):
     from tests.support.vql_publication import NativeRuntime
     from tests.test_credit_card_lifecycle_postgres import PROVIDER
-    from vestry.analysis_runtime import (
-        AnalysisExecRequest,
-        AnalysisExecutionPolicy,
-        AnalysisWorkspaceScope,
-        AnalysisWorkspaceService,
-        AnalysisWriteRequest,
-        resolve_native_analysis_sandbox,
-    )
     from vestry.application.services.vql_commands import build_command_executor
+    from vestry.orchestrator.vql_runtime import restore_vql_proofs
 
     executor = build_command_executor(PROVIDER)
     runtime = NativeRuntime()
-
-    async def write(program):
-        from vestry.orchestrator.vql_runtime import write_reference_value
-
-        return await runtime.publish(
-            await executor.execute(
-                program,
-                resolve_reference=lambda ref: write_reference_value(
-                    ref, runtime.context
-                ),
-            ),
-            program,
-        )
-
-    service = AnalysisWorkspaceService(
-        tmp_path / "runtime",
-        execution_policy=AnalysisExecutionPolicy(),
-        domain_write=write,
+    ledger = str(card_case["ledger"])
+    account = await runtime.write(
+        {
+            "domain": "account",
+            "action": "insert",
+            "parameters": {
+                "ledger_id": ledger,
+                "rows": [
+                    {
+                        "name": "Runtime asset",
+                        "account_type": "asset",
+                        "is_liquid": True,
+                        "currency_code": "HKD",
+                    }
+                ],
+            },
+        },
+        executor,
     )
-    await service.initialize(resolve_native_analysis_sandbox())
-    scope = AnalysisWorkspaceScope(
-        workspace_id="native-write",
-        session_scope_id="coding",
-        ledger_scope_id=str(card_case["ledger"]),
+    category = await runtime.write(
+        {
+            "domain": "category",
+            "action": "insert",
+            "parameters": {
+                "ledger_id": ledger,
+                "rows": [{"name": "Runtime category", "category_type": "expense"}],
+            },
+        },
+        executor,
     )
-    program = """python3 - <<'PYTHON'
-from ledger_client import scalar, write
-ledger = LEDGER_ID
-account = write({"domain":"account", "action":"insert", "parameters":{
-    "ledger_id":ledger, "rows":[{"name":"Runtime asset", "account_type":"asset",
-    "is_liquid":True, "currency_code":"HKD"}]}})
-account = scalar(account["items"]["written"], "id")
-category = write({"domain":"category", "action":"insert", "parameters":{
-    "ledger_id":ledger,
-    "rows":[{"name":"Runtime category", "category_type":"expense"}]}})
-category = scalar(category["items"]["written"], "category_id")
-bindings = {f"/rows/{i}/{key}": ref for i in range(2000)
-    for key, ref in [("source_account_id", account), ("category_id", category)]}
-result = write({"domain":"transaction", "action":"insert",
-    "bindings":bindings, "parameters":{
-    "ledger_id":ledger, "rows":[{"type":"expense", "amount":"1.23", "currency":"HKD",
-    "date":"2026-09-21",
-    "description":f"Native row {i}", "sources":[
-        {"provider":"runtime", "external_id":str(i)}]}
-    for i in range(2000)]}})
-assert result["committed"]
-written = result["items"]["written"]
-assert written["row_count"].value == 2000
-raise RuntimeError("after commit")
-PYTHON""".replace("LEDGER_ID", repr(str(card_case["ledger"])))
-    try:
-        result = await service.analysis_exec(
-            AnalysisExecRequest(
-                workspace_scope=scope,
-                command=program,
-                unlimited=True,
-                yield_time_ms=10000,
-            )
+    foreign_keys = {
+        "source_account_id": account["items"]["written"]["rows"][0]["id"]["ref"],
+        "category_id": category["items"]["written"]["rows"][0]["category_id"]["ref"],
+    }
+    receipt = await runtime.write(
+        {
+            "domain": "transaction",
+            "action": "insert",
+            "bindings": {
+                f"/rows/{i}/{key}": ref
+                for i in range(2000)
+                for key, ref in foreign_keys.items()
+            },
+            "parameters": {
+                "ledger_id": ledger,
+                "rows": [
+                    {
+                        "type": "expense",
+                        "tags": ["Daily Expenses"],
+                        "amount": "1.23",
+                        "currency": "HKD",
+                        "date": "2026-09-21",
+                        "description": f"Native row {i}",
+                        "sources": [{"provider": "runtime", "external_id": str(i)}],
+                    }
+                    for i in range(2000)
+                ],
+            },
+        },
+        executor,
+    )
+    assert receipt["committed"]
+    assert int(receipt["items"]["written"]["row_count"]["value"]) == 2000
+    assert len(receipt["items"]["written"]["rows"]) < 2000
+    # A subsequent invalid invocation cannot erase the prior committed proof.
+    with pytest.raises(ValueError):
+        await runtime.write(
+            {"domain": "unknown", "action": "broken", "parameters": {}}, executor
         )
-        while result.status == "running":
-            result = await service.analysis_write(
-                AnalysisWriteRequest(
-                    session_id=result.session_id,
-                    session_scope_id=scope.session_scope_id,
-                    yield_time_ms=1000,
-                )
-            )
-        # Polling does not execute again. Inspect the original durable result,
-        # including receipts delivered before the process exited.
-        result = service.store.terminal_result(result.workspace_id, result.execution_id)
-        assert result is not None
-        assert result.status == "failed", result.stderr.text
-        assert "after commit" in result.stderr.text
-        assert len(result.ledger_results) == 3
-        bundle = runtime.proofs[-1].canonical_payload
-        assert bundle["committed"]
-        assert len(bundle["items"]["written"]["rows"]) == 2000
-        evidence = runtime.run.freeze().evidence
-        assert all("bundle" not in receipt for receipt in result.ledger_results)
+    assert len(runtime.proofs) == 3
+    recovered = NativeRuntime()
+    recovered.proofs = runtime.proofs
+    await restore_vql_proofs(receipt["proof_refs"], recovered.context)
+    bundle = recovered.proofs[-1].canonical_payload
+    assert bundle["committed"]
+    assert len(bundle["items"]["written"]["rows"]) == 2000
+    assert (
+        len(
+            [
+                e
+                for e in recovered.run.freeze().evidence
+                if e.quantity and e.quantity.measure == "cash_flow_amount"
+            ]
+        )
+        == 2000
+    )
+    async with session_scope() as session:
         assert (
-            len(
-                [
-                    e
-                    for e in evidence
-                    if e.quantity is not None
-                    and e.quantity.measure == "cash_flow_amount"
-                ]
+            await session.scalar(
+                select(func.count())
+                .select_from(CurrentTransactionModel)
+                .where(CurrentTransactionModel.ledger_id == card_case["ledger"])
             )
             == 2000
         )
-        async with session_scope() as session:
-            assert (
-                await session.scalar(
-                    select(func.count())
-                    .select_from(CurrentTransactionModel)
-                    .where(CurrentTransactionModel.ledger_id == card_case["ledger"])
-                )
-                == 2000
-            )
-    finally:
-        await service.aclose()
 
 
 async def test_category_history_is_captured_per_set_and_preserved_on_revision(

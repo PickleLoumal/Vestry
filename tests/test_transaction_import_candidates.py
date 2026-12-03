@@ -1,3 +1,5 @@
+from unittest.mock import AsyncMock
+
 import pytest
 
 from vestry.application.services.transaction_artifact import (
@@ -24,86 +26,38 @@ def item(provider="bank", external_id="source-1", **changes):
     }
 
 
-def record(**changes):
-    return {
-        "id": "posted",
-        "account_id": "account",
-        "counter_account_id": None,
-        "date": "2026-01-01",
-        "type": "expense",
-        "entry_kind": "expense",
-        "amount": "10.20",
-        "currency": "CNY",
-        "source_identities": [],
-        **changes,
-    }
-
-
 @pytest.mark.parametrize("provider", ["bank", "wallet", "spreadsheet"])
-def test_exact_occurrence_and_repeated_rows_are_matched_for_every_source(provider):
-    stored = record(
-        source_identities=[{"provider": provider, "external_id": "source-1"}]
+async def test_source_identity_outcomes_keep_input_row_and_exact_candidates(provider):
+    repo = AsyncMock()
+    repo.import_match_evidence.return_value = [
+        (1, True, "posted"),
+        (2, True, "posted"),
+        (3, False, "a"),
+        (3, False, "b"),
+        (5, True, "posted"),
+        (5, True, "other"),
+    ]
+    inputs = [item(provider, key) for key in ["one", "one", "two", "three", "both"]]
+    inputs.extend(
+        [
+            item(provider, "unknown", currency=None),
+            item(provider, "fx", original_amount="1.2000", original_currency="USD"),
+        ]
     )
-    matches = match_import_items([item(provider), item(provider)], [stored])
-    assert [m.kind for m in matches] == ["imported", "repeated_source"]
+    matches = await match_import_items(inputs, repo)
+    assert [m.kind for m in matches] == [
+        "imported",
+        "repeated_source",
+        "possible_duplicate",
+        "unmatched",
+        "source_conflict",
+        "insufficient_fields",
+        "unmatched",
+    ]
     assert matches[1].duplicate_of_row == 1
-
-
-def test_known_different_occurrences_are_not_collapsed_by_identical_values():
-    stored = record(source_identities=[{"provider": "bank", "external_id": "other"}])
-    assert match_import_items([item()], [stored]) == []
-
-
-def test_source_namespace_and_account_are_part_of_identity():
-    other_provider = record(
-        source_identities=[{"provider": "wallet", "external_id": "source-1"}]
-    )
-    assert (
-        match_import_items([item()], [other_provider])[0].kind == "possible_duplicate"
-    )
-    other_account = record(
-        account_id="other",
-        source_identities=[{"provider": "bank", "external_id": "source-1"}],
-    )
-    assert match_import_items([item()], [other_account]) == []
-
-
-def test_explicit_source_account_scopes_distinct_occurrences():
-    source = {"provider": "gmail", "external_id": "notice", "account_id": "linked"}
-    stored = record(source_identities=[source])
-    for account, external_id, expected in [
-        ("linked", "notice", ["imported"]),
-        ("linked", "different-notice", []),
-        ("another", "notice", ["possible_duplicate"]),
-    ]:
-        tx = item(
-            sources=[{**source, "account_id": account, "external_id": external_id}]
-        )
-        assert [m.kind for m in match_import_items([tx], [stored])] == expected
-
-
-def test_native_fx_match_is_only_possible_and_keeps_direction():
-    stored = record(
-        amount="11.25", currency="HKD", original_amount="10.20", original_currency="CNY"
-    )
-    assert match_import_items([item()], [stored])[0].kind == "possible_duplicate"
-    assert match_import_items([item(type="income")], [stored]) == []
-
-
-def test_transfer_matching_keeps_both_accounts():
-    tx = item(type="transfer", destination_account_id="destination")
-    assert (
-        match_import_items(
-            [tx], [record(type="transfer", counter_account_id="destination")]
-        )[0].kind
-        == "possible_duplicate"
-    )
-    assert (
-        match_import_items(
-            [tx], [record(type="transfer", counter_account_id="another")]
-        )
-        == []
-    )
+    assert matches[2].transaction_ids == ["a", "b"]
+    probes = repo.import_match_evidence.await_args.args[0]
+    assert probes[-1]["amount"] == "1.2000" and probes[-1]["currency"] == "USD"
 
 
 @pytest.mark.parametrize("flow", ["expense", "income"])

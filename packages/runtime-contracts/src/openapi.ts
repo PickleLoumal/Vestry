@@ -6427,7 +6427,10 @@ export interface components {
             name: string;
             /** Count */
             count: number;
-            /** Score */
+            /**
+             * Score
+             * @description Share of matched vote weight for history-based account rankings.
+             */
             score?: number | null;
         };
         /** BookkeepingRankedCategory */
@@ -6440,7 +6443,10 @@ export interface components {
             path: string;
             /** Count */
             count: number;
-            /** Score */
+            /**
+             * Score
+             * @description Share of matched vote weight, or lexical similarity for a category profile. Model choices carry the selected category probability.
+             */
             score?: number | null;
         };
         /**
@@ -7159,6 +7165,11 @@ export interface components {
             comparison_policy: string;
         };
         /**
+         * BudgetTag
+         * @enum {string}
+         */
+        BudgetTag: "Fixed Expenses" | "Daily Expenses" | "Unexpected Expenses";
+        /**
          * BudgetUpsertRequest
          * @description Request payload for creating/updating a budget target.
          */
@@ -7246,8 +7257,7 @@ export interface components {
          * @description Single business tag with transaction count.
          */
         BusinessTagCountItem: {
-            /** Tag */
-            tag: string;
+            tag: components["schemas"]["BudgetTag"];
             /** Count */
             count: number;
         };
@@ -9077,6 +9087,8 @@ export interface components {
             account: components["schemas"]["CsvImportRowEntityResponse"] | null;
             counter_account: components["schemas"]["CsvImportRowEntityResponse"] | null;
             category: components["schemas"]["CsvImportRowEntityResponse"] | null;
+            /** Tags */
+            tags?: string[];
             /** Transaction Type */
             transaction_type: string | null;
             semantic: components["schemas"]["CsvImportRowSemanticResponse"] | null;
@@ -9160,6 +9172,8 @@ export interface components {
             description?: string | null;
             /** Transaction Type */
             transaction_type?: ("expense" | "income" | "transfer") | null;
+            /** Tags */
+            tags?: string[] | null;
         };
         /** CsvImportRowsAssignmentRequest */
         CsvImportRowsAssignmentRequest: {
@@ -9325,7 +9339,7 @@ export interface components {
             version: number;
         };
         /** @enum {string} */
-        CsvReadinessBlockerCode: "missing_date" | "missing_amount" | "missing_currency" | "unresolved_account" | "invalid_transaction_type" | "unresolved_destination_account" | "same_transfer_account" | "missing_category" | "category_type_mismatch" | "fx_settlement" | "ledger_rejected";
+        CsvReadinessBlockerCode: "missing_date" | "missing_amount" | "missing_currency" | "unresolved_account" | "invalid_transaction_type" | "unresolved_destination_account" | "same_transfer_account" | "missing_category" | "missing_budget_tag" | "category_type_mismatch" | "fx_settlement" | "ledger_rejected";
         /** @enum {string} */
         CsvRecurringReviewSignalCode: "recurring_type" | "recurring_schedule" | "recurring_frequency" | "recurring_amount_basis" | "recurring_amount" | "recurring_fee_basis" | "recurring_fee_amount" | "recurring_installments_total" | "recurring_installments_paid";
         CsvReviewAction: components["schemas"]["ClassifyRowAction"] | components["schemas"]["SetDispositionAction"] | components["schemas"]["SetCurrencyAction"] | components["schemas"]["SetSettlementAction"] | components["schemas"]["DecideDuplicateAction"] | components["schemas"]["ReviewRecurringActionValue"] | components["schemas"]["UpdateMappingAction"] | components["schemas"]["ConfirmEntitiesAction"];
@@ -10094,7 +10108,7 @@ export interface components {
             /** Allowed Display Quantums */
             allowed_display_quantums?: string[];
             /** Derivation */
-            derivation?: components["schemas"]["VerifiableDerivationObservation"] | components["schemas"]["DateBucketDerivationDraft"] | components["schemas"]["PeriodEquivalentDerivationDraft"] | components["schemas"]["LiteralExtremumDerivationDraft"] | components["schemas"]["DomainFunctionDerivationDraft"] | components["schemas"]["DistinctValueDerivationDraft"] | null;
+            derivation?: components["schemas"]["VerifiableDerivationObservation"] | components["schemas"]["DateBucketDerivationDraft"] | components["schemas"]["TextSimilarityDerivationDraft"] | components["schemas"]["PeriodEquivalentDerivationDraft"] | components["schemas"]["LiteralExtremumDerivationDraft"] | components["schemas"]["DomainFunctionDerivationDraft"] | components["schemas"]["DistinctValueDerivationDraft"] | null;
             unresolved_derivation?: components["schemas"]["UnresolvedDerivationObservation"] | null;
         };
         /**
@@ -10859,13 +10873,13 @@ export interface components {
              * @default full
              */
             format: string;
-            payload?: components["schemas"]["ReadPart"] | null;
             /** History Id */
             history_id?: string | null;
             /** Size Estimate */
             size_estimate?: number | null;
             /** Classification Label Values */
             classification_label_values?: components["schemas"]["ClassificationLabel"][] | null;
+            payload?: components["schemas"]["ReadPart"] | null;
         };
         /** GmailPreferences */
         GmailPreferences: {
@@ -12337,17 +12351,12 @@ export interface components {
         };
         /**
          * GroupedProposalToolResult
-         * @description Exact server-owned proposal interaction returned to the tool runtime.
+         * @description A single server-owned group is the receipt and the card identity.
          */
         GroupedProposalToolResult: {
             /** Summary */
             summary: string;
             proposal_group: components["schemas"]["ProposalToolGroup"];
-            answer_part: components["schemas"]["ProposalToolAnswerPart"];
-            /** Answer Token */
-            answer_token: string;
-            /** Render Contract */
-            render_contract: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -14277,6 +14286,7 @@ export interface components {
             start_line_number: number;
             /** Content */
             content: string;
+            wiki_references?: components["schemas"]["WikiReadReferences"] | null;
             /** Truncated */
             truncated: boolean;
             source?: components["schemas"]["MemoryFileSource"] | null;
@@ -15241,16 +15251,6 @@ export interface components {
             /** Expected Version */
             expected_version: number;
         };
-        /** ProposalToolAnswerPart */
-        ProposalToolAnswerPart: {
-            /**
-             * Type
-             * @constant
-             */
-            type: "proposal_ref";
-            /** Group Id */
-            group_id: string;
-        };
         /** ProposalToolGroup */
         ProposalToolGroup: {
             /** Group Id */
@@ -15692,6 +15692,7 @@ export interface components {
             start_line_number: number;
             /** Content */
             content: string;
+            wiki_references?: components["schemas"]["WikiReadReferences"] | null;
             /** Truncated */
             truncated: boolean;
         };
@@ -16957,6 +16958,27 @@ export interface components {
              */
             idempotent_retry: boolean;
         };
+        /** TextSimilarityDerivationDraft */
+        TextSimilarityDerivationDraft: {
+            /**
+             * Kind
+             * @default text_similarity
+             * @constant
+             */
+            kind: "text_similarity";
+            /** Query */
+            query: string;
+            /**
+             * Evaluator Version
+             * @default text-similarity-v1
+             * @constant
+             */
+            evaluator_version: "text-similarity-v1";
+            /** Inputs */
+            inputs: [
+                components["schemas"]["EvidenceDerivationInput"]
+            ];
+        };
         /**
          * ToolCatalogItem
          * @description API-safe catalog projection of a registered runtime tool.
@@ -17246,12 +17268,12 @@ export interface components {
             destination_account_id?: string | null;
             /**
              * Category Id
-             * @description Category ID (optional; parent or child)
+             * @description Income and expenses require a parent or child category to post.
              */
             category_id?: string | null;
             /**
              * Tags
-             * @description Optional tags
+             * @description An expense requires one budget tag. Additional labels are optional.
              */
             tags?: string[];
             /**
@@ -18128,6 +18150,13 @@ export interface components {
             learn_from_conversations: boolean;
             /** Use In Answers */
             use_in_answers: boolean;
+        };
+        /** WikiReadReferences */
+        WikiReadReferences: {
+            /** Body Start */
+            body_start: number;
+            /** Paths */
+            paths: string[];
         };
         /** WikiRestore */
         "WikiRestore-Input": {

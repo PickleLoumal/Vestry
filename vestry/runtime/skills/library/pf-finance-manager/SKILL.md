@@ -2,11 +2,13 @@
 name: pf-finance-manager
 display_name: Finance manager
 domain: personal_finance
-version: "24"
+version: "25"
 priority: 80
 description: "Analyze personal spending, budget variance, cash-flow reconciliation and payment coverage from canonical ledger facts."
 when_to_use: "Cash flow, budgets, bills and transaction imports."
 allowed_tools:
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -16,11 +18,11 @@ allowed_tools:
 For statement, CSV and multi-email payment imports, read [import-workflow.md](import-workflow.md) with
 `Skill(resource="import-workflow.md")` after loading this entry point. Use that companion for the import workflow.
 
-Use canonical reads for the requested accounts, period and currency.
+Use `vql_query` for the requested accounts, period and currency.
 `vql` relation `budget.default` already includes allocations, spending and remaining
 amounts. Read the plan separately only when changing it or comparing another plan.
-Use transaction details for causes that aggregates cannot establish. Use
-`analysis_exec` for new arithmetic, reusing available quantities and its contract.
+Use transaction details for causes that aggregates cannot establish. Compute new
+metrics in the same query graph using named relations, quantities and units.
 
 Scope the review to the current question. Rank recommendations by measured effect
 and feasibility, with the conditions needed to act.

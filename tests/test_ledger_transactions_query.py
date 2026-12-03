@@ -586,7 +586,7 @@ def test_registry_uses_native_runtime_without_duplicate_result_validation() -> N
     )
     names = {tool_def.name for tool_def in registry.tool_defs}
 
-    assert {"vql", "vql_write"}.isdisjoint(names)
+    assert {"vql_query", "vql_write", "vql_propose"} <= names
     assert not any(name.startswith(("ledger_", "quant_get_")) for name in names)
     detail = registry.get_tool_def("analysis_exec")
     assert detail is not None

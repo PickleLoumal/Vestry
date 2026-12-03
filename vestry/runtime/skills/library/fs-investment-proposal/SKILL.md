@@ -2,7 +2,7 @@
 name: fs-investment-proposal
 display_name: Investment proposal
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Create a personalized, evidence-backed investment-strategy proposal with transparent allocation, costs, risks, scenarios, and suitability gaps."
 when_to_use: "Use for a prospective-client strategy proposal, current-versus-proposed portfolio comparison, fee illustration, or transition analysis."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -20,8 +22,7 @@ allowed_tools:
 Confirm the prospect or household, as-of date, reporting currency, goals,
 horizon, liquidity needs, risk capacity and tolerance, account and tax
 constraints, restrictions, current holdings if supplied, fee schedule, firm
-facts, and governing compliance standard. Use canonical Ledger, Quant, Budget,
-and Goal reads only for facts actually held by Vestry. Treat firm capabilities,
+facts, and governing compliance standard. Use `vql_query` for the recorded balances, cash flow and Goal funding relevant to the proposal. Treat firm capabilities,
 fees, questionnaire results, outside accounts, and prospect statements as user
 evidence; never invent them.
 
@@ -31,10 +32,9 @@ for evidenced price, FX, and macro observations. A proposed vehicle needs an
 identified security, dated source, costs, liquidity, and material risks before
 it appears as more than an illustrative placeholder.
 
-Use analysis_exec to normalize the current portfolio when complete, calculate
+Use VQL metrics on cited position values to calculate
 allocation and concentration, map an explicit proposed allocation to goals and
-constraints, estimate all-in fees, compare current and proposed exposures, and
-run clearly labeled deterministic or probabilistic scenarios. State return,
+constraints, estimate all-in fees, compare current and proposed exposures under explicit deterministic scenarios. Use `analysis_exec` for probabilistic simulations. State return,
 volatility, correlation, tax, inflation, and withdrawal assumptions. Do not
 manufacture a probability of success, historical performance, or industry fee
 comparison from missing evidence.

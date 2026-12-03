@@ -26,7 +26,6 @@ import type { CashFlowItem, CategorySummary } from '@/shared/api/generated/model
 import type { ExpenseOverviewDayCategory } from '@/shared/api/generated/model/expenseOverviewDayCategory'
 import type { ExpenseOverviewOneMonth } from '@/shared/api/generated/model/expenseOverviewOneMonth'
 import type { IncomeOverviewOneMonth } from '@/shared/api/generated/model/incomeOverviewOneMonth'
-import { longBusinessTagLabel } from '@/shared/businessTags'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import type { ChartData, ChartEvent, Chart as ChartJS, ChartOptions } from 'chart.js'
 import { getRelativePosition } from 'chart.js/helpers'
@@ -964,7 +963,7 @@ export function SpendingSummaryCard({
       <Select
         value={spendTag ?? '__all__'}
         onValueChange={(v) =>
-          onSpendTagChange(v === '__all__' ? undefined : longBusinessTagLabel(v))
+          onSpendTagChange(v === '__all__' ? undefined : v)
         }
       >
         <SelectTrigger
@@ -977,7 +976,7 @@ export function SpendingSummaryCard({
           <SelectItem value="__all__">All</SelectItem>
           {spendTagOptions.map((t) => (
             <SelectItem key={t} value={t}>
-              {longBusinessTagLabel(t)}
+              {t}
             </SelectItem>
           ))}
         </SelectContent>

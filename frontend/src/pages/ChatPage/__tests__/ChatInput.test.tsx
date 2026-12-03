@@ -143,7 +143,6 @@ describe('ChatInput', () => {
         pendingSteers: 0,
         queuedMessages: 0,
         interruptPending: false,
-        queueingPreference: 'queue',
         pausedReason: null,
         supported: true,
         unsupportedReason: null,
@@ -613,10 +612,17 @@ describe('ChatInput', () => {
       .parentElement?.querySelector('[contenteditable]')
     expect(textbox).toHaveAttribute('contenteditable', 'true')
     expect(screen.queryByLabelText('Stop generation')).toBeNull()
-    fireEvent.click(screen.getByLabelText('Queue message'))
+    fireEvent.click(screen.getByLabelText('Steer active turn'))
     expect(props.handleSend).toHaveBeenCalledTimes(1)
     expect(screen.getByLabelText('Stop generation')).toBeInTheDocument()
     expect(onStopGeneration).not.toHaveBeenCalled()
+  })
+
+  it.each(['Enter', 'Tab'])('sends an active follow-up with %s', key => {
+    const props = renderChatInput({ input: 'change direction', isProcessing: true, onStopGeneration: vi.fn() })
+    fireEvent.keyDown(screen.getByRole('textbox'), { key })
+    expect(props.handleSend).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(props.handleSend).mock.lastCall?.[0]?.queue).toBe(key === 'Tab' ? true : undefined)
   })
 
   it('renders multiple queued inputs with exact per-item actions', async () => {
@@ -625,7 +631,6 @@ describe('ChatInput', () => {
     const onDeleteQueuedTurn = vi.fn()
     const onEditQueuedTurn = vi.fn()
     const onOpenQueuedTurnInSideChat = vi.fn()
-    const onQueueingPreferenceChange = vi.fn()
     renderChatInput({
       input: '',
       isProcessing: true,
@@ -636,7 +641,6 @@ describe('ChatInput', () => {
         pendingSteers: 0,
         queuedMessages: 2,
         interruptPending: false,
-        queueingPreference: 'queue',
         pausedReason: null,
         supported: true,
         unsupportedReason: null,
@@ -669,7 +673,6 @@ describe('ChatInput', () => {
       onDeleteQueuedTurn,
       onEditQueuedTurn,
       onOpenQueuedTurnInSideChat,
-      onQueueingPreferenceChange,
     })
 
     expect(screen.getAllByTestId('queued-chat-input')).toHaveLength(2)
@@ -699,8 +702,7 @@ describe('ChatInput', () => {
     expect(onOpenQueuedTurnInSideChat).toHaveBeenCalledWith('queued-2')
   })
 
-  it('renders interrupted Resume and failed Retry without cancelled copy', () => {
-    const onResumeQueuedTurns = vi.fn()
+  it('restores a failed send through the original retry action', () => {
     const onRetryQueuedTurn = vi.fn()
     renderChatInput({
       input: '',
@@ -711,8 +713,7 @@ describe('ChatInput', () => {
         pendingSteers: 0,
         queuedMessages: 1,
         interruptPending: false,
-        queueingPreference: 'queue',
-        pausedReason: 'interrupted',
+        pausedReason: 'sendFailed',
         supported: true,
         unsupportedReason: null,
         items: [
@@ -729,12 +730,9 @@ describe('ChatInput', () => {
           },
         ],
       },
-      onResumeQueuedTurns,
       onRetryQueuedTurn,
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
-    expect(onResumeQueuedTurns).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Retry “Keep this exact message”' }))
     expect(onRetryQueuedTurn).toHaveBeenCalledWith('failed-1')
     expect(screen.queryByText(/cancelled/i)).toBeNull()

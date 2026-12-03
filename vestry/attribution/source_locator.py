@@ -186,6 +186,12 @@ def resolve_source_locator_context(
                     raise KeyError(token)
                 token = str(current.index(match))
                 current = match
+        elif isinstance(current, str) and (span := re.fullmatch(r"(\d+):(\d+)", token)):
+            # Half-open Unicode code point offsets within the captured source string.
+            start, end = map(int, span.groups())
+            if not 0 <= start < end <= len(current):
+                raise KeyError(token)
+            current = current[start:end]
         else:
             raise KeyError(token)
         resolved_path.append(token)

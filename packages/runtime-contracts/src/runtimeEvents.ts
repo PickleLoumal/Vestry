@@ -682,6 +682,7 @@ export const MemoryCitationSchema = runtimeObject({
       line_start: z.number().int(),
       line_end: z.number().int(),
       note: PreservedStringSchema,
+      evidence_id: z.string().optional(),
     })
   ),
   rollout_ids: z.array(PreservedStringSchema),

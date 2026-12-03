@@ -52,14 +52,14 @@ implied_equity_value = implied_enterprise_value
 implied_price = implied_equity_value / diluted_shares
 ```
 
-Compute peer median, relevant percentiles, and an explicit range in
-`analysis_exec`. Do not apply an unexplained premium or discount. If growth,
+Compute the peer median and range with `vql_query` for a complete peer relation.
+Use `analysis_exec` when an interpolated percentile is required. Do not apply an unexplained premium or discount. If growth,
 margin, quality, or leverage differences justify a scenario adjustment, expose
 the assumption and show both unadjusted and adjusted results.
 
 ## Structured execution
 
-Use `analysis_exec` under its tool contract. Validate accounting basis, period, currency, scale, and enterprise-versus-equity identity. Use `market_fx_rates` only for a current point-in-time currency conversion; historical normalization needs a source-preserved FX observation for the relevant date. Publish multiples, peer statistics, implied enterprise or equity value, and per-share ranges with their fact period and peer-set scope.
+Bind comparable numeric source references or explicitly labeled scenario assumptions in `vql_query`. Validate accounting basis, period, currency, scale, and enterprise-versus-equity identity. Use `market_fx_rates` only for a current point-in-time currency conversion; historical normalization needs a source-preserved FX observation for the relevant date. Publish multiples, peer statistics, implied enterprise or equity value, and per-share ranges with their fact period and peer-set scope.
 
 ## Review gates
 

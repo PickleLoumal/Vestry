@@ -67,7 +67,9 @@ def _match_account(
     return next((account for account in accounts if account.id == matched_id), None)
 
 
-async def load_transaction_parse_context(*, market_data_provider: MarketDataProvider) -> TransactionParseContext:
+async def load_transaction_parse_context(
+    *, market_data_provider: MarketDataProvider, ledger: dict[str, Any] | None = None
+) -> TransactionParseContext:
     """Legacy desktop/CLI context adapter; cloud callers supply device snapshots."""
     import asyncio
 
@@ -79,12 +81,18 @@ async def load_transaction_parse_context(*, market_data_provider: MarketDataProv
     from vestry.ledger.repositories.ledger import LedgerRepository
     from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 
-    repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
-    accounts, categories, currency = await asyncio.gather(
-        repo.get_account_identities(),
-        repo.get_categories(),
-        LedgerRepository().get_reporting_currency(),
+    repo = LedgerTransactionRepository(
+        ledger_id=ledger["id"] if ledger is not None else None,
+        market_data_provider=market_data_provider,
     )
+    identities = (repo.get_account_identities(), repo.get_categories())
+    if ledger is None:
+        accounts, categories, currency = await asyncio.gather(
+            *identities, LedgerRepository().get_reporting_currency()
+        )
+    else:
+        accounts, categories = await asyncio.gather(*identities)
+        currency = ledger["reporting_currency"]
     return TransactionParseContext(
         accounts=[
             ParseAccount(
@@ -251,7 +259,7 @@ class TransactionParseService:
             ) from exc
         result = self._normalize(extraction, request, context)
         if legacy_context:
-            validate_legacy_parse_result(result)
+            require_bookable_parse(result, uses_float_amount=True)
         return result.model_dump()
 
     @staticmethod
@@ -346,9 +354,14 @@ class TransactionParseService:
         )
 
 
-def validate_legacy_parse_result(result: TransactionParseResponse) -> None:
-    """Old desktop/CLI consumers omit currency and cannot represent these cases."""
-    if Decimal(str(result.amount)) != Decimal(result.amount_decimal) or {
+def require_bookable_parse(
+    result: TransactionParseResponse, *, uses_float_amount: bool = False
+) -> None:
+    """Direct booking requires a known payment state, currency and representable amount."""
+    if (
+        uses_float_amount
+        and Decimal(str(result.amount)) != Decimal(result.amount_decimal)
+    ) or {
         "cross_currency",
         "currency_missing",
         "payment_status_unknown",

@@ -11,16 +11,18 @@ from __future__ import annotations
 
 from typing import Any
 
+from vestry.application.services.transaction_semantics import requires_budget_tag
 from vestry.imports.contracts import CsvImportRow
 from vestry.imports.review_capabilities import (
     CSV_REVIEW_CAPABILITY_REGISTRY,
     ReviewCapabilityId,
 )
+from vestry.imports.review_signal_contracts import CSV_READINESS_BLOCKER_CODES as READINESS_BLOCKER_CODES
+from vestry.ledger.tag_query import extract_business_tag_from_stored
 
 _VALID_TYPES = frozenset({"expense", "income", "transfer"})
 
 REVIEW_ISSUE_CODES = CSV_REVIEW_CAPABILITY_REGISTRY.supported_issue_codes
-READINESS_BLOCKER_CODES = CSV_REVIEW_CAPABILITY_REGISTRY.supported_blocker_codes
 
 _DATE_ISSUE_CODES = frozenset({"invalid_date"})
 _AMOUNT_ISSUE_CODES = frozenset({"invalid_amount", "amount_precision"})
@@ -297,6 +299,11 @@ def compute_row_readiness(
             }
         )
 
+    needs_budget_tag = requires_budget_tag(transaction_type)
+    has_budget_tag = extract_business_tag_from_stored(normalized.get("tags")) is not None
+    if needs_budget_tag:
+        checklist.append({"id": "budget_tag", "label": "Budget tag", "done": has_budget_tag})
+
     has_fx_issue = bool(codes & FX_ISSUE_CODES)
     if has_fx_issue:
         checklist.append({"id": "fx", "label": "FX settlement", "done": False})
@@ -309,7 +316,6 @@ def compute_row_readiness(
         1
         for issue in row.issues
         if _issue_code(issue) not in _CLAIMED_ISSUE_CODES
-        and _issue_code(issue) != "source_parent_category_requires_leaf"
     )
     duplicate_status = _duplicate_status(row)
     has_duplicate_signal = duplicate_status != "none" or bool(
@@ -366,6 +372,8 @@ def compute_row_readiness(
                 "label": f"an {transaction_type} category",
             }
         )
+    if needs_budget_tag and not has_budget_tag:
+        blockers.append({"code": "missing_budget_tag", "label": "a budget tag"})
     if has_fx_issue:
         blockers.append(
             {"code": "fx_settlement", "label": "valid FX settlement details"}

@@ -110,6 +110,18 @@ describe('conversation source projection', () => {
     } as unknown as ChatMessage
     expect(collectChatSources([message, message, internal])).toHaveLength(1)
   })
+  it('opens the captured passage even if the topic was read again after an edit', () => {
+    const path = 'knowledge/topics/food.md'
+    const memory = {
+      memoryCitation: { entries: [{ path, line_start: 11, line_end: 11, evidence_id: 'cited', note: 'Preference' }], rollout_ids: [] },
+      attribution: { sources: [], evidence: [{
+        source: 'document', evidence_id: 'cited', origin_call_id: 'old', label: 'Food', display_value: 'Original preference.',
+        metadata: { path, start_line_number: 11, end_line_number: 11 },
+      }] },
+      runTimeline: [{ kind: 'tool', toolName: 'memories_read', callId: 'new', details: { status: 'success', output: { path, content: 'Changed preference.' } } }],
+    } as unknown as ChatMessage
+    expect(collectChatSources([memory])[0]).toMatchObject({ title: 'Food', body: 'Original preference.' })
+  })
   it('projects memory topics and original chats through the same deduplicated source list', () => {
     const memory = {
       memoryCitation: {
@@ -178,8 +190,15 @@ describe('conversation source projection', () => {
 })
 
 
-it('uses Gmail evidence titles without changing its document source type', () => {
-  const message = { attribution: { sources: [], evidence: [{ source: 'document',
-    label: 'Mailbox update', metadata: { plugin: 'gmail', url: 'https://mail.google.com/mail/u/0/#all/1' } }] } } as unknown as ChatMessage
-  expect(collectChatSources([message])).toEqual([{ url: 'https://mail.google.com/mail/u/0/#all/1', domain: 'mail.google.com', title: 'Mailbox update' }])
+it('opens a Gmail document source as the matching message preview', () => {
+  const url = 'https://mail.google.com/mail/u/0/#all/1'
+  const message = { attribution: { sources: [], evidence: [{
+    source: 'document', label: 'Mailbox update', metadata: { plugin: 'gmail', url },
+  }] } } as unknown as ChatMessage
+
+  expect(collectChatSources([message])).toEqual([{
+    url, domain: 'Gmail', kind: 'gmail', title: 'Mailbox update',
+    gmail: expect.objectContaining({ id: '1', subject: 'Mailbox update', url }),
+  }])
+  expect(message.attribution?.evidence[0].source).toBe('document')
 })

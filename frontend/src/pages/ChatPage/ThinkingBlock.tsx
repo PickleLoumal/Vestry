@@ -19,6 +19,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AnalysisActivity } from './AnalysisActivity'
+import { nativeVqlActivity } from './vqlActivity'
 import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
 import {
@@ -2861,12 +2862,18 @@ const GenericToolActivityRow = ({
   const metadata = useMemo(() => mergeToolResultMetadata(eventMetadata, outputMetadata),
     [eventMetadata, outputMetadata])
   const effectiveToolName = canonicalToolName ?? toStringValue(metadata.tool_name) ?? toolName
-  const display = useMemo(() => toToolDisplayMetadata(metadata.display), [metadata.display])
+  const authored = useMemo(() => toToolDisplayMetadata(metadata.display), [metadata.display])
   const shouldShimmer =
     isActive &&
-    display?.state !== 'error' &&
+    authored?.state !== 'error' &&
     !/^(Failed|Question cancelled|Denied|Rejected|Expired)\b/.test(step.action)
-  const displayAction = shouldShimmer ? toInProgressAction(step.action) : step.action
+  const native = nativeVqlActivity(effectiveToolName, details?.arguments ?? metadata.arguments)
+  const nativeLabel = native && (
+    details?.status === 'error' ? `Failed: ${native.target}` :
+    `${shouldShimmer ? native.running : native.completed} ${native.target}`
+  )
+  const display = nativeLabel && authored ? { ...authored, label: nativeLabel } : authored
+  const displayAction = nativeLabel ?? (shouldShimmer ? toInProgressAction(step.action) : step.action)
   const resultData = useMemo(
     () => toolResultData(effectiveToolName, metadata, reportingCurrency, details, display, step.action),
     [effectiveToolName, metadata, reportingCurrency, details, display, step.action]

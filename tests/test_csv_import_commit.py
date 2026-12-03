@@ -307,6 +307,7 @@ async def test_commit_isolates_row_failures_and_returns_them_to_review() -> None
             "transaction_type": "expense",
             "account": {"id": account_id},
             "category": {"id": str(UUID(int=945)), "name": "Dining"},
+            "tags": ["Daily Expenses"],
         },
         confidence=1,
         decision="include",
@@ -382,12 +383,12 @@ async def test_commit_isolates_row_failures_and_returns_them_to_review() -> None
     assert pending is not None
     assert [row.row_number for row in pending.items] == [2]
 
-    corrected = await store.update_row_description(
+    corrected = await store.update_row_details(
         session_id=session_id,
         owner_user_id="owner-1",
         version=result.version,
         row_id=failed_row.id,
-        description="Tokyo taxi corrected",
+        details={"description": "Tokyo taxi corrected"},
     )
     assert corrected.status is CsvImportStatus.READY
     claim = await store.begin_commit(

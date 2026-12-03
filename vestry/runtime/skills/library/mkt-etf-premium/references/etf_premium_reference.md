@@ -26,7 +26,7 @@ A positive result is a premium and a negative result is a discount. Validate
 that NAV is positive and that both values use the same currency, scale, share
 class, and comparable timestamp.
 
-Run the formula in `analysis_exec` under its tool contract. Publish price, NAV, absolute gap, and premium/discount with their currency, percentage units, timestamp, and comparison scope.
+Bind price and NAV by source reference in `vql_query` and evaluate their ratio. Publish price, NAV, absolute gap, and premium/discount with their currency, percentage units, timestamp, and comparison scope.
 
 ## Mechanism and interpretation
 

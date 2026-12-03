@@ -30,6 +30,7 @@ export interface CsvImportRowResponse {
   account: CsvImportRowEntityResponse | null
   counter_account: CsvImportRowEntityResponse | null
   category: CsvImportRowEntityResponse | null
+  tags?: string[]
   transaction_type: string | null
   semantic: CsvImportRowSemanticResponse | null
   recurring?: CsvImportRecurringCandidateResponse | null

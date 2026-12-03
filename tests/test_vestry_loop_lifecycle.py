@@ -6,6 +6,9 @@ from typing import Any
 
 import pytest
 
+from vestry.agents.guardian import GuardianAgent
+from vestry.runtime.loop.execution import AnswerVerifier
+
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.run import AttributionRun
 from vestry.orchestrator.tool_outcome import ToolOutcome
@@ -228,6 +231,7 @@ class _Verifier:
             raw_markdown=agent.draft_markdown,
             evidence=agent.attribution_snapshot,
             visibility=agent.draft_visibility,
+            proposal_group_ids=agent.proposal_group_ids,
         )
         return VerificationOutcome(
             answer=answer,
@@ -571,6 +575,7 @@ async def test_matching_proposal_result_and_answer_anchor_complete() -> None:
         call_id="call-proposal",
         tool_name="propose_transaction",
         status="success",
+        proposal_group_id="group-1",
         output={
             "proposal_group": {"group_id": "group-1", "status": "pending"},
             "answer_part": {"type": "proposal_ref", "group_id": "group-1"},
@@ -582,7 +587,7 @@ async def test_matching_proposal_result_and_answer_anchor_complete() -> None:
             markdown="Proposal ready.\n\n[proposal:group-1]",
             tool_results=(proposal_result,),
         ),
-        verification=_Verifier(),
+        verification=AnswerVerifier(guardian_agent=GuardianAgent()),
     )
 
     outcome = await loop.invoke(_agentic_request("run-proposal-valid"))
@@ -597,11 +602,12 @@ async def test_matching_proposal_result_and_answer_anchor_complete() -> None:
 
 
 @pytest.mark.asyncio
-async def test_missing_proposal_anchor_is_reconciled_and_completes() -> None:
+async def test_approved_tool_result_adds_its_card_without_model_anchor_or_flag() -> None:
     proposal_result = ToolResultRecord(
         call_id="call-proposal",
         tool_name="propose_transaction",
         status="success",
+        proposal_group_id="group-1",
         output={
             "proposal_group": {"group_id": "group-1", "status": "pending"},
             "answer_part": {"type": "proposal_ref", "group_id": "group-1"},
@@ -613,7 +619,7 @@ async def test_missing_proposal_anchor_is_reconciled_and_completes() -> None:
             markdown="Proposal ready for review.",
             tool_results=(proposal_result,),
         ),
-        verification=_Verifier(),
+        verification=AnswerVerifier(guardian_agent=GuardianAgent()),
     )
 
     outcome = await loop.invoke(_agentic_request("run-proposal-reconciled"))
@@ -628,10 +634,8 @@ async def test_missing_proposal_anchor_is_reconciled_and_completes() -> None:
     verification = next(
         event for event in outcome.events if isinstance(event, VerificationEvent)
     )
-    assert verification.status == "flagged"
-    assert {issue.code for issue in verification.issues} == {
-        "PROPOSAL_ANCHOR_RECONCILED"
-    }
+    assert verification.status == "passed"
+    assert not verification.issues
     assert isinstance(outcome.events[-1], RunCompletedEvent)
 
 
@@ -647,6 +651,7 @@ async def test_missing_proposal_anchor_is_reconciled_and_completes() -> None:
                     call_id="call-proposal",
                     tool_name="propose_transaction",
                     status="success",
+                    proposal_group_id="group-1",
                     output={
                         "proposal_group": {"group_id": "group-1"},
                         "answer_part": {
@@ -666,7 +671,7 @@ async def test_proposal_anchor_mismatch_is_reconciled_without_hiding_answer(
 ) -> None:
     loop = _loop(
         agent=_Agent(markdown=markdown, tool_results=tool_results),
-        verification=_Verifier(),
+        verification=AnswerVerifier(guardian_agent=GuardianAgent()),
     )
 
     outcome = await loop.invoke(_agentic_request("run-proposal-invalid"))
@@ -684,7 +689,7 @@ async def test_proposal_anchor_mismatch_is_reconciled_without_hiding_answer(
     )
     assert verification.status == "flagged"
     assert {issue.code for issue in verification.issues} == {
-        "PROPOSAL_ANCHOR_RECONCILED"
+        "INVALID_PROPOSAL_REFERENCE"
     }
     assert any(isinstance(event, AnswerDocumentEvent) for event in outcome.events)
     assert isinstance(outcome.events[-1], RunCompletedEvent)
@@ -737,10 +742,8 @@ async def test_output_duration_measures_the_whole_turn(
         result = await _Verifier()(context, agent)
         clock.now = 101.25
         return result
-    loop = _loop(
-        agent=_Agent(),
-        verification=_Verifier(),
-    )
+
+    loop = _loop(agent=generate, verification=verify)
 
     outcome = await loop.invoke(_agentic_request("run-total-duration"))
 

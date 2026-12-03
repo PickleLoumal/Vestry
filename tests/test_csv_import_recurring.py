@@ -238,7 +238,7 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
         rows_by_number={1: row},
         handlers={
             "create_subscription": subscription_handler,
-            "propose_installment": installment_handler,
+            "prepare_installment": installment_handler,
         },
     )
 
@@ -270,7 +270,7 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
         },
         handlers={
             "create_subscription": subscription_handler,
-            "propose_installment": installment_handler,
+            "prepare_installment": installment_handler,
         },
     )
 

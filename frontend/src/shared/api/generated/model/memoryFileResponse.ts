@@ -6,12 +6,14 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { MemoryFileSource } from './memoryFileSource'
+import type { WikiReadReferences } from './wikiReadReferences'
 
 export interface MemoryFileResponse {
   path: string
   title?: string | null
   start_line_number: number
   content: string
+  wiki_references?: WikiReadReferences | null
   truncated: boolean
   source?: MemoryFileSource | null
 }

@@ -284,7 +284,7 @@ def command_schema(commands):
     )
     properties["parameters"]["description"] = (
         "Fields of the selected command. Use "
-        "ledger_client.describe(domain, action=action) for its parameter schema."
+        "vql_describe with domain and action for its parameter schema."
     )
     return _schema_without_titles(envelope)
 

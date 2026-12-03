@@ -23,12 +23,12 @@ async def test_sql_selects_budget_ei_tags_and_dates_before_returning_rows(card_c
     for label, amount, changes in (
         ("budget", "35.5", {"exclude_from_budget": True, "tags": ["Daily Expenses"]}),
         ("ei", "12", {"exclude_from_ei": True, "tags": ["Fixed Expenses"]}),
-        ("visible", "20", {"tags": ["project"]}),
-        ("outside", "99", {"date": "2026-10-02"}),
+        ("outside", "99", {"date": "2026-10-02", "tags": ["Daily Expenses"]}),
     ):
         await case["transactions"].create(
             {
                 "type": "expense",
+                "category_id": case["expense_category"],
                 "source_account_id": case["cash"],
                 "amount": amount,
                 "currency": "HKD",
@@ -37,6 +37,21 @@ async def test_sql_selects_budget_ei_tags_and_dates_before_returning_rows(card_c
                 **changes,
             }
         )
+    # A transfer fee is an economic expense even when the transfer has only a user label.
+    await case["transactions"].create(
+        {
+            "type": "transfer",
+            "source_account_id": case["cash"],
+            "destination_account_id": case["card"],
+            "amount": "100",
+            "currency": "HKD",
+            "date": "2026-09-21",
+            "description": "visible",
+            "fx_fee_amount": "20",
+            "fx_fee_currency": "HKD",
+            "tags": ["project"],
+        }
+    )
     repo = LedgerAnalyticsRepository(
         ledger_id=str(case["ledger"]),
         market_data_provider=case["transactions"]._market_data_provider,
@@ -106,6 +121,8 @@ async def test_only_current_posted_revision_is_in_native_relation(card_case):
     result = await case["transactions"].create(
         {
             "type": "expense",
+            "category_id": case["expense_category"],
+            "tags": ["Daily Expenses"],
             "source_account_id": case["cash"],
             "amount": "5",
             "currency": "HKD",

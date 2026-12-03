@@ -13,5 +13,6 @@ export interface BookkeepingRankedCategory {
   path: string
   /** @minimum 0 */
   count: number
+  /** Share of matched vote weight, or lexical similarity for a category profile. Model choices carry the selected category probability. */
   score?: number | null
 }

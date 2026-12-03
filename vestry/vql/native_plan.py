@@ -8,6 +8,7 @@ neither an execution error nor an unsupported expression changes the source.
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from decimal import Decimal
 from uuid import uuid4
 
 import ibis
@@ -17,9 +18,9 @@ from sqlalchemy.sql import Select
 from vestry.canonical_json import canonical_json_bytes
 from vestry.postgres_decimal import decimal_quotient
 from vestry.postgres_relations import PostgresRelations
-from vestry.relational import filter_relation
+from vestry.relational import DatabaseSelection, filter_relation
 from vestry.vql.catalog import qualified_columns
-from vestry.vql.contracts import SetUnion, View
+from vestry.vql.contracts import SetUnion, TextSimilarity, View
 from vestry.vql.metric_expression import ColumnExpression
 from vestry.vql.quantity_types import (
     aggregate_shape,
@@ -126,6 +127,7 @@ class NativeSource:
     scope: Mapping = dataclass_field(default_factory=dict)
     unique_keys: tuple[tuple[str, ...], ...] = ()
     constants: Mapping = dataclass_field(default_factory=dict)
+    selection: DatabaseSelection | None = None
 
 
 @dataclass
@@ -238,8 +240,40 @@ class Node:
         }
 
 
+@dataclass
+class TextMatchScope:
+    source: str
+    predicates: tuple
+    queries: dict[str, set[str]] = dataclass_field(default_factory=dict)
+    scores: dict | None = None
+
+
+def text_match_scopes(operations, schemas):
+    """Group probes with the same input relation and candidate population."""
+    groups, by_view = {}, {}
+    for view in operations:
+        if not isinstance(view, View):
+            continue
+        probes = [op for op in view.derive if isinstance(op, TextSimilarity)]
+        if not probes:
+            continue
+        incoming = schemas[view.source].keys() - {op.name for op in view.derive}
+        where = tuple(p for p in view.where if p.fields <= incoming)
+        key = (
+            view.source,
+            canonical_json_bytes([p.model_dump(mode="json") for p in where]),
+        )
+        if key not in groups:
+            groups[key] = TextMatchScope(view.source, where)
+        scope = by_view[view.name] = groups[key]
+        for probe in probes:
+            scope.queries.setdefault(probe.field, set()).add(probe.query)
+    return by_view
+
+
 class NativePlan:
-    def __init__(self):
+    def __init__(self, *, match_scopes=None):
+        self.match_scopes = match_scopes or {}
         self.postgres = PostgresRelations()
         self.nodes = {}
         self.constraints = {}
@@ -262,8 +296,9 @@ class NativePlan:
         if schema is not None:
             schema = specialized_columns(schema, source.constants)
         if source not in self.sources:
-            self.sources[source] = self.postgres.bind(
-                f"source_{len(self.sources)}", source.statement
+            table = self.postgres.bind(f"source_{len(self.sources)}", source.statement)
+            self.sources[source] = (
+                source.selection.select(table) if source.selection else table
             )
         table = self.sources[source]
         fields = dict(source.fields) or {name: name for name in table.columns}
@@ -667,6 +702,53 @@ class NativePlan:
         value = ibis.cases(*clauses, else_=ibis.null().cast(dt.decimal))
         return value, (operation.rates, currency, dependencies)
 
+    async def match_scores(self, scope, session):
+        """Evaluate the shared Unicode kernel once per distinct non-null input.
+
+        Each selected field crosses the SQL boundary as one dictionary, even when
+        several authored queries score it. Source-only predicates commute with the
+        derivation; results are joined back by value within the owning snapshot.
+        """
+        from vestry.vql.text_match import prepare_texts, text_similarity
+
+        source = self.nodes[scope.source]
+        selected = filter_relation(source.values, scope.predicates, source.fields)
+        fields = list(scope.queries)
+        scans = {}
+        for index, field in enumerate(fields):
+            values = selected[source.fields[field]]
+            scans[f"terms_{index}"] = (
+                selected.filter(values.notnull()).select(text=values).distinct()
+            )
+        texts = {stream: [] for stream in scans}
+        async for stream, row in self.postgres.stream_results(session, scans):
+            texts[stream].append(row["text"])
+
+        lookup = {}
+        for index, field in enumerate(fields):
+            candidates = prepare_texts(texts[f"terms_{index}"])
+            distinct_candidates = set(candidates.values())
+            columns = {"text": (dt.string, list(candidates))}
+            feature_columns = {}
+            aliases = {}
+            for raw, query in prepare_texts(sorted(scope.queries[field])).items():
+                if query not in feature_columns:
+                    scores = {
+                        candidate: Decimal(str(text_similarity(query, candidate).score))
+                        for candidate in distinct_candidates
+                    }
+                    alias = feature_columns[query] = f"s{len(feature_columns)}"
+                    columns[alias] = (
+                        dt.decimal,
+                        [scores[c] for c in candidates.values()],
+                    )
+                aliases[raw] = feature_columns[query]
+            table = self.postgres.bind_values(
+                f"terms_{len(self.nodes)}_{index}", columns
+            )
+            lookup[field] = (table, aliases)
+        return lookup
+
     def view(self, operation):
         source = self.nodes[operation.source]
         table, fields = source.values, dict(source.fields)
@@ -676,6 +758,7 @@ class NativePlan:
         type_sources = dict(source.type_sources)
         column_types = {}
         rate_dependencies = []
+        joined_scores = {}
         for index, derivation in enumerate(operation.derive):
             from vestry.vql.contracts import (
                 CurrencyConversion,
@@ -685,7 +768,13 @@ class NativePlan:
 
             if not isinstance(
                 derivation,
-                (DateBucket, ColumnExpression, CurrencyConversion, PeriodEquivalent),
+                (
+                    DateBucket,
+                    ColumnExpression,
+                    CurrencyConversion,
+                    PeriodEquivalent,
+                    TextSimilarity,
+                ),
             ):
                 raise ValueError(
                     "Quantity expressions require source-owned unit bindings"
@@ -730,6 +819,23 @@ class NativePlan:
                     derivation.expression,
                     [table[fields[field]] for field in derivation.fields],
                 )
+            elif isinstance(derivation, TextSimilarity):
+                if derivation.field not in joined_scores:
+                    scores, aliases = self.match_scopes[operation.name].scores[
+                        derivation.field
+                    ]
+                    key = fields[derivation.field]
+                    joined = table.left_join(scores, table[key] == scores["text"])
+                    columns = {
+                        query: f"{column}_{alias}" for query, alias in aliases.items()
+                    }
+                    table = joined.select(
+                        table,
+                        **{columns[q]: scores[alias] for q, alias in aliases.items()},
+                    )
+                    joined_scores[derivation.field] = columns
+                schema[derivation.name] = {"type": "quantity", "unit": "ratio"}
+                value = table[joined_scores[derivation.field][derivation.query]]
             elif isinstance(derivation, PeriodEquivalent):
                 from vestry.attribution.formula_semantics import (
                     period_conversion_expression,
@@ -792,9 +898,7 @@ class NativePlan:
             fields.update({field: field for field in coordinates})
             fields[derivation.name] = column
             derived_fields[derivation.name] = column
-        selected = filter_relation(
-            table, operation.where, {f: table[c] for f, c in fields.items()}
-        )
+        selected = filter_relation(table, operation.where, fields)
         schema = filtered_columns(schema, operation.where, identities=parameters)
         if operation.group_by or operation.aggregates:
             order_column = None
@@ -870,9 +974,7 @@ class NativePlan:
             values = selected
             order_column = source.order_column
             parent = InputRelation({c: c for c in source.values.columns})
-        values = filter_relation(
-            values, operation.having, {f: values[c] for f, c in fields.items()}
-        )
+        values = filter_relation(values, operation.having, fields)
         schema = filtered_columns(schema, operation.having, identities=parameters)
         if operation.having and parent.relation is not None:
             keys = values.select("__row")
@@ -1121,7 +1223,11 @@ class NativePlan:
             PeriodEquivalent,
             SetUnion,
         )
-        from vestry.vql.results import CapturedSource
+        from vestry.vql.results import (
+            CapturedSource,
+            bind_view_scope,
+            project_view_columns,
+        )
 
         coordinates = {
             name: {str(i): row for i, row in enumerate(item["rows"])}
@@ -1308,35 +1414,15 @@ class NativePlan:
                                 values,
                             )
                         else:
-                            source = engine._bind_dates(
-                                operation.model_copy(update={"derive": [derivation]}),
-                                source,
-                                observations,
-                                output,
-                                {derivation.name: values},
+                            source = engine._bind_unary(
+                                name, derivation, source, observations, output, values
                             )
                     source_coordinates = {
                         raw["__row"]: bound
                         for raw, bound in zip(derived, source["rows"], strict=True)
                     }
                 grouped = bool(operation.aggregates or operation.group_by)
-                selection_fields = {"derive", "where"}
-                if not grouped:
-                    selection_fields.update(("order_by", "limit"))
-                selection_scope = logical.model_dump(
-                    mode="json", include=selection_fields
-                )
-                item = {
-                    **source,
-                    "result_id": uuid4().hex,
-                    "scope": {
-                        **source["scope"],
-                        "operators": [
-                            *source["scope"].get("operators", []),
-                            selection_scope,
-                        ],
-                    },
-                }
+                item = bind_view_scope(source, logical)
                 if grouped:
                     from vestry.vql.quantity_types import (
                         instantiate_aggregate,
@@ -1394,7 +1480,7 @@ class NativePlan:
                         groups,
                         node.evidence_schema,
                         node.type_sources,
-                        where=selection_scope["where"],
+                        where=item["scope"]["operators"][-1]["where"],
                     )
                 else:
                     item["rows"] = [source_coordinates[row["__row"]] for row in records]
@@ -1410,25 +1496,9 @@ class NativePlan:
                             ),
                         ],
                     }
-                if operation.columns is not None:
-                    columns = [
-                        field
-                        for field in operation.columns
-                        if field in prepared.plan.evidence_fields.get(name, ())
-                    ]
-                    item["columns"] = projected_columns(item["columns"], columns)
-                    item["default_columns"] = columns
-                    item["rows"] = [
-                        {
-                            **row,
-                            "cells": {
-                                f: row["cells"][f]
-                                for f in item["columns"]
-                                if f in row["cells"]
-                            },
-                        }
-                        for row in item["rows"]
-                    ]
+                item = project_view_columns(
+                    item, operation, prepared.plan.evidence_fields[name]
+                )
             items[name] = item
             coordinates[name] = {
                 raw["__row"]: row

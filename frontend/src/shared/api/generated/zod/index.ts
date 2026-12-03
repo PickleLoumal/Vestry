@@ -1472,6 +1472,15 @@ export const NotificationMemorySourceNotificationsNotificationIdMemorySourceGetR
     title: zod.union([zod.string(), zod.null()]).optional(),
     start_line_number: zod.number(),
     content: zod.string(),
+    wiki_references: zod
+      .union([
+        zod.object({
+          body_start: zod.number(),
+          paths: zod.array(zod.string()),
+        }),
+        zod.null(),
+      ])
+      .optional(),
     truncated: zod.boolean(),
   })
 
@@ -2606,6 +2615,15 @@ export const ReadMemoryFileMemoryFileGetResponse = zod.object({
   title: zod.union([zod.string(), zod.null()]).optional(),
   start_line_number: zod.number(),
   content: zod.string(),
+  wiki_references: zod
+    .union([
+      zod.object({
+        body_start: zod.number(),
+        paths: zod.array(zod.string()),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   truncated: zod.boolean(),
   source: zod
     .union([
@@ -3755,7 +3773,7 @@ export const ListBusinessTagsTransactionsBusinessTagsGetResponse = zod
     tags: zod.array(
       zod
         .object({
-          tag: zod.string(),
+          tag: zod.enum(['Fixed Expenses', 'Daily Expenses', 'Unexpected Expenses']),
           count: zod.number(),
         })
         .describe('Single business tag with transaction count.')
@@ -4318,7 +4336,8 @@ export const SuggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
               ),
             zod.null(),
           ])
-          .optional(),
+          .optional()
+          .describe('Share of matched vote weight for history-based account rankings.'),
       })
     ),
     top_categories: zod.array(
@@ -4343,7 +4362,10 @@ export const SuggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
               ),
             zod.null(),
           ])
-          .optional(),
+          .optional()
+          .describe(
+            'Share of matched vote weight, or lexical similarity for a category profile. Model choices carry the selected category probability.'
+          ),
       })
     ),
     suggested_tags: zod.array(zod.string()),
@@ -4951,8 +4973,11 @@ export const CreateTransactionTransactionsPostBody = zod
     category_id: zod
       .union([zod.string(), zod.null()])
       .optional()
-      .describe('Category ID (optional; parent or child)'),
-    tags: zod.array(zod.string()).optional().describe('Optional tags'),
+      .describe('Income and expenses require a parent or child category to post.'),
+    tags: zod
+      .array(zod.string())
+      .optional()
+      .describe('An expense requires one budget tag. Additional labels are optional.'),
     exclude_from_budget: zod
       .boolean()
       .default(createTransactionTransactionsPostBodyExcludeFromBudgetDefault)
@@ -9328,14 +9353,8 @@ export const ProposeLedgerHistoryRepairLedgersHistoryProposalsPostResponse = zod
         )
         .min(1),
     }),
-    answer_part: zod.object({
-      type: zod.literal('proposal_ref'),
-      group_id: zod.string().min(1),
-    }),
-    answer_token: zod.string().min(1),
-    render_contract: zod.string().min(1),
   })
-  .describe('Exact server-owned proposal interaction returned to the tool runtime.')
+  .describe('A single server-owned group is the receipt and the card identity.')
 
 /**
  * @summary List Ledgers
@@ -25599,16 +25618,19 @@ export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTrigger
 export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationTwoTimezoneDefault = `UTC`
 export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationTwoEvaluatorVersionDefault = `arrow-calendar-v1`
 
-export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `period_equivalent`
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `text_similarity`
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault = `text-similarity-v1`
 
-export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault = `literal_extremum`
-export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault = `arrow-extremum-v1`
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault = `period_equivalent`
 
-export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `domain_function`
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `literal_extremum`
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault = `arrow-extremum-v1`
 
-export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault = `distinct_value`
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault = `domain_function`
 
-export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixInputsMin = 2
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenKindDefault = `distinct_value`
+
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenInputsMin = 2
 
 export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationOneInputNamesDefault =
   []
@@ -25936,12 +25958,33 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
                       .describe(
                         'Calendar truncation of a date or timestamp in its declared timezone.'
                       ),
+                    zod.object({
+                      kind: zod
+                        .literal('text_similarity')
+                        .default(
+                          readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                        ),
+                      query: zod.string().min(1),
+                      evaluator_version: zod
+                        .literal('text-similarity-v1')
+                        .default(
+                          readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault
+                        ),
+                      inputs: zod.tuple([
+                        zod
+                          .object({
+                            locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          })
+                          .strict(),
+                      ]),
+                    }),
                     zod
                       .object({
                         kind: zod
                           .literal('period_equivalent')
                           .default(
-                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault
                           ),
                         per_unit: zod.enum(['year', 'quarter', 'month', 'week', 'day']),
                         inputs: zod.tuple([
@@ -25961,13 +26004,13 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
                         kind: zod
                           .literal('literal_extremum')
                           .default(
-                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault
                           ),
                         operation: zod.enum(['min', 'max']),
                         evaluator_version: zod
                           .literal('arrow-extremum-v1')
                           .default(
-                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault
                           ),
                         inputs: zod
                           .array(
@@ -25986,7 +26029,7 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
                         kind: zod
                           .literal('domain_function')
                           .default(
-                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault
                           ),
                         inputs: zod.tuple([
                           zod
@@ -26006,7 +26049,7 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
                         kind: zod
                           .literal('distinct_value')
                           .default(
-                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenKindDefault
                           ),
                         inputs: zod
                           .array(
@@ -26016,7 +26059,7 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
                             })
                           )
                           .min(
-                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixInputsMin
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenInputsMin
                           ),
                       })
                       .describe('All distinct evidence witnesses of one SQL-equivalent value.'),
@@ -26581,16 +26624,19 @@ export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvi
 export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationTwoTimezoneDefault = `UTC`
 export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationTwoEvaluatorVersionDefault = `arrow-calendar-v1`
 
-export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `period_equivalent`
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `text_similarity`
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault = `text-similarity-v1`
 
-export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourKindDefault = `literal_extremum`
-export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault = `arrow-extremum-v1`
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourKindDefault = `period_equivalent`
 
-export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `domain_function`
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `literal_extremum`
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault = `arrow-extremum-v1`
 
-export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixKindDefault = `distinct_value`
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixKindDefault = `domain_function`
 
-export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixInputsMin = 2
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSevenKindDefault = `distinct_value`
+
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSevenInputsMin = 2
 
 export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemUnresolvedDerivationOneInputNamesDefault =
   []
@@ -26796,12 +26842,33 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
                   ]),
                 })
                 .describe('Calendar truncation of a date or timestamp in its declared timezone.'),
+              zod.object({
+                kind: zod
+                  .literal('text_similarity')
+                  .default(
+                    runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                  ),
+                query: zod.string().min(1),
+                evaluator_version: zod
+                  .literal('text-similarity-v1')
+                  .default(
+                    runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault
+                  ),
+                inputs: zod.tuple([
+                  zod
+                    .object({
+                      locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    })
+                    .strict(),
+                ]),
+              }),
               zod
                 .object({
                   kind: zod
                     .literal('period_equivalent')
                     .default(
-                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourKindDefault
                     ),
                   per_unit: zod.enum(['year', 'quarter', 'month', 'week', 'day']),
                   inputs: zod.tuple([
@@ -26821,13 +26888,13 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
                   kind: zod
                     .literal('literal_extremum')
                     .default(
-                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourKindDefault
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveKindDefault
                     ),
                   operation: zod.enum(['min', 'max']),
                   evaluator_version: zod
                     .literal('arrow-extremum-v1')
                     .default(
-                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault
                     ),
                   inputs: zod
                     .array(
@@ -26844,7 +26911,7 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
                   kind: zod
                     .literal('domain_function')
                     .default(
-                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveKindDefault
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixKindDefault
                     ),
                   inputs: zod.tuple([
                     zod
@@ -26862,7 +26929,7 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
                   kind: zod
                     .literal('distinct_value')
                     .default(
-                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixKindDefault
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSevenKindDefault
                     ),
                   inputs: zod
                     .array(
@@ -26872,7 +26939,7 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
                       })
                     )
                     .min(
-                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixInputsMin
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSevenInputsMin
                     ),
                 })
                 .describe('All distinct evidence witnesses of one SQL-equivalent value.'),
@@ -27221,16 +27288,19 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTri
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationTwoTimezoneDefault = `UTC`
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationTwoEvaluatorVersionDefault = `arrow-calendar-v1`
 
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `period_equivalent`
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `text_similarity`
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault = `text-similarity-v1`
 
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault = `literal_extremum`
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault = `arrow-extremum-v1`
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault = `period_equivalent`
 
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `domain_function`
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `literal_extremum`
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault = `arrow-extremum-v1`
 
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault = `distinct_value`
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault = `domain_function`
 
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixInputsMin = 2
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenKindDefault = `distinct_value`
+
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenInputsMin = 2
 
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationOneInputNamesDefault =
   []
@@ -27446,12 +27516,33 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                     .describe(
                       'Calendar truncation of a date or timestamp in its declared timezone.'
                     ),
+                  zod.object({
+                    kind: zod
+                      .literal('text_similarity')
+                      .default(
+                        listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                      ),
+                    query: zod.string().min(1),
+                    evaluator_version: zod
+                      .literal('text-similarity-v1')
+                      .default(
+                        listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault
+                      ),
+                    inputs: zod.tuple([
+                      zod
+                        .object({
+                          locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        })
+                        .strict(),
+                    ]),
+                  }),
                   zod
                     .object({
                       kind: zod
                         .literal('period_equivalent')
                         .default(
-                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault
                         ),
                       per_unit: zod.enum(['year', 'quarter', 'month', 'week', 'day']),
                       inputs: zod.tuple([
@@ -27471,13 +27562,13 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                       kind: zod
                         .literal('literal_extremum')
                         .default(
-                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault
                         ),
                       operation: zod.enum(['min', 'max']),
                       evaluator_version: zod
                         .literal('arrow-extremum-v1')
                         .default(
-                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault
                         ),
                       inputs: zod
                         .array(
@@ -27494,7 +27585,7 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                       kind: zod
                         .literal('domain_function')
                         .default(
-                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault
                         ),
                       inputs: zod.tuple([
                         zod
@@ -27512,7 +27603,7 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                       kind: zod
                         .literal('distinct_value')
                         .default(
-                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenKindDefault
                         ),
                       inputs: zod
                         .array(
@@ -27522,7 +27613,7 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                           })
                         )
                         .min(
-                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixInputsMin
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenInputsMin
                         ),
                     })
                     .describe('All distinct evidence witnesses of one SQL-equivalent value.'),
@@ -29037,6 +29128,29 @@ export const PreviewMessagePluginsGmailMessagesMessageIdGetResponse = zod
     format: zod
       .string()
       .default(previewMessagePluginsGmailMessagesMessageIdGetResponseFormatDefault),
+    history_id: zod.union([zod.string(), zod.null()]).optional(),
+    size_estimate: zod.union([zod.number(), zod.null()]).optional(),
+    classification_label_values: zod
+      .union([
+        zod.array(
+          zod.object({
+            label_id: zod.string(),
+            fields: zod
+              .union([
+                zod.array(
+                  zod.object({
+                    field_id: zod.string(),
+                    selection: zod.union([zod.string(), zod.null()]).optional(),
+                  })
+                ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+        ),
+        zod.null(),
+      ])
+      .optional(),
     payload: zod
       .union([
         zod.object({
@@ -29069,29 +29183,6 @@ export const PreviewMessagePluginsGmailMessagesMessageIdGetResponse = zod
           }),
           parts: zod.array(zod.unknown()).optional(),
         }),
-        zod.null(),
-      ])
-      .optional(),
-    history_id: zod.union([zod.string(), zod.null()]).optional(),
-    size_estimate: zod.union([zod.number(), zod.null()]).optional(),
-    classification_label_values: zod
-      .union([
-        zod.array(
-          zod.object({
-            label_id: zod.string(),
-            fields: zod
-              .union([
-                zod.array(
-                  zod.object({
-                    field_id: zod.string(),
-                    selection: zod.union([zod.string(), zod.null()]).optional(),
-                  })
-                ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-        ),
         zod.null(),
       ])
       .optional(),
@@ -32679,6 +32770,7 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
         }),
         zod.null(),
       ]),
+      tags: zod.array(zod.string()).optional(),
       transaction_type: zod.union([zod.string(), zod.null()]),
       semantic: zod.union([
         zod.object({
@@ -33019,6 +33111,7 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                     'unresolved_destination_account',
                     'same_transfer_account',
                     'missing_category',
+                    'missing_budget_tag',
                     'category_type_mismatch',
                     'fx_settlement',
                     'ledger_rejected',
@@ -33548,6 +33641,7 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
     }),
     zod.null(),
   ]),
+  tags: zod.array(zod.string()).optional(),
   transaction_type: zod.union([zod.string(), zod.null()]),
   semantic: zod.union([
     zod.object({
@@ -33888,6 +33982,7 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                 'unresolved_destination_account',
                 'same_transfer_account',
                 'missing_category',
+                'missing_budget_tag',
                 'category_type_mismatch',
                 'fx_settlement',
                 'ledger_rejected',
@@ -34396,6 +34491,7 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
     }),
     zod.null(),
   ]),
+  tags: zod.array(zod.string()).optional(),
   transaction_type: zod.union([zod.string(), zod.null()]),
   semantic: zod.union([
     zod.object({
@@ -34736,6 +34832,7 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                 'unresolved_destination_account',
                 'same_transfer_account',
                 'missing_category',
+                'missing_budget_tag',
                 'category_type_mismatch',
                 'fx_settlement',
                 'ledger_rejected',
@@ -35153,6 +35250,7 @@ export const UpdateCsvImportRowImportsSessionIdRowsRowIdPatchBody = zod
     transaction_type: zod
       .union([zod.enum(['expense', 'income', 'transfer']), zod.null()])
       .optional(),
+    tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
   })
   .describe(
     'Row PATCH: edit the description and/or decide the transaction type.\n\n``transaction_type`` covers all three direction issues\n(``neutral_transaction`` / ``unknown_transaction_direction`` /\n``excluded_source_direction``) — including ``transfer``, which Chinese\npayment exports (WeChat/Alipay) need for credit-card repayments and\nwallet withdrawals.'

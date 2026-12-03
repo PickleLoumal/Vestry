@@ -22,10 +22,7 @@ import type {
   CategoryOption,
   TransactionType,
 } from '@/components/transactions/types'
-import {
-  resolveBusinessTagOptions,
-  useTransactionBusinessTags,
-} from '@/components/transactions/useTransactionBusinessTags'
+import { BUDGET_TAGS } from '@/shared/businessTags'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/Card'
 import { VestryCard } from '@/components/ui/VestryCard'
 import {
@@ -36,7 +33,6 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
-import type { BusinessTagsPayload } from '@/shared/businessTags'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import {
   BalanceScaleIcon,
@@ -82,7 +78,6 @@ export type ToolPermissionCardLookupData = {
   timezone?: string
   accountsData?: TransactionAccounts
   categories?: CategoryOption[]
-  businessTagsData?: BusinessTagsPayload
 }
 
 const ToolPermissionCardLookupDataContext = createContext<ToolPermissionCardLookupData | null>(null)
@@ -551,10 +546,6 @@ export function useProposalGroupController({
   const { data: categoriesRes } = useListCategoriesCategoriesGet({
     query: { enabled: categoryLookupActive && !lookupData?.categories },
   })
-  const { data: queriedBusinessTagsData } = useTransactionBusinessTags({
-    enabled: !lookupData?.businessTagsData,
-  })
-  const businessTagsData = lookupData?.businessTagsData ?? queriedBusinessTagsData
 
   const categories = useMemo((): CategoryOption[] => {
     if (lookupData?.categories) {
@@ -589,7 +580,7 @@ export function useProposalGroupController({
     )
   }, [categoryOptions])
 
-  const tagOptions = useMemo(() => resolveBusinessTagOptions(businessTagsData), [businessTagsData])
+  const tagOptions = BUDGET_TAGS
   const missingRequiredTagItems = useMemo(
     () => items.filter((item) => itemRequiresBudgetTag(item, tagOptions)),
     [items, tagOptions]
@@ -604,7 +595,7 @@ export function useProposalGroupController({
     if (!editingItem) return false
     return proposalMissingBudgetTag(
       editingItem.action_type,
-      { type: draftTxnType, tags: draftValues.tags ?? initialDraftValues.tags },
+      { ...editingItem.current_revision.payload, type: draftTxnType, tags: draftValues.tags ?? initialDraftValues.tags },
       tagOptions
     )
   }, [draftTxnType, draftValues.tags, editingItem, initialDraftValues.tags, tagOptions])
@@ -727,7 +718,6 @@ export function useProposalGroupController({
     draftTxnType,
     accountsData,
     categoriesRes,
-    businessTagsData,
     categories,
     categoryOptions,
     categoryLabelById,

@@ -5,11 +5,12 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { BudgetTag } from './budgetTag'
 
 /**
  * Single business tag with transaction count.
  */
 export interface BusinessTagCountItem {
-  tag: string
+  tag: BudgetTag
   count: number
 }

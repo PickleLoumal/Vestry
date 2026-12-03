@@ -295,7 +295,7 @@ class Memories:
     async def record_usage(self, user_id: str, citation) -> None:
         try:
             await asyncio.to_thread(
-                self.store(user_id).record_usage, citation.thread_ids()
+                self.store(user_id).record_usage, citation.rollout_ids
             )
         except Exception:
             logger.warning("memory_usage_record_failed", exc_info=True)

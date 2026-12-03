@@ -21,4 +21,5 @@ export interface CsvImportRowUpdateRequest {
   version: number
   description?: string | null
   transaction_type?: CsvImportRowUpdateRequestTransactionType
+  tags?: string[] | null
 }

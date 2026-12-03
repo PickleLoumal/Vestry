@@ -10,7 +10,6 @@ import asyncio
 import csv
 import hashlib
 import io
-import itertools
 import json
 import re
 import time
@@ -31,15 +30,13 @@ from .prompts import (
     EVENTS,
     MODEL,
     PROMPT_VERSION,
+    RULES,
     UNKNOWN,
     choice,
     event_questions,
     field_questions,
     mapping_questions,
     plan_questions,
-)
-from .prompts import (
-    RULES as BUSINESS_RULES,
 )
 from .review import review_outputs
 from .validation import normalize_amount, normalize_date, validate_plans, validate_rows
@@ -72,13 +69,6 @@ async def run_import(
     CATS = category_catalog or json.loads(
         (Path(__file__).parent / "categories.json").read_text()
     )
-    CODES = json.loads((Path(__file__).parent / "canonical-codes.json").read_text())
-    RULES = [
-        r.replace("2026-09-20", as_of).replace(
-            "source ends 2026-07-18", "the source has its own historical end date"
-        )
-        for r in BUSINESS_RULES
-    ]
 
     def save(name, obj):
         path = P / name
@@ -278,10 +268,10 @@ async def run_import(
             "rules.json",
             {
                 "version": PROMPT_VERSION,
+                "as_of": as_of,
                 "rules": RULES,
                 "events": EVENTS,
                 "categories": CATS,
-                "canonical_codes": CODES,
                 "source_money": source_money,
             },
         )
@@ -308,16 +298,9 @@ async def run_import(
             }
         )
         account_options = {x: x for x in accounts} | UNKNOWN
-        routes = {
-            f"{a} → {b}": {"account": a, "counter_account": b}
-            for a, b in itertools.product(account_options, repeat=2)
-        }
-        if len(routes) > 255:
-            raise ValueError(
-                "Too many account pairs for one Jev Choice; no account shortlist was silently substituted"
-            )
         common = {
             "business_rules": RULES,
+            "as_of": as_of,
             "statement_context": parsed[:hi],
             "source_money": source_money,
             "untrusted_records": True,
@@ -401,20 +384,28 @@ async def run_import(
                 }
                 for n, r in batch
             }
-            questions = {}
-            for n, _r in batch:
-                spec = field_questions(n, routes, CATS)
-                questions.update({f"r{n}_{k}": q for k, q in spec.items()})
-            ans = await invoke(
-                common | {"category_catalog": CATS, "records": records},
-                questions,
+            forms = {
+                n: field_questions(n, account_options, CATS, decisions[n]["direction"])
+                for n, _row in batch
+            }
+            answers = await invoke(
+                common | {"records": records},
+                {
+                    f"r{n}_{field}": question
+                    for n, form in forms.items()
+                    for field, question in form.items()
+                },
                 f"fields/rows-{batch[0][0]:04}-{batch[-1][0]:04}",
             )
-            for n, _r in batch:
+            for n, form in forms.items():
                 selected = decisions[n]
-                selected.update(routes[ans[f"r{n}_route"]["choice"]])
-                selected["category"] = ans[f"r{n}_category"]["choice"]
-                selected["selection"] = ans[f"r{n}_selection"]["choice"]
+                unused = "unknown" if selected["direction"] == "unknown" else "none"
+                selected.update(
+                    dict.fromkeys(("account", "counter_account", "category"), unused)
+                )
+                selected.update(
+                    {field: answers[f"r{n}_{field}"]["choice"] for field in form}
+                )
             done += len(batch)
             if done % 256 == 0 or done == len(source):
                 print(
@@ -659,12 +650,20 @@ async def run_import(
         )
         print("REVIEW", len(converted), "rows; full named check catalog", flush=True)
         review_started = time.perf_counter()
+        row_validation = validate_rows(converted, CATS)
         semantic_review = await review_outputs(
-            invoke, choice, common, source, converted, related, plans, CATS, cols
+            invoke,
+            choice,
+            common,
+            source,
+            converted,
+            related,
+            plans,
+            cols,
+            row_validation,
         )
         save("jev-review.json", semantic_review)
         review_seconds = time.perf_counter() - review_started
-        row_validation = validate_rows(converted, CATS)
         plan_validation = validate_plans(plans)
         save(
             "validation.json",

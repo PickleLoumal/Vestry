@@ -22,10 +22,6 @@ const transactionApiMocks = vi.hoisted(() => ({
   updateMutateAsync: vi.fn(),
 }))
 
-const businessTagsMocks = vi.hoisted(() => ({
-  useTransactionBusinessTags: vi.fn(),
-}))
-
 const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
   dismiss: vi.fn(),
@@ -42,14 +38,6 @@ vi.mock('./api', () => ({
   undoUpdatedTransaction: transactionApiMocks.undoUpdatedTransaction,
   invalidateLedgerDerivedQueries: transactionApiMocks.invalidateLedgerDerivedQueries,
 }))
-
-vi.mock('./useTransactionBusinessTags', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./useTransactionBusinessTags')>()
-  return {
-    ...actual,
-    useTransactionBusinessTags: businessTagsMocks.useTransactionBusinessTags,
-  }
-})
 
 vi.mock('sonner', () => ({
   toast: toastMocks,
@@ -313,12 +301,6 @@ describe('AccountTransactionCreateForm', () => {
       refetch: transactionApiMocks.refetchSuggestions,
       data: undefined,
       isFetching: false,
-    })
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: {
-        tags: [{ tag: 'Daily Expenses', count: 3 }],
-        total_transactions_with_business_tag: 3,
-      },
     })
   })
 

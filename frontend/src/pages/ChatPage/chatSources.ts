@@ -75,8 +75,13 @@ function sourcesForMessage(message: SourceMessage): ChatSourceBrowseEntry[] {
   for (const citation of message.memoryCitation?.entries ?? []) {
     if (!citation.path.startsWith('knowledge/') || !citation.path.endsWith('.md')) continue
     const id = citation.path.slice(10, -3)
+    // Search, read and save all publish the same immutable passage evidence.
+    const excerpt = citation.evidence_id
+      ? message.attribution?.evidence.find((item) => item.evidence_id === citation.evidence_id)
+      : undefined
     const result = [...(message.runTimeline ?? [])].reverse().find((item) => {
       if (item.kind !== 'tool' || item.details?.status !== 'success') return false
+      if (citation.evidence_id && item.callId !== excerpt?.origin_call_id) return false
       const output = item.details.output as { path?: string; id?: string } | undefined
       return (
         (item.toolName === 'memories_read' && output?.path === citation.path) ||
@@ -93,13 +98,16 @@ function sourcesForMessage(message: SourceMessage): ChatSourceBrowseEntry[] {
             sources?: WikiSource[]
           })
         : undefined
-    const snapshot = output?.content ? readableMemory(output.content, citation.path) : output
+    const page = output?.content ? readableMemory(output.content, citation.path) : output
+    const snapshot = excerpt ? { ...page, title: excerpt.label, body: excerpt.display_value } : page
     const url = `/memory?topic=${encodeURIComponent(id)}`
+    const previousBody = excerpt ? entries.get(url)?.body : undefined
+    const body = [previousBody, snapshot?.body].filter(Boolean).join('\n\n')
     entries.set(url, {
       url,
       domain: 'Memory',
       title: snapshot?.title ?? citation.note,
-      ...(snapshot?.body ? { body: snapshot.body } : {}),
+      ...(body ? { body } : {}),
       ...(snapshot?.summary ? { summary: snapshot.summary } : {}),
       ...(snapshot?.sources ? { sources: snapshot.sources } : {}),
       kind: 'memory',

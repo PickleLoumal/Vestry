@@ -10,7 +10,7 @@ from datetime import date as date_type
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vestry.application.services.bookkeeping_defaults_contract import (
     BookkeepingDefaultsResult,
@@ -21,8 +21,11 @@ from vestry.application.services.transaction_parse_contract import (
 from vestry.application.services.transaction_parse_contract import (
     TransactionParseResponse as TransactionParseResponse,
 )
+from vestry.application.services.transaction_semantics import (
+    require_bookkeeping_classification,
+)
 from vestry.ledger.currencies import normalize_currency_code
-from vestry.ledger.tag_query import normalize_transaction_tags_for_write
+from vestry.ledger.tag_query import BudgetTag, normalize_transaction_tags_for_write
 
 # =============================================================================
 # Request Schemas
@@ -49,8 +52,8 @@ class BookkeepingActivityResponse(BaseModel):
     days: list[BookkeepingActivityDay]
 
 
-class TransactionCreateFields(BaseModel):
-    """Bookkeeping intent shared by transaction requests and proposals."""
+class TransactionDraftFields(BaseModel):
+    """Transaction data before classification or posting."""
 
     # Note: strict=False for request schemas to allow JSON type coercion
     # (float -> Decimal, string -> date)
@@ -111,9 +114,11 @@ class TransactionCreateFields(BaseModel):
         description="Destination account ID (optional, used for transfers)",
     )
     category_id: str | None = Field(
-        default=None, description="Category ID (optional; parent or child)"
+        default=None, description="Income and expenses require a parent or child category to post."
     )
-    tags: list[str] = Field(default_factory=list, description="Optional tags")
+    tags: list[str] = Field(
+        default_factory=list, description="An expense requires one budget tag. Additional labels are optional."
+    )
     exclude_from_budget: bool = Field(
         default=False,
         description="Exclude this transaction from budget calculations",
@@ -134,11 +139,7 @@ class TransactionCreateFields(BaseModel):
             raise ValueError("tags must be an array of strings")
         if any(not isinstance(tag, str) for tag in v):
             raise ValueError("tags must contain only strings")
-        tags = list(v)
-        try:
-            return normalize_transaction_tags_for_write(tags)
-        except ValueError as exc:
-            raise ValueError(str(exc)) from exc
+        return normalize_transaction_tags_for_write(v)
 
     @field_validator(
         "currency",
@@ -151,6 +152,19 @@ class TransactionCreateFields(BaseModel):
         if value is None:
             return None
         return normalize_currency_code(value)
+
+
+class TransactionCreateFields(TransactionDraftFields):
+    """Complete bookkeeping fields shared by API and VQL submissions."""
+
+    @model_validator(mode="after")
+    def classified(self):
+        require_bookkeeping_classification(
+            self.model_dump(
+                by_alias=True, include={"transaction_type", "category_id", "tags", "sources"}
+            )
+        )
+        return self
 
 
 class TransactionCreateRequest(TransactionCreateFields):
@@ -480,7 +494,7 @@ class BusinessTagCountItem(BaseModel):
 
     model_config = ConfigDict(strict=True)
 
-    tag: str
+    tag: BudgetTag = Field(strict=False)
     count: int
 
 

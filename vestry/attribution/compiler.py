@@ -192,11 +192,14 @@ class AnswerAttributor:
         document_id: str | None = None,
         artifact_evidence_ids: tuple[str, ...] = (),
         artifact_source_ids: tuple[str, ...] = (),
+        proposal_group_ids: tuple[str, ...] = (),
     ) -> AttributedAnswer:
         if not raw_markdown.strip():
             raise AttributionContractError("Answer markdown must not be blank")
         prepared = AnswerAttributor.prepare(
-            raw_markdown=raw_markdown, evidence=evidence
+            raw_markdown=raw_markdown,
+            evidence=evidence,
+            proposal_group_ids=proposal_group_ids,
         )
         return prepared.finish(
             visibility=visibility,
@@ -208,9 +211,12 @@ class AnswerAttributor:
 
     @staticmethod
     def prepare(
-        *, raw_markdown: str, evidence: AttributionRunSnapshot
+        *,
+        raw_markdown: str,
+        evidence: AttributionRunSnapshot,
+        proposal_group_ids: tuple[str, ...] = (),
     ) -> PreparedAnswer:
-        compiler = _MarkdownAttributionCompiler(evidence)
+        compiler = _MarkdownAttributionCompiler(evidence, proposal_group_ids)
         tokens = compiler.parse(raw_markdown)
         return PreparedAnswer(
             compiler,
@@ -358,8 +364,10 @@ class _MarkdownAttributionCompiler:
     def __init__(
         self,
         snapshot: AttributionRunSnapshot,
+        proposal_group_ids: tuple[str, ...] = (),
     ) -> None:
         self.state = _CompilationState(snapshot=snapshot)
+        self.pending_proposals = dict.fromkeys(proposal_group_ids)
         self.web_sources: dict[str, list[str]] = defaultdict(list)
         for item in snapshot.evidence:
             url = item.metadata.get("url")
@@ -394,6 +402,10 @@ class _MarkdownAttributionCompiler:
             raise AttributionContractError(
                 "Markdown token stream did not close cleanly"
             )
+        blocks.extend(
+            ProposalRefBlock(block_id=self.state.next_id("block"), group_id=group_id)
+            for group_id in self.pending_proposals
+        )
         return tuple(blocks)
 
     def bind_table_contexts(
@@ -696,6 +708,17 @@ class _MarkdownAttributionCompiler:
 
         for item in raw:
             if item.type in {"artifact", "proposal"}:
+                if item.type == "proposal":
+                    if item.text not in self.pending_proposals:
+                        self.state.issues.append(
+                            AttributionIssue(
+                                code="INVALID_PROPOSAL_REFERENCE",
+                                severity="warning",
+                                message="The proposal reference is unknown or has already been displayed.",
+                            )
+                        )
+                        continue
+                    del self.pending_proposals[item.text]
                 flush()
                 if blocks and blocks[-1].block_id == block_id:
                     block_id = self.state.next_id("block")

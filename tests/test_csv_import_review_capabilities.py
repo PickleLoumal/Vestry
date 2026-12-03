@@ -38,13 +38,17 @@ from vestry.presentation.schemas.csv_imports import (
 )
 
 
-def _schema_string_values(schema: dict[str, object]) -> frozenset[str]:
+def _schema_string_values(model, field: str) -> frozenset[str]:
+    document = model.model_json_schema(mode="serialization")
+    schema = document["properties"][field]
     values: set[str] = set()
     branches = schema.get("anyOf")
     candidates = branches if isinstance(branches, list) else [schema]
     for candidate in candidates:
         if not isinstance(candidate, dict):
             continue
+        if "$ref" in candidate:
+            candidate = document["$defs"][candidate["$ref"].split("/")[-1]]
         enum = candidate.get("enum")
         if isinstance(enum, list):
             values.update(str(value) for value in enum)
@@ -360,32 +364,22 @@ def test_each_capability_declares_the_complete_dispatch_contract() -> None:
 def test_production_review_sets_are_the_registry_sets() -> None:
     assert len(REVIEW_ISSUE_CODES) == 30
     assert CSV_REVIEW_CAPABILITY_REGISTRY.supported_issue_codes == REVIEW_ISSUE_CODES
-    assert len(READINESS_BLOCKER_CODES) == 11
+    assert len(READINESS_BLOCKER_CODES) == 12
     assert (
         CSV_REVIEW_CAPABILITY_REGISTRY.supported_blocker_codes
-        == READINESS_BLOCKER_CODES
+        == READINESS_BLOCKER_CODES - {"missing_budget_tag"}
     )
     assert len(CSV_REVIEW_CAPABILITY_REGISTRY.recurring_review_fields) == 9
     assert "invalid_executed_fx_rate" in FX_ISSUE_CODES
 
 
 def test_api_review_identifiers_are_the_same_closed_domain_contract() -> None:
-    issue_schema = CsvImportRowIssueResponse.model_json_schema(
-        mode="serialization"
-    )["properties"]["code"]
-    blocker_schema = CsvImportRowReadinessBlockerResponse.model_json_schema(
-        mode="serialization"
-    )["properties"]["code"]
-    capability_schema = CsvReviewResolutionItemResponse.model_json_schema(
-        mode="serialization"
-    )["properties"]["capability_id"]
-
-    assert _schema_string_values(issue_schema) == (
+    assert _schema_string_values(CsvImportRowIssueResponse, "code") == (
         CSV_REVIEW_ISSUE_CODES
         | CSV_RECURRING_REVIEW_SIGNAL_CODES
         | {"unsupported_review_capability"}
     )
-    assert _schema_string_values(blocker_schema) == (
+    assert _schema_string_values(CsvImportRowReadinessBlockerResponse, "code") == (
         CSV_READINESS_BLOCKER_CODES | CSV_RECURRING_REVIEW_SIGNAL_CODES
     )
-    assert _schema_string_values(capability_schema) == CSV_REVIEW_CAPABILITY_VALUES
+    assert _schema_string_values(CsvReviewResolutionItemResponse, "capability_id") == CSV_REVIEW_CAPABILITY_VALUES

@@ -29113,7 +29113,8 @@
                 "type": "null"
               }
             ],
-            "title": "Score"
+            "title": "Score",
+            "description": "Share of matched vote weight for history-based account rankings."
           }
         },
         "additionalProperties": false,
@@ -29156,7 +29157,8 @@
                 "type": "null"
               }
             ],
-            "title": "Score"
+            "title": "Score",
+            "description": "Share of matched vote weight, or lexical similarity for a category profile. Model choices carry the selected category probability."
           }
         },
         "additionalProperties": false,
@@ -31172,6 +31174,15 @@
         "title": "BudgetResponse",
         "description": "Budget entry response."
       },
+      "BudgetTag": {
+        "type": "string",
+        "enum": [
+          "Fixed Expenses",
+          "Daily Expenses",
+          "Unexpected Expenses"
+        ],
+        "title": "BudgetTag"
+      },
       "BudgetUpsertRequest": {
         "properties": {
           "period_type": {
@@ -31346,8 +31357,7 @@
       "BusinessTagCountItem": {
         "properties": {
           "tag": {
-            "type": "string",
-            "title": "Tag"
+            "$ref": "#/components/schemas/BudgetTag"
           },
           "count": {
             "type": "integer",
@@ -36912,6 +36922,13 @@
               }
             ]
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
           "transaction_type": {
             "anyOf": [
               {
@@ -37199,6 +37216,20 @@
               }
             ],
             "title": "Transaction Type"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
           }
         },
         "type": "object",
@@ -37768,6 +37799,7 @@
           "unresolved_destination_account",
           "same_transfer_account",
           "missing_category",
+          "missing_budget_tag",
           "category_type_mismatch",
           "fx_settlement",
           "ledger_rejected"
@@ -40316,6 +40348,9 @@
                 "$ref": "#/components/schemas/DateBucketDerivationDraft"
               },
               {
+                "$ref": "#/components/schemas/TextSimilarityDerivationDraft"
+              },
+              {
                 "$ref": "#/components/schemas/PeriodEquivalentDerivationDraft"
               },
               {
@@ -42289,16 +42324,6 @@
             "title": "Format",
             "default": "full"
           },
-          "payload": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReadPart"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "history_id": {
             "anyOf": [
               {
@@ -42334,6 +42359,16 @@
               }
             ],
             "title": "Classification Label Values"
+          },
+          "payload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadPart"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -46357,32 +46392,16 @@
           },
           "proposal_group": {
             "$ref": "#/components/schemas/ProposalToolGroup"
-          },
-          "answer_part": {
-            "$ref": "#/components/schemas/ProposalToolAnswerPart"
-          },
-          "answer_token": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Answer Token"
-          },
-          "render_contract": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Render Contract"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "summary",
-          "proposal_group",
-          "answer_part",
-          "answer_token",
-          "render_contract"
+          "proposal_group"
         ],
         "title": "GroupedProposalToolResult",
-        "description": "Exact server-owned proposal interaction returned to the tool runtime."
+        "description": "A single server-owned group is the receipt and the card identity."
       },
       "HTTPValidationError": {
         "properties": {
@@ -52046,6 +52065,16 @@
             "type": "string",
             "title": "Content"
           },
+          "wiki_references": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WikiReadReferences"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "truncated": {
             "type": "boolean",
             "title": "Truncated"
@@ -54778,27 +54807,6 @@
         "title": "ProposalRejectItemRequest",
         "description": "Request body for rejecting one proposal group row."
       },
-      "ProposalToolAnswerPart": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "const": "proposal_ref",
-            "title": "Type"
-          },
-          "group_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Group Id"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "type",
-          "group_id"
-        ],
-        "title": "ProposalToolAnswerPart"
-      },
       "ProposalToolGroup": {
         "properties": {
           "group_id": {
@@ -56002,6 +56010,16 @@
           "content": {
             "type": "string",
             "title": "Content"
+          },
+          "wiki_references": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WikiReadReferences"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "truncated": {
             "type": "boolean",
@@ -59213,6 +59231,45 @@
         ],
         "title": "TargetBalanceReconcileResponse"
       },
+      "TextSimilarityDerivationDraft": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "text_similarity",
+            "title": "Kind",
+            "default": "text_similarity"
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Query"
+          },
+          "evaluator_version": {
+            "type": "string",
+            "const": "text-similarity-v1",
+            "title": "Evaluator Version",
+            "default": "text-similarity-v1"
+          },
+          "inputs": {
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/EvidenceDerivationInput"
+              }
+            ],
+            "type": "array",
+            "maxItems": 1,
+            "minItems": 1,
+            "title": "Inputs"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query",
+          "inputs"
+        ],
+        "title": "TextSimilarityDerivationDraft"
+      },
       "ToolCatalogItem": {
         "properties": {
           "name": {
@@ -59960,7 +60017,7 @@
               }
             ],
             "title": "Category Id",
-            "description": "Category ID (optional; parent or child)"
+            "description": "Income and expenses require a parent or child category to post."
           },
           "tags": {
             "items": {
@@ -59968,7 +60025,7 @@
             },
             "type": "array",
             "title": "Tags",
-            "description": "Optional tags"
+            "description": "An expense requires one budget tag. Additional labels are optional."
           },
           "exclude_from_budget": {
             "type": "boolean",
@@ -62627,6 +62684,28 @@
           "use_in_answers"
         ],
         "title": "WikiPreferences"
+      },
+      "WikiReadReferences": {
+        "properties": {
+          "body_start": {
+            "type": "integer",
+            "title": "Body Start"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Paths"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "body_start",
+          "paths"
+        ],
+        "title": "WikiReadReferences"
       },
       "WikiRestore-Input": {
         "properties": {

@@ -27,6 +27,7 @@ def capture_runtime(directory):
     from vestry.orchestrator.tool_runtime_context import (
         get_active_tool_invocation_context,
     )
+    from vestry.vql.commands import CommandExecutor
     from vestry.vql.engine import DomainQueryEngine
     from vestry.vql.native_plan import NativePlan
 
@@ -117,9 +118,7 @@ def capture_runtime(directory):
 
     original_init = LedgerExecutionBridge.__init__
 
-    def bridge_init(
-        self, *, domain_write=None, domain_query=None, domain_catalog=None, **options
-    ):
+    def bridge_init(self, *, domain_query=None, domain_catalog=None, **options):
         def catalog(**kwargs):
             span, started = begin("catalog", kwargs)
             try:
@@ -142,11 +141,6 @@ def capture_runtime(directory):
                 domain_query, "query", lambda program: {"program": program}
             )
             if domain_query
-            else None,
-            domain_write=decorate(
-                domain_write, "write", lambda program: {"program": program}
-            )
-            if domain_write
             else None,
             domain_catalog=catalog if domain_catalog else None,
             **options,
@@ -261,6 +255,17 @@ def capture_runtime(directory):
                     RuntimeStore.save_tool_result_snapshot,
                     "proof_save",
                     lambda _self, snapshot: {"run_id": snapshot.run_id},
+                ),
+            )
+        )
+        stack.enter_context(
+            patch.object(
+                CommandExecutor,
+                "execute",
+                decorate(
+                    CommandExecutor.execute,
+                    "write",
+                    lambda _self, arguments, **_kwargs: {"program": arguments},
                 ),
             )
         )

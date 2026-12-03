@@ -2091,14 +2091,14 @@ class CsvImportStore(Protocol):
         decisions: dict[UUID, str],
     ) -> CsvImportSession: ...
 
-    async def update_row_description(
+    async def update_row_details(
         self,
         *,
         session_id: UUID,
         owner_user_id: str,
         version: int,
         row_id: UUID,
-        description: str,
+        details: dict[str, Any],
     ) -> CsvImportSession: ...
 
     async def update_row_currency(
@@ -2813,7 +2813,7 @@ class InMemoryCsvImportStore:
         matches = tuple(session.account_matches)
         return CsvImportRowPage(
             items=tuple(
-                _present_row(
+                _apply_confirmed_account_currency(
                     row,
                     account_matches=matches,
                     mapping=session.mapping,
@@ -2848,7 +2848,7 @@ class InMemoryCsvImportStore:
         )
         if row is None:
             return None
-        return _present_row(
+        return _apply_confirmed_account_currency(
             row,
             account_matches=session.account_matches,
             mapping=session.mapping,
@@ -2869,7 +2869,7 @@ class InMemoryCsvImportStore:
             raise CsvImportNotFoundError(session_id)
         matches = tuple(session.account_matches)
         return {
-            row.row_number: _present_row(
+            row.row_number: _apply_confirmed_account_currency(
                 row,
                 account_matches=matches,
                 mapping=session.mapping,
@@ -2895,7 +2895,7 @@ class InMemoryCsvImportStore:
         if len(rows) != len(row_ids):
             raise CsvImportNotFoundError("CSV import row not found")
         return tuple(
-            _present_row(
+            _apply_confirmed_account_currency(
                 row,
                 account_matches=session.account_matches,
                 mapping=session.mapping,
@@ -3735,7 +3735,7 @@ class InMemoryCsvImportStore:
             if not affected_row_ids or not set(affected_row_ids).issubset(rows_by_id):
                 raise CsvImportNotFoundError("CSV import row not found")
             presented_rows = {
-                row.id: _present_row(
+                row.id: _apply_confirmed_account_currency(
                     row,
                     account_matches=working_session.account_matches,
                     mapping=working_session.mapping,
@@ -4137,7 +4137,7 @@ class InMemoryCsvImportStore:
         mapping = dict(current.mapping)
         mapping.pop("failed_operation", None)
         rows = [
-            _present_row(
+            _apply_confirmed_account_currency(
                 row,
                 account_matches=current.account_matches,
                 mapping=current.mapping,
@@ -4271,14 +4271,14 @@ class InMemoryCsvImportStore:
         self._sessions[session_id] = updated
         return updated
 
-    async def update_row_description(
+    async def update_row_details(
         self,
         *,
         session_id: UUID,
         owner_user_id: str,
         version: int,
         row_id: UUID,
-        description: str,
+        details: dict[str, Any],
     ) -> CsvImportSession:
         current = self._sessions.get(session_id)
         if current is None or current.owner_user_id != owner_user_id:
@@ -4298,7 +4298,7 @@ class InMemoryCsvImportStore:
                     row,
                     normalized_data={
                         **row.normalized_data,
-                        "description": description,
+                        **details,
                     },
                 ),
                 account_matches=current.account_matches,
@@ -5553,7 +5553,7 @@ class PostgresCsvImportStore:
             )
             return CsvImportRowPage(
                 items=tuple(
-                    _present_row(
+                    _apply_confirmed_account_currency(
                         _row_to_domain(row),
                         account_matches=account_matches,
                         mapping=row_mapping,
@@ -5593,7 +5593,7 @@ class PostgresCsvImportStore:
             if record is None:
                 return None
             session_row, row_model = record
-            return _present_row(
+            return _apply_confirmed_account_currency(
                 _row_to_domain(row_model),
                 account_matches=tuple(session_row.account_matches or []),
                 mapping=dict(session_row.mapping or {}),
@@ -5631,7 +5631,7 @@ class PostgresCsvImportStore:
                 .all()
             )
             return {
-                row.row_number: _present_row(
+                row.row_number: _apply_confirmed_account_currency(
                     _row_to_domain(row),
                     account_matches=account_matches,
                     mapping=dict(session_row.mapping or {}),
@@ -5675,7 +5675,7 @@ class PostgresCsvImportStore:
                 raise CsvImportNotFoundError("CSV import row not found")
             account_matches = tuple(session_row.account_matches or [])
             return tuple(
-                _present_row(
+                _apply_confirmed_account_currency(
                     _row_to_domain(row),
                     account_matches=account_matches,
                     mapping=dict(session_row.mapping or {}),
@@ -6902,7 +6902,7 @@ class PostgresCsvImportStore:
             raise CsvImportNotFoundError("CSV import row not found")
         account_matches = tuple(session_row.account_matches or [])
         target_rows = [
-            _present_row(
+            _apply_confirmed_account_currency(
                 _row_to_domain(row),
                 account_matches=account_matches,
                 mapping=session_row.mapping or {},
@@ -6934,7 +6934,7 @@ class PostgresCsvImportStore:
         basis_rows = [
             *target_rows,
             *(
-                _present_row(
+                _apply_confirmed_account_currency(
                     _row_to_domain(row),
                     account_matches=account_matches,
                     mapping=session_row.mapping or {},
@@ -7675,7 +7675,7 @@ class PostgresCsvImportStore:
             domain_rows: list[CsvImportRow] = []
             matches = tuple(session_row.account_matches or [])
             for row_model in row_models:
-                presented = _present_row(
+                presented = _apply_confirmed_account_currency(
                     _row_to_domain(row_model),
                     account_matches=matches,
                     mapping=session_row.mapping or {},
@@ -7905,14 +7905,14 @@ class PostgresCsvImportStore:
             await db.refresh(session_row)
             return self._to_domain(session_row)
 
-    async def update_row_description(
+    async def update_row_details(
         self,
         *,
         session_id: UUID,
         owner_user_id: str,
         version: int,
         row_id: UUID,
-        description: str,
+        details: dict[str, Any],
     ) -> CsvImportSession:
         async with session_scope() as db:
             session_row = await db.scalar(
@@ -7945,7 +7945,7 @@ class PostgresCsvImportStore:
             _ensure_rows_are_unposted((_row_to_domain(row),))
             row.normalized_data = {
                 **row.normalized_data,
-                "description": description,
+                **details,
             }
             _reconcile_row_model(
                 row, account_matches=tuple(session_row.account_matches or [])
@@ -9954,27 +9954,6 @@ def _row_to_domain(row: CsvImportRowModel) -> CsvImportRow:
     )
 
 
-def _present_row(
-    row: CsvImportRow,
-    *,
-    account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
-    mapping: Mapping[str, Any] | None = None,
-) -> CsvImportRow:
-    """Hydrate a row for API/Review: collapse stale overlapping gate issues.
-
-    ``edited=False`` — reads must keep commit-rejection (``ledger_rejected``)
-    issues; only a real mutation invalidates that snapshot.
-    """
-
-    account_matches = tuple(account_matches)
-    row = _apply_confirmed_account_currency(
-        row,
-        account_matches=account_matches,
-        mapping=mapping,
-    )
-    return reconcile_row_issues(row, account_matches=account_matches, edited=False)
-
-
 def _confidence_matches(value: float | None, band: str) -> bool:
     if band == "high":
         return value is not None and value >= _HIGH_CONFIDENCE_THRESHOLD
@@ -10429,6 +10408,8 @@ def _transaction_payload(session_id: UUID, row: CsvImportRow) -> dict[str, Any]:
         "source_type": "csv_import",
         "source_id": f"{session_id}:{row.row_number}",
     }
+    if data.get("tags"):
+        payload["tags"] = list(data["tags"])
     for field in (
         "original_amount",
         "original_currency",

@@ -827,7 +827,7 @@ async def test_answer_verifier_delivers_integrity_errors_as_low_confidence_flags
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_rejects_attribution_contract_violation() -> None:
+async def test_answer_verifier_reports_unknown_card_and_preserves_explanation() -> None:
     context = _context("run-compile-degraded")
     snapshot = AttributionRun.open(
         run_id=context.request.run_id,
@@ -843,8 +843,13 @@ async def test_answer_verifier_rejects_attribution_contract_violation() -> None:
         attribution_snapshot=snapshot,
     )
 
-    with pytest.raises(AttributionContractError):
-        await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+    assert result.record.status == "flagged"
+    assert {issue.code for issue in result.record.issues} == {
+        "INVALID_PROPOSAL_REFERENCE"
+    }
+    assert all(block.type != "proposal_ref" for block in result.answer.document.blocks)
+    assert "trailing explanation" in result.answer.document.plain_text
 
 
 @pytest.mark.asyncio

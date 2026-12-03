@@ -39,6 +39,7 @@ from vestry.vql.field_context import (
     observation_context,
 )
 from vestry.vql.observation_storage import observation_records, pack_observations
+from vestry.vql.quantity_types import projected_columns
 from vestry.vql.runtime_contract import literal_column
 
 OBSERVATION_SOURCE_LOCATORS = (
@@ -49,6 +50,38 @@ OBSERVATION_SOURCE_LOCATORS = (
     "source_currency_locator",
     "vql_result_locator",
 )
+
+
+def bind_view_scope(source, view):
+    """Bind a view to the logical operations used to select its source rows."""
+    fields = {"derive", "where"}
+    if not (view.aggregates or view.group_by):
+        fields.update(("order_by", "limit"))
+    selection = view.model_dump(mode="json", include=fields)
+    return {
+        **source,
+        "result_id": uuid4().hex,
+        "scope": {
+            **source["scope"],
+            "operators": [*source["scope"].get("operators", ()), selection],
+        },
+    }
+
+
+def project_view_columns(item, view, evidence_fields):
+    if view.columns is None:
+        return item
+    selected = [field for field in view.columns if field in evidence_fields]
+    columns = projected_columns(item["columns"], selected)
+    return {
+        **item,
+        "columns": columns,
+        "default_columns": selected,
+        "rows": [
+            {**row, "cells": {f: row["cells"][f] for f in columns if f in row["cells"]}}
+            for row in item["rows"]
+        ],
+    }
 
 
 def combined_result_status(*inputs, has_data):
@@ -806,7 +839,13 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
             parent_parts = parent_pattern.split(".") if parent_pattern else []
             parent_path = ".".join(path.split(".")[: len(parent_parts)])
             locator = ".".join(part for part in (parent_path, parent_field) if part)
-            value = resolve_source_locator_context(data, locator).value
+            try:
+                value = resolve_source_locator_context(data, locator).value
+            except (KeyError, IndexError):
+                # An absent optional parent field has no source witness.
+                if coordinate.key:
+                    raise
+                continue
             if coordinate.key and value is None:
                 raise ValueError(f"Missing parent coordinate: {field_name}")
             if field_name in columns:
@@ -1171,8 +1210,7 @@ def seal_result(output, observations):
             source="ledger",
             kind="metric",
             label=f"{name} returned rows",
-            display_value=str(item["row_count"]),
-            numeric_value=Decimal(item["row_count"]),
+            **_count_value(item["row_count"]),
             unit="count",
             measure="returned_records",
             entity_scope=f"vql-result:{presentation_id}",
@@ -1334,6 +1372,10 @@ def runtime_rows(item, observations, *, columns=None):
     ]
 
 
+def _count_value(count):
+    return {"numeric_value": Decimal(count), "display_value": str(count)}
+
+
 def result_cell(observation, reference):
     """Serialize one source-owned value for any result position."""
     numeric = observation.get("numeric_value") is not None
@@ -1398,28 +1440,45 @@ class PublishedResult:
     def result(self):
         return result_manifest(self.bundle, self.references)
 
+    def preview(self, row_limit):
+        if all(
+            len(self.bundle["items"][name]["rows"]) <= row_limit
+            for name in self.bundle["outputs"]
+        ):
+            return self.result
+        return result_manifest(self.bundle, self.references, row_limit=row_limit)
+
     @cached_property
     def receipt(self):
         from vestry.vql.activity import project_result_activity
 
         return {
-            "result": project_result_activity(self.result),
+            "result": project_result_activity(self.preview(0)),
             "proof_refs": list(self.proof_refs),
         }
 
 
-def result_manifest(bundle, references):
-    """Return complete typed data and factored context at the program boundary."""
-    required = {f"items.{name}.row_count" for name in bundle["outputs"]}
-    required.update(
-        path
+def result_manifest(bundle, references, *, row_limit=None):
+    """Project visible rows while preserving the full count, identity and scope."""
+    rows = {
+        name: (
+            bundle["items"][name]["rows"]
+            if row_limit is None
+            else bundle["items"][name]["rows"][:row_limit]
+        )
         for name in bundle["outputs"]
-        for row in bundle["items"][name]["rows"]
-        for path in row["cells"].values()
-    )
-    observations = {
-        o["locator"]: o for o in observation_records(bundle, locators=required)
     }
+    required = {
+        path
+        for visible in rows.values()
+        for row in visible
+        for path in row["cells"].values()
+    }
+    observations = (
+        {o["locator"]: o for o in observation_records(bundle, locators=required)}
+        if required
+        else {}
+    )
     items = {}
     for name in bundle["outputs"]:
         item = bundle["items"][name]
@@ -1443,10 +1502,17 @@ def result_manifest(bundle, references):
         receipt["answer_token"] = result_anchor(receipt["ref"])
         count_path = f"items.{name}.row_count"
         receipt["row_count"] = {
-            **result_cell(observations[count_path], references[count_path]),
+            **result_cell(_count_value(item["row_count"]), references[count_path]),
             "unit": "count",
         }
-        receipt.update(result_cells(item, observations, references, receipt["columns"]))
+        visible = rows[name]
+        if len(visible) < len(item["rows"]):
+            receipt["rows_previewed"] = len(visible)
+        receipt.update(
+            result_cells(
+                {**item, "rows": visible}, observations, references, receipt["columns"]
+            )
+        )
         items[name] = receipt
     return {
         "protocol": "vql/1",

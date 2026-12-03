@@ -18,7 +18,7 @@
 
 ## Analysis runtime
 
-- [ ] Analysis inputs, derived results, and artifacts follow the `analysis_exec` tool contract.
+- [ ] Financial metrics retain their source references; file artifacts use the analysis workspace.
 
 ## Publication
 

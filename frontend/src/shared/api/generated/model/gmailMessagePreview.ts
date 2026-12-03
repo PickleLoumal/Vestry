@@ -20,8 +20,8 @@ export interface GmailMessagePreview {
   raw?: string | null
   url?: string | null
   format?: string
-  payload?: ReadPart | null
   history_id?: string | null
   size_estimate?: number | null
   classification_label_values?: ClassificationLabel[] | null
+  payload?: ReadPart | null
 }

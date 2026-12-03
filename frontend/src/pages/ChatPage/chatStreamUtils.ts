@@ -1035,17 +1035,6 @@ export const mergeRunTimelineItems = (
         isAnalysisTool(previousItem) && isAnalysisTool(nextItem)
           ? mergeAnalysisExecution(previousItem, nextItem)
           : mergeToolRunTimelineItem(previousItem, nextItem)
-    } else if (
-      previousItem.kind === 'steering_user_message' &&
-      nextItem.kind === 'steering_user_message'
-    ) {
-      replacement = {
-        ...previousItem,
-        ...nextItem,
-        // The optimistic steering item owns its stable local identity; the
-        // canonical user item is retained separately as serverUserMessageId.
-        itemId: previousItem.itemId,
-      }
     } else if (previousItem.kind === 'work_activity' && nextItem.kind === 'work_activity') {
       replacement =
         previousItem.status !== 'started' && nextItem.status === 'started'

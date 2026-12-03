@@ -265,7 +265,7 @@ def handler_setup(monkeypatch, tmp_path):
         "LedgerTransactionRepository",
         lambda **_kw: SimpleNamespace(
             get_categories=AsyncMock(return_value=CATEGORIES),
-            source_snapshot=AsyncMock(return_value=[]),
+            import_match_evidence=AsyncMock(return_value=[]),
         ),
     )
     monkeypatch.setattr(
@@ -329,19 +329,8 @@ async def test_source_matching_selects_100_and_preserves_artifact_rows(
     )
     repository = SimpleNamespace(
         get_categories=AsyncMock(return_value=CATEGORIES),
-        source_snapshot=AsyncMock(
-            return_value=[
-                {
-                    "id": "posted",
-                    "account_id": "account",
-                    "date": "2026-01-01",
-                    "type": "expense",
-                    "entry_kind": "expense",
-                    "amount": "12.50",
-                    "currency": "CNY",
-                    "source_identities": [{"provider": "bank", "external_id": "0"}],
-                }
-            ]
+        import_match_evidence=AsyncMock(
+            return_value=[(1, True, "posted"), (2, True, "posted")]
         ),
     )
     monkeypatch.setattr(tools, "LedgerTransactionRepository", lambda **_: repository)
@@ -734,3 +723,30 @@ async def test_parent_category_is_available_to_batch_classification():
     result = await classify_batch([item()], categories, jev=jev, model="jev-1.13.0")
     assert result["suggestions"][0]["category_id"] == "food"
     assert result["unresolved"] == []
+
+
+async def test_inline_rows_use_the_same_classifier_and_never_open_workspace(
+    handler_setup,
+):
+    workspace, store, _ = handler_setup
+    classify = tools.build_batch_classifier(workspace, None, store=store)
+    payload = item()
+    inline = await classify({"rows": [payload]}, actor="actor", session_id="chat")
+    artifact = await classify(
+        {
+            "items_artifact": {
+                "workspace_id": "w",
+                "execution_id": "e",
+                "artifact_id": "a",
+            }
+        },
+        actor="actor",
+        session_id="chat",
+    )
+    assert (
+        artifact["reused"]
+        and artifact["classification_ref"] == inline["classification_ref"]
+    )
+    assert inline["matches"] == [
+        {"row": 1, "kind": "unmatched", "transaction_ids": [], "duplicate_of_row": None}
+    ]

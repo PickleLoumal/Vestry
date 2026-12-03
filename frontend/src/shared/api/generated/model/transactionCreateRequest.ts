@@ -39,9 +39,9 @@ export interface TransactionCreateRequest {
   source_account_id: string
   /** Destination account ID (optional, used for transfers) */
   destination_account_id?: string | null
-  /** Category ID (optional; parent or child) */
+  /** Income and expenses require a parent or child category to post. */
   category_id?: string | null
-  /** Optional tags */
+  /** An expense requires one budget tag. Additional labels are optional. */
   tags?: string[]
   /** Exclude this transaction from budget calculations */
   exclude_from_budget?: boolean

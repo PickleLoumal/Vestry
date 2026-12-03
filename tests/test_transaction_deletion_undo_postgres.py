@@ -114,7 +114,8 @@ async def test_undo_preserves_exact_postings_metadata_and_frozen_fx(card_case, f
         "currency": "HKD",
         "date": TODAY.isoformat(),
         "description": "Dinner",
-        "tags": ["travel"],
+        "category_id": c["expense_category"],
+        "tags": ["Daily Expenses", "travel"],
         "exclude_from_budget": True,
     }
     if foreign:
@@ -247,6 +248,11 @@ async def test_subscription_undo_keeps_occurrence_and_does_not_repost(card_case)
     original = (await c["transactions"].get(posted["posted"][0]["transaction_id"]))[
         "transaction"
     ]
+    classified = {"category_id": c["expense_category"], "tags": ["Fixed Expenses", "music"]}
+    original = (await c["transactions"].revise(original["id"], classified))["transaction"]
+    for patch in ({"tags": ["music"]}, {"category_id": None}):
+        with pytest.raises(ValueError, match="requires"):
+            await c["transactions"].revise(original["id"], patch)
     await delete(c, original)
     response = await restore(c, original)
     assert response.status_code == 200, response.text
@@ -267,3 +273,24 @@ async def test_subscription_undo_keeps_occurrence_and_does_not_repost(card_case)
         ).all()
         assert len(bindings) == 1
     assert (await c["accounts"].get_account_by_id(c["cash"]))["current_balance"] == 4990
+
+
+@pytest.mark.parametrize("direction", ["expense", "income"])
+async def test_sourced_balance_correction_keeps_its_economic_classification(card_case, direction):
+    writer = card_case["transactions"]
+    row = {
+        "type": direction, "amount": "5", "description": "Balance correction",
+        "date": TODAY.isoformat(), "source_account_id": card_case["cash"],
+        "sources": [{"provider": "statement", "record_kind": "balance_adjustment", "external_id": "balance-1"}],
+    }
+    original = (await writer.create(row))["transaction"]
+    tags = {"tags": ["statement"], "expected_journal_entry_id": original["journal_entry_id"]}
+    revised = (await writer.revise(original["id"], tags))["transaction"]
+    assert revised["tags"] == ["statement"]
+    assert revised["category_id"] is None
+    assert revised["exclude_from_budget"] and revised["exclude_from_ei"]
+    for patch in ({"category_id": card_case[f"{direction}_category"]}, {"exclude_from_budget": False}, {"exclude_from_ei": False}):
+        with pytest.raises(ValueError, match="Balance adjustments"):
+            await writer.revision_snapshot(original["id"], revised["journal_entry_id"], patch)
+        with pytest.raises(ValueError, match="Balance adjustments"):
+            await writer.revise(original["id"], patch)

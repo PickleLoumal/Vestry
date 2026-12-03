@@ -1,3 +1,4 @@
+import { draftStorageKey } from '@/pages/ChatPage/useComposerDraft'
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { type ChatTurnSubmission, QueuedFollowUpsStore } from '../chatTurnQueue'
@@ -163,9 +164,8 @@ describe('QueuedFollowUpsStore', () => {
     queue.dispose()
   })
 
-  it('hides an accepted steer until the matching canonical user item commits', async () => {
+  it('keeps an admitted steer visible once until its canonical user item arrives', async () => {
     const queue = await boundQueue()
-    queue.setQueueingPreference('thread', 'steer')
     const first = submission('first', 'start')
     queue.route('thread', first)
     queue.resolveStart('thread', first, 'turn-1')
@@ -175,71 +175,41 @@ describe('QueuedFollowUpsStore', () => {
     )
     expect(queue.resolveSteer('thread', 'steer')).toBe(true)
     expect(queue.snapshot('thread').pendingSteers).toBe(1)
-    expect(queue.snapshot('thread').items).toHaveLength(0)
-    expect(queue.commitSteer('thread', 'different')).toBeNull()
-    expect(queue.commitSteer('thread', 'steer')?.query).toBe('more context')
+    expect(queue.snapshot('thread').items).toHaveLength(1)
+    queue.observeTurnStarted('thread', 'turn-1', 'different')
+    expect(queue.snapshot('thread').items).toHaveLength(1)
+    queue.observeTurnStarted('thread', 'turn-1', 'steer')
     expect(queue.snapshot('thread').items).toHaveLength(0)
   })
 
-  it('pauses every uncommitted input independently after interruption', async () => {
-    const queue = await boundQueue()
-    queue.setQueueingPreference('thread', 'steer')
-    const first = submission('first', 'start')
-    queue.route('thread', first)
-    queue.resolveStart('thread', first, 'turn-1')
-    queue.observeTurnStarted('thread', 'turn-1', 'first')
-    queue.route('thread', submission('pending', 'pending steer'))
-    queue.resolveSteer('thread', 'pending')
-    queue.setQueueingPreference('thread', 'queue')
-    queue.route('thread', submission('queued', 'queued input'))
-
-    expect(queue.settle('thread', 'turn-1', 'interrupted')).toEqual({ next: null })
-    expect(queue.snapshot('thread')).toEqual(
-      expect.objectContaining({
-        activeTurnId: null,
-        pausedReason: 'interrupted',
-        items: [
-          expect.objectContaining({
-            delivery: 'queued',
-            pausedReason: 'interrupted',
-            submission: expect.objectContaining({ clientUserMessageId: 'pending' }),
-          }),
-          expect.objectContaining({
-            delivery: 'queued',
-            pausedReason: 'interrupted',
-            submission: expect.objectContaining({ clientUserMessageId: 'queued' }),
-          }),
-        ],
-      })
-    )
-
-    const resumed = queue.resumeInterrupted('thread')
-    expect(resumed?.clientUserMessageId).not.toBe('pending')
-    expect(resumed?.query).toBe('pending steer')
-    expect(queue.snapshot('thread').items[0]).toEqual(
-      expect.objectContaining({ delivery: 'pendingStart', pausedReason: null })
-    )
+  it('submits an unconsumed steer once and restores queued drafts on explicit stop', async () => {
+    const queue = new QueuedFollowUpsStore()
+    const actor = crypto.randomUUID()
+    await queue.bindActor(actor)
+    queue.observeTurnStarted('thread', 'turn-1')
+    queue.route('thread', submission('steer', 'change direction'))
+    queue.resolveSteer('thread', 'steer')
+    queue.route('thread', { ...submission('queued', 'save for later'), queue: true })
+    queue.beginInterrupt('thread')
+    expect(queue.settle('thread', 'turn-1', 'interrupted').next).toMatchObject({
+      clientUserMessageId: 'steer', query: 'change direction',
+    })
+    expect(queue.snapshot('thread')).toMatchObject({ items: [], startPending: true })
+    expect(JSON.parse(localStorage.getItem(draftStorageKey('thread', actor))!).input).toBe('save for later')
+    queue.dispose()
   })
 
-  it('keeps a startup submission when interruption wins before its user item commits', async () => {
-    const queue = await boundQueue()
+  it('restores an interrupted startup input before the existing composer text', async () => {
+    const queue = new QueuedFollowUpsStore()
+    const actor = crypto.randomUUID()
+    await queue.bindActor(actor)
+    const key = draftStorageKey('thread', actor)
+    localStorage.setItem(key, JSON.stringify({ input: 'unsent edit' }))
     queue.route('thread', submission('startup', 'do not lose me'))
-
-    queue.settle('thread', '', 'interrupted')
-
-    expect(queue.snapshot('thread')).toEqual(
-      expect.objectContaining({
-        pausedReason: 'interrupted',
-        startPending: false,
-        items: [
-          expect.objectContaining({
-            delivery: 'queued',
-            pausedReason: 'interrupted',
-            submission: expect.objectContaining({ clientUserMessageId: 'startup' }),
-          }),
-        ],
-      })
-    )
+    expect(queue.settle('thread', '', 'interrupted').next).toBeNull()
+    expect(JSON.parse(localStorage.getItem(key)!).input).toBe('do not lose me\n\nunsent edit')
+    expect(queue.snapshot('thread').items).toEqual([])
+    queue.dispose()
   })
 
   it('reuses the original client identity when retrying the same input', async () => {
@@ -313,7 +283,7 @@ describe('QueuedFollowUpsStore', () => {
     const active = submission('active', 'already running')
     queue.route('thread', active)
     queue.observeTurnStarted('thread', 'turn-1', active.clientUserMessageId)
-    const queued = submission('queued', 'keep until discard succeeds')
+    const queued = {...submission('queued', 'keep until discard succeeds'), queue: true as const}
     queue.route('thread', queued)
     const failure = new Error('discard failed')
 
@@ -335,8 +305,8 @@ describe('QueuedFollowUpsStore', () => {
     const first = submission('first', 'start')
     queue.route('thread', first)
     queue.resolveStart('thread', first, 'turn-1')
-    queue.route('thread', submission('second', 'UI details'))
-    queue.route('thread', submission('third', 'Multiple queue support'))
+    queue.route('thread', {...submission('second', 'UI details'), queue: true as const})
+    queue.route('thread', {...submission('third', 'Multiple queue support'), queue: true as const})
 
     queue.reorder('thread', ['third', 'second'])
 
@@ -348,20 +318,6 @@ describe('QueuedFollowUpsStore', () => {
       ['third', 'queued'],
       ['second', 'queued'],
     ])
-  })
-
-  it('uses one actor-global queue-versus-steer preference across threads', async () => {
-    const queue = await boundQueue()
-    queue.setQueueingPreference('one', 'steer')
-    const first = submission('first', 'start')
-    queue.route('two', first)
-    queue.resolveStart('two', first, 'turn-2')
-
-    expect(queue.route('two', submission('steer', 'act now'))).toEqual(
-      expect.objectContaining({ kind: 'steer', turnId: 'turn-2' })
-    )
-    expect(queue.snapshot('one').queueingPreference).toBe('steer')
-    expect(queue.snapshot('two').queueingPreference).toBe('steer')
   })
 
   it('restores the actor-scoped queue from IndexedDB after refresh', async () => {
@@ -376,7 +332,7 @@ describe('QueuedFollowUpsStore', () => {
         sourceId: 'cash-safety-45-days',
       },
     })
-    await firstWindow.setQueueingPreferenceForMutation('thread', 'steer')
+    await firstWindow.withTransportLock('thread', () => undefined)
 
     const refreshedWindow = new QueuedFollowUpsStore()
     await refreshedWindow.bindActor(actorId)
@@ -392,7 +348,6 @@ describe('QueuedFollowUpsStore', () => {
         }),
       }),
     ])
-    expect(refreshedWindow.snapshot('thread').queueingPreference).toBe('steer')
     firstWindow.dispose()
     refreshedWindow.dispose()
   })
@@ -406,14 +361,13 @@ describe('QueuedFollowUpsStore', () => {
 
     owner.observeTurnStarted('thread', 'turn-1')
     await owner.routeForTransport('thread', submission('shared', 'sync between windows'))
-    await owner.setQueueingPreferenceForMutation('thread', 'steer')
+    await owner.withTransportLock('thread', () => undefined)
 
     expect(follower.snapshot('thread').items).toEqual([
       expect.objectContaining({
         submission: expect.objectContaining({ clientUserMessageId: 'shared' }),
       }),
     ])
-    expect(follower.snapshot('thread').queueingPreference).toBe('steer')
     owner.dispose()
     follower.dispose()
   })
@@ -426,7 +380,7 @@ describe('QueuedFollowUpsStore', () => {
     await secondWindow.bindActor(actorId)
     firstWindow.observeTurnStarted('thread', 'active-turn')
     secondWindow.observeTurnStarted('thread', 'active-turn')
-    await firstWindow.routeForTransport('thread', submission('next', 'send exactly once'))
+    await firstWindow.routeForTransport('thread', {...submission('next', 'send exactly once'), queue: true as const})
 
     const firstClaim = await firstWindow.settleForTransport('thread', 'active-turn', 'completed')
     const secondClaim = await secondWindow.settleForTransport('thread', 'active-turn', 'completed')
@@ -445,7 +399,6 @@ describe('QueuedFollowUpsStore', () => {
     expect(queue.route('thread', first).kind).toBe('queued')
     expect(queue.snapshot('thread').items).toEqual([])
     queue.observeTurnStarted('thread', 'active', 'first')
-    queue.setQueueingPreference('thread', 'steer')
     const next = submission('next', 'follow-up')
     expect(queue.route('thread', next).kind).toBe('steer')
     expect(queue.route('thread', next).kind).toBe('queued')
@@ -457,7 +410,7 @@ describe('QueuedFollowUpsStore', () => {
   it('recovers queued input once from the active tip after replaying unrelated terminals', async () => {
     const queue = await boundQueue()
     queue.observeTurnStarted('thread', 'current')
-    const next = submission('next', 'send after the active turn')
+    const next = { ...submission('next', 'send after the active turn'), queue: true as const }
     queue.route('thread', next)
     queue.observeTurnStarted('thread', 'earlier', 'past-input', true)
     expect(await queue.settleForTransport('thread', 'earlier', 'interrupted', true)).toEqual({ next: null })
@@ -487,7 +440,6 @@ describe('QueuedFollowUpsStore', () => {
     const first = submission('first', 'active')
     queue.route('thread', first)
     queue.observeTurnStarted('thread', 'turn-1', first.clientUserMessageId)
-    queue.setQueueingPreference('thread', 'steer')
     const pending = submission('pending-steer', 'recover steer after owner crash')
     queue.route('thread', pending)
 

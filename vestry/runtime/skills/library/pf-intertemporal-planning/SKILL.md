@@ -2,7 +2,7 @@
 name: pf-intertemporal-planning
 display_name: Life-cycle consumption
 domain: personal_finance
-version: "1"
+version: "2"
 priority: 81
 description: "Apply Hall's 1978 life-cycle/permanent-income model, its calculation methods and empirical tests to consumption and income decisions."
 when_to_use: "Forward-looking consumption and income decisions, lifetime resources, and tests of the life-cycle/permanent-income hypothesis."
@@ -10,6 +10,8 @@ allowed_tools:
   - Skill
   - market_fx_rates
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
 ---
 
@@ -29,8 +31,8 @@ Load the relevant companion with this Skill's `resource` parameter:
   estimation, lag tests, stock-price tests, and forecasting/policy conclusions.
 - `sources.md`: original paper and page-level coverage.
 
-Use Vestry's canonical reads for financial inputs and `analysis_exec` for the
-chosen calculation.
+Read ledger balances, income and spending with `vql_query`. Calculate the observed
+resource constraint with VQL metrics. Use `analysis_exec` for the intertemporal optimization.
 For a requested Goal or budget change, use `goal-builder` or `budget-reallocation`.
 
 Write inline symbols as `$c_t$` and displayed equations between standalone

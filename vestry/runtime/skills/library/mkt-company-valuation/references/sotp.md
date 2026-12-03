@@ -55,7 +55,7 @@ cost allocation is an explicit scenario assumption, not a hidden haircut.
 
 ## Structured execution
 
-Use `analysis_exec` under its tool contract. Validate period, unit, currency, ownership, and enterprise/equity identity. Use `market_fx_rates` only for a current point-in-time currency conversion; historical normalization requires a source-preserved observation for that date. Publish segment values, reconciliation components, parent equity value, per-share value, and market comparisons with their fact period and scenario scope.
+Bind comparable numeric source references or explicitly labeled scenario assumptions in `vql_query`. Validate period, unit, currency, ownership, and enterprise/equity identity. Use `market_fx_rates` only for a current point-in-time currency conversion; historical normalization requires a source-preserved observation for that date. Publish segment values, reconciliation components, parent equity value, per-share value, and market comparisons with their fact period and scenario scope.
 
 ## Review gates
 

@@ -73,7 +73,8 @@ export function gmailPreview(message: Record<string, unknown>): GmailPreview | n
   const id = text(message.id)
   if (!id) return null
   const payload = record(message.payload)
-  const headers = new Map(rows(payload.headers).map(header => [text(header.name).toLowerCase(), text(header.value)]))
+  const readable = message.format === 'readable'
+  const headers = new Map(rows(readable ? message.headers : payload.headers).map(header => [text(header.name).toLowerCase(), text(header.value)]))
   let url: string | undefined
   try {
     const parsed = new URL(text(message.url))
@@ -81,10 +82,16 @@ export function gmailPreview(message: Record<string, unknown>): GmailPreview | n
   } catch { /* A stored message can still be previewed without an external link. */ }
   return {
     id, url,
-    subject: headers.get('subject') || 'Email',
+    subject: headers.has('subject') ? headers.get('subject') || 'No subject' : 'Email',
     from: headers.get('from') ?? '', to: headers.get('to') ?? '', cc: headers.get('cc') ?? '',
     date: headers.get('date') ?? '',
-    body: mailBody(payload), snippet: text(message.snippet), attachments: attachments(payload),
+    body: readable ? rows(message.body).map(part => ({ text: text(part.text), html: false })) : mailBody(payload),
+    snippet: text(message.snippet),
+    attachments: readable ? rows(message.attachments).map(part => ({
+      name: text(part.filename) || 'Attachment', mediaType: text(part.mime_type),
+      attachmentId: text(part.attachment_id) || undefined,
+      ...(typeof part.size === 'number' ? { size: part.size } : {}),
+    })) : attachments(payload),
   }
 }
 

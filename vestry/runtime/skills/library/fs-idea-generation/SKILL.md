@@ -2,7 +2,7 @@
 name: fs-idea-generation
 display_name: Investment idea generation
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Source and rank long, short, thematic, or event-driven public-market research candidates from a cited universe and reproducible screens."
 when_to_use: "Use for idea sourcing, candidate screens, thematic sweeps, watchlist prioritization, or a documented research funnel."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -31,7 +33,8 @@ normalization, and market_macro_indicators only when the screen requires
 dated macro context. Do not infer current valuation, ownership, short interest,
 or analyst coverage from an undated snippet.
 
-Use analysis_exec to normalize the evidenced universe, calculate stated
+For a VQL source relation, apply the universe filters before grouping or ranking.
+When inputs arrive as an external dataset, use `analysis_exec` to normalize its universe, calculate stated
 screen factors, apply inclusion/exclusion rules, rank candidates, compare
 peers, test sensitivities, and produce a reproducible funnel from universe to
 shortlist. Missing factors remain missing rather than silently failing or

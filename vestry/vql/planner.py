@@ -31,6 +31,7 @@ from vestry.vql.contracts import (
     Reuse,
     RowExpression,
     SetUnion,
+    TextSimilarity,
     View,
     decode_parameters,
 )
@@ -564,7 +565,11 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     }
                     continue
                 shape = input_field(source, derivation.field, "derive", index, "field")
-                if isinstance(derivation, DateBucket):
+                if isinstance(derivation, TextSimilarity):
+                    if shape.get("type") != "string" or shape.get("format"):
+                        raise ValueError("text_similarity requires a text field")
+                    source[derivation.name] = {"type": "quantity", "unit": "ratio"}
+                elif isinstance(derivation, DateBucket):
                     if shape.get("format") not in {"date", "date-time"}:
                         raise ValueError(
                             "date_bucket requires a calendar date or timestamp field"

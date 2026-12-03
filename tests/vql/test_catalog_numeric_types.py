@@ -45,6 +45,12 @@ class Accounts(BaseModel):
     accounts: list[Account]
 
 
+def test_relation_specific_shapes_do_not_mutate_the_shared_model_contract():
+    fields = columns_for_model(Accounts, "accounts")
+    fields["balance"]["currency_field"] = "override"
+    assert "currency_field" not in columns_for_model(Accounts, "accounts")["balance"]
+
+
 def test_collection_element_types_do_not_promote_arrays_to_scalar_fields():
     assert columns_for_model(Accounts, "accounts") == {"balance": {"type": "number"}}
 

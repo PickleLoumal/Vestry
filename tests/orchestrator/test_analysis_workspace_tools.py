@@ -444,12 +444,11 @@ def test_structured_results_preserve_the_programs_selected_stdout():
     assert projector(source)["diagnostics"]["stdout"] == source["stdout"]
 
 
-def test_code_tool_provides_compact_instructions_for_installed_sdk():
+def test_code_tool_routes_ledger_work_to_native_queries():
     tool = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)[0]
     description = tool.render_description(None)
-    assert "cell.value" in description
-    assert "selection" in description
-    assert "Example: read(" in description
+    assert "vql_query" in description and "vql_describe" in description
+    assert "For ledger data use Python" not in description
     assert len(description.encode()) < 2048
 
 

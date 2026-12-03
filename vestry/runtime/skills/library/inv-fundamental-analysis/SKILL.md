@@ -2,7 +2,7 @@
 name: inv-fundamental-analysis
 display_name: Fundamental analysis
 domain: investing
-version: "5"
+version: "6"
 priority: 80
 description: "Build a cited public-company fundamental assessment from filings, issuer materials, canonical prices, and reproducible financial analysis."
 when_to_use: "Use for a deep fundamental review of financial statements, business quality, growth, returns on capital, capital allocation, valuation, or investment risks."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -52,7 +54,7 @@ named macro exposure. Never claim private consensus or uncited fundamentals.
   conclusions distinct. Omit an unsupported method instead of manufacturing a
   complete-looking estimate.
 
-Use `analysis_exec` for period normalization, margins, common-size statements,
+Align the reporting periods. Use `vql_query` metrics for margins, common-size statements,
 growth rates, returns on capital, working-capital diagnostics, cash conversion,
 peer comparisons, valuation ranges, and bear/base/bull sensitivities. Align
 fiscal calendars, units, currency, share counts, price dates, and metric

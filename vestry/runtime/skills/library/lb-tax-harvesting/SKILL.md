@@ -2,13 +2,15 @@
 name: lb-tax-harvesting
 display_name: Tax-loss harvesting analysis
 domain: investing
-version: "6"
+version: "7"
 priority: 46
 description: "Analyze user-authorized unrealized losses, replacement exposure, and wash-sale timing without placing trades."
 when_to_use: "Use for tax-loss harvesting, unrealized-loss review, wash-sale windows, or year-end US securities tax planning."
 allowed_tools:
   - market_quote_history
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -27,6 +29,6 @@ tax lots, jurisdiction, account tax status, or prior purchases are incomplete,
 ask the user rather than reconstructing them from price history. Use `web_search`
 for current official tax guidance because tax rules are time-sensitive.
 
-Use `analysis_exec` for lot gains/losses, candidate ranking, wash-sale date
-windows, and exposure comparisons. Show assumptions and unresolved legal/tax
+Use `vql_query` for recorded transactions and lot-level gain or loss when basis and proceeds are evidenced.
+Use `analysis_exec` to model replacements and wash-sale windows across the supplied lots. Show assumptions and unresolved legal/tax
 facts. This workflow must not place or propose trades.
