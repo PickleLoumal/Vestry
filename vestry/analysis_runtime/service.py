@@ -192,13 +192,11 @@ class AnalysisWorkspaceService:
         *,
         execution_policy: AnalysisExecutionPolicy,
         read_roots: Callable[[], tuple[Path, ...]] | None = None,
-        domain_write=None,
         domain_query=None,
         domain_catalog=None,
     ) -> None:
         self.root = root
         self._read_roots = read_roots
-        self._domain_write = domain_write
         self._domain_query = domain_query
         self._domain_catalog = domain_catalog
         self.execution_policy = execution_policy
@@ -272,7 +270,7 @@ class AnalysisWorkspaceService:
                     spreadsheet_sdk,
                     *(self._read_roots() if self._read_roots else ()),
                 )
-                if self._domain_query is not None or self._domain_write is not None:
+                if self._domain_query is not None:
                     sdk_root = Path(__file__).resolve().parents[1] / "vql" / "sdk"
                     library_roots = tuple(
                         dict.fromkeys(
@@ -282,7 +280,6 @@ class AnalysisWorkspaceService:
                     )
                     read_roots = (*read_roots, sdk_root, *library_roots)
                     ledger_bridge = LedgerExecutionBridge(
-                        domain_write=self._domain_write if request.unlimited else None,
                         domain_query=self._domain_query,
                         domain_catalog=self._domain_catalog,
                     )

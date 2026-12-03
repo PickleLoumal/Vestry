@@ -17,7 +17,7 @@ from sqlalchemy.sql import Select
 from vestry.canonical_json import canonical_json_bytes
 from vestry.postgres_decimal import decimal_quotient
 from vestry.postgres_relations import PostgresRelations
-from vestry.relational import filter_relation
+from vestry.relational import DatabaseSelection, filter_relation
 from vestry.vql.catalog import qualified_columns
 from vestry.vql.contracts import SetUnion, View
 from vestry.vql.metric_expression import ColumnExpression
@@ -126,6 +126,7 @@ class NativeSource:
     scope: Mapping = dataclass_field(default_factory=dict)
     unique_keys: tuple[tuple[str, ...], ...] = ()
     constants: Mapping = dataclass_field(default_factory=dict)
+    selection: DatabaseSelection | None = None
 
 
 @dataclass
@@ -262,8 +263,9 @@ class NativePlan:
         if schema is not None:
             schema = specialized_columns(schema, source.constants)
         if source not in self.sources:
-            self.sources[source] = self.postgres.bind(
-                f"source_{len(self.sources)}", source.statement
+            table = self.postgres.bind(f"source_{len(self.sources)}", source.statement)
+            self.sources[source] = (
+                source.selection.select(table) if source.selection else table
             )
         table = self.sources[source]
         fields = dict(source.fields) or {name: name for name in table.columns}
@@ -792,9 +794,7 @@ class NativePlan:
             fields.update({field: field for field in coordinates})
             fields[derivation.name] = column
             derived_fields[derivation.name] = column
-        selected = filter_relation(
-            table, operation.where, {f: table[c] for f, c in fields.items()}
-        )
+        selected = filter_relation(table, operation.where, fields)
         schema = filtered_columns(schema, operation.where, identities=parameters)
         if operation.group_by or operation.aggregates:
             order_column = None
@@ -870,9 +870,7 @@ class NativePlan:
             values = selected
             order_column = source.order_column
             parent = InputRelation({c: c for c in source.values.columns})
-        values = filter_relation(
-            values, operation.having, {f: values[c] for f, c in fields.items()}
-        )
+        values = filter_relation(values, operation.having, fields)
         schema = filtered_columns(schema, operation.having, identities=parameters)
         if operation.having and parent.relation is not None:
             keys = values.select("__row")

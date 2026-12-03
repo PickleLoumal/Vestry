@@ -1171,8 +1171,7 @@ def seal_result(output, observations):
             source="ledger",
             kind="metric",
             label=f"{name} returned rows",
-            display_value=str(item["row_count"]),
-            numeric_value=Decimal(item["row_count"]),
+            **_count_value(item["row_count"]),
             unit="count",
             measure="returned_records",
             entity_scope=f"vql-result:{presentation_id}",
@@ -1334,6 +1333,10 @@ def runtime_rows(item, observations, *, columns=None):
     ]
 
 
+def _count_value(count):
+    return {"numeric_value": Decimal(count), "display_value": str(count)}
+
+
 def result_cell(observation, reference):
     """Serialize one source-owned value for any result position."""
     numeric = observation.get("numeric_value") is not None
@@ -1398,28 +1401,45 @@ class PublishedResult:
     def result(self):
         return result_manifest(self.bundle, self.references)
 
+    def preview(self, row_limit):
+        if all(
+            len(self.bundle["items"][name]["rows"]) <= row_limit
+            for name in self.bundle["outputs"]
+        ):
+            return self.result
+        return result_manifest(self.bundle, self.references, row_limit=row_limit)
+
     @cached_property
     def receipt(self):
         from vestry.vql.activity import project_result_activity
 
         return {
-            "result": project_result_activity(self.result),
+            "result": project_result_activity(self.preview(0)),
             "proof_refs": list(self.proof_refs),
         }
 
 
-def result_manifest(bundle, references):
-    """Return complete typed data and factored context at the program boundary."""
-    required = {f"items.{name}.row_count" for name in bundle["outputs"]}
-    required.update(
-        path
+def result_manifest(bundle, references, *, row_limit=None):
+    """Project visible rows while preserving the full count, identity and scope."""
+    rows = {
+        name: (
+            bundle["items"][name]["rows"]
+            if row_limit is None
+            else bundle["items"][name]["rows"][:row_limit]
+        )
         for name in bundle["outputs"]
-        for row in bundle["items"][name]["rows"]
-        for path in row["cells"].values()
-    )
-    observations = {
-        o["locator"]: o for o in observation_records(bundle, locators=required)
     }
+    required = {
+        path
+        for visible in rows.values()
+        for row in visible
+        for path in row["cells"].values()
+    }
+    observations = (
+        {o["locator"]: o for o in observation_records(bundle, locators=required)}
+        if required
+        else {}
+    )
     items = {}
     for name in bundle["outputs"]:
         item = bundle["items"][name]
@@ -1443,10 +1463,17 @@ def result_manifest(bundle, references):
         receipt["answer_token"] = result_anchor(receipt["ref"])
         count_path = f"items.{name}.row_count"
         receipt["row_count"] = {
-            **result_cell(observations[count_path], references[count_path]),
+            **result_cell(_count_value(item["row_count"]), references[count_path]),
             "unit": "count",
         }
-        receipt.update(result_cells(item, observations, references, receipt["columns"]))
+        visible = rows[name]
+        if len(visible) < len(item["rows"]):
+            receipt["rows_previewed"] = len(visible)
+        receipt.update(
+            result_cells(
+                {**item, "rows": visible}, observations, references, receipt["columns"]
+            )
+        )
         items[name] = receipt
     return {
         "protocol": "vql/1",

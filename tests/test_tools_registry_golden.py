@@ -144,7 +144,7 @@ def test_registered_tools_publish_explicit_capability_and_surface_contracts():
     by_name = {tool.name: tool for tool in registry.tool_defs}
 
     assert by_name["Skill"].display.capability_kind == "skill"
-    assert {"vql", "vql_write"}.isdisjoint(by_name)
+    assert {"vql_query", "vql_describe", "vql_write"} <= by_name.keys()
     assert by_name["web_search"].display.capability_kind == "search"
     for name in ("analysis_exec", "analysis_write"):
         assert by_name[name].display.capability_kind == "command"
@@ -275,7 +275,7 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
     proposal = defs_by_name["vql_propose"]
     assert proposal.catalog.exposure == "searchable"
     assert proposal.display.interaction_kind == "proposal"
-    assert {"vql", "vql_write"}.isdisjoint(defs_by_name)
+    assert defs_by_name["vql_write"].catalog.permission_class == "write"
 
 
 def test_general_execution_replaces_domain_calculators():

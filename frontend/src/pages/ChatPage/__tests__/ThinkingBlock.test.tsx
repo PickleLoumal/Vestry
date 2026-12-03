@@ -1092,7 +1092,6 @@ describe('ThinkingBlock', () => {
             itemId: 'steer-1',
             targetTurnId: 'turn-1',
             content: 'Change direction',
-            status: 'accepted',
           },
           {
             kind: 'thinking',

@@ -84,8 +84,6 @@ def get_typesafe_client() -> TypeSafeClient:
     )
 
 
-
-
 @lru_cache(maxsize=1)
 def get_proposal_service() -> ProposalService:
     """
@@ -225,65 +223,36 @@ def get_analysis_workspace_service() -> AnalysisWorkspaceService:
         return (home,) if home.exists() else ()
 
     settings = get_settings()
-    from vestry.application.services.vql import build_domain_engine
-    from vestry.application.services.vql_commands import build_command_executor
     from vestry.vql.catalog import describe_catalog
 
     async def query(arguments):
-        from vestry.orchestrator.vql_runtime import (
-            current_vql_context,
-            prepare_vql,
-            publish_vql_result,
-        )
+        from vestry.orchestrator.vql_runtime import current_vql_context, execute_vql
 
-        sources = get_suggestion_sources()
-        if sources is not None and "ledger" not in sources:
-            raise PermissionError("Ledger is not selected for this suggestion run")
-        context = current_vql_context()
-        prepared = await prepare_vql(arguments, context, engine=query_engine)
-        bundle = await query_engine.execute_prepared(
-            prepared.handler_arguments["query"]
-        )
-        return await publish_vql_result(arguments, bundle, context)
+        query_engine, _ = get_vql_engines()
+        return await execute_vql(arguments, current_vql_context(), engine=query_engine)
 
-    async def write(arguments):
-        from vestry.orchestrator.vql_runtime import (
-            current_vql_context,
-            publish_vql_result,
-            write_reference_value,
-        )
-
-        context = current_vql_context()
-        bundle = await command_engine.execute(
-            arguments, resolve_reference=lambda ref: write_reference_value(ref, context)
-        )
-        return await publish_vql_result(arguments, bundle, context)
-
-    def catalog(*, writable, **selectors):
-        from vestry.application.services.ledger_commands.approval_catalog import (
-            PROPOSAL_COMMANDS,
-        )
-
-        return describe_catalog(
-            query_engine.catalog,
-            command_engine.commands.values() if writable else PROPOSAL_COMMANDS,
-            **selectors,
-        )
+    def catalog(*, domain=None, view=None):
+        query_engine, _ = get_vql_engines()
+        return describe_catalog(query_engine.catalog, (), domain=domain, view=view)
 
     workspace = AnalysisWorkspaceService(
         Path(settings.analysis_workspace_root).expanduser(),
         read_roots=read_roots,
         domain_query=query,
-        domain_write=write,
         domain_catalog=catalog,
         execution_policy=AnalysisExecutionPolicy(
             terminate_grace_seconds=settings.analysis_terminate_grace_seconds,
         ),
     )
 
-    query_engine = build_domain_engine(get_market_data_engine(), workspace)
-    command_engine = build_command_executor(get_market_data_engine())
     return workspace
+
+
+@lru_cache(maxsize=1)
+def get_vql_engines():
+    from vestry.application.services.vql import build_vql_engines
+
+    return build_vql_engines(get_market_data_engine(), get_analysis_workspace_service())
 
 
 _tool_definition_registry_build_lock = Lock()
@@ -311,7 +280,7 @@ def _build_tool_definition_registry():
         automation_service=automation_service,
         financial_mission_service=financial_mission_service,
         analysis_workspace_service=get_analysis_workspace_service(),
-
+        vql_engines=get_vql_engines(),
     )
 
 
@@ -455,6 +424,7 @@ async def close_vestry_runtime() -> None:
         try:
             await close_cached(get_typesafe_client, "aclose")
         finally:
+            get_vql_engines.cache_clear()
             await close_cached(get_analysis_workspace_service, "aclose")
 
 

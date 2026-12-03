@@ -1286,6 +1286,16 @@ describe('ChatTranscriptStore canonical projection', () => {
     ])
     expect(onDataChanged).toHaveBeenCalledTimes(status === 'approved' ? 1 : 0)
     expect(localStore.getSnapshot('thread-1').messages[0]?.proposalGroups?.[0]?.approval_grant?.mode).toBe(status === 'approved' ? 'approve_for_me' : undefined)
+    const message = localStore.getSnapshot('thread-1').messages[0]
+    const [group] = message.proposalGroups!
+    localStore.dispatch('thread-1', { type: 'upsert_proposal_group', messageId: message.id, group })
+    expect(onDataChanged).toHaveBeenCalledTimes(status === 'approved' ? 1 : 0)
+    if (status === 'pending') {
+      const approved = { ...group, status: 'approved', items: group.items.map(item => ({ ...item, status: 'approved' })) }
+      for (let i = 0; i < 2; i++)
+        localStore.dispatch('thread-1', { type: 'upsert_proposal_group', messageId: message.id, group: approved })
+      expect(onDataChanged).toHaveBeenCalledTimes(1)
+    }
     const follower = new ChatTranscriptStore()
     follower.importReplica('thread-1', localStore.exportReplica('thread-1'))
     expect(follower.getSnapshot('thread-1').messages[0]?.proposalGroups).toEqual(
@@ -1293,28 +1303,43 @@ describe('ChatTranscriptStore canonical projection', () => {
     )
   })
 
-  it.each(['success', 'error'] as const)(
-    'refreshes Unlimited command results with status %s without creating a proposal card',
-    (status) => {
-      const onDataChanged = vi.fn()
-      const localStore = new ChatTranscriptStore({ onDataChanged })
-      localStore.reset('thread-1')
-      localStore.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
-      localStore.ingestSidecarEnvelope('thread-1', {
-        globalSeq: 1,
-        event: {
-          event: 'tool_result', run_id: 'turn-1', sequence: 1,
-          call_id: 'exec-1', tool_name: 'analysis_exec', status,
-          outcome: { ...succeededToolOutcome, side_effect_state: 'possible' },
-          summary: 'SQL executed',
-          output: { unlimited: true, error: status === 'error' },
-          artifacts: [], source: 'orchestrator',
-        },
-      })
-      expect(onDataChanged).toHaveBeenCalledWith('all')
-      expect(localStore.getSnapshot('thread-1').messages[0]?.proposalGroups ?? []).toEqual([])
+  it('refreshes a committed native write once across canonical, sidecar and shell receipts', () => {
+    const onDataChanged = vi.fn()
+    const store = new ChatTranscriptStore({ onDataChanged })
+    store.reset('thread-1')
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    const receipt = { protocol: 'vql/1', committed: true, items: { written: { result_id: 'r-1' } } }
+    const complete = (tool: string, output: Record<string, unknown>, seq: number) => {
+      store.ingestCanonical('thread-1', {
+        type: 'item/completed', threadId: 'thread-1', turnId: 'turn-1', completedAtMs: 2000 + seq,
+        item: { type: 'dynamicToolCall', id: tool, callId: tool, tool, namespace: null, arguments: {},
+          status: 'completed', success: true, output, contentItems: null, durationMs: null },
+      }, seq)
     }
-  )
+    complete('vql_query', { protocol: 'vql/1', items: {} }, 2)
+    complete('vql_describe', { domain: 'account' }, 3)
+    complete('analysis_exec', { unlimited: true }, 4)
+    expect(onDataChanged).not.toHaveBeenCalled()
+    complete('vql_write', receipt, 5)
+    store.ingestSidecarEnvelope('thread-1', { globalSeq: 6, event: {
+      event: 'tool_result', run_id: 'turn-1', sequence: 6, call_id: 'vql_write', tool_name: 'vql_write',
+      status: 'success', outcome: succeededToolOutcome, summary: 'Saved', output: receipt,
+      artifacts: [], source: 'orchestrator',
+    } })
+    complete('analysis_write', { results: [receipt], unlimited: true }, 7)
+    expect(onDataChanged).toHaveBeenCalledTimes(1)
+    const replica = store.exportReplica('thread-1')
+    const followerChange = vi.fn()
+    const follower = new ChatTranscriptStore({ onDataChanged: followerChange })
+    follower.importReplica('thread-1', replica)
+    follower.importReplica('thread-1', replica)
+    expect(followerChange).toHaveBeenCalledTimes(1)
+    store.beginReplay('thread-1')
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    complete('vql_write', receipt, 5)
+    store.completeReplay('thread-1', 5)
+    expect(onDataChanged).toHaveBeenCalledTimes(1)
+  })
 
   it.each(['completed', 'interrupted', 'failed'] as const)(
     'closes yielded commands on %s with their own process outcomes in live delivery and replay',

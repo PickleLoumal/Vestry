@@ -67,20 +67,11 @@ server results with client-side filtering disabled.
 
 ## Unlimited database mode
 
-The user's saved approval preference has three modes: manual proposal review,
-automatic proposal approval, and Unlimited direct SQL. At Chat turn admission,
-Unlimited uses the existing `analysis_exec` / `analysis_write` coding runtime.
-The admitted turn supplies database credentials only to its child process environment;
-Python/CLIs connect directly to Ledger and Runtime PostgreSQL and execute arbitrary
-SQL with the configured database privileges. One program can read, mutate and commit.
-There is no SQL-specific tool, proposal lifecycle, approval or SQL retry wrapper.
-All approval modes share the CFO system prompt, financial-analysis and response
-rules, and the same skill discovery/loading protocol. Unlimited adds only an
-execution policy overriding proposal/approval steps for requested mutations;
-loaded skills retain their domain methods, required inputs and validation.
-Command results refresh
-live data, including partial writes before failure. Manual modes keep their existing
-proposal and analysis contracts.
+Manual review and automatic approval submit ledger changes through `vql_propose`.
+Unlimited admits `vql_write` for direct commands and atomic command batches.
+All three modes use `vql_query` for ledger reads, and share one domain command
+catalog, financial analysis methods and skill discovery protocol. A successful
+write publishes a committed receipt containing the changed records.
 The command catalog remains discoverable in every mode and describes the actual
 transport and parameters: proposal commands in manual/automatic modes, direct
 commands in Unlimited. Each admitted turn retains its mode and delegation grant
@@ -106,8 +97,10 @@ Analysis commands execute code in an owned workspace. The `analysis_exec` tool
 declaration owns the model-facing filesystem and process instructions. Files
 persist across calls; shell working-directory changes do not. The default
 working directory is the writable workspace, and `TMPDIR` is private scratch.
-Native `ledger_client` queries own typed facts and calculations; `Program.reuse`
-continues from immutable result IDs without repeating source reads.
+The agent uses `vql_query` for typed ledger reads, projections, joins, windows,
+aggregates and financial scenarios. Programs reuse immutable result IDs. File
+exports and spreadsheet scripts can consume the same published data through
+the read-only workspace SDK.
 
 Execution semantics follow pinned Codex source, audited in
 `artifacts/analysis-command-ablation-20260928/REPORT.md`. Non-interactive commands

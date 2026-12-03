@@ -89,7 +89,7 @@ async def test_code_retains_quantity_identity_without_scalar_receipt_echo(cadenc
 
 
 @pytest.mark.asyncio
-async def test_small_activity_with_complete_code_data_and_evidence():
+async def test_small_activity_with_complete_code_data_and_evidence(monkeypatch):
     from vestry.query_session import QuerySession, query_session_scope
 
     schemas = []
@@ -102,6 +102,14 @@ async def test_small_activity_with_complete_code_data_and_evidence():
             first = await runtime.query(program)
             again = await runtime.query(program)
         assert len(reads) == 1
+        with monkeypatch.context() as receipt:
+            receipt.setattr(
+                "vestry.vql.results.observation_records",
+                lambda *_args, **_kwargs: pytest.fail(
+                    "Activity decoded the stored row observations"
+                ),
+            )
+            activity = first.receipt["result"]
         table = inspect_publication(first)["items"]["transactions"]
         manifest = returned_item(first, "transactions")
         assert manifest["columns"] == table["columns"]
@@ -110,7 +118,6 @@ async def test_small_activity_with_complete_code_data_and_evidence():
 
         from vestry.vql.activity import project_result_activity
 
-        activity = first.receipt["result"]
         assert activity == project_result_activity(first.result)
         brief = activity["items"]["transactions"]
         assert list(brief["columns"]) == list(table["columns"])

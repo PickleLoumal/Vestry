@@ -16,7 +16,7 @@ from vestry.vql.results import result_cells
 from vestry.vql.sdk import ledger_client
 
 
-def test_exact_cells_cross_the_same_read_and_write_boundary(monkeypatch):
+def test_exact_cells_cross_the_sdk_read_boundary(monkeypatch):
     values = {
         "money": (
             "decimal",
@@ -45,7 +45,7 @@ def test_exact_cells_cross_the_same_read_and_write_boundary(monkeypatch):
             "semantic_role": "observation",
         }
     item = {
-        "meaning": "Exact source values across the native read and write boundary.",
+        "meaning": "Exact source values across the SDK read boundary.",
         "default_columns": ["name"],
         "rows": [{"cells": {name: name for name in values}}],
         "row_count": 1,
@@ -74,7 +74,6 @@ def test_exact_cells_cross_the_same_read_and_write_boundary(monkeypatch):
     tables = (
         ledger_client.query({})["items"]["selected"],
         ledger_client.read("transaction", limit=2),
-        ledger_client.write({})["items"]["selected"],
     )
     for table in tables:
         (row,) = table["rows"]
@@ -96,7 +95,7 @@ def test_exact_cells_cross_the_same_read_and_write_boundary(monkeypatch):
     requests = [
         json.loads(call.args[0][8:]) for call in connection.sendall.call_args_list
     ]
-    assert [request["operation"] for request in requests] == ["vql", "vql", "vql_write"]
+    assert [request["operation"] for request in requests] == ["vql", "vql"]
     assert requests[1]["program"]["views"] == [
         {"name": "selected", "source": "source", "limit": 2}
     ]
@@ -168,24 +167,19 @@ async def test_exact_cells_can_be_used_in_following_requests(monkeypatch):
         received.append(program)
         return SimpleNamespace(result=wire, receipt={"result": {"items": {"x": {}}}})
 
-    bridge = LedgerExecutionBridge(domain_query=execute, domain_write=execute)
+    bridge = LedgerExecutionBridge(domain_query=execute)
     monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
     try:
         result = await asyncio.to_thread(ledger_client.query, {})
         row = result["items"]["x"]["rows"][0]
         values = {field: cell.value for field, cell in row.items()}
-        await asyncio.to_thread(ledger_client.query, values)
-        written = await asyncio.to_thread(ledger_client.write, values)
-        assert written["items"]["x"]["rows"][0] == row
+        roundtrip = await asyncio.to_thread(ledger_client.query, values)
+        assert roundtrip["items"]["x"]["rows"][0] == row
     finally:
         await bridge.close()
-    assert (
-        received[1]
-        == received[2]
-        == {
-            "amount": "123456789.0123456789",
-            "day": "2026-10-23",
-            "instant": "2026-10-23T01:02:03+08:00",
-        }
-    )
+    assert received[1] == {
+        "amount": "123456789.0123456789",
+        "day": "2026-10-23",
+        "instant": "2026-10-23T01:02:03+08:00",
+    }
     assert not bridge.errors

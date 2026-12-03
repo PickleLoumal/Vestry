@@ -536,6 +536,14 @@ async def test_notice_lookup_returns_every_in_window_candidate(card_case, monkey
     from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
     from vestry.vql.sdk import ledger_client
 
+    def reject_recompilation(*_args):
+        pytest.fail(
+            "Native date filters must compile in the consumer's relational graph"
+        )
+
+    monkeypatch.setattr(
+        "vestry.relational.DatabaseSelection.project", reject_recompilation
+    )
     case = card_case
     await write(
         case,
@@ -562,6 +570,7 @@ async def test_notice_lookup_returns_every_in_window_candidate(card_case, monkey
     runtime = NativeRuntime(engine)
     bridge = LedgerExecutionBridge(domain_query=runtime.query)
     monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
+
     async def matches(amount):
         return await asyncio.to_thread(
             ledger_client.read,
@@ -658,3 +667,117 @@ async def test_income_history_filters_before_applying_the_row_limit(card_case):
         as_of=TODAY, transaction_type="income", limit=1, max_pages=1
     )
     assert [row.description for row in rows] == ["Cash received"]
+
+
+@pytest.mark.skipif(
+    not os.getenv("VQL_DETAIL_BENCHMARK"),
+    reason="Explicit comparison with a full, proof-bearing SDK export",
+)
+async def test_detail_selection_against_full_export(card_case, monkeypatch):
+    """Compare typed results on the same ledger, including publication and IPC."""
+    from datetime import date
+    from statistics import median
+
+    from sqlalchemy import text
+
+    from tests.support.vql_publication import NativeRuntime
+    from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
+    from vestry.ledger.db import session_scope
+    from vestry.vql.sdk import ledger_client
+
+    count = 4139
+    day = date(2026, 9, 29)
+    columns = [
+        "transaction_id",
+        "transaction_date",
+        "description",
+        "source_account",
+        "transaction_type",
+        "category",
+        "amount",
+        "currency",
+    ]
+    for start in range(0, count, 256):
+        await write(
+            card_case,
+            [
+                payload(card_case, i, date=day.isoformat() if i < 2 else "2026-09-22")
+                for i in range(start, min(count, start + 256))
+            ],
+        )
+    async with session_scope() as session:
+        await session.execute(
+            text("ANALYZE transactions, journal_entries, postings, accounts")
+        )
+    engine = build_domain_engine(card_case["transactions"]._market_data_provider)
+    predicates = [{"field": "transaction_date", "value": day.isoformat()}]
+
+    async def measure(selection, expected_rows):
+        runtime = NativeRuntime(engine)
+        bridge = LedgerExecutionBridge(domain_query=runtime.query)
+        monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
+        try:
+            started = time.perf_counter()
+            table = await asyncio.to_thread(
+                ledger_client.read, "transaction", columns=columns, **selection
+            )
+            actual = {
+                tuple(row[field].value for field in columns)
+                for row in table["rows"]
+                if row["transaction_date"].value == day
+            }
+            elapsed = time.perf_counter() - started
+            assert len(actual) == 2
+            assert table["row_count"].value == expected_rows
+            if expected_rows == 2:
+                replay(runtime.bundles[-1])
+            return elapsed, actual
+        finally:
+            await bridge.close()
+
+    from vestry.orchestrator.tools.vql import make_vql_read_tools
+
+    query, _ = make_vql_read_tools(engine, None)
+
+    async def measure_native_tool():
+        runtime = NativeRuntime(engine)
+        arguments = {"domain": "transaction", "where": predicates, "columns": columns}
+        started = time.perf_counter()
+        prepared = query.runtime.prepare_arguments(arguments, runtime.context)
+        output = await query.handler(prepared.handler_arguments)
+        model = query.results.model_projector(output)
+        elapsed = time.perf_counter() - started
+        table = model["items"]["selected"]
+        assert int(table["row_count"]["value"]) == len(table["rows"]) == 2
+        assert all(cell["ref"] for row in table["rows"] for cell in row.values())
+        return elapsed, {
+            tuple(str(row[field]["value"]) for field in columns)
+            for row in table["rows"]
+        }
+
+    _, expected = await measure({"where": predicates}, 2)
+    expected_wire = {tuple(map(str, row)) for row in expected}
+    runs = {"export": [], "filtered": [], "native_tool": []}
+    for trial in range(3):
+        for arm in runs if trial % 2 == 0 else reversed(runs):
+            if arm == "native_tool":
+                seconds, wire_rows = await measure_native_tool()
+                assert wire_rows == expected_wire
+            else:
+                selected = arm == "filtered"
+                seconds, rows = await measure(
+                    {"where": predicates} if selected else {"all_rows": True},
+                    2 if selected else count,
+                )
+                assert rows == expected
+            runs[arm].append(seconds)
+    print(
+        json.dumps(
+            {
+                "seconds": runs,
+                "export_to_filtered": median(runs["export"]) / median(runs["filtered"]),
+                "export_to_native": median(runs["export"])
+                / median(runs["native_tool"]),
+            }
+        )
+    )

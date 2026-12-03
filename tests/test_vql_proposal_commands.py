@@ -1170,7 +1170,7 @@ async def test_all_tools_register_proposal_transaction_flow(
         if tool.get("type") == "function"
     }
     assert {"analysis_exec", "analysis_write", "vql_propose"} <= set(registry.handlers)
-    assert {"vql", "vql_write"}.isdisjoint(registry.handlers)
+    assert {"vql_query", "vql_write", "vql_propose"} <= registry.handlers.keys()
     assert not any(
         name.startswith(("propose_", "ledger_", "quant_")) for name in tool_names
     )

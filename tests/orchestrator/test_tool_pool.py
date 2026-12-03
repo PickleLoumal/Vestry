@@ -921,7 +921,7 @@ def test_canonical_tool_registry_exposes_core_and_defers_searchable_capabilities
     assert proposal_def is not None
     assert proposal_def.catalog.exposure == "searchable"
     assert "vql_propose" in registry.handlers
-    assert {"vql", "vql_write"}.isdisjoint(registry.handlers)
+    assert {"vql_query", "vql_write", "vql_propose"} <= registry.handlers.keys()
 
 
 @pytest.mark.parametrize("provider", ["deepseek", "glm", "qwen"])

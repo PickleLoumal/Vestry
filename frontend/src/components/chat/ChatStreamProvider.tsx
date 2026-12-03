@@ -330,27 +330,21 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
         }),
       createReplayEffects: () => {
         const missions = createFinancialMissionReplay()
-        let changedScope: 'ledger' | 'all' | undefined
+        let ledgerChanged = false
         return {
-          onDataChanged: (scope) => {
-            if (changedScope !== 'all') changedScope = scope ?? 'ledger'
-          },
+          onDataChanged: () => { ledgerChanged = true },
           onFinancialMissionUpdated: (...args) => missions.add(...args),
           prepare: async (isCurrent, reportProgress) => {
             const commit = await missions.prepare(isCurrent, reportProgress)
             return () => {
               if (!commit()) return false
-              if (changedScope === 'all') void queryClient.invalidateQueries()
-              else if (changedScope) void invalidateLedgerDerivedQueries(queryClient)
+              if (ledgerChanged) void invalidateLedgerDerivedQueries(queryClient)
               return true
             }
           },
         }
       },
-      onDataChanged: (scope) => {
-        if (scope === 'all') void queryClient.invalidateQueries()
-        else void invalidateLedgerDerivedQueries(queryClient)
-      },
+      onDataChanged: () => { void invalidateLedgerDerivedQueries(queryClient) },
       onFinancialMissionUpdated: (sessionId, projection, globalSeq, runId) => {
         projectFinancialMissionProjection(sessionId, projection, globalSeq, runId)
       },

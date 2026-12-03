@@ -34,13 +34,14 @@ from vestry.runtime.loop.execution import AgentTurnExecutor
 from vestry.runtime.loop.models import TurnRoute
 
 
-def test_catalog_switches_between_proposals_and_direct_coding():
+def test_catalog_switches_between_proposals_and_direct_commands():
     base = _build_registry()
     for unlimited in (False, True):
         request = ToolPoolRequest(mode="chat", unlimited=unlimited)
         registry = compile_tool_execution_snapshot(base.registry, request)
         names = {t.name for t in registry.tool_defs if is_tool_admitted(t, request)}
-        assert {"database_sql", "vql", "vql_write"}.isdisjoint(names)
+        assert {"database_sql", "vql"}.isdisjoint(names)
+        assert ("vql_write" in names) is unlimited
         assert {"analysis_exec", "analysis_write"} <= names
         assert (
             any(
@@ -55,7 +56,7 @@ def test_catalog_switches_between_proposals_and_direct_coding():
             == request
         )
         if unlimited:
-            tool = next(t for t in registry.tool_defs if t.name == "analysis_exec")
+            tool = next(t for t in registry.tool_defs if t.name == "vql_write")
             decision = build_default_tool_policy_engine().evaluate(
                 ToolPermissionContext("sql-1", tool.name, {}, tool, request)
             )
@@ -109,7 +110,7 @@ async def test_turn_admission_uses_saved_mode_and_restores_proposals_when_disabl
         assert {"database_sql", "vql", "vql_write"}.isdisjoint(names)
         assert "analysis_exec" in names
         if mode == "unlimited":
-            assert "ledger_client.write" in admitted.system_prompt
+            assert "vql_write" in admitted.system_prompt
             assert not any(
                 t.display.interaction_kind == "proposal"
                 for t in admitted.tool_registry.exposed_tool_defs
@@ -214,11 +215,11 @@ def test_unlimited_prompt_preserves_skills_and_overrides_mutation_transport():
         skill_runtime_section="SENTINEL_PROPOSAL_SKILL",
     )
     assert "SENTINEL_PROPOSAL_SKILL" in prompt
-    assert "ledger_client.write" in prompt
+    assert "vql_write" in prompt
     assert "vql_propose" not in prompt
     assert "For expense proposals" not in prompt
     assert "Do not reimplement ledger semantics" not in prompt
-    assert "ledger_client" in prompt
+    assert "vql_query" in prompt
     assert "database_sql" not in prompt
     assert "catalog={}" not in prompt
     assert "catalog.domain" not in prompt

@@ -41,6 +41,7 @@ const periodName = (parameters: Record<string, unknown>): string => {
   const start = typeof parameters.start_date === 'string' ? parameters.start_date : ''
   const end = typeof parameters.end_date === 'string' ? parameters.end_date : ''
   if (start && end) {
+    if (start === end) return start
     const date = new Date(`${start}T00:00:00Z`)
     if (Number.isFinite(date.getTime()) && start.endsWith('-01') &&
       new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).toISOString().slice(0, 10) === end)
@@ -168,10 +169,37 @@ function queryNames(operation: Record<string, unknown>): QueryDescription[] {
   return labels
 }
 
-function receiptOperations(output: Record<string, unknown>) {
-  const results = Array.isArray(output.results) ? output.results
+function vqlReceipts(output: Record<string, unknown>) {
+  const results = output.protocol === 'vql/1' ? [output] : Array.isArray(output.results) ? output.results
     : list(output.ledger_results).map(receipt => record(receipt).result)
-  return results.map(record).filter(result => result.protocol === 'vql/1').map(result => {
+  return results.map(record).filter(result => result.protocol === 'vql/1')
+}
+
+export function committedVqlReceipts(value: unknown, callId: string): string[] {
+  return vqlReceipts(record(value)).filter(result => result.committed === true).map(result => {
+    const ids = Object.values(record(result.items)).map(item => record(item).result_id).filter(Boolean).sort()
+    return ids.length ? JSON.stringify(ids) : callId
+  })
+}
+
+export function nativeVqlActivity(name: string | null | undefined, args: unknown): VqlActivity | null {
+  const tool = name?.split('.').pop()
+  const input = record(args)
+  if (tool === 'vql_query') {
+    const plan = input.program ?? {
+      queries: [{ ...input, name: 'source' }], views: [{ source: 'source', where: input.where }],
+    }
+    return summarizeOperations([{ ...record(plan), operation: 'query' }])
+  }
+  if (tool !== 'vql_write' && tool !== 'vql_describe') return null
+  const selectors = Array.isArray(input.commands) ? input.commands.map(record) : [input]
+  const targets = selectors.map(s => [s.domain, s.view ?? s.action].filter(Boolean).join('.')).filter(Boolean)
+  if (input.program === true) targets.push('program')
+  return summarizeOperations([{ operation: tool === 'vql_write' ? 'write' : 'catalog', targets }])
+}
+
+function receiptOperations(output: Record<string, unknown>) {
+  return vqlReceipts(output).map(result => {
     const queries = Object.values(record(result.items)).map(record).flatMap(item => {
       const relation = record(item.relation)
       if (typeof relation.domain !== 'string' ||
@@ -203,7 +231,10 @@ export function vqlActivity(value: unknown, confirmedOnly = false): VqlActivity 
     item.operation === 'query' && !list(item.queries).length)) {
     operations.push(...receiptOperations(output).filter(item => item.operation === 'query'))
   }
-  if (!operations.length) return null
+  return operations.length ? summarizeOperations(operations) : null
+}
+
+function summarizeOperations(operations: Record<string, unknown>[]): VqlActivity {
   const operation: Operation = operations.some(item => item.operation === 'write') ? 'write'
     : operations.some(item => item.operation === 'query') ? 'query' : 'catalog'
   const selected = operations.filter(item => item.operation === operation)

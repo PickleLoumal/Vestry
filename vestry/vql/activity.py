@@ -2,7 +2,14 @@
 
 
 def project_result_activity(payload):
-    data_keys = {"rows", "columns", "evidence", "row_evidence", "cell_evidence"}
+    data_keys = {
+        "rows",
+        "columns",
+        "evidence",
+        "row_evidence",
+        "cell_evidence",
+        "rows_previewed",
+    }
     return {
         "protocol": "vql/1",
         "items": {

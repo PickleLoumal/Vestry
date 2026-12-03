@@ -630,7 +630,7 @@ async def test_source_projection_points_to_view_and_unknown_columns_report_toget
     engine = DomainQueryEngine(build_catalog(None), session_scope=read)
     source = {"name": "tx", "domain": "transaction"}
     with pytest.raises(
-        ToolInputRepairError, match=r"pass columns to read\(\).*views\[\]"
+        ToolInputRepairError, match=r"pass columns on the single relation.*views\[\]"
     ):
         await prepare_vql(
             {
@@ -747,7 +747,7 @@ async def test_renaming_and_projecting_detail_cannot_publish_an_implicit_full_ex
         ],
         "outputs": ["copy"],
     }
-    with pytest.raises(ToolInputRepairError, match="all_rows"):
+    with pytest.raises(ToolInputRepairError, match="aggregates for totals"):
         await prepare_vql(program, None, engine=service)
     program["views"][0]["limit"] = 2
     await prepare_vql(program, None, engine=service)
