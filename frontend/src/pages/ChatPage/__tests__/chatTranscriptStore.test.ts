@@ -301,72 +301,21 @@ describe('ChatTranscriptStore canonical projection', () => {
     follower.clearAll()
   })
 
-  it('publishes the first reasoning delta immediately and coalesces a burst before notifying React', () => {
-    vi.useFakeTimers()
-    ingestFlow(store, flow().slice(0, 3))
-    store.ingestCanonical('thread-1', flow()[3], 4)
-    const first = store.getSnapshot('thread-1')
-    expect(first.messages.at(-1)?.reasoningText).toBe('Partial reasoning')
-    expect(first.messages.at(-1)?.runTimeline).toContainEqual(
-      expect.objectContaining({ kind: 'thinking', text: 'Partial reasoning' })
-    )
-    const listener = vi.fn()
-    const unsubscribe = store.subscribe(listener)
-    for (let index = 0; index < 1_000; index++) {
-      store.ingestCanonical(
-        'thread-1',
-        { ...flow()[3], delta: 'x' } as CanonicalChatNotification,
-        index + 5
-      )
-    }
-    expect(store.getSnapshot('thread-1')).toBe(first)
-    expect(listener).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(32)
-    expect(listener).toHaveBeenCalledTimes(1)
-    expect(store.getSnapshot('thread-1').messages.at(-1)?.reasoningText).toBe(
-      `Partial reasoning${'x'.repeat(1_000)}`
-    )
-    expect(first.messages.at(-1)?.reasoningText).toBe('Partial reasoning')
-    // Checkpoints preserve the full text without retaining every wire delta.
-    expect(store.exportReplica('thread-1').snapshot.messages.at(-1)?.reasoningText).toBe(
-      `Partial reasoning${'x'.repeat(1_000)}`
-    )
-    unsubscribe()
-    store.clearAll()
-  })
-
-  it('flushes pending reasoning at item completion without waiting for turn completion', () => {
+  it('never publishes raw reasoning deltas to the displayed message', () => {
     vi.useFakeTimers()
     ingestFlow(store, flow().slice(0, 4))
-    store.ingestCanonical(
-      'thread-1',
-      {
-        type: 'item/completed',
-        threadId: 'thread-1',
-        turnId: 'turn-1',
-        completedAtMs: 10,
-        item: {
-          type: 'reasoning',
-          id: 'reason-1',
-          summary: [],
-          content: ['Complete reasoning'],
-        },
-      },
-      5
-    )
-    expect(store.getSnapshot('thread-1').messages.at(-1)?.runTimeline).toContainEqual(
-      expect.objectContaining({
-        kind: 'thinking',
-        text: 'Complete reasoning',
-        completedAtMs: 10,
-      })
-    )
-    expect(store.getSnapshot('thread-1').messages.at(-1)?.reasoningText).toBe('Complete reasoning')
+    const first = store.getSnapshot('thread-1').messages.at(-1)
+    for (let i = 0; i < 100; i++) {
+      store.ingestCanonical('thread-1', {...flow()[3], delta: 'private reasoning'} as CanonicalChatNotification, i + 5)
+    }
+    vi.runAllTimers()
+    expect(store.getSnapshot('thread-1').messages.at(-1)).toBe(first)
+    expect(JSON.stringify(first)).not.toContain('Partial reasoning')
     store.clearAll()
   })
 
   it.each(['completed', 'interrupted', 'failed'] as const)(
-    'flushes the pending reasoning tail before a %s turn and cancels its timer',
+    'keeps private reasoning out of the %s turn',
     (status) => {
       vi.useFakeTimers()
       ingestFlow(store, flow().slice(0, 4))
@@ -378,13 +327,8 @@ describe('ChatTranscriptStore canonical projection', () => {
       store.ingestCanonical('thread-1', canonicalTurn('turn/completed', status), 6)
       const terminal = store.getSnapshot('thread-1')
       expect(terminal.isProcessing).toBe(false)
-      expect(terminal.messages.at(-1)?.reasoningText).toBe('Partial reasoning tail')
-      expect(terminal.messages.at(-1)?.runTimeline).toContainEqual(
-        expect.objectContaining({
-          kind: 'thinking',
-          text: 'Partial reasoning tail',
-        })
-      )
+      expect(terminal.messages.at(-1)).not.toHaveProperty('reasoningText')
+      expect(terminal.messages.at(-1)?.runTimeline ?? []).not.toContainEqual(expect.objectContaining({kind: 'thinking'}))
       vi.runAllTimers()
       expect(store.getSnapshot('thread-1')).toBe(terminal)
       store.clearAll()
@@ -490,7 +434,6 @@ describe('ChatTranscriptStore canonical projection', () => {
     expect(snapshot.messages[1]).toMatchObject({
       content: 'Final answer',
       answerRevealOrigin: 'immediate',
-      reasoningText: 'Partial reasoning',
       thinkingStartTime: 1000,
       durationMs: 1000,
       streamComplete: true,
@@ -906,7 +849,7 @@ describe('ChatTranscriptStore canonical projection', () => {
 
     expect(
       store.getSnapshot('thread-1').messages[0]?.runTimeline?.map((item) => item.itemId)
-    ).toEqual(['work:reviewing', 'work:starting', 'reason-order'])
+    ).toEqual(['work:reviewing', 'work:starting'])
   })
 
   it('projects compaction as one independent canonical Working item', () => {
@@ -1386,14 +1329,8 @@ describe('ChatTranscriptStore canonical projection', () => {
       isProcessing: false,
       lastRunOutcome: 'interrupted',
     })
-    expect(strategist?.reasoningText).toBe('Partial reasoning')
-    expect(strategist?.runTimeline).toContainEqual(
-      expect.objectContaining({
-        kind: 'thinking',
-        itemId: 'reason-1',
-        completedAtMs: null,
-      })
-    )
+    expect(strategist).not.toHaveProperty('reasoningText')
+    expect(strategist?.runTimeline ?? []).not.toContainEqual(expect.objectContaining({kind: 'thinking'}))
     expect(JSON.stringify(snapshot)).not.toMatch(/cancelled/)
   })
 
@@ -1851,7 +1788,7 @@ describe('ChatTranscriptStore scoped publication', () => {
     detachLater()
   })
 
-  it('publishes streaming snapshots only to their session without waking the activity selector', () => {
+  it('does not wake message or activity subscribers for private reasoning', () => {
     vi.useFakeTimers()
     store.reset('thread-1')
     store.reset('thread-2')
@@ -1870,11 +1807,11 @@ describe('ChatTranscriptStore scoped publication', () => {
       vi.advanceTimersByTime(40)
       store.ingestCanonical('thread-1', { ...flow()[3], delta: 'x' } as CanonicalChatNotification, index + 5)
     }
-    expect(global).toHaveBeenCalledTimes(40)
-    expect(selected).toHaveBeenCalledTimes(20)
+    expect(global).not.toHaveBeenCalled()
+    expect(selected).not.toHaveBeenCalled()
     expect(unrelated).not.toHaveBeenCalled()
     expect(activity).not.toHaveBeenCalled()
-    expect(store.getSnapshot('thread-1').messages.at(-1)?.reasoningText).toBe(`Partial reasoning${'x'.repeat(20)}`)
+    expect(store.getSnapshot('thread-1').messages.at(-1)).not.toHaveProperty('reasoningText')
     subscriptions.forEach((unsubscribe) => unsubscribe())
     store.clearAll()
   })

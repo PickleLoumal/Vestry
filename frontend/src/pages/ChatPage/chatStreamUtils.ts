@@ -344,14 +344,6 @@ export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent
       return [raw as unknown as ThinkingTimelineEvent]
     }
 
-    if (raw.type === 'reasoning_delta' && typeof raw.text === 'string') {
-      return []
-    }
-
-    if (raw.type === 'thinking' && typeof raw.reasoning_tokens === 'number') {
-      return []
-    }
-
     return []
   })
 }
@@ -878,20 +870,12 @@ const mergeToolRunTimelineItem = (
   }
 }
 
-/** Empty reasoning is visible only as the live placeholder of an active run. */
-export const isRenderableRunTimelineItem = (
-  item: RunTimelineItem,
-  timelineActive = true
-): boolean => {
+export const isRenderableRunTimelineItem = (item: RunTimelineItem): boolean => {
   if (item.kind === 'tool') {
     const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
     return item.toolName.split('.').pop() !== 'tool_search' && display?.hidden !== true
   }
-  return (
-    item.kind !== 'thinking' ||
-    item.text.trim().length > 0 ||
-    (timelineActive && item.completedAtMs === null)
-  )
+  return item.kind !== 'thinking'
 }
 
 type TimelineTool = Extract<RunTimelineItem, { kind: 'tool' }>

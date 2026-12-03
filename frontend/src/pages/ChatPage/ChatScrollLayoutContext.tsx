@@ -16,7 +16,7 @@ export interface ChatScrollLayoutCoordinator {
 }
 
 export interface ChatScrollLayoutChange {
-  source: 'working' | 'tool-row' | 'timeline-group' | 'thinking-row' | 'unknown'
+  source: 'working' | 'tool-row' | 'timeline-group' | 'unknown'
   action: 'expand' | 'collapse' | 'auto-expand' | 'auto-collapse' | 'unknown'
   targetId?: string
   label?: string

@@ -48,8 +48,6 @@ export type ChatPageAction =
     }
   | { type: 'append_thinking_chunks'; messageId: number; chunks: ThinkingTimelineEvent[] }
   | { type: 'upsert_run_timeline_items'; messageId: number; items: RunTimelineItem[] }
-  | { type: 'append_reasoning_text'; messageId: number; text: string }
-  | { type: 'set_reasoning_text'; messageId: number; text: string }
   | {
       type: 'set_canonical_assistant_item'
       messageId: number
@@ -323,16 +321,6 @@ export const chatPageActions = {
     messageId,
     items,
   }),
-  appendReasoningText: (messageId: number, text: string): ChatPageAction => ({
-    type: 'append_reasoning_text',
-    messageId,
-    text,
-  }),
-  setReasoningText: (messageId: number, text: string): ChatPageAction => ({
-    type: 'set_reasoning_text',
-    messageId,
-    text,
-  }),
   setCanonicalAssistantItem: (
     messageId: number,
     itemId: string,
@@ -500,18 +488,6 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         runTimeline: mergeRunTimelineItems(message.runTimeline, action.items),
-      }))
-
-    case 'append_reasoning_text':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        reasoningText: (message.reasoningText ?? '') + action.text,
-      }))
-
-    case 'set_reasoning_text':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        reasoningText: action.text || undefined,
       }))
 
     case 'set_canonical_assistant_item':

@@ -130,15 +130,6 @@ export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
   latestAttentionGlobalSeq: 0,
 }
 
-type DeferredThinking = {
-  kind: 'deferred_thinking'
-  itemId: string
-  summary: string[]
-  content: string[]
-  completedAtMs: number | null
-}
-type PendingTimelineItem = RunTimelineItem | DeferredThinking
-
 interface ActiveTurn {
   /** Bound on `run_started`; null while a locally-sent turn awaits its first event. */
   runId: string | null
@@ -162,7 +153,7 @@ interface ActiveTurn {
     flush: () => void
   }
   timelineThrottle: {
-    add: (item: PendingTimelineItem) => void
+    add: (item: RunTimelineItem) => void
     flush: () => void
   }
   answerThrottle: { add: (action: ChatPageAction) => void; flush: () => void }
@@ -347,12 +338,10 @@ const canonicalToolDetailStatus = (
  * Tool/permission updates can carry complementary fields and must all survive.
  */
 const replacesPendingTimeline = (
-  previous: PendingTimelineItem,
-  next: PendingTimelineItem
+  previous: RunTimelineItem,
+  next: RunTimelineItem
 ): boolean =>
-  (previous.kind === 'thinking' ||
-    previous.kind === 'deferred_thinking' ||
-    previous.kind === 'commentary') &&
+  previous.kind === 'commentary' &&
   previous.kind === next.kind &&
   previous.itemId === next.itemId
 
@@ -863,38 +852,14 @@ export class ChatTranscriptStore {
   }
 
   private makeTimelineThrottle(sessionId: string, loadingMessageId: number) {
-    const throttle = createBatchedThrottle<PendingTimelineItem>(
-      (pending) => {
-        const items: RunTimelineItem[] = pending.map((item) =>
-          item.kind === 'deferred_thinking'
-            ? {
-                kind: 'thinking',
-                itemId: item.itemId,
-                text: [...item.summary, ...item.content].filter(Boolean).join('\n\n'),
-                completedAtMs: item.completedAtMs,
-              }
-            : item
-        )
-        // Publish the legacy reasoning field with the timeline, not per token.
-        // Otherwise useSyncExternalStore observes a new message for every delta
-        // even though the visible timeline is nominally coalesced.
-        const latestThinking = items.reduce<
-          Extract<RunTimelineItem, { kind: 'thinking' }> | undefined
-        >((latest, item) => (item.kind === 'thinking' ? item : latest), undefined)
-        if (latestThinking?.kind === 'thinking') {
-          this.dispatchSilent(
-            sessionId,
-            chatPageActions.setReasoningText(loadingMessageId, latestThinking.text)
-          )
-        }
-        this.dispatch(sessionId, chatPageActions.upsertRunTimelineItems(loadingMessageId, items))
-      },
+    const throttle = createBatchedThrottle<RunTimelineItem>(
+      (items) => this.dispatch(sessionId, chatPageActions.upsertRunTimelineItems(loadingMessageId, items)),
       RUN_TIMELINE_THROTTLE_MS,
       replacesPendingTimeline
     )
     return {
       flush: throttle.flush,
-      add: (item: PendingTimelineItem) => {
+      add: (item: RunTimelineItem) => {
         const runtime = this.runtimes.get(sessionId)
         const run =
           runtime?.activeRun?.loadingMessageId === loadingMessageId
@@ -2049,37 +2014,6 @@ export class ChatTranscriptStore {
       this.dispatchSilent(sessionId, { type: 'provider_retry', messageId: run.loadingMessageId, retrying: false })
     }
     switch (item.type) {
-      case 'reasoning': {
-        const empty = !item.summary.some(Boolean) && !item.content.some(Boolean)
-        if (empty && completedAtMs === null) {
-          // Keep the empty row without consuming the leading text publication.
-          run.timelineThrottle.flush()
-          this.dispatchSilent(sessionId, chatPageActions.setReasoningText(run.loadingMessageId, ''))
-          this.dispatchSilent(
-            sessionId,
-            chatPageActions.upsertRunTimelineItems(run.loadingMessageId, [
-              {
-                kind: 'thinking',
-                itemId: item.id,
-                text: '',
-                completedAtMs,
-              },
-            ])
-          )
-        } else {
-          // Canonical arrays are mutable; capture this event's parts, but defer
-          // joining the growing text until the unchanged throttle boundary.
-          run.timelineThrottle.add({
-            kind: 'deferred_thinking',
-            itemId: item.id,
-            summary: item.summary.slice(),
-            content: item.content.slice(),
-            completedAtMs,
-          })
-          if (completedAtMs !== null) run.timelineThrottle.flush()
-        }
-        return
-      }
       case 'contextCompaction':
         run.timelineThrottle.add({
           kind: 'context_compaction',
@@ -2287,26 +2221,6 @@ export class ChatTranscriptStore {
         if (previous.type !== 'agentMessage') return
         previous.text = appendTextAtOffset(
           previous.text,
-          notification.delta ?? '',
-          notification.textOffset
-        )
-        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
-        return
-      case 'item/reasoning/summaryPartAdded':
-        if (previous.type !== 'reasoning') return
-        previous.summary[notification.summaryIndex ?? previous.summary.length] ??= ''
-        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
-        return
-      case 'item/reasoning/summaryTextDelta':
-        if (previous.type !== 'reasoning') return
-        previous.summary[notification.summaryIndex ?? 0] =
-          (previous.summary[notification.summaryIndex ?? 0] ?? '') + (notification.delta ?? '')
-        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
-        return
-      case 'item/reasoning/textDelta':
-        if (previous.type !== 'reasoning') return
-        previous.content[notification.contentIndex ?? 0] = appendTextAtOffset(
-          previous.content[notification.contentIndex ?? 0] ?? '',
           notification.delta ?? '',
           notification.textOffset
         )

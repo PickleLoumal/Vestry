@@ -50,7 +50,6 @@ import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
 import type { RunTimelineRenderContext } from './RunActivityTimeline'
 import { ThinkingBlock, ToolActivityRow } from './ThinkingBlock'
-import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import { ChatSourceAttachment } from './ChatCsvPreview'
 import { MessageTimestamp } from './MessageTimestamp'
@@ -380,7 +379,7 @@ const ThinkingSection = memo(function ThinkingSection({
         steps={thinkingSteps}
         startTime={startTime}
         isComplete={false}
-        reasoningText={msg.reasoningText}
+
       />
     )
   }
@@ -403,7 +402,7 @@ const ThinkingSection = memo(function ThinkingSection({
       steps={thinkingSteps}
       startTime={startTime}
       isComplete={workComplete}
-      reasoningText={msg.reasoningText}
+
       completedDurationMs={msg.durationMs ?? null}
     />
   )
@@ -1227,7 +1226,6 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       context?: RunTimelineRenderContext
     ) => {
       const isActive = context?.isActive ?? false
-      const timelineActive = context?.timelineActive ?? false
       switch (item.kind) {
         case 'context_compaction':
           return (
@@ -1251,8 +1249,8 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           return <ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: workActivityAction(item), metadata: { ...item.metadata, status: item.status } }} isActive={isActive && item.status === 'started'} />
         }
 
+        case 'thinking':
         case 'work_update':
-          // Runtime-only progress is not a durable work row.
           return null
 
         case 'steering_user_message':
@@ -1282,8 +1280,6 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           )
         }
 
-        case 'thinking':
-          return <ThinkingTimelineRow item={item} runActive={timelineActive} />
 
         case 'ask_question': {
           const permission = latestPermission(item)

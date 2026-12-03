@@ -36,8 +36,6 @@ const isActiveItem = (item: RunTimelineItem): boolean => {
   switch (item.kind) {
     case 'tool':
       return !isToolTimelineItemTerminal(item)
-    case 'thinking':
-      return item.completedAtMs === null
     case 'work_activity':
     case 'context_compaction':
       return item.status === 'started'
@@ -81,7 +79,7 @@ const lastMatchingIndex = <T,>(items: T[], predicate: (item: T) => boolean): num
 
 /** Scheduler batches are execution metadata, not user-facing task groups. */
 function visibleItemsFor(items: RunTimelineItem[], active: boolean): RunTimelineItem[] {
-  const visible = items.filter((item) => isRenderableRunTimelineItem(item, active))
+  const visible = items.filter(isRenderableRunTimelineItem)
   const toolsByCall = new Map(
     visible.flatMap((item) => (item.kind === 'tool' ? [[item.callId, item] as const] : []))
   )
@@ -282,7 +280,6 @@ function ToolActivities({
 }) {
   const panelId = useId()
   const running = active && items.some((item) => !isToolTimelineItemTerminal(item))
-  const failed = items.some((item) => ['error', 'cancelled'].includes(toolActivityStatus(item)))
   const current = items.find((item) => item === foreground)
   const currentAction = current ? TOOL_ACTIONS[current.toolName.split('.').pop() ?? current.toolName] : undefined
   const display = current?.display ?? normalizeToolDisplay(current?.step.metadata?.display)
@@ -297,7 +294,7 @@ function ToolActivities({
   const sharedPlugin = plugin && items.every(item => pluginForTool(item.toolName)?.id === plugin.id)
     ? plugin : null
   const disclosure = useCoordinatedDisclosure({
-    autoExpanded: running || failed,
+    autoExpanded: running,
     source: 'timeline-group',
     targetId: panelId,
     label,

@@ -131,7 +131,6 @@ describe('Codex conversation navigation', () => {
       ...message(2, 'strategist', 'stale preview'),
       // biome-ignore lint/style/useNamingConvention: Canonical runtime field.
       document: { plain_text: 'Verified answer' },
-      reasoningText: 'private reasoning',
     } as ChatMessage
     expect(
       chatNavigationItems([message(0, 'system'), message(1, 'user'), answer, message(3, 'user')])
