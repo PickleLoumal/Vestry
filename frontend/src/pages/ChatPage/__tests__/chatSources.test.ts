@@ -190,8 +190,15 @@ describe('conversation source projection', () => {
 })
 
 
-it('uses Gmail evidence titles without changing its document source type', () => {
-  const message = { attribution: { sources: [], evidence: [{ source: 'document',
-    label: 'Mailbox update', metadata: { plugin: 'gmail', url: 'https://mail.google.com/mail/u/0/#all/1' } }] } } as unknown as ChatMessage
-  expect(collectChatSources([message])).toEqual([{ url: 'https://mail.google.com/mail/u/0/#all/1', domain: 'mail.google.com', title: 'Mailbox update' }])
+it('opens a Gmail document source as the matching message preview', () => {
+  const url = 'https://mail.google.com/mail/u/0/#all/1'
+  const message = { attribution: { sources: [], evidence: [{
+    source: 'document', label: 'Mailbox update', metadata: { plugin: 'gmail', url },
+  }] } } as unknown as ChatMessage
+
+  expect(collectChatSources([message])).toEqual([{
+    url, domain: 'Gmail', kind: 'gmail', title: 'Mailbox update',
+    gmail: expect.objectContaining({ id: '1', subject: 'Mailbox update', url }),
+  }])
+  expect(message.attribution?.evidence[0].source).toBe('document')
 })
