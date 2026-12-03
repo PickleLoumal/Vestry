@@ -1,13 +1,20 @@
 import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { Toaster } from '@/components/ui/sonner'
-import { ChatCsvPreviewProvider, ChatSourceAttachment } from '@/pages/ChatPage/ChatCsvPreview'
+import { ChatCsvPreviewProvider as ChatCsvPreview, ChatSourceAttachment } from '@/pages/ChatPage/ChatCsvPreview'
 import { proposalSource } from '@/pages/ChatPage/chatWorkspaceFiles'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { IWorkbookData } from '@univerjs/presets'
+import { useState, type ComponentProps } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ReplySpreadsheet from './ProposalSpreadsheet'
+
+function ChatCsvPreviewProvider(props: ComponentProps<typeof ChatCsvPreview>) {
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }))
+  return <QueryClientProvider client={client}><ChatCsvPreview {...props} /></QueryClientProvider>
+}
 
 function ProposalSpreadsheet(props: ProposalCardProps) {
   return <ReplySpreadsheet {...proposalSource(props.messageId, [props])!} />
@@ -33,10 +40,6 @@ vi.mock('sonner', async () => {
 })
 vi.mock('@/components/transactions/api', () => ({
   useTransactionAccounts: mocks.accounts,
-}))
-vi.mock('@/components/transactions/useTransactionBusinessTags', async (original) => ({
-  ...(await original<typeof import('@/components/transactions/useTransactionBusinessTags')>()),
-  useTransactionBusinessTags: () => ({ isPending: false, data: { tags: [] } }),
 }))
 vi.mock('@/shared/api', () => ({
   useListCategoriesCategoriesGet: () => ({ isPending: false, data: { items: [] } }),

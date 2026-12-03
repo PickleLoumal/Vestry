@@ -8,17 +8,12 @@ const mocks = vi.hoisted(() => ({
   error: vi.fn(),
   categories: vi.fn(),
   accounts: vi.fn(),
-  tags: vi.fn(),
 }))
 vi.mock('./api', () => ({
   useUpdateTransaction: () => ({ mutateAsync: mocks.update, isPending: false }),
   useTransactionAccounts: mocks.accounts,
 }))
 vi.mock('@/features/categories/hooks', () => ({ useCategories: mocks.categories }))
-vi.mock('./useTransactionBusinessTags', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./useTransactionBusinessTags')>()),
-  useTransactionBusinessTags: mocks.tags,
-}))
 vi.mock('sonner', () => ({ toast: { error: mocks.error } }))
 const transaction: TransactionResponse = {
   id: 'tx1',
@@ -71,7 +66,6 @@ beforeEach(() => {
     },
     isPending: false,
   })
-  mocks.tags.mockReturnValue({ data: { tags: [] } })
 })
 function editor(field: Parameters<typeof TransactionMetaEditor>[0]['field'], tx = transaction) {
   const close = vi.fn()
@@ -98,7 +92,6 @@ describe('transaction pill editing through shared selectors', () => {
     )
     expect(close).toHaveBeenCalled()
     expect(mocks.accounts).not.toHaveBeenCalled()
-    expect(mocks.tags).not.toHaveBeenCalled()
   })
   it('opens the existing account selection and changes the source account', async () => {
     editor('source')

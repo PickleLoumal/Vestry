@@ -1,10 +1,6 @@
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { useTransactionAccounts } from '@/components/transactions/api'
-import {
-  BUSINESS_TAG_FALLBACK,
-  resolveBusinessTagOptions,
-  useTransactionBusinessTags,
-} from '@/components/transactions/useTransactionBusinessTags'
+import { BUDGET_TAGS } from '@/shared/businessTags'
 import { Button } from '@/components/ui/Button'
 import { RunningSpinner } from '@/components/ui/spinner'
 import type { CategoryRecord } from '@/features/categories/types'
@@ -38,7 +34,6 @@ function uniqueLabels(options: { id: string; label: string }[]) {
 
 export default function ProposalSpreadsheet(props: Props) {
   const accounts = useTransactionAccounts()
-  const tags = useTransactionBusinessTags()
   const categories = useListCategoriesCategoriesGet()
   const lookup = useMemo<Lookup>(() => {
     const accountOptions = [
@@ -69,20 +64,19 @@ export default function ProposalSpreadsheet(props: Props) {
       workbookPickerOptions(
         { transfer: accounts.data, expense: accounts.data, income: accounts.data },
         (categories.data?.items ?? []) as CategoryRecord[],
-        Array.from(new Set([...BUSINESS_TAG_FALLBACK, ...resolveBusinessTagOptions(tags.data)]))
+        BUDGET_TAGS
       ),
-    [accounts.data, categories.data, tags.data]
+    [accounts.data, categories.data]
   )
   const lookupError =
     (accounts.isError && !accounts.data) ||
-    (categories.isError && !categories.data) ||
-    (tags.isError && !tags.data)
+    (categories.isError && !categories.data)
   useEffect(() => {
     if (!lookupError) {
       toast.dismiss(`proposal-lookup:${props.id}`)
       return
     }
-    toast.error('Could not load account, category or tag choices.', {
+    toast.error('Could not load account or category choices.', {
       id: `proposal-lookup:${props.id}`,
       duration: Number.POSITIVE_INFINITY,
       action: (
@@ -92,7 +86,6 @@ export default function ProposalSpreadsheet(props: Props) {
           onClick={() => {
             void accounts.refetch()
             void categories.refetch()
-            void tags.refetch()
           }}
         >
           Retry
@@ -103,13 +96,11 @@ export default function ProposalSpreadsheet(props: Props) {
     lookupError,
     accounts.refetch,
     categories.refetch,
-    tags.refetch,
     props.id,
   ])
   const ready =
     !accounts.isPending &&
-    !categories.isPending &&
-    !tags.isPending
+    !categories.isPending
   return (
     <WorkbookPickerOptionsContext.Provider value={pickerOptions}>
       <WorkbookPanel {...props} lookup={lookup} ready={ready} lookupError={lookupError} />

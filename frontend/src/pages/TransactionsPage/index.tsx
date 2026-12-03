@@ -29,10 +29,6 @@ import {
 } from '../../components/transactions'
 import { TransactionActiveFilterChips } from '../../components/transactions/TransactionFilterChips'
 import type { TransactionFilterOperator } from '../../components/transactions/api'
-import {
-  resolveBusinessTagOptions,
-  useTransactionBusinessTags,
-} from '../../components/transactions/useTransactionBusinessTags'
 
 type TransactionDialogState =
   | { mode: 'create' }
@@ -50,7 +46,6 @@ export function TransactionsPage() {
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const categoriesQuery = useCategories()
   const { data: accountsResponse } = useListAccountsAccountsGet()
-  const { data: businessTagsData } = useTransactionBusinessTags()
   const activeTags = useMemo(() => normalizedSearchParamValues(searchParams, 'tag'), [searchParams])
   const categoryIds = useMemo(
     () => normalizedSearchParamValues(searchParams, 'category'),
@@ -131,14 +126,7 @@ export function TransactionsPage() {
       return categoriesQuery.isLoading ? 'Loading…' : 'Unknown category'
     })
   }, [categoriesQuery.data?.items, categoriesQuery.isLoading, categoryIds])
-  const tagLabels = useMemo(() => {
-    const known = resolveBusinessTagOptions(businessTagsData)
-    return activeTags.map((tag) => {
-      const resolved = resolveActiveTagLabel(tag)
-      if (tag === TAG_FILTER_UNTAGGED) return resolved
-      return known.includes(tag) ? tag : resolved
-    })
-  }, [activeTags, businessTagsData])
+  const tagLabels = activeTags.map(resolveActiveTagLabel)
 
   const setFilterValues = useCallback(
     (key: 'tag' | 'category', values: string[]) => {

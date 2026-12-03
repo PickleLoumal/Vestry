@@ -24,10 +24,6 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
   useReportingCurrency: () => ({ currency: 'HKD' }),
 }))
 vi.mock('@/hooks/useProfileTimezone', () => ({ useProfileTimezone: () => 'Asia/Hong_Kong' }))
-vi.mock('@/components/transactions/useTransactionBusinessTags', async (original) => ({
-  ...(await original<typeof import('@/components/transactions/useTransactionBusinessTags')>()),
-  useTransactionBusinessTags: () => ({ data: { tags: [] } }),
-}))
 vi.mock('@/shared/api', () => ({
   useListCategoriesCategoriesGet: () => ({
     data: {
@@ -109,10 +105,12 @@ it('uses account identity rows and prevents selecting the source as destination'
     type: 'transfer',
     source_account_id: 'visa',
   })
-  const source = screen.getByText('Visa Gold').closest('button')
+  const source = screen.getByRole('button', { name: 'Visa Gold' })
+  const destination = screen.getByRole('button', { name: 'Checking' })
   expect(source).toBeDisabled()
-  expect(screen.getAllByText(/1234/)).toHaveLength(2)
-  fireEvent.click(screen.getByText('Checking'))
+  expect(destination).toBeEnabled()
+  expect(source.querySelector('[data-card-thumbnail]')).toBeInTheDocument()
+  fireEvent.click(destination)
   expect(mocks.accounts).toHaveBeenCalledWith()
   expect(onChange).toHaveBeenCalledWith({ destination_account_id: 'bank' })
 })
