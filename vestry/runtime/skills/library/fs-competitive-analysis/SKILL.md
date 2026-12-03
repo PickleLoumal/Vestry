@@ -2,7 +2,7 @@
 name: fs-competitive-analysis
 display_name: Competitive analysis
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Build a sourced competitive landscape, peer benchmark, strategic synthesis, and optional presentation artifact."
 when_to_use: "Use for competitive landscapes, peer comparisons, market positioning, strategic reviews, industry maps, or an investment-oriented competitor deck."
@@ -12,6 +12,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -59,7 +61,7 @@ research, private-company metrics, or subscription data.
    needs investment scenarios. Read `references/schemas.md` for transaction,
    scenario, and slide-table structures.
 
-Use `analysis_exec` for fiscal/calendar normalization, currency conversion,
+Align fiscal calendars and use `vql_query` for currency conversion,
 growth and margin bridges, peer statistics, HHI, weighted scorecards, transaction
 multiples, returns, scenario ranges, and chart-ready tables. Compare only
 definition-compatible metrics and identify estimates explicitly. Missing data is

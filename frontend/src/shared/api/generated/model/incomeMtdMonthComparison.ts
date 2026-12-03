@@ -14,7 +14,7 @@ export interface IncomeMtdMonthComparison {
   current_period: FlowPeriod
   prior_period: FlowPeriod
   /** Sum of income from month-start through today (reporting currency) */
-  current_mtd_income?: number
+  current_mtd_income?: number | string
   /** Sum of income from prior month 1st through the matching calendar day (clamped to that month's length) */
-  prior_mtd_income?: number
+  prior_mtd_income?: number | string
 }

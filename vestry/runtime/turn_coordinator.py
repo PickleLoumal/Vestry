@@ -2317,16 +2317,6 @@ class TurnCoordinator:
                 user_id=user_id,
             ):
                 return True
-        except Exception as exc:
-            logger.warning(
-                "turn_interaction_confirmation_failed",
-                session_id=session_id,
-                interaction_id=interaction_id,
-                error=str(exc),
-            )
-            return False
-
-        try:
             await memory.recover_completed_interaction_from_events(
                 session_id=session_id,
                 interaction_id=interaction_id,
@@ -2334,7 +2324,7 @@ class TurnCoordinator:
             )
             return True
         except Exception as exc:
-            logger.warning(
+            logger.exception(
                 "turn_interaction_recovery_failed",
                 session_id=session_id,
                 interaction_id=interaction_id,

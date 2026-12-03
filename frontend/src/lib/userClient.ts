@@ -1,6 +1,7 @@
 import { captureTelemetryError } from '@/lib/telemetry'
-import { getApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
-import { requestBodyDiagnostics } from '../../../packages/telemetry/sentry'
+import { getApiBaseUrl, isLocalApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
+import { diagnosticApiRoute } from '../../../packages/telemetry/sentry'
+import { observedBackendState, setApiFailureReporting } from './apiFailureReporting'
 import {
   getSupabaseAccessContext,
   getSupabaseAccessToken,
@@ -83,6 +84,7 @@ export function dispatchUserUnauthorized(url: string, requestStartedAt: number) 
 type UserFetchOptions = Omit<RequestInit, 'body'> & {
   body?: unknown
   silentOn401?: boolean
+  isExpectedError?: (error: UserApiError) => boolean
 }
 
 function resolveUserFetchUrl(url: string): string {
@@ -110,30 +112,81 @@ async function buildUserFetchHeaders(
   return headers
 }
 
+interface FailedApiRequest {
+  requestId: string
+  startedAt: number
+  method?: string
+  url: string
+  endpoint: string
+  stage: string
+  signal?: AbortSignal | null
+  response?: Response
+  responseBody?: unknown
+  expected?: boolean
+}
+
+/** Both HTTP clients report at the same boundary before rethrowing the original error. */
+export function reportApiFailure(error: unknown, request: FailedApiRequest): void {
+  const { response, responseBody, signal } = request
+  const status = response?.status
+  const detail = (responseBody as { detail?: { code?: unknown } } | null | undefined)?.detail
+  const isLocalRequest = () => isLocalAppMode() && isLocalApiBaseUrl(request.url)
+  const name = error && typeof error === 'object' && 'name' in error ? error.name : undefined
+  if (
+    name === 'AbortError' ||
+    (signal?.aborted && error === signal.reason && name !== 'TimeoutError') ||
+    request.expected ||
+    (status === 424 && detail?.code === 'missing_fx_rates') ||
+    (status === 503 && response?.headers.get('X-Vestry-Backend-Unavailable') === '1' && isLocalRequest())
+  ) {
+    setApiFailureReporting(error, 'expected')
+    return
+  }
+
+  if (
+    observedBackendState && observedBackendState !== 'ready' && request.stage === 'transport' &&
+    error instanceof TypeError && error.message === 'Failed to fetch' && error.cause === undefined && isLocalRequest()
+  ) {
+    // Startup/shutdown is expected; the desktop state owner reports a failed sidecar.
+    setApiFailureReporting(error, 'expected')
+    return
+  }
+  setApiFailureReporting(error, 'reported')
+  captureTelemetryError(error, 'api_request_failed', {
+    request_id: request.requestId,
+    method: request.method ?? 'GET',
+    api_route: diagnosticApiRoute(request.endpoint),
+    stage: request.stage,
+    backend_state: observedBackendState,
+    renderer_online: globalThis.navigator?.onLine,
+    renderer_visibility: globalThis.document?.visibilityState,
+    http_status: status,
+    duration_ms: Math.round(performance.now() - request.startedAt),
+  })
+}
+
 export async function userFetch<T>(url: string, options: UserFetchOptions = {}) {
   const requestId = crypto.randomUUID()
   const startedAt = performance.now()
-  let responseStatus: number | undefined
+  let stage = 'request_setup'
+  let response: Response | undefined
   let requestUrl = url
-  let requestHeaders: Record<string, string> | undefined
-  let responseHeaders: Record<string, string> | undefined
+  const { body, headers: customHeaders, silentOn401, isExpectedError, ...rest } = options
   try {
-    const { body, headers: customHeaders, silentOn401, ...rest } = options
     const fullUrl = resolveUserFetchUrl(url)
     requestUrl = fullUrl
     const headers = await buildUserFetchHeaders(body, customHeaders, rest.method)
     const resolvedBody = serializeUserFetchBody(body)
 
     headers.set('X-Request-ID', requestId)
-    requestHeaders = Object.fromEntries(headers.entries())
-    const response = await fetch(fullUrl, {
+    stage = 'transport'
+    response = await fetch(fullUrl, {
       ...rest,
       headers,
       credentials: rest.credentials ?? (isLocalAppMode() ? 'include' : 'omit'),
       ...(resolvedBody !== undefined && { body: resolvedBody }),
     })
-    responseStatus = response.status
-    responseHeaders = Object.fromEntries(response.headers.entries())
+    stage = 'response_body'
     if (response.status === 401 && !silentOn401) dispatchUserUnauthorized(fullUrl, startedAt)
     if (!response.ok) {
       const errorBody = await parseError(response)
@@ -154,33 +207,22 @@ export async function userFetch<T>(url: string, options: UserFetchOptions = {}) 
       })
     }
   } catch (error) {
-    if (!(error instanceof Error && error.name === 'AbortError')) {
-      // Plugin manifests can contain arbitrary environment variable names and
-      // uploaded skill files. Field-name redaction alone cannot safely inspect
-      // this configuration; never attach it to failure telemetry.
-      const pluginConfiguration = /\/plugins\/(?:packages|installations)(?:\/|\?|$)/.test(
-        requestUrl
-      )
-      const input = await requestBodyDiagnostics(
-        pluginConfiguration ? { redacted: 'plugin_configuration' } : options.body
-      )
-      captureTelemetryError(
-        error,
-        'api_request_failed',
-        {
-          request_id: requestId,
-          method: options.method ?? 'GET',
-          url: requestUrl,
-          http_status: responseStatus,
-          request_body: input.body,
-          request_headers: requestHeaders,
-          response_headers: responseHeaders,
-          response_body: error instanceof UserApiError ? error.body : undefined,
-          duration_ms: Math.round(performance.now() - startedAt),
-        },
-        input.attachments
-      )
-    }
+    reportApiFailure(error, {
+      requestId,
+      startedAt,
+      method: options.method,
+      url: requestUrl,
+      endpoint: url,
+      stage,
+      response,
+      signal: options.signal,
+      responseBody: error instanceof UserApiError ? error.body : undefined,
+      expected:
+        error instanceof UserApiError && (
+          (error.status === 401 && silentOn401 && url === '/auth/me' && (rest.method ?? 'GET').toUpperCase() === 'GET') ||
+          isExpectedError?.(error)
+        ),
+    })
     throw error
   }
 }
@@ -201,6 +243,9 @@ async function syncLocalSession<T>(): Promise<T> {
   }
   const { accessToken, userId } = await getSupabaseAccessContext()
   if (!accessToken) {
+    if (!storedUserId && !userId) {
+      return userFetch<T>('/auth/me', { silentOn401: true })
+    }
     throw new UserApiError(401, 'Supabase session is unavailable', {
       detail: 'Missing Supabase access token',
     })

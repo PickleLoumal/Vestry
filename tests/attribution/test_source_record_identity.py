@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 
 import pytest
@@ -11,7 +12,10 @@ from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import scope_fingerprint
-from vestry.attribution.source_locator import resolve_source_locator_context
+from vestry.attribution.source_locator import (
+    canonical_observation_locator,
+    resolve_source_locator_context,
+)
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.orchestrator.tool_contract import ToolEvidenceSpec
 from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
@@ -171,3 +175,29 @@ def test_anonymous_summary_has_a_source_record_without_inventing_an_entity_id():
     )
     assert resolved.value == "703.08"
     assert resolved.source_record is row
+
+
+@pytest.mark.parametrize("key", ["/balance", "/", "/a~b"])
+def test_leading_slash_field_round_trips_without_binding_a_different_record(key):
+    row = {"source_id": "wanted", "amount": 5}
+    payload = {key: row, key[1:]: {"source_id": "other", "amount": 9}}
+    quoted = "[" + json.dumps(key) + "]"
+    pointer = "/" + key.replace("~", "~0").replace("/", "~1")
+    for locator in (quoted + ".amount", pointer + "/amount"):
+        saved = canonical_observation_locator(payload, locator)
+        replay = resolve_source_locator_context(payload, saved)
+        assert replay.source_record is row and replay.value == 5
+        assert (
+            canonical_observation_locator(payload, saved) == saved == quoted + ".amount"
+        )
+    derived = canonical_observation_locator(
+        payload, pointer + "/estimate", derived=True
+    )
+    assert derived == quoted + ".estimate"
+    assert canonical_observation_locator(payload, derived, derived=True) == derived
+
+
+def test_nested_slash_and_simple_fields_keep_their_existing_coordinates():
+    payload = {"account": {"/balance": 7, "balance": 5}}
+    for locator in ("account./balance", "account.balance"):
+        assert canonical_observation_locator(payload, locator) == locator

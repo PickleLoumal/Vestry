@@ -2,12 +2,14 @@
 name: fs-funding-digest
 display_name: Funding digest
 domain: finance
-version: "4"
+version: "5"
 priority: 52
 description: "Produce a sourced digest of recent funding and capital-markets events for user-named companies or sectors."
 when_to_use: "Use for a weekly funding recap, deal-flow digest, financing-round summary, or capital-markets activity brief."
 allowed_tools:
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -28,9 +30,7 @@ dates when distinct, amount, currency, disclosed valuation or terms, investors,
 and source URL. Do not infer undisclosed round economics, reuse a static sector
 seed list, or treat an aggregator's estimate as reported fact.
 
-Use `analysis_exec` to normalize currencies only from cited FX inputs supplied
-to the execution, rank disclosed events, aggregate by sector or stage, and build
-tables or charts. Keep announced, closed, rumored, and estimated events separate.
+Use `vql_query` for currency conversion and comparable funding totals from cited deal amounts and rates. Use `analysis_exec` to prepare external event inventories or chart artifacts. Keep announced, closed, rumored, and estimated events separate.
 Any comparison must use a clear as-of date and disclose incomplete coverage.
 
 For a requested portable one-page

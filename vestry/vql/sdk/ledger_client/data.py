@@ -1,4 +1,4 @@
-"""Native VQL data returned by query/write, independent of document nodes."""
+"""Native VQL query results, independent of document nodes."""
 
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -71,7 +71,7 @@ class RuntimeMissingCell:
 
 
 class RuntimeTable(TypedDict):
-    """A complete immutable relation with typed cells and their source identities."""
+    """Immutable rows and evidence for the requested scope, including any row limit."""
 
     result_id: str
     ref: str
@@ -120,13 +120,14 @@ class RuntimeOperation(TypedDict):
     """
     columns: NotRequired[dict[str, dict[str, Any]]]
     """Maps each result field name directly to its schema and financial meaning."""
+    selection: NotRequired[dict[str, Any]]
+    """JSON Schema for read() selection keywords, including predicates and order."""
     detail_output: NotRequired[bool]
-    """Interactive reads publish this detail source through a View or sample()."""
+    """This detail source requires a scoped read or an explicit full export."""
     default_columns: NotRequired[list[str]]
     grain: NotRequired[list[str]]
     meaning: str
     view: NotRequired[str]
-    action: NotRequired[str]
     effect: NotRequired[str]
     effect_when_present: NotRequired[str]
     execution: NotRequired[str]
@@ -137,10 +138,7 @@ class RuntimeOperation(TypedDict):
 
 
 class RuntimeCatalog(TypedDict):
-    """Operations keyed by domain.view or domain.action.
-
-    Select a view or action for its parameters and result fields.
-    """
+    """Available read relations keyed by domain.view; select one for its full schema."""
 
     protocol: Literal["vql/1"]
     relations: dict[str, RuntimeOperation]

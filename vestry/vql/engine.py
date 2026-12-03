@@ -6,6 +6,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from decimal import Decimal
 from functools import partial
+from graphlib import TopologicalSorter
 from uuid import uuid4
 
 from pydantic_core import to_jsonable_python
@@ -27,7 +28,8 @@ from vestry.attribution.tool_evidence import (
     VerifiableDerivationObservation,
 )
 from vestry.canonical_json import canonical_json_bytes
-from vestry.query_session import read_source, remember_results
+from vestry.query_session import query_session_scope, read_source, remember_results
+from vestry.vql import VQL_DECIMAL_PRECISION
 from vestry.vql.catalog import Catalog, qualified_columns
 from vestry.vql.contracts import (
     Analytic,
@@ -36,17 +38,22 @@ from vestry.vql.contracts import (
     Metric,
     Program,
     SetUnion,
+    TextSimilarity,
+    View,
 )
-from vestry.vql.native_plan import NativePlan, NativeSource
+from vestry.vql.native_plan import NativePlan, NativeSource, text_match_scopes
 from vestry.vql.planner import PreparedQuery, compile_plan, operator_references
 from vestry.vql.results import (
     CapturedSource,
     ObservationMap,
+    bind_view_scope,
+    combined_result_status,
+    project_view_columns,
     reuse_results,
     seal_result,
 )
 from vestry.vql.sources import DatabaseReader
-from vestry.vql.value_bindings import cell_value
+from vestry.vql.value_bindings import cell_value, column_dtype
 
 
 class DomainQueryEngine:
@@ -108,16 +115,17 @@ class DomainQueryEngine:
                         await self._capture(read, parameters),
                         False,
                     )
-        async with self.read_context(prepared.plan.reads):
-            if preloaded:
-                bundle, reused = (
-                    await self._execute_prepared(prepared, preloaded),
-                    False,
-                )
-            else:
-                bundle, reused = await read_source(
-                    identity, lambda: self._execute_prepared(prepared)
-                )
+        with query_session_scope():
+            async with self.read_context(prepared.plan.reads):
+                if preloaded:
+                    bundle, reused = (
+                        await self._execute_prepared(prepared, preloaded),
+                        False,
+                    )
+                else:
+                    bundle, reused = await read_source(
+                        identity, lambda: self._execute_prepared(prepared)
+                    )
         if reused:
             bundle = {
                 **bundle,
@@ -165,6 +173,7 @@ class DomainQueryEngine:
             observations,
             {name: value for name, value in reused.items() if name in compiled.schemas},
             prepared.evidence_bindings,
+            schemas=compiled.schemas,
         )
         capture_indices = {
             node["capture_id"]: index
@@ -178,11 +187,31 @@ class DomainQueryEngine:
             read_arguments.append((prepared, parameters, key))
         # One program owns one transaction/session. SQLAlchemy AsyncSession
         # must not be shared by concurrent database tasks.
-        for prepared, parameters, key in read_arguments:
-            if key not in reads:
+        requests = {key: (read, parameters) for read, parameters, key in read_arguments}
+        dependencies = {}
+        for key, (read, _) in requests.items():
+            projection = read.relation.projection_from
+            source = (projection[0], *key[1:]) if projection else None
+            dependencies[key] = (source,) if source in requests else ()
+        for key in TopologicalSorter(dependencies).static_order():
+            if key in reads:
+                continue
+            read, parameters = requests[key]
+            if dependencies[key]:
+                (source_key,) = dependencies[key]
+                source, _ = reads[source_key]
+                project = read.relation.projection_from[1]
+                data = {
+                    **project(source.node["data"], parameters),
+                    "source_revision": source.node["revision"],
+                }
+                reads[key] = (
+                    CapturedSource.capture(read.relation, parameters, data),
+                    True,
+                )
+            else:
                 reads[key] = await read_source(
-                    key,
-                    partial(self._capture, prepared, parameters),
+                    key, partial(self._capture, read, parameters)
                 )
         for prepared, _parameters, key in read_arguments:
             query, read = prepared.query, prepared.relation
@@ -220,7 +249,24 @@ class DomainQueryEngine:
             for read, _parameters, key in read_arguments
             if isinstance(reads[key][0], NativeSource)
         ]
-        if native_reads or compiled.operators:
+        if not native_reads and all(
+            isinstance(view, View) and view.is_projection for view in compiled.operators
+        ):
+            # Captured rows already have stable order, identities and evidence.
+            # Project and slice them without uploading them to the database.
+            for name in items.keys() & compiled.consumed:
+                for field in compiled.fields[name]:
+                    column_dtype(items[name]["columns"][field])
+            for view in compiled.operators:
+                item = bind_view_scope(
+                    items[view.source], compiled.logical_views[view.name]
+                )
+                if view.limit is not None:
+                    item["rows"] = item["rows"][: view.limit]
+                items[view.name] = project_view_columns(
+                    item, view, compiled.evidence_fields[view.name]
+                )
+        else:
             await self._execute_native(
                 plan, compiled, native_reads, output, observations
             )
@@ -252,7 +298,9 @@ class DomainQueryEngine:
         operands are the boundary of the SQL graph, alongside requested outputs;
         no complete source is materialized merely to filter or aggregate it.
         """
-        native = NativePlan()
+        native = NativePlan(
+            match_scopes=text_match_scopes(compiled.operators, compiled.schemas)
+        )
         sources = {read.query.name: source for read, source in reads}
         for name, source in sources.items():
             native.source(name, source, compiled.schemas[name])
@@ -275,7 +323,7 @@ class DomainQueryEngine:
                             await native.currency_paths(derivation, session)
             try:
                 if isinstance(operation, SetUnion):
-                    native.union(operation)
+                    native.union(operation, compiled.schemas[operation.name])
                 elif isinstance(operation, Analytic):
                     native.analytic(operation)
                 elif isinstance(operation, Join):
@@ -283,6 +331,10 @@ class DomainQueryEngine:
                 elif isinstance(operation, Metric):
                     native.metric(operation)
                 else:
+                    scope = native.match_scopes.get(operation.name)
+                    if scope is not None and scope.scores is None:
+                        async with self.session_scope() as session:
+                            scope.scores = await native.match_scores(scope, session)
                     native.view(operation)
             except ValueError as exc:
                 # Independent nodes can still be compiled once. Descendants of
@@ -351,12 +403,7 @@ class DomainQueryEngine:
             ],
             "grain": [join.cardinality],
             "meaning": "Explicit key join",
-            "availability": "available"
-            if left["availability"] == right["availability"] == "available"
-            else "partial",
-            "coverage": "complete"
-            if left["coverage"] == right["coverage"] == "complete"
-            else "partial",
+            **combined_result_status(left, right, has_data=bool(rows)),
             "scope": {
                 "ledger_id": left_ledger or right_ledger,
                 "left": left["scope"],
@@ -365,72 +412,76 @@ class DomainQueryEngine:
             },
         }
 
-    def _bind_dates(self, view, source, observations, output, computed):
-        """Attach date derivations to already computed values and their inputs."""
+    def _bind_unary(self, view_name, operation, source, observations, output, computed):
+        """Bind a scalar result to its source cell and exact replay recipe."""
         from vestry.attribution.contracts import (
             DateBucketDerivationDraft,
-            EvidenceDerivationInput,
+            TextSimilarityDerivationDraft,
         )
 
         rows = [{**row, "cells": dict(row["cells"])} for row in source["rows"]]
-        columns = dict(source["columns"])
-        values = output.setdefault("derived", {}).setdefault(view.name, [])
+        values = output.setdefault("derived", {}).setdefault(view_name, [])
         output.setdefault("derived_scopes", {})
-        start = len(values)
-        values.extend({} for _ in rows)
-        for operation in view.derive:
-            buckets = computed[operation.name]
-            columns[operation.name] = {"type": "string", "format": "date"}
-            for index, (row, bucket) in enumerate(zip(rows, buckets, strict=True)):
-                input_path = row["cells"].get(operation.field)
-                if input_path is None:
-                    continue  # An absent source is not an observed null.
-                path = f"derived.{view.name}.{start + index}.{operation.name}"
-                value = (
-                    bucket.isoformat()
-                    if hasattr(bucket, "isoformat")
-                    else str(bucket)
-                    if bucket is not None
-                    else "null"
-                )
-                values[start + index][operation.name] = (
-                    value if bucket is not None else None
-                )
-                observations[path] = EvidenceObservation(
-                    source="calc",
-                    kind="derived",
-                    label=operation.name,
-                    source_authority="current_run_derivation",
-                    locator=path,
-                    display_value=value,
-                    literal=CanonicalLiteral(
-                        lexical_value=value,
-                        datatype="date" if bucket is not None else "null",
-                        semantic_key=LiteralSemanticKey(
-                            field_id=operation.name,
-                            entity_id=row["key"],
-                        ),
+        matching = isinstance(operation, TextSimilarity)
+        schema = (
+            {"type": "quantity", "unit": "ratio"}
+            if matching
+            else {"type": "string", "format": "date"}
+        )
+        for row, result in zip(rows, computed, strict=True):
+            input_path = row["cells"].get(operation.field)
+            if input_path is None:
+                continue
+            locator = f"derived.{view_name}.{len(values)}.{operation.name}"
+            lexical = (
+                result.isoformat()
+                if hasattr(result, "isoformat")
+                else str(result)
+                if result is not None
+                else "null"
+            )
+            values.append({operation.name: lexical if result is not None else None})
+            inputs = (EvidenceDerivationInput(locator=input_path),)
+            observations[locator] = EvidenceObservation(
+                source="calc",
+                kind="derived",
+                label=operation.name,
+                source_authority="current_run_derivation",
+                locator=locator,
+                display_value=lexical,
+                numeric_value=result if matching else None,
+                unit="ratio" if matching else None,
+                literal=CanonicalLiteral(
+                    lexical_value=lexical,
+                    datatype="null" if result is None else "date",
+                    semantic_key=LiteralSemanticKey(
+                        field_id=operation.name, entity_id=row["key"]
                     ),
-                    derivation=DateBucketDerivationDraft(
-                        unit=operation.unit,
-                        timezone=operation.timezone,
-                        inputs=(EvidenceDerivationInput(locator=input_path),),
-                    ),
-                    metadata=inherited_source_scope(observations[input_path].metadata),
                 )
-                row["cells"][operation.name] = path
+                if result is None or not matching
+                else None,
+                derivation=TextSimilarityDerivationDraft(
+                    query=operation.query, inputs=inputs
+                )
+                if matching
+                else DateBucketDerivationDraft(
+                    unit=operation.unit, timezone=operation.timezone, inputs=inputs
+                ),
+                metadata=inherited_source_scope(observations[input_path].metadata),
+            )
+            row["cells"][operation.name] = locator
         return {
             **source,
             "rows": rows,
-            "columns": columns,
+            "columns": {**source["columns"], operation.name: schema},
             "default_columns": [
                 *(source.get("default_columns") or source["columns"]),
-                *(operation.name for operation in view.derive),
+                operation.name,
             ],
         }
 
     def _aggregate(
-        self, view, source, observations, output, groups, schema, type_sources
+        self, view, source, observations, output, groups, schema, type_sources, *, where
     ):
         calculation_id = output.setdefault("calculation_id", uuid4().hex)
         derived = output.setdefault("derived", {})
@@ -447,7 +498,7 @@ class DomainQueryEngine:
                     {
                         **source["scope"],
                         "selection": {
-                            "where": [p.model_dump(mode="json") for p in view.where],
+                            "where": where,
                             "group_by": view.group_by,
                             "group_values": key,
                             "member_keys": member_keys,
@@ -511,7 +562,7 @@ class DomainQueryEngine:
                         locator=locator,
                         metadata={
                             **metadata,
-                            **aggregate_context(inputs),
+                            **aggregate_context(inputs, include_period=False),
                             **(
                                 {"counted_relation": source["relation"]}
                                 if "relation" in source
@@ -621,7 +672,7 @@ class DomainQueryEngine:
                             "aggregation": agg.op,
                             "derivation": VerifiableDerivationObservation(
                                 expression=expression,
-                                precision=38,
+                                precision=VQL_DECIMAL_PRECISION,
                                 inputs=tuple(
                                     EvidenceDerivationInput(locator=p) for p in locators
                                 ),
@@ -630,8 +681,6 @@ class DomainQueryEngine:
                                 **metadata,
                                 **aggregate_context(inputs),
                                 "operation": agg.op,
-                                "is_partial": len(inputs) != len(members)
-                                or source["coverage"] != "complete",
                                 "contributing_count": len(inputs),
                             },
                         }

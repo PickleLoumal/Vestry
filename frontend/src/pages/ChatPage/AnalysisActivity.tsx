@@ -140,13 +140,18 @@ const AnalysisDetails = memo(function AnalysisDetails({
   const values = rows(output.values)
   const valuesByKey = new Map(values.map((value) => [value.key, value]))
   const ledger = rows(output.ledger_results)
+  const ledgerMessages = rows(output.ledger_errors).map(error => text(error.message)).filter(Boolean)
+  const stderr = record(output.stderr)
+  const rawStderr = text(stderr.text)
+  const diagnosticStderr = text(stderr.diagnostic_text ?? stderr.text)
   const errors = [
+    ...ledgerMessages,
     text(output.error_message),
     ...(Array.isArray(output.value_errors) ? output.value_errors.map(text) : []),
   ].filter(Boolean)
   const diagnostics = [
     text(record(output.stdout).text),
-    text(record(output.stderr).text),
+    diagnosticStderr,
     ...errors,
   ]
     .filter(Boolean)
@@ -250,6 +255,12 @@ const AnalysisDetails = memo(function AnalysisDetails({
         diagnostics && (
           <pre className="whitespace-pre-wrap break-words text-subtle">{diagnostics}</pre>
         )
+      )}
+      {diagnosticStderr !== rawStderr && (
+        <details>
+          <summary className="cursor-pointer text-subtle">Command stderr</summary>
+          <pre className="whitespace-pre-wrap break-words">{rawStderr}</pre>
+        </details>
       )}
       {details?.artifacts?.map((artifact) => (
         <p key={artifact.artifact_id}>{artifact.name}</p>

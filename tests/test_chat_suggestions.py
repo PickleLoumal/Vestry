@@ -119,7 +119,6 @@ async def test_background_can_load_real_skill_and_read_dream_without_enabling_wr
     from tests.support.analysis_runtime import (
         CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
         CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-        CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
         construction_only_proposal_service,
     )
     from vestry.orchestrator.tool_runtime_context import (
@@ -137,7 +136,7 @@ async def test_background_can_load_real_skill_and_read_dream_without_enabling_wr
         dream_consolidation_service=SimpleNamespace(),
         analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-        web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+
     )
     tools = {tool.name: tool for tool in registry.tool_defs}
     snapshot = TurnContextSnapshot.from_turn_request(
@@ -1288,7 +1287,6 @@ async def test_source_selection_is_enforced_on_actual_discovered_tool_catalog():
     from tests.support.analysis_runtime import (
         CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
         CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-        CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
         construction_only_proposal_service,
     )
     from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
@@ -1300,7 +1298,7 @@ async def test_source_selection_is_enforced_on_actual_discovered_tool_catalog():
         dream_consolidation_service=SimpleNamespace(),
         analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-        web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+
     )
     snapshot = compile_tool_snapshot_for_turn(
         compile_tool_execution_snapshot(registry),

@@ -2,7 +2,7 @@
 name: inv-economics-analysis
 display_name: Economics analysis
 domain: investing
-version: "4"
+version: "5"
 priority: 58
 description: "Analyze economic conditions, policy, financial conditions, and cross-asset implications from dated primary evidence and reproducible calculations."
 when_to_use: "Use for economic-cycle analysis, inflation and labor trends, monetary or fiscal policy, yield curves, recession risk, or macro market implications."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_quote_history
   - market_fx_rates
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -38,9 +40,8 @@ sentiment, and cross-country divergence only where evidence is available. Use
 generic cycle playbook, fixed threshold, or historical relationship as a
 current fact.
 
-Use `analysis_exec` for changes, annualization, curve spreads, real rates,
-rolling trends, diffusion measures, vintage-aware comparisons, cross-market
-alignment, and transparent scenario or recession-risk models. Identify every
+Compare sourced releases using `vql_query` for changes, growth and curve spreads.
+Use `analysis_exec` for multivariate models and alignment of external vintage series. Identify every
 model input, weight, lookback, and limitation. An official published
 probability remains attributed to its producer; a Vestry scenario is labeled
 as analysis rather than an official forecast.

@@ -100,7 +100,7 @@ def test_agents_feedback_route_records_vote() -> None:
                 response_summary="Runway looks healthy.",
                 document=document,
                 attribution=attribution,
-                tools_used=["quant_deepscan"],
+                tools_used=["financial_health"],
                 created_at=datetime.now(timezone.utc),
                 feedback_vote=vote,
             )

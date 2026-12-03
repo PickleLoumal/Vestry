@@ -163,14 +163,14 @@ def test_turn_context_and_model_outputs_are_deeply_immutable() -> None:
         tool_calls=[
             ToolCallRecord(
                 call_id="call-1",
-                tool_name="quant_deep_scan",
+                tool_name="financial_health",
                 arguments={"windows": [3, 6]},
             )
         ],
         tool_results=[
             ToolResultRecord(
                 call_id="call-1",
-                tool_name="quant_deep_scan",
+                tool_name="financial_health",
                 status="success",
                 output={"summary": {"months": [8.4]}},
             )
@@ -207,7 +207,7 @@ def test_native_result_records_coerce_sequences_and_reject_non_json_output() -> 
     )
     tool_result = ToolResultRecord(
         call_id="call-output",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         status="success",
         artifacts=[],
         output={"summary": {"months": [8.4]}},
@@ -221,7 +221,7 @@ def test_native_result_records_coerce_sequences_and_reject_non_json_output() -> 
     with pytest.raises(TypeError, match="valid JSON value"):
         ToolResultRecord(
             call_id="call-bad-output",
-            tool_name="quant_deep_scan",
+            tool_name="financial_health",
             status="error",
             output={"invalid": object()},
         )

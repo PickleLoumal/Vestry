@@ -1,0 +1,60 @@
+name: iOS ledger validation
+
+on:
+  push:
+    branches: [dev]
+    paths: &ios_paths
+      - 'ios/**'
+      - 'tests/mobile_*.swift'
+      - '.github/workflows/ios-ledger-validation.yml'
+  pull_request:
+    branches: [dev]
+    paths: *ios_paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ledger-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.5.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Test independent and synced ledgers, including migration from 0.5.30
+        run: |
+          git fetch --no-tags --depth=1 origin refs/tags/v0.5.30:refs/tags/v0.5.30
+          bash ios/scripts/test-mobile-core.sh
+
+      - name: Build the simulator app
+        run: |
+          xcodebuild -project ios/VestryMobile.xcodeproj -scheme VestryMobile \
+            -configuration Debug -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/mobile-build" build
+
+      - name: Verify device settings and launch on iPhone and iPad
+        run: |
+          app="$RUNNER_TEMP/mobile-build/Build/Products/Debug-iphonesimulator/VestryMobile.app"
+          plutil -convert json -o - "$app/Info.plist" | jq -e '
+            (.UIDeviceFamily | sort) == [1, 2] and
+            .UISupportedInterfaceOrientations == ["UIInterfaceOrientationPortrait"] and
+            (.["UISupportedInterfaceOrientations~ipad"] | map(ltrimstr("UIInterfaceOrientation")) | sort) ==
+              ["LandscapeLeft", "LandscapeRight", "Portrait", "PortraitUpsideDown"]
+          '
+          bundle_id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+          for model in 'iPhone 17' 'iPad (A16)'; do
+            device=$(xcrun simctl list devices available --json | jq -er --arg model "$model" '
+              first(.devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"][] | select(.name == $model) | .udid)
+            ')
+            xcrun simctl bootstatus "$device" -b
+            xcrun simctl install "$device" "$app"
+            xcrun simctl launch "$device" "$bundle_id"
+            xcrun simctl terminate "$device" "$bundle_id"
+            xcrun simctl shutdown "$device"
+          done

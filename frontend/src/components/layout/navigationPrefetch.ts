@@ -27,13 +27,13 @@ export async function prefetchNavigationData(
   const warm = <T, K extends QueryKey>(options: FetchQueryOptions<T, Error, T, K>) =>
     isCurrent() ? prefetchNavigationQuery(client, options) : Promise.resolve()
   const reads: Promise<unknown>[] = []
-  const financial = ['/quant', '/accounts', '/transactions', '/settings/general'].includes(pathname)
+  const financial = ['/overview', '/accounts', '/transactions', '/settings/general'].includes(pathname)
   if (financial) {
     const { getListLedgersLedgersGetQueryOptions } = await import(
       '@/shared/api/generated/endpoints/ledgers/ledgers'
     )
     reads.push(warm(getListLedgersLedgersGetQueryOptions()))
-    if (pathname === '/quant' || pathname === '/settings/general') {
+    if (pathname === '/overview' || pathname === '/settings/general') {
       const { accountIdentitiesQueryOptions } = await import('@/shared/api/accountIdentities')
       reads.push(warm(accountIdentitiesQueryOptions()))
     } else {
@@ -43,12 +43,12 @@ export async function prefetchNavigationData(
       reads.push(warm(getListAccountsAccountsGetQueryOptions()))
     }
   }
-  if (['/quant', '/accounts', '/transactions'].includes(pathname)) {
+  if (['/overview', '/accounts', '/transactions'].includes(pathname)) {
     const api = await import('@/components/transactions/api')
     const { getPeriodDates, getComparisonSummaryParams, rollingMonthDates } = await import(
       '@/components/transactions/periodRange'
     )
-    if (pathname === '/quant') {
+    if (pathname === '/overview') {
       const period = read<Period>('overview:period', 'mtd')
       const range =
         period === 'custom'

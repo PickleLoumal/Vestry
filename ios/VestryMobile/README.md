@@ -8,7 +8,7 @@ Native SwiftUI iOS 26 companion for local-first daily bookkeeping.
 2. Select the `VestryMobile` scheme and an iOS 26 simulator.
 3. Choose a signing team before running on a physical iPhone.
 
-The Debug build seeds local account/category snapshots and sample transactions so the complete interface is visible immediately. Transactions are persisted with SwiftData. Account credentials are stored in Keychain and writes reuse Vestry's canonical `/transactions` API with stable idempotency keys.
+On first launch, create a local ledger from the transaction list or bind a computer from Settings. A local ledger stores accounts, postings and monthly budgets in SwiftData. The account opening balance is the closing balance on the selected ledger date. Budgets use the ledger reporting currency and list excluded foreign currencies. Binding can replace an unused local ledger. Paired accounts use Keychain credentials and the canonical `/transactions` API with stable idempotency keys.
 
 Existing screens support expense, income, transfer, search/filter, editing,
 tombstone deletion, background retry, and Face ID locking. The data layer also
@@ -18,7 +18,7 @@ cloud user credential. Its login, screenshot-selection and review UI are not
 added by the backend-only sync work; there is no on-device AI fallback.
 
 Computer binding uses a private QR code generated locally beside the pairing JSON by
-`python -m vestry.desktop.mobile_access`. In Profile → Bind computer, scan the
+`python -m vestry.desktop.mobile_access`. In Settings → Bind computer, scan the
 computer QR or select its image, review the computer name, then bind. JSON import
 and paste remain under Other connection methods. Camera scanning uses Apple's
 VisionKit; image decoding uses Core Image and works in Simulator. Both feed the

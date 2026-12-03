@@ -2,7 +2,7 @@
 
 The default analysis is a transparent screen, not a proprietary score. If the
 user asks for scoring, state the thresholds and weights, then calculate them in
-`analysis_exec` from cited inputs.
+`vql_query` from cited inputs.
 
 Core observations may include:
 

@@ -93,8 +93,14 @@ def read_version_scope(version):
 
 
 @contextmanager
-def query_session_scope(session, scope):
-    token = _active_session.set((session, scope))
+def query_session_scope(session=None, scope=None):
+    """Use the caller's session, or own one for a standalone execution."""
+    if session is None and _active_session.get() is not None:
+        yield
+        return
+    token = _active_session.set(
+        (session if session is not None else QuerySession(), scope)
+    )
     try:
         yield
     finally:

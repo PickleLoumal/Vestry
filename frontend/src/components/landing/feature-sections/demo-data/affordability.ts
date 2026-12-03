@@ -8,7 +8,7 @@ const appleReserveIntact = {
   dimension: 'percentage' as const,
   canonicalUnit: 'percent',
   source: 'calc' as const,
-  toolName: 'quant_simulate_spending',
+  toolName: 'analysis_exec',
   locator: 'simulation.liquid_reserve_after_purchase_pct',
   calculationMethod: 'post-spend liquid assets ÷ starting liquid assets',
 }
@@ -21,7 +21,7 @@ const appleEmergencyCoverage = {
   dimension: 'duration' as const,
   canonicalUnit: 'month',
   source: 'calc' as const,
-  toolName: 'quant_simulate_spending',
+  toolName: 'analysis_exec',
   locator: 'simulation.post_spend_emergency_coverage_months',
   calculationMethod: 'post-spend liquid assets ÷ average monthly burn',
 }
@@ -34,7 +34,7 @@ const appleConcentrationRatio = {
   dimension: 'percentage' as const,
   canonicalUnit: 'percent',
   source: 'calc' as const,
-  toolName: 'quant_simulate_spending',
+  toolName: 'analysis_exec',
   locator: 'simulation.concentration_ratio',
   calculationMethod: 'expense amount ÷ current net worth',
 }
@@ -47,7 +47,7 @@ const appleRecoveryTime = {
   dimension: 'duration' as const,
   canonicalUnit: 'month',
   source: 'calc' as const,
-  toolName: 'quant_simulate_spending',
+  toolName: 'analysis_exec',
   locator: 'simulation.recovery_months',
   calculationMethod: 'purchase amount ÷ monthly savings capacity',
 }

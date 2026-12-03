@@ -2,7 +2,7 @@
 name: fs-initiating-coverage
 display_name: Initiating coverage
 domain: finance
-version: "6"
+version: "7"
 priority: 52
 description: "Develop a sourced equity-research initiation from company research, an integrated forecast, valuation, risks, and decision-relevant charts."
 when_to_use: "Use for initiating coverage, a first full equity-research report, investment thesis development, financial forecasts, valuation, or coverage-launch materials."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -38,7 +40,8 @@ would change the result.
 2. Obtain aligned price history with `market_quote_history`; use
    `market_fx_rates` or `market_macro_indicators` only for an explicit dated
    input.
-3. Use `analysis_exec` to normalize historical statements, project operating
+3. Use `vql_query` to reconcile historical statement amounts and ratios. Use
+   `analysis_exec` for linked forecasts: project operating
    drivers and integrated financials, and reconcile cash, debt, equity, and
    diluted shares.
 4. Build DCF and comparable-company valuation with transparent assumptions,

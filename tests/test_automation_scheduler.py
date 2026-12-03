@@ -4,7 +4,7 @@ import asyncio
 from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -60,6 +60,87 @@ async def test_scheduler_loop_survives_a_transient_tick_failure() -> None:
     await asyncio.wait_for(scheduler.run_forever(stop=stop), timeout=1)
 
     assert service.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_pool_outage_backs_off_despite_wakes_and_resets_on_recovery(monkeypatch):
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+
+    from vestry.automation import scheduler as module
+    from vestry.infrastructure import sentry_event_policy
+
+    stop = asyncio.Event()
+    scheduler = AutomationScheduler(
+        service=Mock(),
+        dispatcher=AsyncMock(),
+        worker_id="worker",
+        poll_interval_seconds=5,
+        max_dispatches_per_cycle=1,
+        dispatch_batch_delay_seconds=0,
+    )
+    ticks = iter([PoolTimeout] * 6 + [None, PoolTimeout, None, RuntimeError, None])
+    delays = []
+
+    async def run_once(**_):
+        failure = next(ticks, StopIteration)
+        if failure is StopIteration:
+            stop.set()
+        elif failure:
+            scheduler.wake()
+            raise failure("test")
+        return object()
+
+    async def wait_for_retry(waiter, *, timeout):
+        waiter.close()
+        delays.append(timeout)
+        raise TimeoutError
+
+    logs = Mock()
+    recovered = Mock()
+    monkeypatch.setattr(scheduler, "run_once", run_once)
+    monkeypatch.setattr(module.asyncio, "wait_for", wait_for_retry)
+    monkeypatch.setattr(module, "logger", logs)
+    monkeypatch.setattr(sentry_event_policy, "recovered", recovered)
+    await scheduler.run_forever(stop=stop)
+
+    assert delays == [5, 10, 20, 40, 60, 60, 5, 5]
+    assert logs.warning.call_count == 2
+    assert logs.exception.call_count == 6
+    assert recovered.call_count == 3
+    recovered.assert_called_with("automation_scheduler_tick_failed")
+
+
+@pytest.mark.asyncio
+async def test_cancelling_idle_scheduler_joins_both_waiters(monkeypatch):
+    scheduler = AutomationScheduler(
+        service=AsyncMock(),
+        dispatcher=AsyncMock(),
+        worker_id="worker",
+        poll_interval_seconds=60,
+    )
+    monkeypatch.setattr(scheduler, "run_once", AsyncMock(return_value=None))
+    entered_idle_wait = asyncio.Event()
+    children = []
+    wait = asyncio.wait
+
+    async def observe_wait(tasks, **kwargs):
+        children.extend(tasks)
+        entered_idle_wait.set()
+        return await wait(tasks, **kwargs)
+
+    monkeypatch.setattr(asyncio, "wait", observe_wait)
+    task = asyncio.create_task(scheduler.run_forever(stop=asyncio.Event()))
+    try:
+        await asyncio.wait_for(entered_idle_wait.wait(), timeout=1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert len(children) == 2
+        assert all(child.cancelled() for child in children)
+    finally:
+        for pending in (task, *children):
+            pending.cancel()
+        await asyncio.gather(task, *children, return_exceptions=True)
 
 
 @pytest.mark.asyncio
@@ -229,6 +310,22 @@ async def test_scheduler_relays_events_once_while_draining_ready_work(
     await asyncio.wait_for(scheduler.run_forever(stop=stop), timeout=1)
 
     relay.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_offline_scheduler_delivers_outbox_without_discovering_owners():
+    service = AsyncMock()
+    relay = AsyncMock()
+    scheduler = AutomationScheduler(
+        service=service,
+        dispatcher=AsyncMock(),
+        event_relay=relay,
+        worker_id="worker",
+        online_user_ids=tuple,
+    )
+    assert await scheduler.run_once() is None
+    relay.assert_awaited_once()
+    service.list_runnable_user_ids.assert_not_awaited()
 
 
 @pytest.mark.asyncio

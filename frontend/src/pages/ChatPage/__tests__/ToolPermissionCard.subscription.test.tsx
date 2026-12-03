@@ -224,10 +224,10 @@ describe('ToolPermissionCard.subscription', () => {
 
     const tagSelect = screen
       .getAllByRole('combobox')
-      .find((trigger) => trigger.textContent?.includes('固定支出'))
+      .find((trigger) => trigger.textContent?.includes('Fixed Expenses'))
     expect(tagSelect).toBeDefined()
     await user.click(tagSelect as HTMLElement)
-    await user.click(await screen.findByRole('option', { name: '日常开支' }))
+    await user.click(await screen.findByRole('option', { name: 'Daily Expenses' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(onEditProposalGroupItem).toHaveBeenCalledWith(
@@ -236,7 +236,7 @@ describe('ToolPermissionCard.subscription', () => {
       'itm_create_subscription',
       7,
       {
-        tags: ['日常开支'],
+        tags: ['Daily Expenses'],
       }
     )
   })

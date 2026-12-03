@@ -224,6 +224,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins(
         for item in enriched["evidence"]
         if item["locator"] == "goals.0.assessment.factors.0.observation.canonical_value"
     )
+    assert actual["metadata"]["period_is_partial"] is True
     gap = next(
         item
         for item in enriched["evidence"]
@@ -379,7 +380,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins(
 
 
 def test_goal_special_state_is_literal_evidence_without_fake_infinity() -> None:
-    from vestry.agents.quant.evidence import extract_goal_evidence
+    from vestry.financial.evidence import extract_goal_evidence
 
     observations = extract_goal_evidence(
         {
@@ -638,7 +639,7 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
 
     cells = evidence_cells(snapshot)
     weakest = cells["series.0.points.0.weakest_factor_rule_id"]
-    assert weakest["value"] == "factor-b"
+    assert weakest["value_marker"] == value_anchor(weakest["ref"], "factor-b")
     assert (
         ModelEvidenceReferenceIndex.from_snapshot(snapshot)
         .evidence_for_reference(weakest["ref"])
@@ -650,11 +651,12 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
         ("health", "critical"),
         ("availability", "partial"),
     ):
-        assert cells[f"series.0.points.0.health_inputs.1.{field}"]["value"] == value
+        cell = cells[f"series.0.points.0.health_inputs.1.{field}"]
+        assert cell["value_marker"] == value_anchor(cell["ref"], value)
 
 
 def test_goal_unavailable_observation_keeps_reason_literal_evidence() -> None:
-    from vestry.agents.quant.evidence import extract_goal_evidence
+    from vestry.financial.evidence import extract_goal_evidence
 
     observations = extract_goal_evidence(
         {
@@ -753,7 +755,7 @@ def test_goal_unavailable_observation_keeps_reason_literal_evidence() -> None:
 
 @pytest.mark.parametrize("include_balance", [False, True])
 def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) -> None:
-    from vestry.agents.quant.evidence import extract_goal_evidence
+    from vestry.financial.evidence import extract_goal_evidence
 
     funding_scope = scope_payload_with_fingerprint(
         {
@@ -958,9 +960,9 @@ def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) 
     assert verification.status == "passed", verification.model_dump_json(indent=2)
 
     cells = evidence_cells(run.freeze())
-    assert (
-        cells["goal.funding.include_account_balance"]["value"]
-        == str(include_balance).lower()
+    flag = cells["goal.funding.include_account_balance"]
+    assert flag["value_marker"] == value_anchor(
+        flag["ref"], str(include_balance).lower()
     )
     for _name, locator, expected in (
         (
@@ -994,7 +996,7 @@ def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) 
 
 
 def test_goal_gap_revision_binds_observation_and_definition_revisions() -> None:
-    from vestry.agents.quant.evidence import extract_goal_evidence
+    from vestry.financial.evidence import extract_goal_evidence
 
     def gap_revision(
         *,
@@ -1088,7 +1090,7 @@ def test_goal_gap_revision_binds_observation_and_definition_revisions() -> None:
 
 
 def test_goal_percent_evidence_rounds_numeric_values_to_two_decimal_places() -> None:
-    from vestry.agents.quant.evidence import extract_goal_evidence
+    from vestry.financial.evidence import extract_goal_evidence
 
     observations = extract_goal_evidence(
         {

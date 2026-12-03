@@ -2,7 +2,7 @@
 name: inv-stock-eval
 display_name: Stock evaluation
 domain: investing
-version: "4"
+version: "5"
 priority: 80
 description: "Evaluate a public company across business quality, financial strength, valuation, management, catalysts, and risks using cited evidence and reproducible analysis."
 when_to_use: "Use for a comprehensive stock review, fundamental quality, financial ratios, ROIC versus WACC, valuation, management assessment, or bull/base/bear thesis."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -37,7 +39,7 @@ Use `market_quote_history` for dated price and return context,
 consensus, historical multiples, insider intent, sector averages, or a current
 market price when the source frontier is incomplete.
 
-Use `analysis_exec` to normalize statements and calculate growth, margins,
+Normalize the reported statements. Use `vql_query` metrics for growth, margins,
 liquidity, leverage, cash conversion, FCF, returns on capital, Piotroski
 criteria when all required inputs exist, earnings-quality measures, WACC,
 economic-value spread, relative valuation, DCF scenarios, sensitivity, and

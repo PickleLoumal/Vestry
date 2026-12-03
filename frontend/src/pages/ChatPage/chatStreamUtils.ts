@@ -951,10 +951,18 @@ const mergeAnalysisExecution = (previous: TimelineTool, next: TimelineTool): Tim
     .map((call) => recordValue(call.output))
     .filter((output) => Object.keys(output).length > 0)
   const output = Object.assign({}, ...results)
+  for (const key of ['ledger_results', 'ledger_errors']) {
+    const receipts = results.flatMap(result => Array.isArray(result[key]) ? result[key] : [])
+    if (receipts.length) output[key] = receipts
+  }
   for (const stream of ['stdout', 'stderr']) {
+    const chunks = results.map(result => recordValue(result[stream]))
     output[stream] = {
       ...recordValue(output[stream]),
-      text: results.map((result) => recordValue(result[stream]).text ?? '').join(''),
+      text: chunks.map(chunk => chunk.text ?? '').join(''),
+    }
+    if (chunks.some(chunk => typeof chunk.diagnostic_text === 'string')) {
+      output[stream].diagnostic_text = chunks.map(chunk => chunk.diagnostic_text ?? chunk.text ?? '').join('')
     }
   }
   return {
@@ -1027,17 +1035,6 @@ export const mergeRunTimelineItems = (
         isAnalysisTool(previousItem) && isAnalysisTool(nextItem)
           ? mergeAnalysisExecution(previousItem, nextItem)
           : mergeToolRunTimelineItem(previousItem, nextItem)
-    } else if (
-      previousItem.kind === 'steering_user_message' &&
-      nextItem.kind === 'steering_user_message'
-    ) {
-      replacement = {
-        ...previousItem,
-        ...nextItem,
-        // The optimistic steering item owns its stable local identity; the
-        // canonical user item is retained separately as serverUserMessageId.
-        itemId: previousItem.itemId,
-      }
     } else if (previousItem.kind === 'work_activity' && nextItem.kind === 'work_activity') {
       replacement =
         previousItem.status !== 'started' && nextItem.status === 'started'

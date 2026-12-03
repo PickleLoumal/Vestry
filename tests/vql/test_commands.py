@@ -21,6 +21,28 @@ from vestry.vql.contracts import Write
 from vestry.vql.observation_storage import observation_records
 
 
+@pytest.fixture
+def dinner_command():
+    return {
+        "domain": "transaction",
+        "action": "insert",
+        "parameters": {
+            "rows": [
+                {
+                    "type": "expense",
+                    "source_account_id": "A1",
+                    "category_id": "dining",
+                    "tags": ["Daily Expenses"],
+                    "date": "2026-10-14",
+                    "description": "Dinner",
+                    "amount": "100",
+                    "currency": "HKD",
+                }
+            ]
+        },
+    }
+
+
 def test_native_catalog_owns_executable_parameters_without_approval_overrides():
     from vestry.application.services.ledger_commands.approval_catalog import (
         resolve_proposal_command,
@@ -48,7 +70,7 @@ def test_native_catalog_owns_executable_parameters_without_approval_overrides():
 
 
 @pytest.mark.asyncio
-async def test_committed_write_uses_same_result_and_evidence_as_query():
+async def test_committed_write_uses_same_result_and_evidence_as_query(dinner_command):
     executor = build_command_executor(None)
     calls = []
     committed = []
@@ -76,24 +98,7 @@ async def test_committed_write_uses_same_result_and_evidence_as_query():
         executor.commands["transaction", "insert"],
         execute=commit,
     )
-    result = await executor.execute(
-        {
-            "domain": "transaction",
-            "action": "insert",
-            "parameters": {
-                "rows": [
-                    {
-                        "type": "expense",
-                        "source_account_id": "A1",
-                        "date": "2026-10-14",
-                        "description": "Dinner",
-                        "amount": "100",
-                        "currency": "HKD",
-                    }
-                ]
-            },
-        }
-    )
+    result = await executor.execute(dinner_command)
     assert len(calls) == 1 and result["committed"] is True
     assert committed == [True]
     snapshot, model = materialize(result)
@@ -111,7 +116,7 @@ async def test_committed_write_uses_same_result_and_evidence_as_query():
 
 
 @pytest.mark.asyncio
-async def test_failed_commit_returns_no_receipt():
+async def test_failed_commit_returns_no_receipt(dinner_command):
     executor = build_command_executor(None)
 
     @asynccontextmanager
@@ -127,27 +132,11 @@ async def test_failed_commit_returns_no_receipt():
         execute=fail,
     )
     with pytest.raises(RuntimeError, match="rolled back"):
-        await executor.execute(
-            {
-                "domain": "transaction",
-                "action": "insert",
-                "parameters": {
-                    "rows": [
-                        {
-                            "type": "expense",
-                            "source_account_id": "A1",
-                            "date": "2026-10-14",
-                            "description": "Dinner",
-                            "amount": "100",
-                        }
-                    ]
-                },
-            }
-        )
+        await executor.execute(dinner_command)
 
 
 @pytest.mark.asyncio
-async def test_result_failure_rolls_back_before_commit():
+async def test_result_failure_rolls_back_before_commit(dinner_command):
     executor = build_command_executor(None)
     events = []
 
@@ -171,23 +160,7 @@ async def test_result_failure_rolls_back_before_commit():
         extractors=(invalid_evidence,),
     )
     with pytest.raises(ValueError, match="source evidence"):
-        await executor.execute(
-            {
-                "domain": "transaction",
-                "action": "insert",
-                "parameters": {
-                    "rows": [
-                        {
-                            "type": "expense",
-                            "source_account_id": "A1",
-                            "date": "2026-10-14",
-                            "description": "Dinner",
-                            "amount": "100",
-                        }
-                    ]
-                },
-            }
-        )
+        await executor.execute(dinner_command)
     assert events == ["write", "rollback"]
 
 
@@ -233,10 +206,10 @@ async def test_source_rows_use_batch_writer_and_return_typed_journal_evidence(
                         counter_account_id=None,
                         type="expense",
                         entry_kind="purchase",
-                        tags=[],
+                        tags=rows[0]["tags"],
                         exclude_from_budget=False,
                         exclude_from_ei=False,
-                        category_id="category",
+                        category_id=rows[0]["category_id"],
                         category_snapshot={"name": "Food", "path": "Dining / Food"},
                         amount=Decimal("17.74"),
                         currency="CNY",
@@ -268,6 +241,8 @@ async def test_source_rows_use_batch_writer_and_return_typed_journal_evidence(
                             "type": "expense",
                             "amount": "17.74",
                             "source_account_id": "account",
+                            "category_id": "category",
+                            "tags": ["Daily Expenses"],
                             "date": "2026-10-15",
                             "description": "Dinner",
                             "currency": "CNY",
@@ -306,8 +281,8 @@ async def test_source_rows_use_batch_writer_and_return_typed_journal_evidence(
 
 def test_unlimited_write_has_no_proposal_or_approval():
     registry = _build_registry()
-    assert {"vql", "vql_write"}.isdisjoint(t.name for t in registry.tool_defs)
-    definition = next(t for t in registry.tool_defs if t.name == "analysis_exec")
+    definition = next(t for t in registry.tool_defs if t.name == "vql_write")
+    assert not is_tool_admitted(definition, ToolPoolRequest(mode="chat"))
     request = ToolPoolRequest(mode="chat", unlimited=True)
     assert is_tool_admitted(definition, request)
     assert definition.display.interaction_kind == "none"
@@ -340,27 +315,25 @@ def test_native_command_catalog_covers_history_without_proposal_preparation():
 
 
 @pytest.mark.asyncio
-async def test_proposal_and_direct_write_resolve_the_same_native_operands(monkeypatch):
-    import asyncio
+async def test_proposal_and_direct_write_resolve_the_same_native_operands():
     from copy import deepcopy
 
     from tests.support.vql_publication import NativeRuntime
     from tests.vql.test_domain_protocol import engine
-    from vestry.analysis_runtime.ledger_bridge import LedgerExecutionBridge
-    from vestry.orchestrator.tools.vql import make_vql_proposal_tool
+    from vestry.orchestrator.tools.vql import (
+        make_vql_proposal_tool,
+        make_vql_read_tools,
+    )
     from vestry.orchestrator.vql_runtime import write_reference_value
-    from vestry.vql.sdk.ledger_client import query, scalar
 
     runtime = NativeRuntime(engine(n=1)[0])
-    bridge = LedgerExecutionBridge(domain_query=runtime.query)
-    try:
-        monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
-        result = await asyncio.to_thread(
-            query, {"queries": [{"name": "row", "domain": "transaction"}]}
-        )
-    finally:
-        await bridge.close()
-    table = result["items"]["row"]
+    query_tool, _ = make_vql_read_tools(runtime.engine, None)
+    selected = query_tool.runtime.prepare_arguments(
+        {"domain": "transaction", "columns": ["account_id", "amount"], "limit": 1},
+        runtime.context,
+    )
+    result = await query_tool.handler(selected.handler_arguments)
+    (source,) = result["items"]["selected"]["rows"]
     arguments = {
         "domain": "transaction",
         "action": "insert",
@@ -370,13 +343,15 @@ async def test_proposal_and_direct_write_resolve_the_same_native_operands(monkey
                     "type": "expense",
                     "date": "2026-10-19",
                     "description": "Bound expense",
+                    "category_id": "dining",
+                    "tags": ["Daily Expenses"],
                     "currency": "HKD",
                 }
             ]
         },
         "bindings": {
-            "/rows/0/source_account_id": scalar(table, "transaction_id").ref,
-            "/rows/0/amount": scalar(table, "amount").ref,
+            "/rows/0/source_account_id": source["account_id"]["ref"],
+            "/rows/0/amount": source["amount"]["ref"],
         },
     }
     original = deepcopy(arguments)
@@ -404,7 +379,7 @@ async def test_proposal_and_direct_write_resolve_the_same_native_operands(monkey
         ).values()
     )
     assert str(proposal.rows[0].amount) == "1"
-    assert proposal.rows[0].source_account_id == "t0"
+    assert proposal.rows[0].source_account_id == "a1"
     assert arguments == original == prepared.snapshot_arguments
 
 

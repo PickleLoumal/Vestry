@@ -23,10 +23,10 @@ import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import {
-  QUANT_OVERVIEW_CASH_FLOW_MONTHS,
+  OVERVIEW_CASH_FLOW_MONTHS,
   useCategoryMatrix,
-  useQuantDeepscan,
-  useQuantOverviewPeriod,
+  useFinancialReport,
+  useOverviewPeriod,
 } from '@/components/transactions/api'
 import { rollingMonthDates } from '@/components/transactions/periodRange'
 import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
@@ -199,11 +199,11 @@ export function AccountsPage() {
   const archiveMutation = useAccountArchiveMutation()
   const archivedAccounts = archivedAccountsQuery.data?.data ?? []
 
-  const { data: quantReport } = useQuantDeepscan({
-    cashFlowMonths: QUANT_OVERVIEW_CASH_FLOW_MONTHS,
+  const { data: financialReport } = useFinancialReport({
+    cashFlowMonths: OVERVIEW_CASH_FLOW_MONTHS,
   })
   const rollingMonth = useMemo(() => rollingMonthDates(timezone), [timezone])
-  const { data: overviewPeriod } = useQuantOverviewPeriod(rollingMonth.start, rollingMonth.end)
+  const { data: overviewPeriod } = useOverviewPeriod(rollingMonth.start, rollingMonth.end)
 
   const {
     data: matrixReport,
@@ -247,13 +247,13 @@ export function AccountsPage() {
 
   const dialogOpen = accountModal !== null && canonicalLedger !== null
 
-  /** Hero band model — derived from accounts + Quant deepscan totals. */
+  /** Hero band model — derived from accounts + financial report totals. */
   const heroModel = useMemo(() => {
     if (!reportingCurrency) return null
     return { reportingCurrency }
   }, [reportingCurrency])
 
-  const netWorth = quantReport?.metrics?.net_worth
+  const netWorth = financialReport?.metrics?.net_worth
   const liquidAssets = netWorth?.financial_structure?.liquid_assets ?? null
   const totalLiabilities = netWorth?.total_liabilities ?? null
   const totalAssets = netWorth?.total_assets ?? null
@@ -358,7 +358,7 @@ export function AccountsPage() {
           ) : accountsQuery.isPending ? (
             <div
               className="flex flex-1 items-center justify-center text-sm text-subtle"
-              aria-live="polite" aria-atomic="true"
+              role="status"
             >
               Loading accounts…
             </div>

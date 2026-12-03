@@ -9,10 +9,9 @@ access to a private estimate provider.
   guidance. Record forecast period, currency, accounting basis, source, and
   retrieval date.
 - Use `market_quote_history` only when market-price context is requested.
-- Use structured `analysis_exec` for range midpoints, dispersion, revision
+- Use `vql_query` metrics for range midpoints, range widths, revision
   momentum, growth comparisons, and normalization across compatible series.
 
-Use the `analysis_exec` tool contract for inputs, calculations, results, and citations.
 
 See `references/api_reference.md` for the estimate-series contract. An
 incomplete series is reported as partial, not extrapolated into consensus.

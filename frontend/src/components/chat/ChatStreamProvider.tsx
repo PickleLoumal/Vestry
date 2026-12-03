@@ -28,7 +28,7 @@ import {
   createFinancialMissionReplay,
   projectFinancialMissionProjection,
 } from '@/features/missions/useFinancialMission'
-import { captureTelemetryEvent } from '@/lib/telemetry'
+import { captureTelemetryError, captureTelemetryEvent } from '@/lib/telemetry'
 import {
   type ChatTranscriptReplica,
   CHAT_TRANSCRIPT_PROJECTION_VERSION,
@@ -50,7 +50,6 @@ import {
 } from '@/shared/api/ws'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  type ChatQueueingPreference,
   type ChatTurnSubmission,
   QueuedFollowUpsStore,
 } from './chatTurnQueue'
@@ -67,12 +66,10 @@ type ChatOwnerIntent =
   | { kind: 'interrupt'; payload: Record<string, never> }
   | { kind: 'steer-queued'; payload: { clientUserMessageId: string } }
   | { kind: 'retry-queued'; payload: { clientUserMessageId: string } }
-  | { kind: 'resume-queue'; payload: Record<string, never> }
   | { kind: 'reorder-queue'; payload: { orderedIds: readonly string[] } }
   | { kind: 'restore-queued'; payload: { index: number; submission: ChatTurnSubmission } }
   | { kind: 'remove-queued'; payload: { clientUserMessageId: string } }
   | { kind: 'delete-queued'; payload: { clientUserMessageId: string } }
-  | { kind: 'set-queueing-preference'; payload: { preference: ChatQueueingPreference } }
   | {
       kind: 'tool-permission'
       payload: Extract<ChatClientRequest, { method: 'vestry/toolPermission/resolve' }>['params']
@@ -88,16 +85,8 @@ type ChatThreadFrame =
   | { kind: 'sidecar'; envelope: Parameters<ChatTranscriptStore['ingestSidecarEnvelope']>[1] }
   | { kind: 'replica'; replica: ChatTranscriptReplica }
   | { kind: 'local-start'; submission: ChatTurnSubmission }
-  | { kind: 'local-steer'; submission: ChatTurnSubmission; turnId: string }
-  | { kind: 'local-steer-rejected'; clientUserMessageId: string }
   | { kind: 'local-missing-active-turn'; turnId: string }
   | { kind: 'protocol-failure'; runId: string | null; message: string; globalSeq: number }
-
-const isMissingActiveTurnInterruptError = (error: unknown): boolean =>
-  error instanceof ChatWsRequestError && error.message.trim() === 'no active turn to interrupt'
-
-const isMissingActiveTurnSteerError = (error: unknown): boolean =>
-  error instanceof ChatWsRequestError && error.code === 'NO_ACTIVE_TURN'
 
 const mismatchedSteerTurnId = (error: unknown): string | null => {
   if (!(error instanceof ChatWsRequestError) || error.code !== 'EXPECTED_TURN_MISMATCH') return null
@@ -224,7 +213,6 @@ export interface ChatStreamContextValue {
   interruptTurn: (sessionId: string) => Promise<void>
   steerQueuedTurn: (sessionId: string, clientUserMessageId: string) => Promise<boolean>
   retryQueuedTurn: (sessionId: string, clientUserMessageId: string) => Promise<boolean>
-  resumeQueuedTurns: (sessionId: string) => Promise<void>
   reorderQueuedTurns: (sessionId: string, orderedIds: readonly string[]) => Promise<void>
   restoreQueuedTurn: (
     sessionId: string,
@@ -236,7 +224,6 @@ export interface ChatStreamContextValue {
     clientUserMessageId: string
   ) => Promise<{ index: number; submission: ChatTurnSubmission } | null>
   deleteQueuedTurn: (sessionId: string, clientUserMessageId: string) => Promise<void>
-  setQueueingPreference: (sessionId: string, preference: ChatQueueingPreference) => Promise<void>
   sendToolPermission: (
     params: Extract<ChatClientRequest, { method: 'vestry/toolPermission/resolve' }>['params']
   ) => Promise<void>
@@ -343,27 +330,21 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
         }),
       createReplayEffects: () => {
         const missions = createFinancialMissionReplay()
-        let changedScope: 'ledger' | 'all' | undefined
+        let ledgerChanged = false
         return {
-          onDataChanged: (scope) => {
-            if (changedScope !== 'all') changedScope = scope ?? 'ledger'
-          },
+          onDataChanged: () => { ledgerChanged = true },
           onFinancialMissionUpdated: (...args) => missions.add(...args),
-          prepare: async (isCurrent) => {
-            const commit = await missions.prepare(isCurrent)
+          prepare: async (isCurrent, reportProgress) => {
+            const commit = await missions.prepare(isCurrent, reportProgress)
             return () => {
               if (!commit()) return false
-              if (changedScope === 'all') void queryClient.invalidateQueries()
-              else if (changedScope) void invalidateLedgerDerivedQueries(queryClient)
+              if (ledgerChanged) void invalidateLedgerDerivedQueries(queryClient)
               return true
             }
           },
         }
       },
-      onDataChanged: (scope) => {
-        if (scope === 'all') void queryClient.invalidateQueries()
-        else void invalidateLedgerDerivedQueries(queryClient)
-      },
+      onDataChanged: () => { void invalidateLedgerDerivedQueries(queryClient) },
       onFinancialMissionUpdated: (sessionId, projection, globalSeq, runId) => {
         projectFinancialMissionProjection(sessionId, projection, globalSeq, runId)
       },
@@ -484,10 +465,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           void importOrRecoverReplica(sessionId, frame.replica)
         } else if (frame.kind === 'local-start') {
           store.startLocalTurn(sessionId, localInput(frame.submission))
-        } else if (frame.kind === 'local-steer') {
-          store.stageLocalSteer(sessionId, localInput(frame.submission), frame.turnId)
-        } else if (frame.kind === 'local-steer-rejected') {
-          store.rejectLocalSteer(sessionId, frame.clientUserMessageId)
         } else if (frame.kind === 'local-missing-active-turn') {
           store.reconcileMissingActiveTurn(sessionId, frame.turnId)
         } else if (frame.kind === 'protocol-failure') {
@@ -570,7 +547,7 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           replayingSessionIdsRef.current.add(sessionId)
           store.beginReplay(sessionId, sequence)
         },
-        onReplayComplete: async (seq, history) => {
+        onReplayComplete: async (seq, history, reportProgress) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
           const activeStore = storeRef.current
           if (!activeStore) return
@@ -579,7 +556,8 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           const replayCompleted = await activeStore.completeReplayAsync(
             sessionId,
             seq,
-            () => epoch === connectionEpoch && windowCoordinatorRef.current.isOwner(sessionId)
+            () => epoch === connectionEpoch && windowCoordinatorRef.current.isOwner(sessionId),
+            reportProgress
           )
           if (!replayCompleted) return
           if (storeRef.current !== activeStore || !windowCoordinatorRef.current.isOwner(sessionId))
@@ -628,11 +606,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           if (clientTurnId && timing?.sessionId === sessionId) {
             runClientTurnIdsRef.current.set(message.turnId, clientTurnId)
           }
-        },
-        onItemCompleted: (message) => {
-          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
-          if (message.item.type !== 'userMessage') return
-          turnQueueRef.current.commitSteer(sessionId, message.item.clientId)
         },
         onTurnStarted: (message) => {
           if (!windowCoordinatorRef.current.isOwner(sessionId)) return
@@ -686,8 +659,8 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
             globalSeq,
           } satisfies ChatThreadFrame)
         },
-        onBootstrapError: (error, retryable) => {
-          if (retryable || !windowCoordinatorRef.current.isOwner(sessionId)) return
+        onBootstrapError: (error) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
           const activeStore = storeRef.current
           if (!activeStore) return
           activeStore.failReplay(sessionId, 'Unable to load this conversation. Please try again.',
@@ -851,9 +824,14 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           activeClientRef.current = null
           setStatus('open')
         }
+        const retryingHistory = Boolean(activeStore.getSnapshot(sessionId).historyError)
         const replica =
           await windowCoordinatorRef.current.requestThreadSnapshot<ChatTranscriptReplica>(sessionId)
-        await importOrRecoverReplica(sessionId, replica)
+        if (retryingHistory && replica.snapshot.historyError) {
+          await recoverTranscriptRef.current(sessionId)
+        } else {
+          await importOrRecoverReplica(sessionId, replica)
+        }
       })
     },
     [connectOwner, importOrRecoverReplica]
@@ -976,18 +954,8 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       const id = submission.clientUserMessageId
       const queue = turnQueueRef.current
       const coordinator = windowCoordinatorRef.current
-      const discardProjection = () => {
-        store.rejectLocalSteer(sessionId, id)
-        coordinator.publishThreadFrame(sessionId, {
-          kind: 'local-steer-rejected', clientUserMessageId: id,
-        } satisfies ChatThreadFrame)
-      }
       const sendToTurn = async (target: ChatSteerRoute): Promise<boolean> => {
         if (!coordinator.isOwner(sessionId)) return false
-        store.stageLocalSteer(sessionId, localInput(submission), target.turnId)
-        coordinator.publishThreadFrame(sessionId, {
-          kind: 'local-steer', submission, turnId: target.turnId,
-        } satisfies ChatThreadFrame)
         try {
           const result = await getOrCreateClient(sessionId).request<{ replayed?: boolean }>({
             id: crypto.randomUUID(), method: 'turn/steer',
@@ -996,17 +964,12 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
               clientUserMessageId: id, input: userInput(submission),
             },
           })
-          if (result.replayed) {
-            queue.acknowledgeInputReceipt(sessionId, id)
-            void recoverTranscriptRef.current(sessionId)
-          } else {
-            queue.resolveSteer(sessionId, id)
-          }
+          queue.resolveSteer(sessionId, id)
+          if (result.replayed) void recoverTranscriptRef.current(sessionId)
           return true
         } catch (error) {
-          if (isMissingActiveTurnSteerError(error)) {
+          if (error instanceof ChatWsRequestError && error.isMissingActiveTurn('turn/steer')) {
             const next = queue.rerouteSteerAsStart(sessionId, id)
-            discardProjection()
             store.reconcileMissingActiveTurn(sessionId, target.turnId)
             coordinator.publishThreadFrame(sessionId, {
               kind: 'local-missing-active-turn', turnId: target.turnId,
@@ -1016,7 +979,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
           const actualTurnId = mismatchedSteerTurnId(error)
           if (target === route && actualTurnId && actualTurnId !== target.turnId) {
             const rebound = queue.rebindPendingSteer(sessionId, id, actualTurnId)
-            discardProjection()
             return rebound ? sendToTurn(rebound) : false
           }
           queue.rejectSteer(sessionId, id)
@@ -1024,7 +986,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
             void recoverTranscriptRef.current(sessionId)
             return true
           }
-          discardProjection()
           return false
         }
       }
@@ -1103,15 +1064,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
     [sendSteer, startClaimedSubmission]
   )
 
-  const resumeQueuedTurnsAsOwner = useCallback(
-    async (sessionId: string): Promise<void> => {
-      await queueReadyRef.current
-      const next = await turnQueueRef.current.resumeInterruptedForTransport(sessionId)
-      if (next) await startClaimedSubmission(sessionId, next)
-    },
-    [startClaimedSubmission]
-  )
-
   const reorderQueuedTurnsAsOwner = useCallback(
     async (sessionId: string, orderedIds: readonly string[]): Promise<void> => {
       await queueReadyRef.current
@@ -1154,14 +1106,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
     [startClaimedSubmission]
   )
 
-  const setQueueingPreferenceAsOwner = useCallback(
-    async (sessionId: string, preference: ChatQueueingPreference): Promise<void> => {
-      await queueReadyRef.current
-      await turnQueueRef.current.setQueueingPreferenceForMutation(sessionId, preference)
-    },
-    []
-  )
-
   const interruptTurnAsOwner = useCallback(
     async (sessionId: string): Promise<void> => {
       await queueReadyRef.current
@@ -1192,7 +1136,7 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
         }
       } catch (error) {
         turnQueueRef.current.endInterruptRequest(sessionId)
-        if (isMissingActiveTurnInterruptError(error)) {
+        if (error instanceof ChatWsRequestError && error.isMissingActiveTurn('turn/interrupt')) {
           turnQueueRef.current.settle(sessionId, targetTurnId, 'interrupted')
           store.reconcileMissingActiveTurn(sessionId, targetTurnId)
           windowCoordinatorRef.current.publishThreadFrame(sessionId, {
@@ -1284,8 +1228,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
         return steerQueuedTurnAsOwner(sessionId, intent.payload.clientUserMessageId)
       case 'retry-queued':
         return retryQueuedTurnAsOwner(sessionId, intent.payload.clientUserMessageId)
-      case 'resume-queue':
-        return resumeQueuedTurnsAsOwner(sessionId)
       case 'reorder-queue':
         return reorderQueuedTurnsAsOwner(sessionId, intent.payload.orderedIds)
       case 'restore-queued':
@@ -1294,8 +1236,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
         return removeQueuedTurnAsOwner(sessionId, intent.payload.clientUserMessageId)
       case 'delete-queued':
         return deleteQueuedTurnAsOwner(sessionId, intent.payload.clientUserMessageId)
-      case 'set-queueing-preference':
-        return setQueueingPreferenceAsOwner(sessionId, intent.payload.preference)
       case 'tool-permission':
         return sendToolPermissionAsOwner(sessionId, intent.payload)
     }
@@ -1320,11 +1260,20 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       const page = await requestOwnerIntent<ChatHistoryPage>(sessionId, {
         kind: 'history-page', payload: { beforeSequence: history.beforeSequence },
       })
-      if (!isCurrent() || page.historyRevision !== historyRevision) return
+      if (!isCurrent()) return
+      if (page.historyRevision !== historyRevision) {
+        throw new Error('Conversation changed while loading earlier messages. Please retry.')
+      }
+      const state = parseChatSessionState(page.sessionState)
+      if (state.session_id !== sessionId) {
+        const error = new Error('Chat history page belongs to a different conversation')
+        captureTelemetryError(error, 'chat_ws_protocol_invalid', { session_id: sessionId, method: 'thread/turns/list' })
+        throw error
+      }
       await store.prependHistoryPage(
         sessionId,
-        ChatWsClient.parseHistoryNotifications(page.notifications),
-        parseChatSessionState(page.sessionState),
+        ChatWsClient.parseHistoryNotifications(page.notifications, sessionId),
+        state,
         historyRevision
       )
       if (!isCurrent()) return
@@ -1410,15 +1359,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
     [requestOwnerIntent]
   )
 
-  const resumeQueuedTurns = useCallback(
-    (sessionId: string) =>
-      requestOwnerIntent<void>(sessionId, {
-        kind: 'resume-queue',
-        payload: {},
-      }),
-    [requestOwnerIntent]
-  )
-
   const reorderQueuedTurns = useCallback(
     (sessionId: string, orderedIds: readonly string[]) =>
       requestOwnerIntent<void>(sessionId, {
@@ -1458,15 +1398,6 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
     [requestOwnerIntent]
   )
 
-  const setQueueingPreference = useCallback(
-    (sessionId: string, preference: ChatQueueingPreference) =>
-      requestOwnerIntent<void>(sessionId, {
-        kind: 'set-queueing-preference',
-        payload: { preference },
-      }),
-    [requestOwnerIntent]
-  )
-
   const sendToolPermission = useCallback(
     async (
       params: Extract<ChatClientRequest, { method: 'vestry/toolPermission/resolve' }>['params']
@@ -1494,12 +1425,10 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       interruptTurn,
       steerQueuedTurn,
       retryQueuedTurn,
-      resumeQueuedTurns,
       reorderQueuedTurns,
       restoreQueuedTurn,
       removeQueuedTurn,
       deleteQueuedTurn,
-      setQueueingPreference,
       sendToolPermission,
     }),
     [
@@ -1513,12 +1442,10 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       interruptTurn,
       steerQueuedTurn,
       retryQueuedTurn,
-      resumeQueuedTurns,
       reorderQueuedTurns,
       restoreQueuedTurn,
       removeQueuedTurn,
       deleteQueuedTurn,
-      setQueueingPreference,
       sendToolPermission,
     ]
   )

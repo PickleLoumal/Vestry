@@ -25,9 +25,9 @@ priority: 82
 description: Diagnostics-backed budget reallocation workflow.
 when_to_use: Reallocate, rebalance, redesign, adjust, or propose a budget.
 allowed_tools:
-  - vql
-  - analysis_exec
-  - analysis_write
+  - vql_query
+  - vql_describe
+  - ask_user_question
 ---
 
 # Budget reallocation

@@ -530,7 +530,7 @@ describe('subscribeCsvReviewResolution', () => {
     )
   })
 
-  it.each([4400, 4401, 4402, 4403, 4404])(
+  it.each([4400, 4401, 4402, 4403, 4404, 4500])(
     'does not reconnect after permanent close %i',
     async (closeCode) => {
       vi.useFakeTimers()

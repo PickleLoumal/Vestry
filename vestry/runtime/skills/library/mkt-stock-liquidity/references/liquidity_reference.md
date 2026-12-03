@@ -82,7 +82,7 @@ reported as measured depth.
 
 ## Structured execution
 
-Use `analysis_exec` under its tool contract. Validate unit, currency, session, and window compatibility; preserve period and scenario scope for each published metric.
+Validate unit, currency, session, and window compatibility; preserve period and scenario scope for each published metric.
 
 Avoid universal liquidity grades unless their thresholds and purpose are
 explicitly supplied.

@@ -108,10 +108,10 @@ async def test_complex_selection_keeps_exact_journal_proof(card_case, monkeypatc
                 "name": "filtered",
                 "source": "tx",
                 "where": [
-                    {"field": "transaction_date", "op": "ge", "value": "2018-01-01"},
-                    {"field": "transaction_date", "op": "le", "value": "2025-09-01"},
+                    {"field": "transaction_date", "op": "gte", "value": "2018-01-01"},
+                    {"field": "transaction_date", "op": "lte", "value": "2025-09-01"},
                     {"field": "category_id", "op": "in", "value": ids[:2]},
-                    {"field": "amount", "op": "ge", "value": "1.50"},
+                    {"field": "amount", "op": "gte", "value": "1.50"},
                     {
                         "op": "or",
                         "predicates": [
@@ -137,7 +137,7 @@ async def test_complex_selection_keeps_exact_journal_proof(card_case, monkeypatc
                     {"name": "total", "op": "sum", "field": "amount"},
                     {"name": "n", "op": "count"},
                 ],
-                "having": [{"field": "n", "op": "ge", "value": 1}],
+                "having": [{"field": "n", "op": "gte", "value": 1}],
                 "order_by": [{"field": "total", "descending": True}],
             },
         ],

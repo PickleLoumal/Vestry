@@ -108,7 +108,7 @@ async def test_explicit_limit_selects_ordered_original_coordinates(limit, expect
         ("is_null", None, [2]),
         ("ne", None, [0, 1]),
         ("in", ["1.1"], [1]),
-        ("ge", "3.2", [0]),
+        ("gte", "3.2", [0]),
         ("eq", None, [2]),
     ],
 )
@@ -220,7 +220,7 @@ async def test_datetime_comparison_uses_instants_not_lexical_timezone_text():
 async def test_date_filter_uses_declared_date_type():
     assert await select_rows(
         [{"date": date(2026, 9, 30)}, {"date": date(2026, 10, 15)}],
-        where=[{"field": "date", "op": "ge", "value": "2026-10-01"}],
+        where=[{"field": "date", "op": "gte", "value": "2026-10-01"}],
     ) == [1]
 
 

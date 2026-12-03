@@ -154,7 +154,7 @@ async def test_registry_prewarm_propagates_cancellation() -> None:
     ),
     (
         (ProviderName.XAI, "grok-test", True),
-        (ProviderName.GEMINI, "gemini-test", False),
+        (ProviderName.GEMINI, "gemini-test", True),
         (ProviderName.GLM, "glm-test", True),
         (ProviderName.DEEPSEEK, "deepseek-test", True),
         (ProviderName.QWEN, "qwen-test", True),

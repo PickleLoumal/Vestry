@@ -243,6 +243,7 @@ async def test_native_category_subscription_and_transaction_changes(
                 "rows": [
                     {
                         "type": "expense",
+                        "tags": ["Daily Expenses"],
                         "amount": "10",
                         "date": TODAY.isoformat(),
                         "description": "Native transaction",

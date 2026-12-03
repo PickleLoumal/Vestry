@@ -344,15 +344,15 @@ export const thinkingSteps: ThinkingTimelineEvent[] = [
   },
   {
     type: 'log',
-    agent: 'quant',
+    agent: 'orchestrator',
     action: 'Calling ledger scan',
     timestamp: 1,
     elapsed_ms: 1200,
     metadata: {
-      tool: 'quant_deep_scan',
+      tool: 'vql',
       display: {
         user_facing_name: 'Ledger scan',
-        group: 'quant',
+        group: 'ledger',
         collapse_kind: 'default',
         result_kind: 'metric',
         transparent_wrapper: false,
@@ -364,15 +364,15 @@ export const thinkingSteps: ThinkingTimelineEvent[] = [
   },
   {
     type: 'log',
-    agent: 'quant',
+    agent: 'orchestrator',
     action: 'Completed ledger scan',
     timestamp: 2,
     elapsed_ms: 2200,
     metadata: {
-      tool: 'quant_deep_scan',
+      tool: 'vql',
       display: {
         user_facing_name: 'Ledger scan',
-        group: 'quant',
+        group: 'ledger',
         collapse_kind: 'default',
         result_kind: 'metric',
         transparent_wrapper: false,

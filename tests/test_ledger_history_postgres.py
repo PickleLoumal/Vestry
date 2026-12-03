@@ -69,6 +69,7 @@ async def prepared(c, tmp_path):
         prepared,
         proposal_service=service,
         context=CommandRequestContext(sid, c["owner"]),
+        approval_grant_id=None,
     )
     return (svc, service, preview, result["proposal_group"])
 
@@ -237,6 +238,7 @@ async def test_backdated_reconciliation_uses_selected_date_not_todays_balance(
     await c["transactions"].create(
         {
             "type": "income",
+            "category_id": c["income_category"],
             "amount": "100",
             "currency": "HKD",
             "source_account_id": c["cash"],
@@ -300,6 +302,8 @@ async def test_stale_batch_void_rolls_back_earlier_rows(card_case):
         result = await c["transactions"].create(
             {
                 "type": "expense",
+                "category_id": c["expense_category"],
+                "tags": ["Daily Expenses"],
                 "amount": amount,
                 "currency": "HKD",
                 "source_account_id": c["cash"],
@@ -333,6 +337,8 @@ async def test_first_backfill_preserves_new_accounts_precise_observation(card_ca
     await c["transactions"].create(
         {
             "type": "expense",
+            "category_id": c["expense_category"],
+            "tags": ["Daily Expenses"],
             "amount": "100",
             "currency": "HKD",
             "source_account_id": c["cash"],
@@ -358,6 +364,64 @@ async def test_first_backfill_preserves_new_accounts_precise_observation(card_ca
         )
         assert observed.balance == Decimal("5000")
         assert observed.as_of == date(2026, 9, 20)
+
+
+@pytest.mark.parametrize(
+    "ordinary_date", ["2026-09-04", "2026-09-05", "2026-09-10", "2026-09-23"]
+)
+@pytest.mark.parametrize("ordinary_first", [False, True])
+async def test_mixed_backfill_preserves_ordinary_movement(
+    card_case, ordinary_date, ordinary_first
+):
+    c = card_case
+    account_id = UUID(c["cash"])
+    async with session_scope() as session:
+        cash = await session.get(AccountModel, account_id)
+        cash.opening_balance_recorded_at = datetime(2026, 9, 20, tzinfo=UTC)
+    starting = (await balances(c))[account_id]
+
+    def income(description, day, amount):
+        return {
+            "type": "income",
+            "category_id": c["income_category"],
+            "date": day,
+            "amount": amount,
+            "currency": "HKD",
+            "source_account_id": c["cash"],
+            "description": description,
+            "sources": [
+                {
+                    "provider": "fixture",
+                    "external_id": str(uuid4()),
+                    "record_kind": "transaction",
+                }
+            ],
+        }
+
+    backfill = {
+        **income("Included in observed balance", "2026-09-05", "100"),
+        "balance_effect": "backfill",
+    }
+    ordinary = income("New income", ordinary_date, "35")
+    batch = [ordinary, backfill] if ordinary_first else [backfill, ordinary]
+    for _ in range(2):
+        async with session_scope() as session:
+            await c["transactions"].create_many(
+                batch, session=session, ledger_id=c["ledger"]
+            )
+        assert (await balances(c))[account_id] == starting + Decimal("35")
+    async with session_scope() as session:
+        proofs = list(
+            await session.scalars(
+                select(AccountBalanceObservationModel).where(
+                    AccountBalanceObservationModel.account_id == account_id,
+                    AccountBalanceObservationModel.source == "historical_import",
+                )
+            )
+        )
+        assert len(proofs) == 1
+        assert proofs[0].balance == starting
+        assert len(proofs[0].details["transaction_ids"]) == 1
 
 
 async def test_rest_preview_proposal_and_existing_approval_share_one_writer(

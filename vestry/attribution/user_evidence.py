@@ -11,6 +11,7 @@ from vestry.attribution.contracts import (
     EvidenceDraft,
 )
 from vestry.attribution.financial_evidence import format_currency as _format_currency
+from vestry.attribution.formula_semantics import DECLARED_UNIT_DIMENSIONS
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
     parse_visible_quantities,
@@ -21,7 +22,11 @@ from vestry.attribution.scope import (
 )
 from vestry.ledger.currencies import is_supported_currency
 
-_DURATION_UNITS = frozenset({"day", "week", "month", "year"})
+_DIMENSION_LABELS = {
+    "currency": "amount",
+    "percentage": "percentage",
+    "duration": "duration",
+}
 
 
 def text_quantity_evidence(
@@ -45,6 +50,11 @@ def text_quantity_evidence(
     drafts: list[EvidenceDraft] = []
     for quantity in quantities:
         unit = normalize_visible_unit(quantity.unit)
+        currency = unit if is_supported_currency(unit) else None
+        dimension = (
+            "currency" if currency else DECLARED_UNIT_DIMENSIONS.get(unit, "scalar")
+        )
+        label = _DIMENSION_LABELS.get(dimension, "quantity")
         quantity_start_byte = len(text[: quantity.start].encode("utf-8"))
         quantity_end_byte = len(text[: quantity.end].encode("utf-8"))
         source_quote = quantity.surface
@@ -52,7 +62,7 @@ def text_quantity_evidence(
         source_end_byte = quantity_end_byte
         scope_metadata = _user_financial_scope_metadata(
             input_kind=input_kind,
-            unit=unit,
+            currency=currency,
             reporting_currency=normalized_reporting_currency,
             reporting_ledger_id=normalized_reporting_ledger_id,
         )
@@ -61,18 +71,20 @@ def text_quantity_evidence(
                 source="user",
                 kind="fact",
                 label=(
-                    _user_quantity_label(unit)
+                    f"User-provided {label}"
                     if input_kind == "user_query"
-                    else _document_quantity_label(unit, source_title=source_title)
+                    else f"{source_title} {label}"
                 ),
                 display_value=(
-                    _format_currency(quantity.decimal_value, unit)
-                    if _is_currency_unit(unit)
+                    _format_currency(quantity.decimal_value, currency)
+                    if currency
                     else quantity.surface
                 ),
-                quantity=_canonical_user_quantity(
-                    value=quantity.decimal_value,
-                    unit=unit,
+                quantity=CanonicalQuantity(
+                    decimal_value=quantity.decimal_value,
+                    dimension=dimension,
+                    canonical_unit=unit or "scalar",
+                    currency=currency,
                 ),
                 source_revision=revision,
                 locator=(f"{locator_prefix}/{quantity_start_byte}:{quantity_end_byte}"),
@@ -175,30 +187,22 @@ def _normalize_reporting_ledger_id(ledger_id: str | None) -> str | None:
     return ledger_id.strip() or None
 
 
-def _is_currency_unit(unit: str | None) -> bool:
-    return is_supported_currency(unit)
-
-
 def _user_financial_scope_metadata(
     *,
     input_kind: str,
-    unit: str | None,
+    currency: str | None,
     reporting_currency: str | None,
     reporting_ledger_id: str | None,
 ) -> dict[str, object]:
     """Bind current-query money to its selected ledger without inventing a period."""
 
-    if (
-        input_kind != "user_query"
-        or not _is_currency_unit(unit)
-        or reporting_ledger_id is None
-    ):
+    if input_kind != "user_query" or currency is None or reporting_ledger_id is None:
         return {}
     scope_payload: dict[str, object] = {
         "scope_kind": "user_input",
         "ledger_id": reporting_ledger_id,
         "entity_scope": f"ledger:{reporting_ledger_id}",
-        "input_currency": unit,
+        "input_currency": currency,
     }
     if reporting_currency is not None:
         scope_payload["reporting_currency"] = reporting_currency
@@ -209,60 +213,6 @@ def _user_financial_scope_metadata(
         "scope_fingerprint": scope["scope_fingerprint"],
         "ledger_id": reporting_ledger_id,
     }
-
-
-def _canonical_user_quantity(
-    *,
-    value,
-    unit: str | None,
-) -> CanonicalQuantity:
-    if _is_currency_unit(unit):
-        assert unit is not None
-        return CanonicalQuantity(
-            decimal_value=value,
-            dimension="currency",
-            canonical_unit=unit,
-            currency=unit,
-        )
-    if unit == "percent":
-        return CanonicalQuantity(
-            decimal_value=value,
-            dimension="percentage",
-            canonical_unit="percent",
-        )
-    if unit in _DURATION_UNITS:
-        return CanonicalQuantity(
-            decimal_value=value,
-            dimension="duration",
-            canonical_unit=unit,
-        )
-    return CanonicalQuantity(
-        decimal_value=value,
-        dimension="scalar",
-        canonical_unit=unit or "scalar",
-    )
-
-
-def _user_quantity_label(unit: str | None) -> str:
-    if _is_currency_unit(unit):
-        return "User-provided amount"
-    if unit == "percent":
-        return "User-provided percentage"
-    if unit in _DURATION_UNITS:
-        return "User-provided duration"
-    return "User-provided quantity"
-
-
-def _document_quantity_label(unit: str | None, *, source_title: str) -> str:
-    if _is_currency_unit(unit):
-        kind = "amount"
-    elif unit == "percent":
-        kind = "percentage"
-    elif unit in _DURATION_UNITS:
-        kind = "duration"
-    else:
-        kind = "quantity"
-    return f"{source_title} {kind}"
 
 
 __all__ = [

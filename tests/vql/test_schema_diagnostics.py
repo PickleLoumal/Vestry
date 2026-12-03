@@ -629,7 +629,9 @@ async def test_source_projection_points_to_view_and_unknown_columns_report_toget
     read = Mock(side_effect=AssertionError("Planning must not open the ledger"))
     engine = DomainQueryEngine(build_catalog(None), session_scope=read)
     source = {"name": "tx", "domain": "transaction"}
-    with pytest.raises(ToolInputRepairError, match=r"named views\[\].*outputs"):
+    with pytest.raises(
+        ToolInputRepairError, match=r"pass columns on the single relation.*views\[\]"
+    ):
         await prepare_vql(
             {
                 "queries": [
@@ -745,7 +747,7 @@ async def test_renaming_and_projecting_detail_cannot_publish_an_implicit_full_ex
         ],
         "outputs": ["copy"],
     }
-    with pytest.raises(ToolInputRepairError, match="all_rows"):
+    with pytest.raises(ToolInputRepairError, match="aggregates for totals"):
         await prepare_vql(program, None, engine=service)
     program["views"][0]["limit"] = 2
     await prepare_vql(program, None, engine=service)
@@ -856,6 +858,9 @@ async def test_invalid_typed_predicate_rejected_before_external_read(clause, con
         ("contains", 1, False),
         ("gte", None, False),
         ("gte", "2026-11-01", True),
+        ("lte", "2026-11-30", True),
+        ("ge", "2026-11-01", False),
+        ("le", "2026-11-30", False),
         ("is_null", None, True),
         ("is_null", False, False),
     ],
@@ -872,3 +877,29 @@ def test_published_predicate_grammar_agrees_with_the_parser(op, value, valid):
     else:
         with pytest.raises(ValidationError):
             Predicate.model_validate(predicate)
+
+
+@pytest.mark.parametrize(
+    ("node", "owner"),
+    [
+        (
+            {"name": "nov", "domain": "transaction", "view": "default",
+             "parameters": {"as_of": "2026-11-27"}},
+            "Program.queries[]",
+        ),
+        ({"name": "recent", "source": "tx", "where": []}, "Program.views[]"),
+    ],
+)
+async def test_single_plan_node_has_one_actionable_root_location(node, owner):
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    with pytest.raises(ToolInputRepairError) as raised:
+        await prepare_vql(node, None, engine=None)
+    (issue,) = raised.value.details["errors"]
+    assert issue["loc"] == () and issue["type"] == "misplaced_plan_node"
+    assert owner in issue["msg"]
+    assert str(raised.value).count(owner) == 1
+    with pytest.raises(ToolInputRepairError) as mixed:
+        await prepare_vql({"queries": [], **node}, None, engine=None)
+    assert {e["loc"] for e in mixed.value.details["errors"]} == {(k,) for k in node}

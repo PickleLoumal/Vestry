@@ -1,9 +1,7 @@
 """History suggestions must survive VQL's evidence-backed numeric projection."""
 
-import sys
 from dataclasses import replace
 from decimal import Decimal
-from unittest.mock import patch
 
 import pytest
 
@@ -29,7 +27,7 @@ async def test_candidate_counts_and_scores_survive_shared_defaults_projection():
         "top_accounts": accounts,
         "top_categories": categories,
         "overall_score": 0.9,
-        "suggested_tags": ["Daily Expenses", "Friends"],
+        "suggested_tags": ["Daily Expenses", "Unexpected Expenses"],
         "tag_confidence": "high",
     }
     reads = []
@@ -95,70 +93,47 @@ async def test_candidate_counts_and_scores_survive_shared_defaults_projection():
     assert defaults["tag_confidence"] == "high"
     assert [row["tag"] for row in data["suggested_tags"]["rows"]] == [
         "Daily Expenses",
-        "Friends",
+        "Unexpected Expenses",
     ]
 
-    # Exercise the workflow's executable example against these same real views.
-    from vestry.prompts.registry import get_prompt
-    from vestry.vql.sdk import ledger_client
+    assert defaults["category_id"] == candidate["category_id"]
+    assert defaults["category_path"] == candidate["path"]
+    assert defaults["budget_tag"] == "Daily Expenses"
+    projected = bundle["items"]["defaults"]["rows"][0]["cells"]
+    assert projected["category_id"].endswith("top_categories.0.id")
+    assert projected["budget_tag"].endswith("suggested_tags.0")
 
-    example = get_prompt("strategist/bookkeeping-v1").split("```python\n")[1]
-    example = example.split("```", 1)[0]
-    with (
-        patch.dict(sys.modules, ledger_client=ledger_client),
-        patch.object(ledger_client, "query") as query,
-    ):
-        exec(
-            example,
-            {
-                "description": "晚餐",
-                "transaction_type": "expense",
-                "needs_budget_tag": True,
-                "needs_category": True,
-            },
-        )
-    program = query.call_args.args[0]
-    # The host binds this observation date in a live turn.
-    for source_query in program["queries"]:
-        source_query["parameters"]["as_of"] = "2026-11-05"
-    reads.clear()
-    example_data = scalar_datasets(await engine.execute(program))
-    assert len(reads) == 1
-    assert example_data["categories"]["rows"][0]["category_id"] == "dining"
-    assert [row["tag"] for row in example_data["suggested_tags"]["rows"]] == [
-        "Daily Expenses",
-        "Friends",
-    ]
-
-    for kind, category, tag, expected in [
-        ("income", True, True, ["candidate_categories"]),
-        ("income", False, True, []),
-        ("expense", False, True, ["suggested_tags"]),
-        ("expense", True, False, ["candidate_categories"]),
-        ("expense", False, False, []),
-        ("transfer", True, True, []),
-    ]:
-        with (
-            patch.dict(sys.modules, ledger_client=ledger_client),
-            patch.object(ledger_client, "query") as query,
-        ):
-            exec(
-                example,
+    source.update(
+        top_categories=[], suggested_tags=[], match_count=0, matched_transaction_ids=[]
+    )
+    empty = await engine.execute(
+        {
+            "queries": [
                 {
-                    "description": "现金",
-                    "transaction_type": kind,
-                    "needs_category": category,
-                    "needs_budget_tag": tag,
-                },
-            )
-        if expected:
-            query.assert_called_once()
-            plan = query.call_args.args[0]
-            assert [q["view"] for q in plan["queries"]] == expected
-            for binding in plan["queries"]:
-                binding["parameters"]["as_of"] = "2026-11-05"
-            assert set(scalar_datasets(await engine.execute(plan))) == {
-                q["name"] for q in plan["queries"]
-            }
-        else:
-            query.assert_not_called()
+                    "name": "entry",
+                    "domain": "transaction",
+                    "view": "defaults",
+                    "parameters": {"query": "new purchase", "as_of": "2026-11-05"},
+                }
+            ],
+        }
+    )
+    cells = empty["items"]["entry"]["rows"][0]["cells"]
+    assert "category_id" not in cells and "budget_tag" not in cells
+
+
+def test_defaults_require_a_description_or_typed_amount():
+    contract = build_catalog(None).resolve("transaction", "defaults").parameters
+    as_of = {"as_of": "2026-12-02"}
+    dollar = contract.model_validate({**as_of, "amount": "49", "currency": "usd"})
+    assert (dollar.query, dollar.amount, dollar.currency) == ("", Decimal("49"), "USD")
+    assert contract.model_validate({**as_of, "query": "711"}).query == "711"
+    for incomplete in (
+        {},
+        {"query": " "},
+        {"amount": "49"},
+        {"currency": "USD"},
+        {"amount": "49", "currency": "ZZZ"},
+    ):
+        with pytest.raises(ValueError):
+            contract.model_validate(as_of | incomplete)

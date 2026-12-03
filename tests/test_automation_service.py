@@ -107,8 +107,8 @@ async def test_starter_experts_copy_proven_production_configs_idempotently() -> 
                     name="dream_profile_commit",
                     is_read_only=False,
                 ),
-                AutomationCapability(name="analysis_exec"),
-                AutomationCapability(name="analysis_write"),
+                AutomationCapability(name="vql_describe"),
+                AutomationCapability(name="vql_query"),
             )
         ),
     )
@@ -141,8 +141,8 @@ async def test_starter_experts_copy_proven_production_configs_idempotently() -> 
         "skill_ids": ["pf-finance-manager", "pf-personal-finance-coach"],
         "web_search": False,
         "enabled_tool_names": [
-            "analysis_exec",
-            "analysis_write",
+            "vql_describe",
+            "vql_query",
         ],
     }
     assert cfo.grants == ()

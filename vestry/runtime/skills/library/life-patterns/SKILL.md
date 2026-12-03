@@ -2,14 +2,14 @@
 name: life-patterns
 display_name: Life patterns
 domain: personal_finance
-version: "6"
+version: "7"
 priority: 75
 description: Explore everyday activities, experiences and social rhythms from explicit personal context and transaction records.
 when_to_use: Use for life-pattern exploration, personal occasions, gifts and experiences, or life-discovery conversation suggestions.
 allowed_tools:
   - web_search
-  - analysis_exec
-  - analysis_write
+  - vql_query
+  - vql_describe
 ---
 
 # Life patterns
@@ -20,8 +20,8 @@ keep the scope focused. For open-ended life discovery, first survey the category
 and activity distribution over a well-observed period, then read descriptions
 in promising areas. In that broad survey, a recent chat is a lead, not the scope
 of all discovery. Category totals locate evidence; descriptions and explicit
-personal context establish activities, settings, and encounters. Follow pagination
-when characterizing a period. A partial page or person-scoped search is not a
+personal context establish activities, settings, and encounters. Use `vql_query` to group the complete transaction-date window, then query the
+matching descriptions and source IDs for the activities you discuss. A partial page or person-scoped search is not a
 survey of the person's life.
 
 Look for a meaningful comparison within the evidence: familiar versus new

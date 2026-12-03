@@ -5,18 +5,12 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { ProposalToolAnswerPart } from './proposalToolAnswerPart'
 import type { ProposalToolGroup } from './proposalToolGroup'
 
 /**
- * Exact server-owned proposal interaction returned to the tool runtime.
+ * A single server-owned group is the receipt and the card identity.
  */
 export interface GroupedProposalToolResult {
   summary: string
   proposal_group: ProposalToolGroup
-  answer_part: ProposalToolAnswerPart
-  /** @minLength 1 */
-  answer_token: string
-  /** @minLength 1 */
-  render_contract: string
 }

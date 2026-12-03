@@ -14,7 +14,6 @@ import { ApiError, customFetch } from '@/shared/api'
 import { discardChatAttachments } from '@/shared/api/chatAttachments'
 import type { SessionReadStateResponse } from '@/shared/api/generated/model'
 import { ChatWsRequestError } from '@/shared/api/ws'
-import { CHAT_DRAFT_STORAGE_PREFIX } from '@/shared/userStorage'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   useCallback,
@@ -45,7 +44,7 @@ import { showApprovedProposalToast } from './proposalOutcomeToast'
 import type { MessageFeedback } from './types'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatModelPreferences } from './useChatModelPreferences'
-import { useComposerDraft } from './useComposerDraft'
+import { draftStorageKey, useComposerDraft } from './useComposerDraft'
 import { useChatScroll } from './useChatScroll'
 
 const DEFAULT_MODEL = DEFAULT_CHAT_MODEL_ID
@@ -114,10 +113,6 @@ export function chatLocationSessionId(search: string) {
   return value ? value.slice(0, 256) : null
 }
 
-function draftStorageKey(sessionId: string, userId: string | null | undefined) {
-  return scopedChatStorageKey(`${CHAT_DRAFT_STORAGE_PREFIX}${sessionId}`, userId)
-}
-
 type QueuedEditDraft = {
   threadId: string
   index: number
@@ -150,12 +145,10 @@ export function useChatPageController({
     revertThread,
     steerQueuedTurn,
     retryQueuedTurn,
-    resumeQueuedTurns,
     reorderQueuedTurns,
     restoreQueuedTurn,
     removeQueuedTurn,
     deleteQueuedTurn,
-    setQueueingPreference,
   } = useChatStream()
   const userId = me?.id ?? null
   const { preferences: chatModelPreferences } = useChatModelPreferences(userId)
@@ -273,9 +266,6 @@ export function useChatPageController({
     [retryQueuedTurn, sessionId]
   )
 
-  const handleResumeQueuedTurns = useCallback(() => {
-    void resumeQueuedTurns(sessionId)
-  }, [resumeQueuedTurns, sessionId])
   const handleReorderQueuedTurns = useCallback(
     (orderedIds: readonly string[]) => {
       void reorderQueuedTurns(sessionId, orderedIds)
@@ -349,16 +339,7 @@ export function useChatPageController({
     ]
   )
 
-  const handleQueueingPreferenceChange = useCallback(
-    (preference: 'queue' | 'steer') => {
-      void setQueueingPreference(sessionId, preference)
-    },
-    [sessionId, setQueueingPreference]
-  )
 
-  // Handlers passed down to transcript rows must read the transcript here
-  // rather than close over `chatHistory`: every streaming delta replaces that
-  // array, and a changed callback identity re-renders every memoized row.
   const readMessages = useCallback(() => store.getSnapshot(sessionId).messages, [store, sessionId])
 
   const setActiveSession = useCallback(
@@ -681,12 +662,13 @@ export function useChatPageController({
     setQueuedEditDraft(null)
   }, [consumeDraft])
 
-  // The queue owns the input as soon as the transcript projects the start.
-  // A slow turn/start reply must not leave a second, sendable copy in the editor.
   const activeRequestId = store.peekActiveRun(sessionId)?.requestId
   useEffect(() => {
-    if (activeRequestId) consumeSubmittedDraft(activeRequestId)
-  }, [activeRequestId, consumeSubmittedDraft])
+    const id = composerOperation.current.draftMessageId
+    if (id && (activeRequestId === id || turnQueueSnapshot.items.some(item => item.submission.clientUserMessageId === id))) {
+      consumeSubmittedDraft(id)
+    }
+  }, [activeRequestId, turnQueueSnapshot, consumeSubmittedDraft])
 
   const submitComposerOperation = useCallback(
     (
@@ -961,9 +943,11 @@ export function useChatPageController({
             applyProposalGroupFromApi(messageId, response.proposal_group) ??
             (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
-          void invalidateLedgerDerivedQueries(queryClient)
           if (approved) showApprovedProposalToast(approved, navigate, queryClient)
-          else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
+          else {
+            void invalidateLedgerDerivedQueries(queryClient)
+            toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
+          }
           return
         } catch (error) {
           if (
@@ -1039,9 +1023,11 @@ export function useChatPageController({
             applyProposalGroupFromApi(messageId, response.proposal_group) ??
             (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
-          void invalidateLedgerDerivedQueries(queryClient)
           if (approved) showApprovedProposalToast(approved, navigate, queryClient)
-          else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
+          else {
+            void invalidateLedgerDerivedQueries(queryClient)
+            toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
+          }
           return
         } catch (error) {
           if (
@@ -1277,12 +1263,10 @@ export function useChatPageController({
     abortActiveStream: handleStopGeneration,
     handleSteerQueuedTurn,
     handleRetryQueuedTurn,
-    handleResumeQueuedTurns,
     handleReorderQueuedTurns,
     handleDeleteQueuedTurn,
     handleEditQueuedTurn,
     handleOpenQueuedTurnInSideChat,
-    handleQueueingPreferenceChange,
     handleSend,
     handleFollowUp,
     handleEditMessage,

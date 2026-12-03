@@ -9,8 +9,12 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel
 
-from vestry.attribution.formula_semantics import QUANTITY_SCALE_CONVERSIONS
+from vestry.attribution.formula_semantics import (
+    QUANTITY_SCALE_CONVERSIONS,
+    round_places,
+)
 from vestry.financial_formulas import PERIODIC_FORMULAS
+from vestry.vql import VQL_DECIMAL_PRECISION
 
 
 class ColumnExpression(BaseModel):
@@ -185,6 +189,8 @@ def _bind_expression(expression, *, source, identifiers) -> MetricExpression:
                 raise ValueError(
                     "Expression functions are " + ", ".join(sorted(functions))
                 )
+            if node.func.id == "round":
+                round_places(node, precision=VQL_DECIMAL_PRECISION)
             if node.keywords:
                 raise ValueError("Metric functions use positional arguments")
             if node.func.id == "quantity":

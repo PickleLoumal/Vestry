@@ -79,6 +79,13 @@ class NativeRuntime:
         bundle = await self.engine.execute_prepared(prepared.handler_arguments["query"])
         return await self.publish(bundle, program)
 
+    async def write(self, arguments, executor):
+        from vestry.orchestrator.tools.vql import make_vql_write_tool
+
+        tool = make_vql_write_tool(executor)
+        prepared = await tool.runtime.prepare_arguments(arguments, self.context)
+        return await tool.handler(prepared.handler_arguments)
+
     async def result(self, result_id):
         return next(
             item

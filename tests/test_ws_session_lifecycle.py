@@ -8,7 +8,8 @@ import pytest
 from starlette.websockets import WebSocketDisconnect
 
 import vestry.presentation.routers.agents as agents
-from vestry.runtime.session_actor import SessionSubscriber
+from vestry.runtime.chat_turn_control import ChatTurnControlError
+from vestry.runtime.session_actor import SessionManagerClosedError, SessionSubscriber
 
 
 async def _run_connection(
@@ -254,8 +255,8 @@ async def test_peer_disconnect_during_bootstrap_is_not_a_bootstrap_failure(monke
     socket = SimpleNamespace(send_json=AsyncMock(), close=AsyncMock())
     actor = SimpleNamespace(replay_snapshot=AsyncMock(side_effect=disconnected))
     ready = asyncio.Event()
-    warning = Mock()
-    monkeypatch.setattr(agents.logger, "warning", warning)
+    logger = Mock()
+    monkeypatch.setattr(agents, "logger", logger)
     with pytest.raises(WebSocketDisconnect):
         await agents._bootstrap_ws_send_loop(
             socket,
@@ -268,7 +269,7 @@ async def test_peer_disconnect_during_bootstrap_is_not_a_bootstrap_failure(monke
             subscribe_request_id="sub",
             ready=ready,
         )
-    warning.assert_not_called()
+    assert logger.mock_calls == []
     socket.send_json.assert_not_awaited()
     assert ready.is_set()
 
@@ -350,6 +351,119 @@ async def test_writer_terminal_close_prevents_a_queued_sender_from_writing():
     sent.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stage", ["first_frame", "attach_session"])
+async def test_silent_bootstrap_peer_or_attach_releases_the_server_wait(
+    monkeypatch, stage
+):
+    async def blocked(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    socket = SimpleNamespace(
+        headers={},
+        accept=AsyncMock(),
+        send_json=AsyncMock(),
+        close=AsyncMock(),
+        receive_text=blocked
+        if stage == "first_frame"
+        else AsyncMock(
+            return_value='{"id":"sub","method":"vestry/subscribe","params":{"sessionId":"s1"}}'
+        ),
+    )
+    monkeypatch.setattr(agents, "WS_HANDSHAKE_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(agents, "_ws_origin_allowed", lambda _: True)
+    monkeypatch.setattr(
+        agents, "_authorize_ws", AsyncMock(return_value=(True, "owner"))
+    )
+    monkeypatch.setattr(
+        agents, "get_session_manager", lambda: SimpleNamespace(get_or_create=blocked)
+    )
+    logger = Mock()
+    monkeypatch.setattr(agents, "logger", logger)
+    await asyncio.wait_for(
+        agents.agents_ws(socket, analysis_service=None, workspace_service=None), 1
+    )
+    logger.error.assert_not_called()
+    if stage == "first_frame":
+        socket.close.assert_awaited_once_with(code=1008)
+        socket.send_json.assert_not_awaited()
+    else:
+        socket.close.assert_awaited_once_with(code=1011)
+        assert socket.send_json.await_args.args[0]["error"]["data"] == {
+            "code": "CHAT_BOOTSTRAP_FAILED",
+            "retryable": True,
+            "stage": stage,
+            "failure_type": "TimeoutError",
+        }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "manager,retryable",
+    [
+        (None, True),
+        (
+            SimpleNamespace(
+                get_or_create=AsyncMock(side_effect=SessionManagerClosedError())
+            ),
+            True,
+        ),
+        (
+            SimpleNamespace(
+                get_or_create=AsyncMock(
+                    side_effect=ChatTurnControlError("ACCOUNT_RESETTING", "reset")
+                )
+            ),
+            True,
+        ),
+        (
+            SimpleNamespace(
+                get_or_create=AsyncMock(side_effect=ValueError("invalid session"))
+            ),
+            False,
+        ),
+    ],
+)
+async def test_subscription_failure_before_attach_uses_session_diagnostics(
+    monkeypatch, manager, retryable
+):
+    socket = SimpleNamespace(
+        headers={},
+        accept=AsyncMock(),
+        receive_text=AsyncMock(
+            return_value='{"id":"sub","method":"vestry/subscribe","params":{"sessionId":"s1"}}'
+        ),
+        send_json=AsyncMock(),
+        close=AsyncMock(),
+    )
+    monkeypatch.setattr(agents, "_ws_origin_allowed", lambda _: True)
+    monkeypatch.setattr(
+        agents, "_authorize_ws", AsyncMock(return_value=(True, "actor"))
+    )
+    monkeypatch.setattr(agents, "get_session_manager", lambda: manager)
+    logger = Mock()
+    monkeypatch.setattr(agents, "logger", logger)
+
+    await agents.agents_ws(socket, analysis_service=None, workspace_service=None)
+
+    record = logger.info if retryable else logger.error
+    record.assert_called_once()
+    assert logger.error.call_count == int(not retryable)
+    assert record.call_args.args == ("ws_session_bootstrap_failed",)
+    assert record.call_args.kwargs["session_id"] == "s1"
+    assert record.call_args.kwargs["request_id"] == "sub"
+    assert isinstance(record.call_args.kwargs["exc_info"], Exception)
+    response = socket.send_json.await_args.args[0]
+    assert response["id"] == "sub"
+    assert response["error"]["data"] == {
+        "code": "CHAT_BOOTSTRAP_FAILED",
+        "retryable": retryable,
+        "stage": "attach_session",
+        "failure_type": type(record.call_args.kwargs["exc_info"]).__name__,
+    }
+    socket.close.assert_awaited_once_with(code=1011 if retryable else 4400)
+
+
 def _receive_testclient_frame(session):
     # TestClient.receive() has no deadline. Bound its underlying ASGI channel so
     # a missing application close is an assertion failure rather than a hang.
@@ -370,7 +484,7 @@ def test_starlette_connection_emits_1011_for_post_ready_failure(monkeypatch, lan
     ready = asyncio.Event()
     subscriber = SessionSubscriber()
     actor = SimpleNamespace(attach=Mock(return_value=subscriber), detach=Mock())
-    warning = Mock()
+    error_log = Mock()
 
     async def bootstrap(writer, *_args, **kwargs):
         await writer.send_json({"id": "sub", "result": {}})
@@ -403,7 +517,7 @@ def test_starlette_connection_emits_1011_for_post_ready_failure(monkeypatch, lan
     monkeypatch.setattr(agents, "_bootstrap_ws_send_loop", bootstrap)
     monkeypatch.setattr(agents, "_ws_response_send_loop", response)
     monkeypatch.setattr(agents, "_process_ws_request", AsyncMock(side_effect=failure))
-    monkeypatch.setattr(agents.logger, "warning", warning)
+    monkeypatch.setattr(agents.logger, "error", error_log)
 
     with (
         TestClient(Starlette(routes=[WebSocketRoute("/ws", endpoint)])) as client,
@@ -431,7 +545,7 @@ def test_starlette_connection_emits_1011_for_post_ready_failure(monkeypatch, lan
             "reason": "",
         }
     actor.detach.assert_called_once_with(subscriber)
-    original = warning.call_args.kwargs["exc_info"]
+    original = error_log.call_args.kwargs["exc_info"]
     assert isinstance(original, ExceptionGroup)
     assert failure in original.exceptions
 

@@ -2,12 +2,14 @@
 name: pf-cfo-advisor
 display_name: CFO advisor
 domain: personal_finance
-version: "5"
+version: "6"
 priority: 80
 description: "Support startup cash, runway, unit-economics, planning, fundraising, and board-finance decisions from verified inputs."
 when_to_use: "Use for startup CFO questions, burn and runway, unit economics, forecasts, fundraising scenarios, or board financial packages."
 allowed_tools:
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -24,7 +26,8 @@ business-only inputs such as customers, cohorts, pricing, headcount plans, cap
 table, fundraising terms, and management targets when they are absent. Use
 `web_search` only for current external benchmarks or financing facts and cite them.
 
-Use `analysis_exec` for cash forecasts, scenario runway, LTV/CAC, contribution
-margin, break-even, dilution, fundraising, and board tables. Do not redefine
+Use `vql_query` for recorded cash flow and balances. Bind sourced inputs to VQL metrics for
+runway, LTV/CAC, contribution margin, break-even and dilution. Build multistage financing models
+or requested board artifacts in `analysis_exec`. Do not redefine
 canonical household balances or stable product metrics. Separate actuals, plan,
 assumptions, and scenario outputs. No shell scripts or bundled calculators are part of this workflow.

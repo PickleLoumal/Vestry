@@ -11,14 +11,12 @@ const authState = vi.hoisted(() => ({ status: 'unauthed', me: { id: 'user-a' }, 
 vi.mock('@/lib/telemetry', () => ({
   captureTelemetryEvent: vi.fn(),
   DEFAULT_TELEMETRY_CHOICES: {
-    productAnalytics: true,
-    crashReports: true,
-    includeDiagnosticsByDefault: false,
+    productAnalytics: false,
+    crashReports: false,
   },
   getTelemetryPreferences: () => ({
     productAnalytics: false,
     crashReports: false,
-    includeDiagnosticsByDefault: false,
   }),
   hasTelemetryConsent: () => authState.consent,
   setTelemetryPreferences,
@@ -26,6 +24,7 @@ vi.mock('@/lib/telemetry', () => ({
 vi.mock('@/lib/betaFeedback', () => ({
   startBetaFeedbackQueue,
   submitBetaFeedback: vi.fn(),
+  buildFeedbackDiagnostics: vi.fn(async () => ({ schema_version: 1, app_version: 'test-release' })),
 }))
 vi.mock('@/shared/api/runtime', () => ({ isLocalAppMode: () => true }))
 vi.mock('@/contexts/UserAuthContext', () => ({
@@ -44,6 +43,7 @@ describe('BetaFeedbackProvider privacy notice', () => {
     startBetaFeedbackQueue.mockClear()
     stopQueue.mockClear()
     authState.status = 'unauthed'
+    authState.me = { id: 'user-a' }
     authState.consent = false
   })
 
@@ -64,8 +64,7 @@ describe('BetaFeedbackProvider privacy notice', () => {
     act(() => window.dispatchEvent(new CustomEvent('vestry:open-feedback')))
     expect(screen.getByText('Your feedback can be used to improve Leviathanvestry')).toBeVisible()
     expect(screen.queryByRole('switch', { name: 'May we contact you?' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('switch', { name: 'Include diagnostics' })).not.toBeInTheDocument()
-    expect(screen.queryByText('Preview diagnostics')).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /Include technical diagnostics/ })).not.toBeChecked()
     await userEvent.type(screen.getByLabelText('Details'), 'The tool failed')
     await userEvent.click(screen.getByRole('button', { name: 'Submit' }))
     await waitFor(() =>
@@ -75,7 +74,7 @@ describe('BetaFeedbackProvider privacy notice', () => {
       expect.objectContaining({
         message: 'The tool failed',
         ownerId: 'user-a',
-        includeDiagnostics: true,
+        diagnostics: null,
       })
     )
     expect(vi.mocked(submitBetaFeedback).mock.calls.at(-1)?.[0]).not.toHaveProperty('allowContact')
@@ -122,6 +121,9 @@ describe('BetaFeedbackProvider privacy notice', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Bug' }))
     expect(trigger).toHaveTextContent('Bug')
     expect(screen.queryByText('What went wrong?')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('checkbox', { name: /Include technical diagnostics/ }))
+    await userEvent.click(await screen.findByText('Review diagnostic details'))
+    expect(screen.getByText(/test-release/)).toBeVisible()
     await userEvent.type(screen.getByLabelText('Details'), 'The feedback selector did not open')
     await userEvent.click(screen.getByRole('button', { name: 'Submit' }))
     await waitFor(() =>
@@ -131,7 +133,7 @@ describe('BetaFeedbackProvider privacy notice', () => {
           source: 'thumbs_down',
           context,
           reasons: undefined,
-          includeDiagnostics: true,
+          diagnostics: { schema_version: 1, app_version: 'test-release' },
         })
       )
     )
@@ -158,6 +160,26 @@ describe('BetaFeedbackProvider privacy notice', () => {
     expect(stopQueue).toHaveBeenCalledTimes(2)
   })
 
+  it('closes the previous account draft and ignores its late receipt', async () => {
+    authState.status = 'authed'
+    authState.consent = true
+    let finish!: (receipt: Awaited<ReturnType<typeof submitBetaFeedback>>) => void
+    vi.mocked(submitBetaFeedback).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const provider = () => <BetaFeedbackProvider>App</BetaFeedbackProvider>
+    const view = render(provider())
+    act(() => window.dispatchEvent(new CustomEvent('vestry:open-feedback')))
+    await userEvent.type(screen.getByLabelText('Details'), 'Account A private draft')
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    authState.me = { id: 'user-b' }
+    view.rerender(provider())
+    expect(screen.queryByLabelText('Details')).not.toBeInTheDocument()
+    act(() => window.dispatchEvent(new CustomEvent('vestry:open-feedback')))
+    expect(screen.getByLabelText('Details')).toHaveValue('')
+    await act(async () => finish({ id: 'a', shortId: 'A', state: 'received', createdAt: new Date().toISOString() }))
+    expect(screen.getByLabelText('Details')).toBeVisible()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
   it('waits until the user is authenticated before showing privacy consent', async () => {
     const view = render(
       <BetaFeedbackProvider>
@@ -177,8 +199,8 @@ describe('BetaFeedbackProvider privacy notice', () => {
     )
 
     expect(await screen.findByRole('heading', { name: 'Privacy and diagnostics' })).toBeVisible()
-    expect(screen.getByRole('switch', { name: 'Share product analytics' })).toBeChecked()
-    expect(screen.getByRole('switch', { name: 'Send crash reports' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Share product analytics' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Send crash reports' })).not.toBeChecked()
     expect(screen.getByText(/sends the prompt and context needed for that request/i)).toBeVisible()
     expect(
       screen.queryByText(/Optional pseudonymous analytics are processed/)
@@ -209,9 +231,8 @@ describe('BetaFeedbackProvider privacy notice', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() =>
       expect(setTelemetryPreferences).toHaveBeenCalledWith({
-        productAnalytics: true,
-        crashReports: false,
-        includeDiagnosticsByDefault: false,
+        productAnalytics: false,
+        crashReports: true,
       })
     )
   })

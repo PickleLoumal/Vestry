@@ -1,3 +1,4 @@
+import { fixedDecimalText } from '@/lib/decimal'
 import { type ClassValue, clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 
@@ -59,7 +60,7 @@ export function moneyDisplayString(
   const minFD = options?.minimumFractionDigits ?? 0
   const maxFD = options?.maximumFractionDigits ?? minFD
   if (typeof amount === 'string') {
-    const trimmed = amount.trim()
+    const trimmed = fixedDecimalText(amount)
     const match = trimmed.match(/^([+\-−]?)(\d+)(?:\.(\d+))?$/)
     const normalizedCurrency = normalizeMoneyCurrency(currency)
     if (!match) return normalizedCurrency ? `${trimmed} ${normalizedCurrency}` : trimmed

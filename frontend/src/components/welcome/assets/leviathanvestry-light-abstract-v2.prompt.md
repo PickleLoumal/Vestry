@@ -2,9 +2,9 @@
 
 Generated with the built-in `image_gen` tool using these existing workspace assets as references:
 
-- `frontend/src/assets/quant/expert-backgrounds/sand.jpg`
-- `frontend/src/assets/quant/expert-backgrounds/sage.jpg`
-- `frontend/src/assets/quant/expert-backgrounds/mist-blue.jpg`
+- `frontend/src/assets/overview/expert-backgrounds/sand.jpg`
+- `frontend/src/assets/overview/expert-backgrounds/sage.jpg`
+- `frontend/src/assets/overview/expert-backgrounds/mist-blue.jpg`
 
 The original Leviathanvestry¹ SVG is composed separately in the UI.
 

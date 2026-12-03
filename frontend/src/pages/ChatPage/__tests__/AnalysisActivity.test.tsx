@@ -3,6 +3,22 @@ import userEvent from '@testing-library/user-event'
 import {it, expect} from 'vitest'
 import {AnalysisActivity} from '../AnalysisActivity'
 
+it.each([['gte','lte'], ['ge','le']])('renders completed activity with inclusive date predicates %s/%s', (lower, upper) => {
+  render(<AnalysisActivity isActive={false} details={{
+    status: 'success', arguments: {cmd: 'python report.py'},
+    output: {status: 'completed', vql_activity: [{
+      operation: 'query', completed: true,
+      queries: [{name: 'ledger', domain: 'transaction'}],
+      views: [{name: 'november', source: 'ledger', where: [
+        {field: 'transaction_date', op: lower, value: '2026-11-01'},
+        {field: 'transaction_date', op: upper, value: '2026-11-30'},
+      ]}],
+      outputs: ['november'],
+    }]},
+  }}/>)
+  expect(screen.getByRole('button', {name: 'Queried November 2026 Transactions'})).toBeVisible()
+})
+
 it('does not infer a completed VQL query from an attempted target or stdout', () => {
   render(<AnalysisActivity isActive={false} details={{status:'success',
     arguments:{cmd:'python report.py'},
@@ -79,4 +95,32 @@ it('keeps concrete recipe titles and does not read ledger rows while collapsed',
   await user.click(screen.getByRole('button'))
   await waitFor(() => expect(screen.getByText('26.21%')).toBeVisible())
   expect(ledgerReads).toBe(1)
+})
+
+it('shows the ledger cause and preserves Python stderr for inspection', async () => {
+  const user = userEvent.setup()
+  const message = 'Invalid VQL plan: A Query belongs inside Program.queries[].'
+  const stderr = 'Traceback (most recent call last):\nledger_client.VQLError: ' + message
+  render(<AnalysisActivity isActive={false} details={{
+    status: 'error', arguments: { cmd: 'python review.py' },
+    output: { status: 'failed', ledger_errors: [{ message }], stderr: { text: stderr, diagnostic_text: '' } },
+  }} />)
+  await user.click(screen.getByRole('button'))
+  await waitFor(() => expect(screen.getByText(message)).toBeVisible())
+  const raw = screen.getByText(/Traceback/)
+  expect(raw).not.toBeVisible()
+  await user.click(screen.getByText('Command stderr'))
+  expect(raw).toBeVisible()
+})
+
+it('keeps a later Python failure visible after a handled ledger error', async () => {
+  const user = userEvent.setup()
+  render(<AnalysisActivity isActive={false} details={{
+    status: 'error', arguments: { cmd: 'python review.py' },
+    output: { status: 'failed', ledger_errors: [{ message: 'Invalid VQL plan' }],
+      stderr: { text: 'SomeOtherVQLError: Invalid VQL plan' } },
+  }} />)
+  await user.click(screen.getByRole('button'))
+  await waitFor(() => expect(screen.getByText(/SomeOtherVQLError: Invalid VQL plan/)).toBeVisible())
+  expect(screen.queryByText('Command stderr')).toBeNull()
 })

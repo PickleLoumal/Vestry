@@ -2,7 +2,7 @@
 name: fs-thesis-tracker
 display_name: Investment thesis tracker
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Create or update a falsifiable investment thesis from cited developments, canonical market observations, and explicit scorecard rules."
 when_to_use: "Use for thesis creation, thesis checks, catalyst tracking, disconfirming-evidence review, conviction updates, or position-rationale summaries."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -32,7 +34,7 @@ interpretation.
 
 Define the decision-relevant falsifiable pillars, the observation that would support or
 invalidate each one, risks, catalysts, valuation premises, and decision rules.
-Use analysis_exec to normalize new observations, calculate KPI and valuation
+Use `vql_query` on comparable source observations to calculate KPI and valuation
 changes, compare them with the original expectations, update a rule-based
 scorecard, and build the catalyst calendar. Do not let price movement alone
 prove a fundamental thesis or change conviction through an undisclosed mental

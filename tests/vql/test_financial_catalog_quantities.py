@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 
-from vestry.application.services.financial_analysis_contract import QuantCashFlowRow
+from vestry.financial.models import CashFlowItem
 from vestry.application.services.vql import build_catalog
 
 
@@ -35,7 +35,7 @@ def test_financial_catalog_declares_amounts_rates_and_durations_before_execution
 
 
 def test_position_source_currency_and_reporting_currency_are_distinct():
-    from vestry.agents.quant.models import AssetBreakdownItem
+    from vestry.financial.models import AssetBreakdownItem
     from vestry.data_contract import columns_for_model
 
     columns = build_catalog(None).resolve("financial", "positions").columns
@@ -47,7 +47,7 @@ def test_position_source_currency_and_reporting_currency_are_distinct():
 
 def test_quantity_metadata_does_not_change_wire_values_or_literal_fields():
     value = Decimal("9007199254740993.123456")
-    row = QuantCashFlowRow(
+    row = CashFlowItem(
         period="2026-01",
         income=value,
         expense=0,
@@ -57,6 +57,9 @@ def test_quantity_metadata_does_not_change_wire_values_or_literal_fields():
     )
     assert row.income is value
     assert row.model_dump(mode="json")["income"] == str(value)
+    wire = row.model_dump(mode="json")
+    assert CashFlowItem.model_validate({**wire, "income": 12.25}).income == 12.25
+    assert CashFlowItem.model_validate(wire).income == str(value)
     columns = build_catalog(None).resolve("financial", "cashflow").columns
     assert columns["period"]["type"] == "string"
     assert columns["transaction_count"]["unit"] == "count"

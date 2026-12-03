@@ -26,7 +26,7 @@ describe('createAttributedDemoAnswer', () => {
                 dimension: 'currency',
                 canonicalUnit: 'HKD',
                 currency: 'HKD',
-                source: 'quant',
+                source: 'ledger',
                 toolName: 'get_net_worth',
                 locator: 'net_worth.liquid_assets',
               },

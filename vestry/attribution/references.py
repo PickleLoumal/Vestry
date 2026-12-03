@@ -230,7 +230,6 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
             "member_count",
             "contributing_count",
             "operand_count",
-            "is_partial",
         ):
             if metadata.get(name) is not None:
                 cell[name] = metadata[name]

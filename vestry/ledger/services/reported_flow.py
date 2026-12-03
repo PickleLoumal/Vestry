@@ -106,6 +106,38 @@ def monthly_cashflow_relation(flows):
     ).order_by("period")
 
 
+def mtd_comparison_relation(flows, periods):
+    return flows.aggregate(
+        **{
+            f"{period}_mtd_{kind}": flows.amount_base.sum(
+                where=(flows.type == kind) & flows.transaction_date.between(start, end)
+            ).fill_null(0)
+            for period, (start, end) in periods.items()
+            for kind in ("income", "expense")
+        }
+    )
+
+
+def mtd_comparison_records(row, periods):
+    dates = {
+        f"{period}_period": {
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+        }
+        for period, (start, end) in periods.items()
+    }
+    return {
+        kind: {
+            **dates,
+            **{
+                f"{period}_mtd_{kind}": row[f"{period}_mtd_{kind}"]
+                for period in periods
+            },
+        }
+        for kind in ("income", "expense")
+    }
+
+
 def category_month_statement(flows, categories, *, start, end, currency):
     """Recorded root-category expenses on a complete calendar-month grid.
 

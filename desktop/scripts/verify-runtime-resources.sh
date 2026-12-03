@@ -190,7 +190,7 @@ PYTHONPATH="$RESOURCES/backend" \
 from httpx import AsyncHTTPTransport
 from python_socks.async_.asyncio import Proxy
 
-from vestry.domain.financial_metrics import calculate_survival_runway
+from vestry.domain.financial_metrics import RunwayMetric
 from vestry.ledger.currencies import supported_currency_codes
 
 # Both transports load their optional SOCKS dependency before any connection.
@@ -200,11 +200,7 @@ AsyncHTTPTransport(proxy=proxy_url)
 
 if "HKD" not in supported_currency_codes():
     raise RuntimeError("packaged backend currency catalog is unavailable")
-runway = calculate_survival_runway(
-    liquid_assets=12_000,
-    average_monthly_income=0,
-    average_monthly_expense=1_000,
-)
+runway = RunwayMetric.from_net_flow(liquid_assets=12_000, average_net=-1_000)
 if runway.months != 12:
     raise RuntimeError("packaged canonical runway metric is unavailable")
 PY

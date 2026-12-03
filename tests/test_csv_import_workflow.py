@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
+
+import pytest
+import structlog
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from tests.support.model_preferences import (
@@ -13,16 +17,27 @@ from tests.support.model_preferences import (
 )
 from vestry.imports import workflow as workflow_module
 from vestry.imports.contracts import CsvImportStatus
-from vestry.imports.errors import CsvReviewResolutionLeaseConflict
+from vestry.imports.errors import CsvImportStateError, CsvReviewResolutionLeaseConflict
+from vestry.imports.parser import CsvImportParseError, CsvParseErrorCode
 from vestry.imports.review_resolution_events import (
     CsvReviewResolutionTransportError,
 )
 from vestry.imports.review_resolver import CsvReviewResolutionResult
+from vestry.logging import _wrap_for_formatter
 from vestry.runtime.model_routing import (
     ModelSlot,
     SlotOverride,
     UserModelPreferences,
 )
+
+
+@pytest.fixture
+def workflow_logs(monkeypatch, caplog):
+    logger = structlog.wrap_logger(
+        logging.getLogger("test.csv.workflow"), processors=[_wrap_for_formatter]
+    )
+    monkeypatch.setattr(workflow_module, "logger", logger)
+    return caplog
 
 
 async def test_review_resolution_workflow_honors_actor_csv_model_preference(
@@ -327,6 +342,7 @@ async def test_duplicate_review_delivery_is_ignored_before_provider_start(
 
 async def test_review_resolution_transport_failure_terminalizes_the_run(
     monkeypatch,
+    workflow_logs,
 ) -> None:
     resolved_row_id = UUID("00000000-0000-0000-0000-000000000135")
     persisted = False
@@ -468,6 +484,11 @@ async def test_review_resolution_transport_failure_terminalizes_the_run(
     )
     assert failed_with["run_id"] == UUID("00000000-0000-0000-0000-000000000134")
     assert failed_with["error"] == result["error"]
+    errors = [r for r in workflow_logs.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1
+    assert errors[0].msg["event"] == "csv_review_resolution_failed"
+    assert isinstance(errors[0].exc_info[1], CsvReviewResolutionTransportError)
+    assert errors[0].exc_info[1].__cause__ is not None
 
 
 async def test_commit_workflow_constructs_writer_with_current_identity_contract(
@@ -611,8 +632,27 @@ async def test_commit_workflow_returns_preflight_blocks_to_review(monkeypatch) -
     assert recurring_called is False
 
 
-async def test_analysis_workflow_persists_unexpected_worker_failure(
+@pytest.mark.parametrize(
+    "error,event,level",
+    [
+        (
+            RuntimeError("unexpected analysis failure"),
+            "csv_import_analysis_failed",
+            logging.ERROR,
+        ),
+        (
+            CsvImportParseError(CsvParseErrorCode.EMPTY_FILE, "Empty CSV"),
+            "csv_import_parse_failed",
+            logging.WARNING,
+        ),
+    ],
+)
+async def test_analysis_workflow_persists_and_classifies_failure(
     monkeypatch,
+    workflow_logs,
+    error,
+    event,
+    level,
 ) -> None:
     failures: list[dict] = []
 
@@ -626,7 +666,7 @@ async def test_analysis_workflow_persists_unexpected_worker_failure(
             pass
 
         async def analyze_import(self, **_kwargs):
-            raise RuntimeError("unexpected analysis failure")
+            raise error
 
     async def load_credentials(_owner_user_id: str):
         return {}
@@ -654,7 +694,7 @@ async def test_analysis_workflow_persists_unexpected_worker_failure(
     assert result == {
         "session_id": "00000000-0000-0000-0000-000000000123",
         "status": "failed",
-        "error": "unexpected analysis failure",
+        "error": str(error),
     }
     assert failures == [
         {
@@ -662,12 +702,27 @@ async def test_analysis_workflow_persists_unexpected_worker_failure(
             "owner_user_id": "owner-7",
             "version": 3,
             "operation": "analysis",
-            "error": "unexpected analysis failure",
+            "error": str(error),
         }
     ]
+    (record,) = [r for r in workflow_logs.records if r.name == "test.csv.workflow"]
+    assert (record.levelno, record.msg["event"]) == (level, event)
+    assert record.exc_info[1] is error
 
 
-async def test_commit_workflow_persists_unexpected_worker_failure(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "error,level",
+    [
+        (TypeError("unexpected commit failure"), logging.ERROR),
+        (CsvImportStateError("CSV import is not being committed"), logging.WARNING),
+    ],
+)
+async def test_commit_workflow_persists_and_classifies_failure(
+    monkeypatch,
+    workflow_logs,
+    error,
+    level,
+) -> None:
     failures: list[dict] = []
 
     class RecordingStore:
@@ -684,7 +739,7 @@ async def test_commit_workflow_persists_unexpected_worker_failure(monkeypatch) -
             pass
 
         async def commit_import(self, **_kwargs):
-            raise TypeError("unexpected commit failure")
+            raise error
 
     monkeypatch.setattr(workflow_module, "PostgresCsvImportStore", RecordingStore)
     monkeypatch.setattr(
@@ -709,7 +764,7 @@ async def test_commit_workflow_persists_unexpected_worker_failure(monkeypatch) -
     assert result == {
         "session_id": "00000000-0000-0000-0000-000000000123",
         "status": "failed",
-        "error": "unexpected commit failure",
+        "error": str(error),
     }
     assert failures == [
         {
@@ -717,9 +772,12 @@ async def test_commit_workflow_persists_unexpected_worker_failure(monkeypatch) -
             "owner_user_id": "owner-7",
             "version": 3,
             "operation": "commit",
-            "error": "unexpected commit failure",
+            "error": str(error),
         }
     ]
+    (record,) = [r for r in workflow_logs.records if r.name == "test.csv.workflow"]
+    assert (record.levelno, record.msg["event"]) == (level, "csv_import_commit_failed")
+    assert record.exc_info[1] is error
 
 
 def test_duplicate_evidence_dependencies_do_not_expand_selected_rows():

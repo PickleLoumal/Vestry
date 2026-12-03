@@ -396,6 +396,36 @@ class GeminiResponsesClient:
         ).mutable_declarations()
         return projected or None
 
+    def _request_tools(
+        self,
+        tools: list[dict[str, Any]] | None,
+        tool_choice: Any | None,
+    ) -> dict[str, Any]:
+        function_calling_config = _function_calling_config(tool_choice)
+        gemini_tools = _apply_function_calling_mode(
+            self._tools_to_gemini(tools),
+            function_calling_config,
+        )
+
+        body: dict[str, Any] = {}
+        if gemini_tools:
+            body["tools"] = gemini_tools
+            tool_config: dict[str, Any] = {}
+            has_google_search = any(
+                "google_search" in tool or "googleSearch" in tool
+                for tool in gemini_tools
+            )
+            has_function_declarations = any(
+                "functionDeclarations" in tool for tool in gemini_tools
+            )
+            if has_google_search and has_function_declarations and not self._use_vertex:
+                tool_config["includeServerSideToolInvocations"] = True
+            if function_calling_config is not None:
+                tool_config["functionCallingConfig"] = function_calling_config
+            if tool_config:
+                body["toolConfig"] = tool_config
+        return body
+
     @staticmethod
     def _structured_response_schema(
         text: dict[str, Any] | None,
@@ -423,7 +453,7 @@ class GeminiResponsesClient:
                 if not isinstance(part, dict):
                     continue
                 text = part.get("text")
-                if isinstance(text, str) and text:
+                if not part.get("thought") and isinstance(text, str) and text:
                     parts.append(text)
         return "".join(parts).strip()
 
@@ -590,17 +620,7 @@ class GeminiResponsesClient:
         body: dict[str, Any] = {"contents": contents}
         if system_instruction:
             body["systemInstruction"] = system_instruction
-        function_calling_config = _function_calling_config(tool_choice)
-        gemini_tools = _apply_function_calling_mode(
-            self._tools_to_gemini(tools),
-            function_calling_config,
-        )
-        if gemini_tools:
-            body["tools"] = gemini_tools
-            if function_calling_config is not None:
-                body["toolConfig"] = {
-                    "functionCallingConfig": function_calling_config,
-                }
+        body.update(self._request_tools(tools, tool_choice))
 
         gen_config: dict[str, Any] = {}
         if temperature is not None and not _should_omit_sampling_params(model):
@@ -608,8 +628,12 @@ class GeminiResponsesClient:
         if max_output_tokens is not None:
             gen_config["maxOutputTokens"] = max_output_tokens
         response_schema = self._structured_response_schema(text)
-        if response_schema is not None:
+        if (
+            response_schema is not None
+            or (text or {}).get("format", {}).get("type") == "json_object"
+        ):
             gen_config["responseMimeType"] = "application/json"
+        if response_schema is not None:
             gen_config["responseJsonSchema"] = response_schema
             gen_config["thinkingConfig"] = self._structured_output_thinking_config(
                 model
@@ -675,31 +699,10 @@ class GeminiResponsesClient:
             system_instruction, contents = self._messages_to_gemini(input)
             state = _ConversationState(system_instruction, contents)
 
-        function_calling_config = _function_calling_config(tool_choice)
-        gemini_tools = _apply_function_calling_mode(
-            self._tools_to_gemini(tools),
-            function_calling_config,
-        )
-
         body: dict[str, Any] = {"contents": contents}
         if system_instruction:
             body["systemInstruction"] = system_instruction
-        if gemini_tools:
-            body["tools"] = gemini_tools
-            tool_config: dict[str, Any] = {}
-            has_google_search = any(
-                "google_search" in tool or "googleSearch" in tool
-                for tool in gemini_tools
-            )
-            has_function_declarations = any(
-                "functionDeclarations" in tool for tool in gemini_tools
-            )
-            if has_google_search and has_function_declarations and not self._use_vertex:
-                tool_config["includeServerSideToolInvocations"] = True
-            if function_calling_config is not None:
-                tool_config["functionCallingConfig"] = function_calling_config
-            if tool_config:
-                body["toolConfig"] = tool_config
+        body.update(self._request_tools(tools, tool_choice))
 
         gen_config: dict[str, Any] = {
             "thinkingConfig": self._stream_thinking_config(model),
@@ -727,7 +730,7 @@ class GeminiResponsesClient:
             url=url,
             use_vertex=self._use_vertex,
             contents_len=len(contents),
-            has_tools=gemini_tools is not None,
+            has_tools="tools" in body,
         )
 
         client = self._get_http()

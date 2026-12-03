@@ -11,13 +11,13 @@
  *
  * Usage:
  *   // Orval-generated hooks (preferred)
- *   import { useQuantDeepscanQuantDeepscanPost } from '@/shared/api/generated/endpoints/quant/quant'
+ *   import { useFinancialReportFinancialReportPost } from '@/shared/api/generated/endpoints/financial/financial'
  *
  *   // Or via barrel export
- *   import { useQuantDeepscanQuantDeepscanPost } from '@/shared/api'
+ *   import { useFinancialReportFinancialReportPost } from '@/shared/api'
  *
  *   // Types
- *   import type { QuantReport, LogChunk } from '@/shared/api'
+ *   import type { FinancialReport, LogChunk } from '@/shared/api'
  */
 
 // ============================================================================
@@ -26,7 +26,7 @@
 
 // Endpoints (React Query hooks)
 export * from './generated/endpoints/health/health'
-export * from './generated/endpoints/quant/quant'
+export * from './generated/endpoints/financial/financial'
 export * from './generated/endpoints/transactions/transactions'
 export * from './generated/endpoints/market-data/market-data'
 export * from './generated/endpoints/accounts/accounts'

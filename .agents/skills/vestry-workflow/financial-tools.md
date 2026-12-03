@@ -192,9 +192,9 @@ trend for the selected range.
 - Comparison metrics use the immediately preceding equal-length range.
 - Net worth and liquid cash are never reconstructed from income minus expense.
 - Every Overview consumer uses the same resolved start/end dates and response;
-  do not mix `/quant/overview-period` values with independently scoped
-  transaction totals or deepscan windows.
-- Optional resilience/deepscan enrichment may remain current-date scoped, but
+  do not mix `/financial/overview-period` values with independently scoped
+  transaction totals or financial report windows.
+- Optional resilience/financial report enrichment may remain current-date scoped, but
   it cannot replace or relabel the canonical selected-period series.
 
 ## Budget Tool Contract

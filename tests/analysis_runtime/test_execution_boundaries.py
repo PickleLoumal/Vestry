@@ -52,6 +52,72 @@ async def execute(service, command, **kwargs):
 
 
 @pytest.mark.asyncio
+async def test_steer_yields_exec_and_poll_without_restarting_the_command(tmp_path):
+    from vestry.analysis_runtime.sandbox import ResolvedNativeSandbox, SandboxLaunch
+    from vestry.runtime.command_process import command_input_scope
+
+    release = tmp_path / "release"
+
+    def held_process(_layout, _command):
+        return SandboxLaunch(
+            argv=(
+                sys.executable,
+                "-c",
+                "import os, sys, time\n"
+                "while not os.path.exists(sys.argv[1]): time.sleep(.01)\n"
+                "print('once', end='')",
+                str(release),
+            ),
+            env={},
+            sandbox_policy_sha256="0" * 64,
+        )
+
+    service = AnalysisWorkspaceService(
+        tmp_path / "store", execution_policy=AnalysisExecutionPolicy()
+    )
+    await service.initialize(ResolvedNativeSandbox(builder=held_process))
+    steer = asyncio.Event()
+    try:
+        with command_input_scope(steer):
+            command = asyncio.create_task(
+                service.analysis_exec(
+                    AnalysisExecRequest(
+                        workspace_scope=scope(),
+                        command="held process",
+                        yield_time_ms=30_000,
+                    )
+                )
+            )
+            steer.set()
+            first = await asyncio.wait_for(command, 3)
+            assert first.status == "running"
+            steer.clear()
+            request = AnalysisWriteRequest(
+                session_scope_id=scope().session_scope_id,
+                workspace_id=scope().workspace_id,
+                execution_id=first.execution_id,
+                yield_time_ms=30_000,
+            )
+            poll = asyncio.create_task(service.analysis_write(request))
+            await asyncio.sleep(0)
+            assert not poll.done()
+            steer.set()
+            second = await asyncio.wait_for(poll, 1)
+            assert (
+                second.status == "running" and second.execution_id == first.execution_id
+            )
+            steer.clear()
+            release.touch()
+            final = await service.analysis_write(request)
+            await asyncio.wait_for(service.executions[first.session_id].done.wait(), 3)
+            remainder = await service.analysis_write(request)
+            assert remainder.status == "succeeded"
+            assert final.stdout.text + remainder.stdout.text == "once"
+    finally:
+        await service.aclose()
+
+
+@pytest.mark.asyncio
 async def test_scratch_program_persists_across_native_calls(service):
     async def run_script(command):
         snapshot = await execute(service, command)

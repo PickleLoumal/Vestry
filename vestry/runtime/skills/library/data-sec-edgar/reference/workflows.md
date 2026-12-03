@@ -15,8 +15,8 @@
 1. Collect the same line definition for each period or company.
 2. Reconcile fiscal calendars, currency, units, continuing operations,
    restatements, and diluted share counts.
-3. Pass the sourced observations as named evidence inputs to `analysis_exec`.
-4. Calculate changes, margins, ratios, or tables in Python; mark intentional
+3. Pass the sourced observations as named reference inputs to `vql_query`.
+4. Calculate changes, margins and ratios as VQL metrics; mark intentional
    cross-entity or cross-period outputs with comparison scope.
 5. Explain material definition differences instead of forcing a false match.
 
@@ -29,4 +29,4 @@ must distinguish registration capacity, preliminary terms, and final terms.
 
 No workflow installs a package, invokes a shell, or calls EDGAR from Python.
 Public retrieval remains within `web_search`; calculations remain within
-structured `analysis_exec`.
+`vql_query`.

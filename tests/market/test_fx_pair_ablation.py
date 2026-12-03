@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from vestry.market import engine as engine_module
 from vestry.market.engine import MarketDataEngine
-from vestry.market.models import FxRateSnapshot
+from vestry.market.models import DatedFxRate, FxRateSnapshot
 from vestry.market.tools import market_fx_rates
 from vestry.orchestrator.tool_result_store import project_model_output
 
@@ -127,7 +127,8 @@ async def test_provider_lifetime_owns_shared_request(monkeypatch, historical):
     values = await asyncio.gather(first, second)
     assert calls == 1
     if historical:
-        assert values == [{date(2026, 9, 18): 1.1}] * 2
+        day = date(2026, 9, 18)
+        assert values == [{day: DatedFxRate(day, 1.1)}] * 2
     else:
         assert all(value.rate == 1.1 and not value.source_issues for value in values)
 
@@ -241,13 +242,21 @@ async def test_distinct_pairs_are_independent_and_later_quotes_are_refetched(
 
 @pytest.mark.asyncio
 async def test_same_currency_does_not_query_provider(monkeypatch):
+    from datetime import date
+
     def unexpected(*_args, **_kwargs):
         raise AssertionError("same currency has no market dependency")
 
     monkeypatch.setattr(yfinance, "Ticker", unexpected)
-    result = await MarketDataEngine().get_fx_pair_rate("hkd", "HKD")
+    engine = MarketDataEngine()
+    result = await engine.get_fx_pair_rate("hkd", "HKD")
     assert result.rate == 1.0
     assert result.source == "identity"
+    day = date(2026, 9, 18)
+    historical = await engine.get_historical_fx_pair_rates(
+        "hkd", "HKD", as_of_dates=(day,)
+    )
+    assert historical == {day: DatedFxRate(day, 1.0)}
 
 
 @pytest.mark.parametrize("invalid_rate", [0, -1, float("nan"), float("inf")])

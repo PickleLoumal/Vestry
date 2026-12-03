@@ -39,7 +39,7 @@ const TOKYO = {
     'Current liquid balance',
     'HK$214,600',
     '214600',
-    'quant',
+    'ledger',
     'get_net_worth',
     'net_worth.liquid_assets'
   ),
@@ -146,7 +146,7 @@ const CASH = {
     'Idle non-interest-bearing cash',
     'HK$185,000',
     '185000',
-    'quant',
+    'ledger',
     'get_net_worth',
     'net_worth.idle_cash'
   ),

@@ -1,4 +1,6 @@
 import { UserApiError, userClient } from '@/lib/userClient'
+import { setApiFailureReporting } from '@/lib/apiFailureReporting'
+import { captureTelemetryError } from '@/lib/telemetry'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { onboardingApi } from './api'
 
@@ -58,7 +60,7 @@ describe('onboardingApi', () => {
       current_step: 'manual-account',
       draft,
       expected_version: 2,
-    })
+    }, expect.objectContaining({ isExpectedError: expect.any(Function) }))
   })
 
   it('completes against the current draft version', async () => {
@@ -73,7 +75,7 @@ describe('onboardingApi', () => {
 
     expect(userClient.post).toHaveBeenCalledWith('/onboarding/complete', {
       expected_version: 3,
-    })
+    }, expect.objectContaining({ isExpectedError: expect.any(Function) }))
     expect(result.state.status).toBe('completed')
   })
 
@@ -106,7 +108,9 @@ describe('onboardingApi', () => {
       completion_entity_ids_by_type: { accounts: ['account-1'] },
       initial_health_snapshot: { metrics: {}, source_legend: {} },
     }
-    vi.mocked(userClient.post).mockRejectedValue(new TypeError('Failed to fetch'))
+    const transport = new TypeError('Failed to fetch')
+    setApiFailureReporting(transport, 'reported')
+    vi.mocked(userClient.post).mockRejectedValue(transport)
     vi.mocked(userClient.get).mockResolvedValue(completedWireState)
 
     const result = await onboardingApi.complete(3)
@@ -114,5 +118,12 @@ describe('onboardingApi', () => {
     expect(userClient.get).toHaveBeenCalledWith('/onboarding/state')
     expect(result.state.status).toBe('completed')
     expect(result.idempotentRetry).toBe(true)
+  })
+
+  it('reports a malformed success response at the feature boundary without treating it as a lost reply', async () => {
+    vi.mocked(userClient.post).mockResolvedValue({ state: null })
+    await expect(onboardingApi.complete(3)).rejects.toThrow()
+    expect(captureTelemetryError).toHaveBeenCalledWith(expect.any(TypeError), 'onboarding_complete_failed')
+    expect(userClient.get).not.toHaveBeenCalled()
   })
 })

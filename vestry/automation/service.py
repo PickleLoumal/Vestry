@@ -417,7 +417,7 @@ class AutomationService:
                     name=created.name,
                 )
             except Exception as exc:
-                logger.warning(
+                logger.exception(
                     "automation_memory_initialization_failed",
                     automation_id=str(created.id),
                     error=str(exc),

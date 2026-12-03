@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal
 
@@ -11,6 +12,15 @@ from pydantic import (
     Field,
     model_validator,
 )
+
+
+@dataclass(frozen=True)
+class DatedFxRate:
+    """Provider close on the observed day; inverted identifies a reciprocal ticker."""
+
+    observed_on: date
+    close: float
+    inverted: bool = False
 
 
 class FxRateSnapshot(BaseModel):

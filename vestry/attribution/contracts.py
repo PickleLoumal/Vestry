@@ -278,6 +278,16 @@ class DecimalExpressionDerivationDraft(AttributionModel):
     rounding_mode: str = Field(default="ROUND_HALF_EVEN", min_length=1)
 
 
+class TextSimilarityRecipe(AttributionModel):
+    kind: Literal["text_similarity"] = "text_similarity"
+    query: str = Field(min_length=1)
+    evaluator_version: Literal["text-similarity-v1"] = "text-similarity-v1"
+
+
+class TextSimilarityDerivationDraft(TextSimilarityRecipe):
+    inputs: tuple[EvidenceDerivationInput]
+
+
 class DateBucketDerivationDraft(AttributionModel):
     """Calendar truncation of a date or timestamp in its declared timezone."""
 
@@ -305,6 +315,13 @@ class LiteralExtremumDerivationDraft(AttributionModel):
     inputs: tuple[EvidenceDerivationInput, ...] = Field(min_length=1)
 
 
+class DistinctValueDerivationDraft(AttributionModel):
+    """All distinct evidence witnesses of one SQL-equivalent value."""
+
+    kind: Literal["distinct_value"] = "distinct_value"
+    inputs: tuple[EvidenceDerivationInput, ...] = Field(min_length=2)
+
+
 class DomainFunctionDerivationDraft(AttributionModel):
     """One output of a versioned domain calculation over captured inputs."""
 
@@ -316,9 +333,11 @@ class DomainFunctionDerivationDraft(AttributionModel):
 EvidenceDerivationDraft = Annotated[
     DecimalExpressionDerivationDraft
     | DateBucketDerivationDraft
+    | TextSimilarityDerivationDraft
     | PeriodEquivalentDerivationDraft
     | LiteralExtremumDerivationDraft
-    | DomainFunctionDerivationDraft,
+    | DomainFunctionDerivationDraft
+    | DistinctValueDerivationDraft,
     Field(discriminator="kind"),
 ]
 
@@ -335,6 +354,10 @@ class DecimalExpressionFormulaRecord(_FormulaRecordBase):
     evaluator_version: Literal["decimal-expression-v1"] = "decimal-expression-v1"
     precision: int = Field(default=28, ge=1)
     rounding_mode: str = Field(default="ROUND_HALF_EVEN", min_length=1)
+
+
+class TextSimilarityFormulaRecord(_FormulaRecordBase, TextSimilarityRecipe):
+    input_evidence_ids: tuple[str]
 
 
 class DateBucketFormulaRecord(_FormulaRecordBase):
@@ -358,6 +381,11 @@ class LiteralExtremumFormulaRecord(_FormulaRecordBase):
     evaluator_version: Literal["arrow-extremum-v1"] = "arrow-extremum-v1"
 
 
+class DistinctValueFormulaRecord(_FormulaRecordBase):
+    kind: Literal["distinct_value"] = "distinct_value"
+    input_evidence_ids: tuple[str, ...] = Field(min_length=2)
+
+
 class DomainFunctionFormulaRecord(_FormulaRecordBase):
     kind: Literal["domain_function"] = "domain_function"
     input_evidence_ids: tuple[str]
@@ -367,9 +395,11 @@ class DomainFunctionFormulaRecord(_FormulaRecordBase):
 FormulaRecord = Annotated[
     DecimalExpressionFormulaRecord
     | DateBucketFormulaRecord
+    | TextSimilarityFormulaRecord
     | PeriodEquivalentFormulaRecord
     | LiteralExtremumFormulaRecord
-    | DomainFunctionFormulaRecord,
+    | DomainFunctionFormulaRecord
+    | DistinctValueFormulaRecord,
     Field(discriminator="kind"),
 ]
 
@@ -1766,6 +1796,8 @@ __all__ = [
     "DateBucketFormulaRecord",
     "DecimalExpressionDerivationDraft",
     "DecimalExpressionFormulaRecord",
+    "DistinctValueDerivationDraft",
+    "DistinctValueFormulaRecord",
     "DocPoint",
     "DomainFunctionDerivationDraft",
     "DomainFunctionFormulaRecord",
@@ -1805,6 +1837,8 @@ __all__ = [
     "TextEvidenceSpan",
     "TextInline",
     "TextMark",
+    "TextSimilarityDerivationDraft",
+    "TextSimilarityFormulaRecord",
     "ThematicBreakBlock",
     "canonical_attribution_graph_hash",
 ]

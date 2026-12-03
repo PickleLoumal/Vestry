@@ -354,20 +354,20 @@ async def test_category_writer_accepts_a_parent_category() -> None:
         ("goal", "transfer"),
     ],
 )
-def test_domain_owned_transactions_require_their_workflow(
+async def test_domain_owned_transactions_require_their_workflow(
     source_type: str,
     entry_kind: str,
 ) -> None:
     with pytest.raises(ValueError, match="managed by a domain workflow"):
-        LedgerTransactionModule(
+        await LedgerTransactionModule(
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
         )._assert_transaction_user_revisable(
             SimpleNamespace(source_type=source_type, entry_kind=entry_kind),
-            {"description": "Updated"},
+            {"description": "Updated"}, session=None,
         )
 
 
-def test_reconciliation_can_be_deleted_but_not_revised() -> None:
+async def test_reconciliation_can_be_deleted_but_not_revised() -> None:
     transaction = SimpleNamespace(
         source_type="transaction", entry_kind="reconciliation"
     )
@@ -377,17 +377,17 @@ def test_reconciliation_can_be_deleted_but_not_revised() -> None:
 
     module._assert_transaction_user_deletable(transaction)
     with pytest.raises(ValueError, match="cannot be edited directly"):
-        module._assert_transaction_user_revisable(transaction, {"amount": "20.00"})
+        await module._assert_transaction_user_revisable(transaction, {"amount": "20.00"}, session=None)
 
 
-def test_posted_subscription_allows_only_metadata_revision() -> None:
-    transaction = SimpleNamespace(source_type="subscription", entry_kind="expense")
+async def test_posted_subscription_allows_only_metadata_revision() -> None:
+    transaction = SimpleNamespace(source_type="subscription", entry_kind="expense", type="expense", category_id=str(uuid4()), tags=["Fixed Expenses"])
     module = LedgerTransactionModule(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
 
     module._assert_transaction_user_deletable(transaction)
-    module._assert_transaction_user_revisable(
+    await module._assert_transaction_user_revisable(
         transaction,
         {
             "description": "Spotify Premium",
@@ -396,14 +396,22 @@ def test_posted_subscription_allows_only_metadata_revision() -> None:
             "tags": ["Fixed Expenses"],
             "exclude_from_budget": False,
             "exclude_from_ei": False,
-        },
+        }, session=None,
     )
 
     with pytest.raises(ValueError, match="accounting fields"):
-        module._assert_transaction_user_revisable(
+        await module._assert_transaction_user_revisable(
             transaction,
-            {"amount": Decimal("20.00")},
+            {"amount": Decimal("20.00")}, session=None,
         )
+
+
+@pytest.mark.parametrize("patch", [{"category_id": None}, {"tags": []}, {"tags": ["streaming"]}])
+async def test_posted_subscription_cannot_erase_expense_classification(patch):
+    transaction = SimpleNamespace(source_type="subscription", entry_kind="expense", type="expense", category_id=str(uuid4()), tags=["Fixed Expenses"])
+    module = LedgerTransactionModule(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)
+    with pytest.raises(ValueError, match="requires"):
+        await module._assert_transaction_user_revisable(transaction, patch, session=None)
 
 
 def test_source_claim_uniqueness_is_account_scoped() -> None:

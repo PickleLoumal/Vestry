@@ -44,7 +44,7 @@ async function evaluate(expression) {
     await new Promise(resolve=>setTimeout(resolve,200));
   }
   await evaluate(`import('/src/shared/userStorage.ts').then(m=>m.markFirstEntryWelcomeSeen('d3f2cf12-6237-45d7-8224-03781e59cb80'))`);
-  await evaluate(`import('/src/lib/telemetry.ts').then(m=>m.setTelemetryPreferences({productAnalytics:false,crashReports:false,includeDiagnosticsByDefault:false}))`);
+  await evaluate(`import('/src/lib/telemetry.ts').then(m=>m.setTelemetryPreferences({productAnalytics:false,crashReports:false}))`);
   await call('Page.reload');
   const chatDeadline=Date.now()+45000;
   let chatReady=false;

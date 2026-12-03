@@ -1,4 +1,5 @@
 import { captureTelemetryError } from '@/lib/telemetry'
+import { observedBackendState, setObservedBackendState } from '@/lib/apiFailureReporting'
 import type { DesktopBackendStatus } from '@/types/vestry-desktop'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
@@ -10,14 +11,13 @@ export function DesktopBackendBridge() {
 
   useEffect(() => {
     if (!desktop) return
-    let current: DesktopBackendStatus['state'] | null = null
     let receivedEvent = false
     let disposed = false
 
     const applyStatus = (incoming: DesktopBackendStatus) => {
-      const previous = current
-      current = incoming.state
-      if (current === 'ready' && previous !== null && previous !== 'ready') {
+      const previous = observedBackendState
+      setObservedBackendState(incoming.state)
+      if (incoming.state === 'ready' && previous !== undefined && previous !== 'ready') {
         // A failed write may already have committed; only refresh reads.
         void queryClient.invalidateQueries()
       }
@@ -39,6 +39,7 @@ export function DesktopBackendBridge() {
     return () => {
       disposed = true
       unsubscribe()
+      setObservedBackendState(undefined)
     }
   }, [desktop, queryClient])
 

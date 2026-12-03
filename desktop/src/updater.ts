@@ -23,11 +23,26 @@ export interface DesktopUpdaterController {
   dispose(): void
 }
 
+type NativeUpdateError = { domain: string; code: number; message?: string }
+
+// NSURLError timeout, DNS, connection loss/refusal, and offline. A certificate,
+// invalid feed, HTTP status, signature or install failure needs investigation.
+const connectivityErrors = new Set([-1001, -1003, -1004, -1005, -1006, -1009])
+function isConnectivityFailure(causes: NativeUpdateError[]): boolean {
+  for (const { domain, code } of causes) {
+    if (domain === 'NSURLErrorDomain') return connectivityErrors.has(code)
+    // Sparkle's SUAppcastError and SUDownloadError wrap the transport error.
+    if (domain !== 'SUSparkleErrorDomain' || (code !== 1002 && code !== 2001)) return false
+  }
+  return false
+}
+
 export function setupAutoUpdater(options: {
   native: SparkleBinding
   preferences: DesktopUpdatePreferences
   logFile: string
-  onFailure: (error: unknown) => void
+  onFailure: (error: unknown, code?: string) => void
+  onRecovered: () => void
   onStatusChange: (state: DesktopUpdateState) => void
   onPreferencesChange: (preferences: DesktopUpdatePreferences) => void
   probeFeed?: string
@@ -54,11 +69,21 @@ export function setupAutoUpdater(options: {
           break
         case 'prepared': recordPreparedUpdate(`${logFile}.pending`, event.version); break
         case 'preferences': onPreferencesChange(parseUpdatePreferences(event.preferences)); break
-        case 'error':
+        case 'recovered': options.onRecovered(); break
+        case 'error': {
           publish({ phase: 'failed' })
-          log('failed', { error: event.message })
-          onFailure(new Error(event.message))
+          const causes: NativeUpdateError[] = event.causes ?? []
+          if (!causes.length) {
+            log('failed', { error: event.message })
+            onFailure(new Error(event.message))
+            break
+          }
+          const code = causes.map(cause => `${cause.domain}:${cause.code}`).join('/')
+          log('failed', { check: event.check, message: event.message, causes })
+          if (event.check === 'background' && isConnectivityFailure(causes)) break
+          onFailure(new Error(`Sparkle update failed (${code})`), code)
           break
+        }
       }
     } catch (error) { onFailure(error) }
   })

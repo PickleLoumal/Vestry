@@ -1,16 +1,6 @@
 import installmentPreview from './fixtures.installmentPreview.json'
 import type { TransactionAccounts, CategoryOption } from '@/components/transactions/types'
-import type { BusinessTagsPayload } from '@/shared/businessTags'
 import type { ProposalGroupView } from '../proposals/types'
-
-export const TOOL_PERMISSION_BUSINESS_TAGS_PAYLOAD = {
-  tags: [
-    { tag: '固定支出', count: 10 },
-    { tag: '日常开支', count: 25 },
-    { tag: '意外支出', count: 3 },
-  ],
-  total_transactions_with_business_tag: 38,
-}
 
 export function buildProposalGroup(tags?: string[]): ProposalGroupView {
   return {
@@ -98,7 +88,7 @@ export function buildMixedProposalGroup(): ProposalGroupView {
             date: '2026-04-14',
             source_account_id: 'acct_income',
             category_id: 'cat_income',
-            tags: ['固定支出'],
+            tags: ['Fixed Expenses'],
           },
           status: 'pending',
           created_at: '2026-04-14T00:00:00Z',
@@ -129,7 +119,7 @@ export function buildMixedProposalGroup(): ProposalGroupView {
             date: '2026-04-14',
             source_account_id: 'acct_expense',
             category_id: 'cat_expense',
-            tags: ['日常开支'],
+            tags: ['Daily Expenses'],
           },
           status: 'pending',
           created_at: '2026-04-14T00:00:00Z',
@@ -140,7 +130,7 @@ export function buildMixedProposalGroup(): ProposalGroupView {
 }
 
 export function buildMultiCurrencyProposalGroup(): ProposalGroupView {
-  const group = buildProposalGroup(['固定支出'])
+  const group = buildProposalGroup(['Fixed Expenses'])
   const cnyItem = group.items[0]
   return {
     ...group,
@@ -168,7 +158,7 @@ export function buildMultiCurrencyProposalGroup(): ProposalGroupView {
             description: 'Coffee',
             source_account_id: 'acct_hkd',
             category_id: 'cat_expense',
-            tags: ['日常开支'],
+            tags: ['Daily Expenses'],
           },
         },
       },
@@ -240,7 +230,7 @@ export function buildInstallmentProposalGroup(): ProposalGroupView {
             schedule: installmentPreview.schedule,
             account_display: '花呗',
             category_display: '购物 / 学习',
-            tags_display: '固定支出',
+            tags_display: 'Fixed Expenses',
             start_date: '2026-04-08',
           },
           impact_snapshot: {},
@@ -254,7 +244,7 @@ export function buildInstallmentProposalGroup(): ProposalGroupView {
             next_due_date: '2026-05-08',
             account_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
             category_id: 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff',
-            tags: ['固定支出'],
+            tags: ['Fixed Expenses'],
             fee_total: 248.15,
           },
           status: 'pending',
@@ -487,7 +477,7 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
             },
             account_id: 'acct_1',
             category_id: 'cat_app',
-            tags: ['固定支出'],
+            tags: ['Fixed Expenses'],
             auto_post: false,
           },
           status: 'pending',
@@ -842,18 +832,18 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
               },
             ],
             previous_tag_allocations: [
-              { tag: '日常开支', amount: 13000 },
-              { tag: '固定支出', amount: 18000 },
-              { tag: '意外支出', amount: 1000 },
+              { tag: 'Daily Expenses', amount: 13000 },
+              { tag: 'Fixed Expenses', amount: 18000 },
+              { tag: 'Unexpected Expenses', amount: 1000 },
             ],
             tag_three_month_average_allocations: [
-              { tag: '日常开支', amount: 14500 },
-              { tag: '固定支出', amount: 18000 },
-              { tag: '意外支出', amount: 1200 },
+              { tag: 'Daily Expenses', amount: 14500 },
+              { tag: 'Fixed Expenses', amount: 18000 },
+              { tag: 'Unexpected Expenses', amount: 1200 },
             ],
             tag_allocation_stats: [
               {
-                tag: '日常开支',
+                tag: 'Daily Expenses',
                 amount: 14500,
                 mean_amount: 14500,
                 standard_deviation_amount: 2900,
@@ -865,7 +855,7 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
                 zero_months: 0,
               },
               {
-                tag: '固定支出',
+                tag: 'Fixed Expenses',
                 amount: 18000,
                 mean_amount: 18000,
                 standard_deviation_amount: 0,
@@ -877,7 +867,7 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
                 zero_months: 0,
               },
               {
-                tag: '意外支出',
+                tag: 'Unexpected Expenses',
                 amount: 1200,
                 mean_amount: 1200,
                 standard_deviation_amount: 1500,
@@ -909,9 +899,9 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
               { category_id: 'cat_shopping', amount: 2500 },
             ],
             tag_allocations: [
-              { tag: '日常开支', amount: 16000 },
-              { tag: '固定支出', amount: 18000 },
-              { tag: '意外支出', amount: 3000 },
+              { tag: 'Daily Expenses', amount: 16000 },
+              { tag: 'Fixed Expenses', amount: 18000 },
+              { tag: 'Unexpected Expenses', amount: 3000 },
             ],
           },
           status: 'pending',
@@ -1067,18 +1057,18 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
               },
             ],
             previous_tag_allocations: [
-              { tag: '日常开支', amount: 16000 },
-              { tag: '固定支出', amount: 18000 },
-              { tag: '意外支出', amount: 3500 },
+              { tag: 'Daily Expenses', amount: 16000 },
+              { tag: 'Fixed Expenses', amount: 18000 },
+              { tag: 'Unexpected Expenses', amount: 3500 },
             ],
             tag_three_month_average_allocations: [
-              { tag: '日常开支', amount: 14500 },
-              { tag: '固定支出', amount: 18000 },
-              { tag: '意外支出', amount: 1200 },
+              { tag: 'Daily Expenses', amount: 14500 },
+              { tag: 'Fixed Expenses', amount: 18000 },
+              { tag: 'Unexpected Expenses', amount: 1200 },
             ],
             tag_allocation_stats: [
               {
-                tag: '日常开支',
+                tag: 'Daily Expenses',
                 amount: 14500,
                 mean_amount: 14500,
                 standard_deviation_amount: 2900,
@@ -1090,7 +1080,7 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
                 zero_months: 0,
               },
               {
-                tag: '固定支出',
+                tag: 'Fixed Expenses',
                 amount: 18000,
                 mean_amount: 18000,
                 standard_deviation_amount: 0,
@@ -1102,7 +1092,7 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
                 zero_months: 0,
               },
               {
-                tag: '意外支出',
+                tag: 'Unexpected Expenses',
                 amount: 1200,
                 mean_amount: 1200,
                 standard_deviation_amount: 1500,
@@ -1134,9 +1124,9 @@ export function buildBudgetPlanProposalGroup(): ProposalGroupView {
               { category_id: 'cat_shopping', amount: 2500 },
             ],
             tag_allocations: [
-              { tag: '日常开支', amount: 16500 },
-              { tag: '固定支出', amount: 18000 },
-              { tag: '意外支出', amount: 4000 },
+              { tag: 'Daily Expenses', amount: 16500 },
+              { tag: 'Fixed Expenses', amount: 18000 },
+              { tag: 'Unexpected Expenses', amount: 4000 },
             ],
           },
           status: 'pending',
@@ -1234,5 +1224,4 @@ export const TOOL_PERMISSION_CATEGORIES: CategoryOption[] = [
 export const TOOL_PERMISSION_LOOKUP_DATA = {
   accountsData: TOOL_PERMISSION_ACCOUNTS_DATA,
   categories: TOOL_PERMISSION_CATEGORIES,
-  businessTagsData: TOOL_PERMISSION_BUSINESS_TAGS_PAYLOAD satisfies BusinessTagsPayload,
 }

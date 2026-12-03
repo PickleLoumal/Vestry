@@ -131,13 +131,23 @@ class LocalMemories:
         end = starts[end_index] if end_index < len(starts) else len(text)
         selected = text[start:end]
         title = None
-        if args.path.startswith("knowledge/") and text.startswith("---\n"):
+        references = {}
+        if args.path.startswith("knowledge/") and text.startswith(("---\n", "---\r\n")):
             from .wiki import decode_page
 
             try:
-                title = decode_page(text)[0].title
+                document = text.replace("\r\n", "\n")
+                metadata, _ = decode_page(document)
+                title = metadata.title
+                references["wiki_references"] = {
+                    "body_start": document[: document.index("\n---\n", 4) + 5].count(
+                        "\n"
+                    )
+                    + 1,
+                    "paths": [source.path for source in metadata.sources],
+                }
             except ValueError:
-                pass  # Reading a source must not depend on its wiki metadata being valid.
+                pass  # Preserve raw reads of pages with invalid metadata.
         if title is None:
             heading = re.search(r"^#\s+(.+)$", text, re.MULTILINE)
             title = heading.group(1).strip() if heading else None
@@ -145,6 +155,7 @@ class LocalMemories:
             "path": args.path,
             "title": title,
             "start_line_number": offset,
+            **references,
             "content": selected,
             "truncated": end < len(text),
         }
@@ -209,6 +220,8 @@ class LocalMemories:
             ]
             if lines and lines[-1] == "":
                 lines.pop()
+            references = {}
+            header_end = None
             if (
                 path.is_relative_to(self.root / "knowledge")
                 and lines
@@ -218,6 +231,7 @@ class LocalMemories:
                     header_end = lines.index("---", 1)
                 except ValueError:
                     continue
+                header_text = "\n".join(lines[1:header_end])
                 # Preserve source line numbers while excluding provenance metadata.
                 lines[: header_end + 1] = [""] * (header_end + 1)
             flags = [[query in prepare(line) for query in prepared] for line in lines]
@@ -258,6 +272,17 @@ class LocalMemories:
                         if all(found):
                             windows.append((first, last, found))
                             break
+            if windows and header_end is not None:
+                from .wiki import WikiMetadata
+
+                try:
+                    metadata = WikiMetadata.model_validate_json(header_text)
+                    references["wiki_references"] = {
+                        "body_start": header_end + 2,
+                        "paths": [source.path for source in metadata.sources],
+                    }
+                except ValueError:
+                    pass
             for index, (first, last, matched) in enumerate(windows):
                 if mode["type"] == "all_within_lines" and any(
                     index != other
@@ -273,6 +298,7 @@ class LocalMemories:
                     {
                         "path": path.relative_to(self.root).as_posix(),
                         "match_line_number": first + 1,
+                        **references,
                         "content_start_line_number": content_start + 1,
                         "content": "\n".join(lines[content_start:content_end]),
                         "matched_queries": [

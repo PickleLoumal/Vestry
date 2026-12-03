@@ -182,7 +182,7 @@ describe('GeneralSettingsPage', () => {
     )
     expect(invalidatedKeys).toContainEqual(['/ledgers'])
     expect(invalidatedKeys).toContainEqual(['transactions'])
-    expect(invalidatedKeys).toContainEqual(['quant'])
+    expect(invalidatedKeys).toContainEqual(['financial'])
     expect(
       invalidatedKeys.filter((key) => JSON.stringify(key) === JSON.stringify(['goals']))
     ).toHaveLength(1)

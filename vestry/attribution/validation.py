@@ -1433,6 +1433,68 @@ def _validate_bare_quantities(
     return quantities_by_leaf
 
 
+def _distinct_value(item):
+    from datetime import datetime
+
+    from vestry.attribution.formula_semantics import quantity_signature
+    from vestry.canonical_json import canonical_json_bytes
+
+    if item.quantity is not None:
+        return quantity_signature(item.quantity)[:-1], item.quantity.decimal_value
+    if item.literal is not None:
+        value = item.literal.lexical_value
+        if item.literal.datatype == "datetime":
+            value = datetime.fromisoformat(value)
+        return item.literal.datatype, value
+    if item.structured is not None:
+        return "structured", canonical_json_bytes(item.structured)
+    return "display", item.display_value
+
+
+def _verify_text_similarity(formula, output, source, invocations):
+    from vestry.vql.text_match import TextFeatures, text_similarity
+
+    value = source.literal
+    if value is None or value.datatype not in {"string", "identifier", "null"}:
+        raise ValueError("text_similarity requires text or an observed null")
+    if value.datatype == "null":
+        return output.literal is not None and output.literal.datatype == "null"
+    features = invocations.setdefault(("text_similarity", "features"), {})
+    for text in (formula.query, value.lexical_value):
+        if text not in features:
+            features[text] = TextFeatures.from_text(text)
+    key = ("text_similarity", formula.query, value.lexical_value)
+    if key not in invocations:
+        score = text_similarity(
+            features[formula.query], features[value.lexical_value]
+        ).score
+        invocations[key] = Decimal(str(score))
+    quantity = output.quantity
+    return quantity is not None and (
+        quantity.dimension == "ratio"
+        and quantity.canonical_unit == "ratio"
+        and quantity.currency is None
+        and quantity.per_unit is None
+        and quantity.decimal_value == invocations[key]
+    )
+
+
+def _verify_distinct_value(output, inputs):
+    from vestry.attribution.semantic_context import (
+        combined_period_state,
+        distinct_measure,
+    )
+
+    if output.quantity is not None and output.quantity.measure != distinct_measure(
+        item.quantity.measure for item in inputs if item.quantity is not None
+    ):
+        return False
+    expected = _distinct_value(output)
+    return all(_distinct_value(item) == expected for item in inputs) and (
+        output.metadata.get("period_is_partial") is combined_period_state(inputs)
+    )
+
+
 def _validate_formulas(*, formulas, evidence, edges, issues):
     outputs: dict[str, FormulaRecord] = {}
     invocations = {}
@@ -1469,7 +1531,9 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
             continue
         if formula.kind in {
             "date_bucket",
+            "text_similarity",
             "literal_extremum",
+            "distinct_value",
             "domain_function",
             "period_equivalent",
         }:
@@ -1482,8 +1546,14 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 matches = (
                     verify_date_bucket(formula, output, inputs[0])
                     if formula.kind == "date_bucket"
+                    else _verify_text_similarity(
+                        formula, output, inputs[0], invocations
+                    )
+                    if formula.kind == "text_similarity"
                     else verify_period_equivalent(formula, output, inputs[0])
                     if formula.kind == "period_equivalent"
+                    else _verify_distinct_value(output, inputs)
+                    if formula.kind == "distinct_value"
                     else verify_domain_function(formula, output, inputs, invocations)
                     if formula.kind == "domain_function"
                     else verify_literal_extremum(formula, output, inputs)

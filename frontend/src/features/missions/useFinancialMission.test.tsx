@@ -341,7 +341,9 @@ describe('private Mission history preparation', () => {
     const batch = createFinancialMissionReplay()
     for (let i = 2; i < 220; i++)
       batch.add(sessionId, missionProjection({ ...seed, version: i }), i, 'history')
-    const commit = await batch.prepare()
+    const reportProgress = vi.fn()
+    const commit = await batch.prepare(undefined, reportProgress)
+    expect(reportProgress).toHaveBeenCalled()
     const rest = { mission: { ...seed, version: 500 }, missionRunId: null }
     act(() => {
       client.setQueryData(financialMissionKeys.bySession(sessionId), rest)

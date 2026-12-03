@@ -18,6 +18,7 @@ export const CsvReadinessBlockerCode = {
   unresolved_destination_account: 'unresolved_destination_account',
   same_transfer_account: 'same_transfer_account',
   missing_category: 'missing_category',
+  missing_budget_tag: 'missing_budget_tag',
   category_type_mismatch: 'category_type_mismatch',
   fx_settlement: 'fx_settlement',
   ledger_rejected: 'ledger_rejected',

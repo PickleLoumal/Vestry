@@ -58,7 +58,7 @@ const coreApplicationSpecimens: Specimen[] = [
   },
   {
     name: 'Compact metadata',
-    source: 'account, quant, and workflow cards',
+    source: 'account, overview, and workflow cards',
     className: 'text-[11px] font-medium leading-4 text-zinc-500',
     sample: 'Gross through account · updated 2 minutes ago',
   },

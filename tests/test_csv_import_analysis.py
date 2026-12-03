@@ -127,8 +127,8 @@ async def test_analysis_normalizes_rows_and_resolves_ledger_entities() -> None:
     await store.create_session(
         session,
         raw_bytes=(
-            b"Date,Description,Amount,Currency,Account,Category\n"
-            b"2026-07-01,Coffee,-42.50,HKD,Daily card,Food / Dining\n"
+            b"Date,Description,Amount,Currency,Account,Category,Tag\n"
+            b"2026-07-01,Coffee,-42.50,HKD,Daily card,Food / Dining,Daily Expenses\n"
         ),
     )
 
@@ -938,8 +938,8 @@ async def test_cookie_export_maps_schema_without_ai_and_keeps_parent_category() 
     }
     assert analyzed.mapping["category"]["strategy"] == "combine"
     assert analyzed.mapping["category"]["source_columns"] == ["一级分类", "二级分类"]
-    assert analyzed.mapping["questions"] == []
-    assert analyzed.status is CsvImportStatus.READY
+    assert analyzed.mapping["tags_source"]["column"] == "账本标签"
+    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
     assert len(analyzed.account_matches) == 2
     paths = {tuple(match.get("path") or []) for match in analyzed.category_matches}
     assert paths == {
@@ -2086,8 +2086,8 @@ async def test_user_selected_defaults_survive_reanalysis() -> None:
 
 async def test_unmatched_category_becomes_a_reviewable_tree_proposal() -> None:
     store, session = await _seed_import(
-        b"Date,Description,Amount,Account,Category\n"
-        b"2026-07-01,Coffee,-42.50,Daily card,Food / Cafes\n"
+        b"Date,Description,Amount,Account,Category,Tag\n"
+        b"2026-07-01,Coffee,-42.50,Daily card,Food / Cafes,Daily Expenses\n"
     )
 
     async def context_provider(_owner: str, _ledger: UUID) -> CsvImportAnalysisContext:

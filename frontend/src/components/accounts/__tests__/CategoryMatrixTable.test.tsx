@@ -1,11 +1,11 @@
-import type { CategoryMatrixResponse } from '@/components/transactions/types'
+import type { CategoryMatrixResponse } from '@/shared/api/generated/model'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CategoryMatrixTable, type SelectedMatrixCell } from '../CategoryMatrixTable'
 
 function cell(period: string, income: number, expense: number, expenseMomPct?: number | null) {
   // biome-ignore lint/style/useNamingConvention: fixture mirrors backend API wire shape.
-  return { period, income, expense, expense_mom_pct: expenseMomPct }
+  return { period, income, expense, expense_mom_pct: expenseMomPct ?? null }
 }
 
 const MONTHS = ['2026-04', '2026-05', '2026-06']

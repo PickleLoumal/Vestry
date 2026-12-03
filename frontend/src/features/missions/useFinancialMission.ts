@@ -134,7 +134,7 @@ export function createFinancialMissionReplay() {
     add(sessionId: string, projection: unknown, globalSeq: number, runId: string) {
       updates.push({ sessionId, projection, globalSeq, runId })
     },
-    async prepare(isCurrent: () => boolean = () => true): Promise<() => boolean> {
+    async prepare(isCurrent: () => boolean = () => true, reportProgress?: () => void): Promise<() => boolean> {
       const clients = [...registeredQueryClients.keys()]
       const sessions = [...new Set(updates.map(({ sessionId }) => sessionId))]
       const seeds = new Map(sessions.map((id) => [id, latestProjectionBySession.get(id)]))
@@ -180,6 +180,7 @@ export function createFinancialMissionReplay() {
         if (++count >= 200 || performance.now() >= deadline) {
           await new Promise<void>((resolve) => setTimeout(resolve, 0))
           if (!isCurrent()) return () => false
+          reportProgress?.()
           count = 0
           deadline = performance.now() + 8
         }

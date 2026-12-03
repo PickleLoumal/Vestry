@@ -369,7 +369,7 @@ function buildSidebarSections({
     {
       title: 'Core Ledger',
       items: [
-        { text: 'Overview', href: '/quant', icon: 'housing' },
+        { text: 'Overview', href: '/overview', icon: 'housing' },
         { text: 'Transactions', href: '/transactions', icon: 'fin_exchange' },
         { text: 'Accounts', href: '/accounts', icon: 'wallet_horizontal_unified_stroke' },
         { text: 'Categories', href: '/categories', icon: 'ui_categories' },

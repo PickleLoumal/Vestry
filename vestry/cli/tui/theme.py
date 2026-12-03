@@ -44,6 +44,11 @@ Screen {
     display: none;
 }
 
+.booking-field {
+    display: none;
+    height: 3;
+}
+
 #command-input {
     height: 3;
     border: solid #52525b;

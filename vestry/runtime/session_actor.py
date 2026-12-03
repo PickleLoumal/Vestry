@@ -63,6 +63,7 @@ from vestry.runtime.chat_turn_control import (
     PostgresChatTurnControl,
     new_turn_id,
 )
+from vestry.runtime.command_process import command_input_scope
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     AssistantMessageDeltaEvent,
@@ -531,6 +532,7 @@ class SessionActor:
         self._active_intent_lease_id: str | None = None
         self._intent_lease_lost_run_id: str | None = None
         self._intent_cancel_requested_run_id: str | None = None
+        self._workspace_stop: tuple[str, asyncio.Task[None]] | None = None
         self._pending: list[RuntimeStreamEvent] = []
         self._transient_text: dict[tuple[str, str], _TransientText] = {}
         from vestry.infrastructure.clients.openai_responses import (
@@ -571,11 +573,18 @@ class SessionActor:
         if reconciliation is not None:
             try:
                 await asyncio.shield(reconciliation)
-            except BaseException:
-                if self._reconciliation_task is reconciliation:
+            finally:
+                # A disconnected subscriber cancels its own wait, while other
+                # subscribers still share the same actor-owned reconciliation.
+                if (
+                    self._reconciliation_task is reconciliation
+                    and reconciliation.done()
+                ):
                     self._reconciliation_task = None
-                    self._reconciled = False
-                raise
+                    self._reconciled = (
+                        not reconciliation.cancelled()
+                        and reconciliation.exception() is None
+                    )
 
     @property
     def closed(self) -> bool:
@@ -1354,14 +1363,6 @@ class SessionActor:
 
     async def _steer_turn(self, op: TurnSteerOp) -> ChatTurnAdmission:
         self._assert_actor(op.actor)
-        existing = await self._turn_control.input_admission(
-            user_id=op.user_id,
-            thread_id=self.session_id,
-            client_user_message_id=op.client_user_message_id,
-            input_items=op.input_items,
-        )
-        if existing is not None:
-            return existing
         admission = await self._turn_control.steer(
             user_id=op.user_id,
             thread_id=self.session_id,
@@ -1537,6 +1538,7 @@ class SessionActor:
             business_date = str(runtime_metadata["business_date"])
             with (
                 responses_transport_scope(self._responses_transport),
+                command_input_scope(self._pending_input_activity),
                 actor_timezone_scope(actor_tz),
                 command_request_scope(
                     session_id=self.session_id,
@@ -1718,14 +1720,15 @@ class SessionActor:
                 )
                 self._schedule_continuation_recovery(0)
         except Exception as exc:
-            logger.exception(
-                "session_actor_turn_failed",
-                session_id=self.session_id,
-                run_id=run_id,
-                user_id=self.owner_user_id,
-                stage="session_actor",
-                error=str(exc),
-            )
+            if not isinstance(exc, _InteractionPersistencePending):
+                logger.exception(
+                    "session_actor_turn_failed",
+                    session_id=self.session_id,
+                    run_id=run_id,
+                    user_id=self.owner_user_id,
+                    stage="session_actor",
+                    error=str(exc),
+                )
             if run_id is not None and await self._handle_turn_failure(
                 run_id,
                 exc,
@@ -2073,18 +2076,18 @@ class SessionActor:
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
         intent_lease_id: str | None = None,
     ) -> None:
-        await self._persist_partial_text(run_id)
-        if (
-            isinstance(terminal, RunInterruptedEvent)
-            and self._attachment_workspace is not None
-            and self._active_run_id in (None, run_id)
+        if isinstance(terminal, RunInterruptedEvent) and self._active_run_id in (
+            None,
+            run_id,
         ):
-            # Yielded analysis processes outlive their tool call. The actor's
-            # turn has been cancelled; stop its session's
-            # processes before publishing interruption or admitting another turn.
-            await self._attachment_workspace.cancel_session(
-                owner_id=self.owner_user_id, session_id=self.session_id
-            )
+            stop = self._stop_workspace(run_id)
+            if stop is not None:
+                try:
+                    await asyncio.shield(stop)
+                finally:
+                    if stop.done() and self._workspace_stop == (run_id, stop):
+                        self._workspace_stop = None
+        await self._persist_partial_text(run_id)
         outcomes = await self._analysis_outcomes(
             user_id=self.owner_user_id, thread_id=self.session_id, turn_ids=(run_id,)
         )
@@ -2228,6 +2231,18 @@ class SessionActor:
                 return original_input
         return fallback
 
+    def _stop_workspace(self, run_id: str) -> asyncio.Task[None] | None:
+        if self._attachment_workspace is None:
+            return None
+        if self._workspace_stop is None or self._workspace_stop[0] != run_id:
+            stop = asyncio.create_task(
+                self._attachment_workspace.cancel_session(
+                    owner_id=self.owner_user_id, session_id=self.session_id
+                )
+            )
+            self._workspace_stop = run_id, stop
+        return self._workspace_stop[1]
+
     async def _request_interrupt(
         self,
         turn_id: str,
@@ -2255,15 +2270,14 @@ class SessionActor:
                 session_id=self.session_id,
                 run_id=run_id,
             )
-            # The response acknowledges admission. The turn stays fenced until
-            # its separate terminal notification, including subprocess cleanup.
             if status is None:
                 terminal_name = await self._terminal_event_name(run_id)
                 if (
-                    terminal_name == "run_interrupted"
+                    terminal_name is not None
                     or self._intent_cancel_requested_run_id == run_id
                 ):
-                    self._resolve_interrupt_responses(turn_id)
+                    if not turn_id or terminal_name is not None:
+                        self._resolve_interrupt_responses(turn_id)
                     return
                 raise ChatTurnControlError(
                     "INTERRUPT_FENCE_NOT_FOUND",
@@ -2271,7 +2285,8 @@ class SessionActor:
                     data={"turnId": run_id},
                 )
 
-            self._resolve_interrupt_responses(turn_id)
+            if not turn_id:
+                self._resolve_interrupt_responses("")
             target = self._active_turn
             if (
                 status == "claimed"
@@ -2287,6 +2302,7 @@ class SessionActor:
                 ):
                     return
                 self._intent_cancel_requested_run_id = run_id
+                self._stop_workspace(run_id)
                 target.cancel()
             elif await self._intent_store.abandon_unclaimed_cancellation(
                 user_id=self.owner_user_id,
@@ -2309,7 +2325,7 @@ class SessionActor:
                         break
 
     def _resolve_interrupt_responses(self, turn_id: str) -> None:
-        """Enqueue every matching response before any later notification."""
+        """Release the RPCs waiting for this turn."""
 
         for subscriber in tuple(self._subscribers):
             try:
@@ -2605,6 +2621,7 @@ class SessionActor:
             )
             with (
                 responses_transport_scope(self._responses_transport),
+                command_input_scope(self._pending_input_activity),
                 ledger_owner_scope(owner_id),
                 actor_timezone_scope(actor_tz),
                 command_request_scope(
@@ -3034,6 +3051,8 @@ class SessionActor:
                                 if not waiter.done():
                                     waiter.set_result(None)
                     event_name = record.event.get("event")
+                    if event_name in {"run_completed", "run_interrupted", "run_failed"}:
+                        self._resolve_interrupt_responses(record.run_id)
                     if event_name == "reasoning_window_completed":
                         self._transient_text.pop(
                             (record.run_id, record.event["window_id"]), None
@@ -3204,6 +3223,19 @@ class SessionActor:
                     user_id=self.owner_user_id,
                     thread_id=self.session_id,
                 )
+                # Another executor may have committed and projected the terminal
+                # before our lease-expiry wakeup.
+                waiting = {
+                    turn_id
+                    for subscriber in self._subscribers
+                    for turn_id in subscriber.pending_interrupts
+                    if turn_id
+                }
+                for turn_id in waiting:
+                    if (
+                        active_turn is None or turn_id != active_turn.id
+                    ) and await self._terminal_event_name(turn_id) is not None:
+                        self._resolve_interrupt_responses(turn_id)
                 run_ids = list(
                     dict.fromkeys(
                         [
@@ -3446,7 +3478,9 @@ class SessionActor:
                 if not state.recoverable and state.retry_after_seconds is not None
             )
             if terminal_repair_pending and not self._closed:
-                retry_delays.append(0.5)
+                # The completed transcript is durable. Leave room for the
+                # history store to recover before replaying the entire transcript.
+                retry_delays.append(30.0)
             if retry_delays:
                 self._schedule_continuation_recovery(min(retry_delays))
             else:
@@ -3616,7 +3650,7 @@ class SessionActor:
                 )
             )
         except Exception as exc:
-            logger.warning(
+            logger.exception(
                 "session_actor_interaction_confirmation_failed",
                 session_id=self.session_id,
                 run_id=run_id,

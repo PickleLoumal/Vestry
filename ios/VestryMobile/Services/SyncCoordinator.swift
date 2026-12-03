@@ -27,9 +27,13 @@ final class SyncCoordinator {
 
     func bind(pairingText: String, context: ModelContext) async throws {
         guard activity != .syncing else { throw SyncFailure.rejected("请等待当前同步完成") }
+        if try context.fetch(FetchDescriptor<LedgerSnapshot>()).first?.isIndependent == true {
+            try IndependentLedger.requireUnused(context: context)
+        }
         let pairing = try ComputerPairing.decode(pairingText)
         var candidate = try await ComputerDiscovery.resolve(pairing.credentials())
         let snapshot = try await ReferenceDataService.fetch(credentials: candidate)
+        guard !snapshot.unchanged else { throw SyncFailure.rejected("绑定电脑需要完整的账本快照") }
         candidate.ledgerID = snapshot.ledgerID
         try ReferenceDataService.apply(snapshot, context: context)
         try persistCredentials(candidate)
@@ -91,7 +95,7 @@ final class SyncCoordinator {
 
     func runForegroundSync(context: ModelContext) async {
         var delay = 3
-        while !Task.isCancelled {
+        while isBound && !Task.isCancelled {
             await synchronize(context: context)
             if case .failed = activity { delay = min(delay * 2, 60) } else { delay = 3 }
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
@@ -103,6 +107,10 @@ final class SyncCoordinator {
         guard let credentials else { activity = .blocked; return }
         activity = .syncing
         do {
+            if try context.fetch(FetchDescriptor<LedgerSnapshot>()).first?.isIndependent == true {
+                activity = .blocked
+                return
+            }
             let credentials = try await ComputerDiscovery.resolve(credentials)
             self.credentials = credentials
             try await ReferenceDataService.refresh(context: context, credentials: credentials)

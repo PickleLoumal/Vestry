@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from unittest.mock import Mock
+
 import pytest
 
 from vestry.ledger.business_date import get_actor_timezone
@@ -171,6 +173,8 @@ async def test_recurring_auto_post_isolates_sources_for_the_same_owner(
     monkeypatch, market_data_provider,
 ) -> None:
     seen_providers = []
+    log = Mock()
+    monkeypatch.setattr(app_module, "logger", log)
 
     class FailingSubscriptionRepository:
         def __init__(self, *, market_data_provider, owner_user_id=None) -> None:
@@ -206,6 +210,7 @@ async def test_recurring_auto_post_isolates_sources_for_the_same_owner(
     result = await app_module._run_recurring_auto_post_once()
 
     assert seen_providers == [market_data_provider, market_data_provider]
+    assert log.exception.call_args.args == ("recurring_auto_post_source_failed",)
     assert CapturingInstallmentRepository.called is True
     assert result["posted_count"] == 2
     assert result["failure_count"] == 1

@@ -674,6 +674,20 @@ describe('RunActivityTimeline tool groups', () => {
 
 
 describe('mixed tool summaries', () => {
+  it('names native query selections, described relations and committed batch actions', () => {
+    const build = (toolName: string, args: Record<string, unknown>) => {
+      const entry = tool({ callId: toolName, toolName, state:'success', label:null, collapseKind:'default' })
+      entry.details = {status:'success', arguments: args, output: {}}
+      return entry
+    }
+    render(<RunActivityTimeline active={false} messageScopeId="native-vql" items={[
+      build('vql_query', {domain:'transaction', where: [{field:'transaction_date', value:'2026-12-02'}]}),
+      build('vql_describe', {domain:'transaction', view:'classification'}),
+      build('vql_write', {commands:[{domain:'account', action:'update'}, {domain:'transaction', action:'insert'}]}),
+    ]} renderItem={renderTimelineItem}/>)
+    expect(screen.getByRole('button', {name:/queried.*2026-12-02.*transactions.*read vql schema transactions classification.*executed vql accounts update, transactions insert/i})).toBeVisible()
+  })
+
   it('counts failed calls without reporting a successful query or a Gmail request', () => {
     const query = tool({ callId: 'query', toolName: 'analysis_exec', collapseKind: 'default', label: null, state: 'error' })
     query.details = { status: 'error', output: { status: 'failed', vql_activity: [{ operation: 'query' }] } }

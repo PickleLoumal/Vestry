@@ -34,9 +34,9 @@ describe('shared runtime schema exports', () => {
   })
 
   it('keeps the local thinking-timeline log contract available', () => {
-    expect(LogChunkSchema.parse({ type: 'log', agent: 'quant', action: 'Computing' })).toEqual({
+    expect(LogChunkSchema.parse({ type: 'log', agent: 'orchestrator', action: 'Computing' })).toEqual({
       type: 'log',
-      agent: 'quant',
+      agent: 'orchestrator',
       action: 'Computing',
     })
   })

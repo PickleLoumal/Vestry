@@ -124,10 +124,12 @@ function ChangeBridge({
 function SendCommandPlugin({
   disabled,
   canSend,
+  onQueue,
   onSend,
 }: {
   disabled: boolean
   canSend: boolean
+  onQueue?: () => void
   onSend: () => void
 }) {
   const [editor] = useLexicalComposerContext()
@@ -141,6 +143,12 @@ function SendCommandPlugin({
           event.isComposing || (nativeKeyboardEvent?.isComposing ?? false) || event.keyCode === 229
         const shouldSend = event.key === 'Enter' && !event.shiftKey && !isImeComposing
 
+        if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.metaKey &&
+          !event.altKey && !isImeComposing && !disabled && canSend && onQueue) {
+          event.preventDefault()
+          onQueue()
+          return true
+        }
         if (!shouldSend) {
           if (event.key === 'Backspace' || event.key === 'Delete') {
             let handledDelete = false
@@ -162,7 +170,7 @@ function SendCommandPlugin({
       },
       COMMAND_PRIORITY_HIGH
     )
-  }, [canSend, disabled, editor, onSend])
+  }, [canSend, disabled, editor, onQueue, onSend])
   return null
 }
 
@@ -239,6 +247,7 @@ export function ChatComposer({
   onPayloadChange,
   onAddFiles,
   onEnableMission,
+  onQueue,
   onSend,
 }: {
   input: string
@@ -255,6 +264,7 @@ export function ChatComposer({
   onPayloadChange: (payload: { query: string; mentions: ChatMention[] }) => void
   onAddFiles?: () => void
   onEnableMission?: () => void
+  onQueue?: () => void
   onSend: () => void
 }) {
   const initialConfig = useMemo(
@@ -295,7 +305,7 @@ export function ChatComposer({
         <ExternalTextSyncPlugin input={input} mentions={mentions} />
         <FocusRequestPlugin focusKey={focusKey} />
         <EditableStatePlugin disabled={disabled} />
-        <SendCommandPlugin disabled={disabled} canSend={canSend} onSend={onSend} />
+        <SendCommandPlugin disabled={disabled} canSend={canSend} onQueue={onQueue} onSend={onSend} />
         <ChatMentionPlugin
           disabled={disabled}
           dropUp={dropUp}

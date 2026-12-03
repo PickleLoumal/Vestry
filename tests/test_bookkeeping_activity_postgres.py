@@ -38,6 +38,8 @@ async def test_booking_activity_uses_original_created_time_and_counts_transfer_o
             await c["transactions"].create(
                 {
                     "type": "expense",
+                    "category_id": c["expense_category"],
+                    "tags": ["Daily Expenses"],
                     "source_account_id": c["cash"],
                     "amount": "10",
                     "currency": "HKD",

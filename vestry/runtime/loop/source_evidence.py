@@ -146,6 +146,107 @@ def current_turn_evidence_sources(
     return tuple(_bind_source_payload(source) for source in sources)
 
 
+def native_search_evidence_sources(
+    rollout_items: tuple[dict[str, Any], ...], *, run_id: str
+) -> tuple[CurrentTurnEvidenceSource, ...]:
+    """Bind URLs from committed provider output to their original run and search."""
+    searches = {}
+    responses = set()
+    reported_urls = set()
+    for item in rollout_items:
+        if (
+            item.get("run_id") == run_id
+            and item.get("type") == "web_search_call"
+            and item["status"] == "completed"
+        ):
+            action = item["action"]
+            searches[item["item_id"]] = (item.get("response_id"), action)
+            if item.get("response_id"):
+                responses.add(item["response_id"])
+            reported_urls.update(
+                (item.get("response_id"), source["url"])
+                for source in action.get("sources", ())
+            )
+
+    if not searches:
+        return ()
+
+    # Some providers attach citations to the answer instead of the search action.
+    for item in rollout_items:
+        response_id = item.get("response_id")
+        if (
+            item.get("run_id") != run_id
+            or item.get("type") != "message"
+            or item.get("role") != "assistant"
+            or response_id not in responses
+        ):
+            continue
+        annotated = []
+        for part in (item.get("provider_item") or {}).get("content", ()):
+            if part.get("type") != "output_text":
+                continue
+            for annotation in part.get("annotations", ()):
+                url = annotation.get("url")
+                if (
+                    annotation.get("type") == "url_citation"
+                    and isinstance(url, str)
+                    and url.startswith(("https://", "http://"))
+                    and (response_id, url) not in reported_urls
+                ):
+                    annotated.append(
+                        {"url": url, "title": annotation.get("title") or url}
+                    )
+                    reported_urls.add((response_id, url))
+        if annotated:
+            searches[f"citations:{response_id}:{item['item_id']}"] = (
+                response_id,
+                {"sources": annotated},
+            )
+
+    evidence = []
+    for call_id, (response_id, action) in searches.items():
+        content = ToolResultContent.capture("web_search", action)
+        observations = []
+        for index, source in enumerate(action.get("sources", ())):
+            field = next(
+                (name for name in ("snippet", "title") if source.get(name)), "url"
+            )
+            observations.append(
+                EvidenceObservation(
+                    source="web",
+                    kind="observation",
+                    label=source.get("title") or source["url"],
+                    display_value=source[field],
+                    url=source["url"],
+                    locator=f"/sources/{index}/{field}",
+                    scope=action.get("query"),
+                    metadata={
+                        "trust": "external_untrusted",
+                        "source_title": source.get("title") or source["url"],
+                        **{
+                            key: source[key]
+                            for key in ("source", "published_at")
+                            if source.get(key)
+                        },
+                    },
+                )
+            )
+        if observations:
+            evidence.append(
+                _bind_source_payload(
+                    CurrentTurnEvidenceSource(
+                        call_id=call_id,
+                        arguments={"response_id": response_id},
+                        content=content,
+                        drafts=observations_to_evidence(
+                            observations, source_revision=content.source_revision
+                        ),
+                    )
+                )
+            )
+    return tuple(evidence)
+
+
 async def persist_and_ingest_current_turn_evidence(
     *,
     attribution_run: AttributionRun,

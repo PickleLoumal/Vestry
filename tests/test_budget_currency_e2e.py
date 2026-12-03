@@ -27,6 +27,7 @@ from vestry.desktop.embedded_pg import EmbeddedPostgres
 from vestry.ledger import db
 from vestry.ledger.models import LedgerModel
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.market.models import DatedFxRate
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
@@ -145,13 +146,16 @@ async def api(budget_database, monkeypatch):
     app.dependency_overrides[get_current_user] = identity
 
     class FixedFx:
-        async def get_historical_fx_pair_rates(self, base, quote, *, as_of_dates):
+        async def get_historical_fx_pair_rates(
+            self, base, quote, *, as_of_dates, **_options
+        ):
             hkd_values = {
                 "HKD": Decimal("1"),
                 "USD": Decimal("7.8"),
                 "GBP": Decimal("10"),
             }
-            return dict.fromkeys(as_of_dates, hkd_values[base] / hkd_values[quote])
+            rate = float(hkd_values[base] / hkd_values[quote])
+            return {day: DatedFxRate(day, rate) for day in as_of_dates}
 
     provider = FixedFx()
     app.dependency_overrides[get_market_data_engine] = lambda: provider

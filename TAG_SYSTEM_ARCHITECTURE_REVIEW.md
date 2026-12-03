@@ -289,7 +289,7 @@ flowchart LR
 
 - `vestry/ledger/tag_query.py`
 - `vestry/ledger/repositories/budget.py`
-- `vestry/agents/quant/agent.py`
+- `vestry/financial/agent.py`
 - `vestry/onboarding/*`
 - `vestry/orchestrator/onboarding_runtime.py`
 - `vestry/agents/ledger/tools.py`
@@ -364,7 +364,7 @@ alias、untagged、any/not、usage count、Budget attribution 与 invalid legacy
 **Files**
 
 - `vestry/ledger/repositories/budget.py`
-- `vestry/agents/quant/agent.py`
+- `vestry/financial/agent.py`
 - `vestry/onboarding/baseline_resolver.py`
 - `vestry/onboarding/drafts.py`
 - `vestry/onboarding/budgeting.py`

@@ -17,4 +17,4 @@ For every extracted observation also preserve:
 - reported versus management-defined non-GAAP status;
 - comparative period and any restatement or taxonomy mismatch.
 
-Follow the `analysis_exec` tool contract for source selection and result publication.
+Bind the selected filing fields by source reference in `vql_query` and keep their accession and period with each metric.

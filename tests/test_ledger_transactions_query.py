@@ -15,7 +15,6 @@ from pydantic import ValidationError
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
     construction_only_proposal_service,
 )
 from tests.support.vql_database import relational_session
@@ -582,13 +581,12 @@ def test_registry_uses_native_runtime_without_duplicate_result_validation() -> N
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
     names = {tool_def.name for tool_def in registry.tool_defs}
 
-    assert {"vql", "vql_write"}.isdisjoint(names)
+    assert {"vql_query", "vql_write", "vql_propose"} <= names
     assert not any(name.startswith(("ledger_", "quant_get_")) for name in names)
     detail = registry.get_tool_def("analysis_exec")
     assert detail is not None

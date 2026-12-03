@@ -1,7 +1,7 @@
 import { AccountValueDash } from '@/components/accounts/AccountValueDash'
 import { TableSectionHeaderRow } from '@/components/accounts/TableSectionHeaderRow'
 import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
-import type { CategoryMatrixResponse, CategoryMatrixRow } from '@/components/transactions/types'
+import type { CategoryMatrixResponse, CategoryMatrixRow } from '@/shared/api/generated/model'
 import { HoldingsTable } from '@/components/ui/holdings-table'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'

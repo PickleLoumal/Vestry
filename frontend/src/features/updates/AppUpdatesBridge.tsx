@@ -8,7 +8,8 @@ import {
 } from '@/features/automations/hooks'
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import { invalidateNotifications } from '@/features/notifications/hooks'
-import { getSupabaseAccessToken } from '@/lib/supabaseClient'
+import { getApiFailureReporting } from '@/lib/apiFailureReporting'
+import { getSupabaseAccessContext, supabase } from '@/lib/supabaseClient'
 import { captureTelemetryError } from '@/lib/telemetry'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import { VESTRY_WS_SUBPROTOCOL, apiWebSocketUrl } from '@/shared/api/websocket'
@@ -51,13 +52,16 @@ const APP_UPDATES_DEADLINE_MS = 55_000
 
 export type AppUpdatesMessage = z.infer<typeof AppUpdatesMessageSchema>
 
-function parseAppUpdatesMessage(value: string): AppUpdatesMessage | null {
+function parseAppUpdatesMessage(value: unknown): AppUpdatesMessage {
+  if (typeof value !== 'string') throw new TypeError('Expected a text frame from /updates/ws')
+  let data: unknown
   try {
-    const parsed = AppUpdatesMessageSchema.safeParse(JSON.parse(value))
-    return parsed.success ? parsed.data : null
+    data = JSON.parse(value)
   } catch {
-    return null
+    // Browser JSON errors can quote private payload contents.
+    throw new SyntaxError('Invalid JSON from /updates/ws')
   }
+  return AppUpdatesMessageSchema.parse(data)
 }
 
 export function applyAppUpdatesMessage(
@@ -100,6 +104,10 @@ export function AppUpdatesBridge() {
     if (status !== 'authed' || !userId) return
 
     const ownerId = userId
+    const local = isLocalAppMode()
+    let connecting = false
+    let rejectedToken: string | null | undefined
+    let refreshedToken: string | undefined
     let disposed = false
     let socket: WebSocket | null = null
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null
@@ -131,9 +139,15 @@ export function AppUpdatesBridge() {
     }
 
     async function connect() {
+      if (connecting || socket || disposed) return
+      connecting = true
+      refreshedToken = undefined
       try {
-        const accessToken = isLocalAppMode() ? null : await getSupabaseAccessToken()
-        if (disposed) return
+        const credentials = local ? null : await getSupabaseAccessContext()
+        if (disposed || (credentials?.userId && credentials.userId !== ownerId)) return
+        const accessToken = credentials?.accessToken ?? null
+        if (accessToken === rejectedToken) return
+        rejectedToken = undefined
 
         const current = new WebSocket(apiWebSocketUrl('/updates/ws'), [VESTRY_WS_SUBPROTOCOL])
         socket = current
@@ -151,9 +165,12 @@ export function AppUpdatesBridge() {
         }
         current.onmessage = (event) => {
           if (socket !== current) return
-          if (typeof event.data !== 'string') return
-          const message = parseAppUpdatesMessage(event.data)
-          if (!message) {
+          let message: AppUpdatesMessage
+          try {
+            message = parseAppUpdatesMessage(event.data)
+          } catch (cause) {
+            current.onmessage = null
+            captureTelemetryError(cause, 'app_updates_protocol_invalid', { api_route: '/updates/ws' })
             current.close()
             return
           }
@@ -168,27 +185,51 @@ export function AppUpdatesBridge() {
             },
             (cause) => {
               if (disposed || socket !== current || isCancelledError(cause)) return
-              captureTelemetryError(cause, 'app_updates_refresh_failed', {
-                endpoint: '/updates/ws',
-                event: message.event,
-              })
+              if (!getApiFailureReporting(cause)) {
+                captureTelemetryError(cause, 'app_updates_refresh_failed', {
+                  api_route: '/updates/ws',
+                  event: message.event,
+                })
+              }
               // LISTEN/NOTIFY hints are transient. A failed REST read has not
               // applied this hint; reconnect reuses the full-snapshot boundary.
               current.close(4001, 'Projection refresh failed')
             }
           )
         }
-        current.onerror = () => current.close()
-        current.onclose = () => {
+        current.onclose = (event) => {
           if (disposed || socket !== current) return
           clearHeartbeatDeadline()
           socket = null
+          if (!local && event.code === 4401) {
+            rejectedToken = accessToken
+            // The rotation can precede the server's rejection of the old token.
+            if (refreshedToken && refreshedToken !== rejectedToken) scheduleReconnect()
+            return
+          }
+          if ([1008, 4400, 4401, 4403, 4500].includes(event.code)) {
+            if (event.code === 4400) {
+              captureTelemetryError(new Error('Malformed update subscription'), 'app_updates_protocol_invalid', { api_route: '/updates/ws' })
+            }
+            return
+          }
           scheduleReconnect()
         }
-      } catch {
+      } catch (cause) {
+        if (!disposed && !getApiFailureReporting(cause)) {
+          captureTelemetryError(cause, 'app_updates_connect_failed', { api_route: '/updates/ws' })
+        }
         scheduleReconnect()
+      } finally {
+        connecting = false
       }
     }
+
+    const authChanges = !local && supabase?.auth.onAuthStateChange((event, session) => {
+      if (disposed || event !== 'TOKEN_REFRESHED' || session?.user.id !== ownerId) return
+      refreshedToken = session.access_token
+      if (rejectedToken !== undefined && refreshedToken !== rejectedToken) scheduleReconnect()
+    })
 
     function updateActivity() {
       if (socket?.readyState === WebSocket.OPEN) {
@@ -210,6 +251,7 @@ export function AppUpdatesBridge() {
     void connect()
     return () => {
       disposed = true
+      if (authChanges) authChanges.data.subscription.unsubscribe()
       window.removeEventListener('online', updateActivity)
       window.removeEventListener('offline', updateActivity)
       toast.dismiss('background-work-offline')

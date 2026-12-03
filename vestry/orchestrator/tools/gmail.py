@@ -29,7 +29,7 @@ from vestry.plugins.gmail.errors import GmailError
 from vestry.plugins.gmail.policy import requires_approval
 from vestry.plugins.gmail.runtime import get_gmail_auth
 from vestry.plugins.gmail.service import (
-    SUMMARY_HEADERS,
+    SUMMARY_HEADER_NAMES,
     AttachmentSelectionError,
     GmailService,
 )
@@ -39,7 +39,7 @@ from vestry.runtime.contracts import ExecutionMode
 def _mime_text_values(payload: dict, locator: str = "payload"):
     text = payload.get("body", {}).get("content")
     if text:
-        yield f"{locator}.body.content", text
+        yield f"{locator}.body.content", text, payload.get("part_id")
     for index, part in enumerate(payload.get("parts", [])):
         yield from _mime_text_values(part, f"{locator}.parts.{index}")
 
@@ -62,7 +62,9 @@ def gmail_evidence(output: dict) -> list[EvidenceObservation]:
     ]
     for locator, message in messages:
         payload = message.get("payload") or {}
-        message_headers = payload.get("headers", [])
+        readable = message.get("format") == "readable"
+        message_headers = (message if readable else payload).get("headers", [])
+        header_path = "headers" if readable else "payload.headers"
         revision = hashlib.sha256(
             json.dumps(message, sort_keys=True).encode()
         ).hexdigest()
@@ -75,14 +77,20 @@ def gmail_evidence(output: dict) -> list[EvidenceObservation]:
             "Gmail message",
         )
         values = [
-            (f"payload.headers.{i}.value", header["value"])
+            (f"{header_path}.{i}.value", header["value"], None)
             for i, header in enumerate(message_headers)
-            if header["name"].lower() in {name.lower() for name in SUMMARY_HEADERS}
+            if header["name"].lower() in SUMMARY_HEADER_NAMES
         ]
-        values += list(_mime_text_values(payload))
-        if message.get("snippet"):
-            values.append(("snippet", message["snippet"]))
-        for field, text in values:
+        if readable:
+            values.extend(
+                (f"body.{index}.text", part["text"], part["part_id"])
+                for index, part in enumerate(message["body"])
+            )
+        else:
+            values.extend(_mime_text_values(payload))
+        if message.get("snippet") and not message.get("body"):
+            values.append(("snippet", message["snippet"], None))
+        for field, text, part_id in values:
             # Empty RFC message headers are valid mail data, not citable text.
             # Keep them in the payload so evidence locators retain their indices.
             if not text.strip():
@@ -100,6 +108,7 @@ def gmail_evidence(output: dict) -> list[EvidenceObservation]:
                         "plugin": "gmail",
                         "message_id": message.get("id"),
                         "thread_id": message.get("thread_id"),
+                        **({"part_id": part_id} if part_id is not None else {}),
                         "trust": "external_untrusted",
                         "format": message.get("format"),
                         "snippet_only": field == "snippet",
@@ -235,7 +244,7 @@ def make_gmail_tools(workspace) -> tuple[ToolDef, ...]:
                         in {"search_emails", "read_email", "read_email_thread"}
                         else "searchable"
                     ),
-                    contract_version="2",
+                    contract_version="3",
                     permission_class="write" if capability.write else "read",
                     resource_claims=(
                         ResourceClaim(

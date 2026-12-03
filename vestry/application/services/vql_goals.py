@@ -3,7 +3,7 @@
 from sqlalchemy import String, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 
-from vestry.agents.quant.evidence import extract_goal_evidence
+from vestry.financial.evidence import extract_goal_evidence
 from vestry.application.services.vql_record_sources import nested_records
 from vestry.data_contract import columns_for_model
 from vestry.ledger.business_date import get_actor_timezone, ledger_business_date

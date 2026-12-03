@@ -14,7 +14,6 @@ from pydantic import ValidationError
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
 )
 from tests.support.budget_forecast import scope_forecast
 from tests.support.vql_commands import command_harness, patch_command_dependency
@@ -291,7 +290,6 @@ def _compile_test_tool_registry(proposal_service: object):
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -487,11 +485,7 @@ async def test_account_reconciliation_proposal_freezes_exact_server_snapshot(
         "trigger_source": "chat_account_reconciliation",
     }
     assert payload["idempotency_key"].startswith("proposal:account-reconciliation:")
-    assert result["answer_part"] == {
-        "type": "proposal_ref",
-        "group_id": group["group_id"],
-    }
-    assert result["answer_token"]
+    assert set(result) == {"summary", "proposal_group"}
 
 
 @pytest.mark.asyncio
@@ -555,7 +549,7 @@ async def test_reconciliation_batch_reuses_group_and_approval_mode(
     await service.approve_all(group["group_id"], actor="owner", expected_version=2)
     assert execute.await_count == 2
     projected = project_model_output(result, "interaction_ref")
-    assert projected["answer_token"] == f"[proposal:{group['group_id']}]"
+    assert "answer_token" not in projected
     assert projected["proposal_state"]["status"] == group["status"]
 
 
@@ -1163,7 +1157,6 @@ async def test_all_tools_register_proposal_transaction_flow(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -1173,7 +1166,7 @@ async def test_all_tools_register_proposal_transaction_flow(
         if tool.get("type") == "function"
     }
     assert {"analysis_exec", "analysis_write", "vql_propose"} <= set(registry.handlers)
-    assert {"vql", "vql_write"}.isdisjoint(registry.handlers)
+    assert {"vql_query", "vql_write", "vql_propose"} <= registry.handlers.keys()
     assert not any(
         name.startswith(("propose_", "ledger_", "quant_")) for name in tool_names
     )
@@ -1192,6 +1185,7 @@ async def test_all_tools_register_proposal_transaction_flow(
                     "date": "2026-03-26",
                     "source_account_id": "acct_hkd",
                     "category_id": "category-travel",
+                    "tags": ["Daily Expenses"],
                 }
             ]
         },
@@ -1243,7 +1237,6 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -1343,6 +1336,7 @@ async def test_propose_transaction_converts_foreign_expense_to_account_currency(
 
     patch_command_dependency(monkeypatch, "_resolve_transaction_references", _resolve)
     patch_command_dependency(monkeypatch, "_assert_account_exists", _noop)
+    patch_command_dependency(monkeypatch, "_assert_category_exists", _noop)
     patch_command_dependency(monkeypatch, "LedgerFxService", lambda **_kwargs: _Fx())
     registry = _compile_test_tool_registry(
         ProposalService(
@@ -1363,6 +1357,7 @@ async def test_propose_transaction_converts_foreign_expense_to_account_currency(
                     "description": "GitHub 开发费用",
                     "date": "2026-08-29",
                     "source_account_id": source_id,
+                    "category_id": "food",
                     "tags": ["Daily Expenses"],
                 }
             ]
@@ -1408,6 +1403,7 @@ async def test_propose_transaction_keeps_user_posted_foreign_expense_amount(
 
     patch_command_dependency(monkeypatch, "_resolve_transaction_references", _resolve)
     patch_command_dependency(monkeypatch, "_assert_account_exists", _noop)
+    patch_command_dependency(monkeypatch, "_assert_category_exists", _noop)
     patch_command_dependency(monkeypatch, "LedgerFxService", lambda **_kwargs: _Fx())
     registry = _compile_test_tool_registry(
         ProposalService(
@@ -1430,6 +1426,7 @@ async def test_propose_transaction_keeps_user_posted_foreign_expense_amount(
                     "description": "GitHub 开发费用",
                     "date": "2026-08-29",
                     "source_account_id": source_id,
+                    "category_id": "food",
                     "tags": ["Daily Expenses"],
                 }
             ]
@@ -1466,6 +1463,7 @@ async def test_propose_transaction_asks_for_posted_amount_when_fx_missing(
 
     patch_command_dependency(monkeypatch, "_resolve_transaction_references", _resolve)
     patch_command_dependency(monkeypatch, "_assert_account_exists", _noop)
+    patch_command_dependency(monkeypatch, "_assert_category_exists", _noop)
     patch_command_dependency(monkeypatch, "LedgerFxService", lambda **_kwargs: _Fx())
     registry = _compile_test_tool_registry(
         ProposalService(
@@ -1487,6 +1485,7 @@ async def test_propose_transaction_asks_for_posted_amount_when_fx_missing(
                         "description": "GitHub 开发费用",
                         "date": "2026-08-29",
                         "source_account_id": source_id,
+                    "category_id": "food",
                         "tags": ["Daily Expenses"],
                     }
                 ]
@@ -1652,7 +1651,6 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
             create_tool_registry(
                 proposal_service=proposal_service,
                 analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-                web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
                 market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             )
         )
@@ -1825,7 +1823,6 @@ async def test_propose_budget_plan_accepts_complete_replacement_snapshot(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -1907,7 +1904,6 @@ async def test_propose_budget_plan_can_create_the_first_plan(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2021,7 +2017,6 @@ async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2171,7 +2166,6 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2188,6 +2182,8 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
                     "description": "a",
                     "date": "2026-03-26",
                     "source_account_id": "acct_a",
+                    "category_id": "food",
+                    "tags": ["Daily Expenses"],
                 },
                 {
                     "type": "expense",
@@ -2196,6 +2192,8 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
                     "description": "b",
                     "date": "2026-03-26",
                     "source_account_id": "acct_b",
+                    "category_id": "food",
+                    "tags": ["Daily Expenses"],
                 },
             ]
         },
@@ -2291,7 +2289,6 @@ async def test_propose_installment_rejects_invalid_inputs_before_persisting(
         create_tool_registry(
             proposal_service=service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2372,7 +2369,6 @@ async def test_propose_installment_creates_single_item_group(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2442,7 +2438,6 @@ async def test_propose_installment_excludes_principal_when_source_transaction_ex
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2566,7 +2561,6 @@ async def test_propose_installment_statement_conversion_uses_create_action(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -2676,7 +2670,6 @@ async def test_propose_installment_resolves_account_and_category_labels(
         create_tool_registry(
             proposal_service=proposal_service,
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )

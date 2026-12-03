@@ -236,7 +236,7 @@ const budgetPlanAnalysisEvidence: EvidenceItem[] = budgetPlanAnalysisRows.flatMa
       origin_run_id: BUDGET_ANALYSIS_RUN_ID,
       origin_call_id: 'budget-analysis-call',
       tool_name: 'propose_budget_reallocation',
-      source: 'quant',
+      source: 'ledger',
       kind: 'fact',
       label: `${row.category} ${metric.label}`,
       display_value: formatBudgetAnalysisHKD(numericValue),
@@ -674,7 +674,7 @@ const budgetPlanAnalysisAttribution: AttributionGraphSnapshot = {
   sources: [
     {
       source_id: BUDGET_ANALYSIS_SOURCE_ID,
-      source_kind: 'quant',
+      source_kind: 'ledger',
       title: 'Historical complete-month budget distribution',
       source_revision: BUDGET_ANALYSIS_SOURCE_REVISION,
       captured_at: '2026-06-04T10:52:00+08:00',

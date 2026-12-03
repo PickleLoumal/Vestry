@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+from bisect import bisect_right
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -12,7 +13,7 @@ from curl_cffi.requests.exceptions import Timeout as CurlTimeout
 
 from vestry.infrastructure.clients.openbb_macro import fetch_openbb_macro_payload
 from vestry.logging import get_logger
-from vestry.market.models import FxRateSnapshot, MacroContext
+from vestry.market.models import DatedFxRate, FxRateSnapshot, MacroContext
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -58,6 +59,17 @@ def _macro_context_from_provider_payload(payload: dict[str, Any]) -> MacroContex
 _FX_PROVIDER_TIMEOUT_SECONDS = 5.0
 
 
+def _unavailable_fx_pair(base: str, quote: str, reason: str) -> FxRateSnapshot:
+    return FxRateSnapshot(
+        base_currency=base,
+        quote_currency=quote,
+        availability="unavailable",
+        source="yfinance",
+        retrieved_at=datetime.now(UTC).isoformat(),
+        source_issues=[reason],
+    )
+
+
 class MarketDataEngine:
     """Unified market-data interface over Vestry's supported providers."""
 
@@ -95,7 +107,10 @@ class MarketDataEngine:
 
                 task = asyncio.create_task(run(), name=f"fx-provider-{key[0]}")
                 self._fx_inflight[key] = task
-        return await asyncio.shield(task)
+        # A yfinance history read includes timezone, cookie and retry requests.
+        # Bound the caller's wait, keeping the real worker registered until it ends.
+        async with asyncio.timeout(_FX_PROVIDER_TIMEOUT_SECONDS):
+            return await asyncio.shield(task)
 
     async def get_fx_pair_rate(
         self, base_currency: str, quote_currency: str
@@ -110,10 +125,13 @@ class MarketDataEngine:
             raise ValueError("FX currencies must be three-letter ISO codes")
         if base == quote:
             return await self._get_fx_pair_rate_uncached(base, quote)
-        return await self._fx_singleflight(
-            ("current", base, quote),
-            lambda: self._get_fx_pair_rate_uncached(base, quote),
-        )
+        try:
+            return await self._fx_singleflight(
+                ("current", base, quote),
+                lambda: self._get_fx_pair_rate_uncached(base, quote),
+            )
+        except TimeoutError:
+            return _unavailable_fx_pair(base, quote, "fx_provider_timeout")
 
     async def _get_fx_pair_rate_uncached(self, base: str, quote: str) -> FxRateSnapshot:
         if base == quote:
@@ -127,30 +145,27 @@ class MarketDataEngine:
                 source="identity",
                 retrieved_at=now.isoformat(),
             )
-        observation = None
-        issues: list[str] = []
         try:
             observation = await asyncio.to_thread(
                 self._fetch_fx_pair_yfinance, base, quote
             )
         except (TimeoutError, CurlTimeout):
-            issues = ["fx_provider_timeout"]
+            return _unavailable_fx_pair(base, quote, "fx_provider_timeout")
         except Exception:
             logger.warning(
                 "fx_pair_provider_failed", base=base, quote=quote, exc_info=True
             )
-            issues = ["fx_provider_error"]
-        if observation is None and not issues:
-            issues = ["fx_pair_unavailable"]
+            return _unavailable_fx_pair(base, quote, "fx_provider_error")
+        if observation is None:
+            return _unavailable_fx_pair(base, quote, "fx_pair_unavailable")
         return FxRateSnapshot(
             base_currency=base,
             quote_currency=quote,
-            rate=observation[0] if observation else None,
-            rate_as_of=observation[1] if observation else None,
-            availability="available" if observation else "unavailable",
+            rate=observation[0],
+            rate_as_of=observation[1],
+            availability="available",
             source="yfinance",
             retrieved_at=datetime.now(UTC).isoformat(),
-            source_issues=issues,
         )
 
     async def get_historical_fx_pair_rates(
@@ -160,8 +175,8 @@ class MarketDataEngine:
         *,
         as_of_dates: tuple[date, ...],
         max_lookback_days: int = 7,
-    ) -> dict[date, float]:
-        """Return dated FX closes without substituting a current quote.
+    ) -> dict[date, DatedFxRate]:
+        """Map each requested valuation date to its eligible provider close.
 
         One bounded yfinance request covers the requested date range. Weekend
         and market-holiday dates may use the nearest prior close, but never a
@@ -174,17 +189,20 @@ class MarketDataEngine:
         if not requested_dates:
             return {}
         if base == quote:
-            return dict.fromkeys(requested_dates, 1.0)
-        return await self._fx_singleflight(
-            ("historical", base, quote, requested_dates, max_lookback_days),
-            lambda: asyncio.to_thread(
-                self._fetch_historical_fx_pair_yfinance,
-                base,
-                quote,
-                requested_dates,
-                max_lookback_days,
-            ),
-        )
+            return {day: DatedFxRate(day, 1.0) for day in requested_dates}
+        try:
+            return await self._fx_singleflight(
+                ("historical", base, quote, requested_dates, max_lookback_days),
+                lambda: asyncio.to_thread(
+                    self._fetch_historical_fx_pair_yfinance,
+                    base,
+                    quote,
+                    requested_dates,
+                    max_lookback_days,
+                ),
+            )
+        except TimeoutError:
+            return {}
 
     def _fetch_historical_fx_pair_yfinance(
         self,
@@ -192,7 +210,7 @@ class MarketDataEngine:
         quote_currency: str,
         as_of_dates: tuple[date, ...],
         max_lookback_days: int,
-    ) -> dict[date, float]:
+    ) -> dict[date, DatedFxRate]:
         """Fetch direct/inverse historical closes for specific calendar dates."""
 
         if not as_of_dates:
@@ -210,6 +228,7 @@ class MarketDataEngine:
                     start=start.isoformat(),
                     end=end.isoformat(),
                     auto_adjust=False,
+                    timeout=_FX_PROVIDER_TIMEOUT_SECONDS,
                 )
             except Exception:
                 return {}
@@ -222,7 +241,7 @@ class MarketDataEngine:
                     observed_on = index.date()
                 except (AttributeError, TypeError, ValueError):
                     continue
-                if close > 0:
+                if math.isfinite(close) and close > 0:
                     closes[observed_on] = close
             return closes
 
@@ -231,21 +250,18 @@ class MarketDataEngine:
             *,
             invert: bool,
             unresolved: set[date],
-        ) -> dict[date, float]:
-            resolved: dict[date, float] = {}
+        ) -> dict[date, DatedFxRate]:
+            resolved: dict[date, DatedFxRate] = {}
             available = sorted(closes)
             for requested in unresolved:
-                eligible = [
-                    observed
-                    for observed in available
-                    if requested - timedelta(days=max_lookback_days)
-                    <= observed
-                    <= requested
-                ]
-                if not eligible:
+                end = bisect_right(available, requested)
+                if end == 0:
                     continue
-                close = closes[max(eligible)]
-                resolved[requested] = (1.0 / close) if invert else close
+                observed = available[end - 1]
+                if (requested - observed).days <= max_lookback_days:
+                    resolved[requested] = DatedFxRate(
+                        observed, closes[observed], inverted=invert
+                    )
             return resolved
 
         unresolved = set(as_of_dates)

@@ -14,7 +14,6 @@ from tests.vql.test_set_analysis_postgres import assert_proof
 from vestry.application.services.budget_plan import BudgetPlanService
 from vestry.application.services.vql import build_domain_engine
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
-from vestry.ledger.repositories.category import LedgerCategoryRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.presentation.routers.budgets import router
@@ -26,9 +25,7 @@ pytestmark = pytest.mark.skipif(
 
 
 async def populate(case):
-    category = await LedgerCategoryRepository().create(
-        name="Forecast expenses", category_type="expense"
-    )
+    category_id = case["expense_category"]
     for month in (4, 6, 9, 10):
         for amount, exclude_budget, exclude_ei in [
             ("10.01", False, True),
@@ -42,7 +39,8 @@ async def populate(case):
                     "currency": "HKD",
                     "date": f"2026-{month:02d}-02",
                     "description": "Synthetic forecast",
-                    "category_id": category["id"],
+                    "category_id": category_id,
+                    "tags": ["Daily Expenses"],
                     "exclude_from_budget": exclude_budget,
                     "exclude_from_ei": exclude_ei,
                 }
@@ -55,9 +53,9 @@ async def populate(case):
         month="2026-10",
         total_amount=D(1000),
         currency="HKD",
-        allocations=[{"category_id": category["id"], "amount": D(1000)}],
+        allocations=[{"category_id": category_id, "amount": D(1000)}],
     )
-    return repository, category["id"]
+    return repository, category_id
 
 
 async def test_http_vql_execution_and_monthly_outlook_have_one_basis(card_case):
@@ -93,8 +91,9 @@ async def test_http_vql_execution_and_monthly_outlook_have_one_basis(card_case):
         D(str(total["projected_month_end_amount"]))
         == plan.forecast.projected_month_end_amount
     )
+    planned_category = next(item for item in plan.categories if item.category_id == category_id)
     assert (
-        plan.categories[0].forecast.projected_month_end_amount
+        planned_category.forecast.projected_month_end_amount
         == plan.forecast.projected_month_end_amount
     )
     assert plan.daily_budget_amount == plan.forecast.daily_budget_amount
@@ -170,6 +169,8 @@ async def test_forecast_without_budget_plan_uses_posted_activity(card_case):
         {
             "type": "expense",
             "source_account_id": c["card"],
+            "category_id": c["expense_category"],
+            "tags": ["Daily Expenses"],
             "amount": "12.34",
             "currency": "HKD",
             "date": "2026-10-01",

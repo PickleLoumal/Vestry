@@ -209,6 +209,7 @@ from vestry.runtime.loop.models import (
 )
 from vestry.runtime.loop.source_evidence import (
     current_turn_evidence_sources,
+    native_search_evidence_sources,
     persist_and_ingest_current_turn_evidence,
 )
 from vestry.runtime.providers.contracts import ProviderName, ResolvedProvider
@@ -611,7 +612,6 @@ def compile_tool_snapshot_for_turn(
                     or tool.display.group
                     in {
                         "ledger",
-                        "quant",
                         "budget",
                         "goals",
                         "goal",
@@ -1125,7 +1125,6 @@ class _RuntimeEventCollector:
             status=event.status,
             text=text,
             output_index=output_index,
-            memory_citation=event.memory_citation,
         )
 
     def _forget_assistant_item(self, item_id: str) -> None:
@@ -1324,6 +1323,15 @@ class _RuntimeEventCollector:
                 provider_turn=event.provider_turn,
                 summary=event.summary,
                 output=event.output,
+                proposal_group_id=(
+                    event.output["proposal_group"]["group_id"]
+                    if event.outcome.succeeded
+                    and event.tool_def is not None
+                    and event.tool_def.display.interaction_kind == "proposal"
+                    and isinstance(event.output, Mapping)
+                    and "proposal_group" in event.output
+                    else None
+                ),
                 artifacts=artifacts,
                 duration_ms=event.duration_ms,
             )
@@ -1698,7 +1706,8 @@ def _transcript_compaction_plan(
         compactable_history=provider_input[history_start:-1],
         # The installed window can still be compacted at the hard limit.
         # Only history accumulated since that boundary counts toward the soft limit.
-        prefill_input_tokens=fixed_prefill_tokens + sum(
+        prefill_input_tokens=fixed_prefill_tokens
+        + sum(
             component.estimated_tokens
             for component in snapshot.budget.components
             if component.name == "compacted_history"
@@ -1776,6 +1785,8 @@ def _request_tool_pool_for_turn(
         )
         return replace(
             request,
+            provider=provider.name.value,
+            model=provider.model,
             provider_tool_variant=(
                 projection_variant
                 if isinstance(projection_variant, str) and projection_variant
@@ -2320,6 +2331,7 @@ class _LoopInput:
     loop_state: dict[str, Any] | None = None
     input_kind: LoopInputKind = "request"
     frontier_index: int | None = None
+    restored_tool_results: tuple[SchedulerToolResult, ...] = ()
 
 
 def _loop_input_from_resume(
@@ -2455,25 +2467,45 @@ async def _restore_proposal_tool_results(
         if not outcome.succeeded:
             continue
         canonical = outcome.canonical_payload()
+        # Earlier journals also stored presentation fields. The receipt's group
+        # is authoritative across releases, including when its call was compacted.
+        previous_token = None
+        if isinstance(canonical, dict) and "answer_part" in canonical:
+            from vestry.attribution.anchors import proposal_anchor
+
+            group_id = canonical["proposal_group"]["group_id"]
+            previous_token = proposal_anchor(group_id)
+            if (
+                canonical.pop("answer_part")
+                != {"type": "proposal_ref", "group_id": group_id}
+                or canonical.pop("answer_token", None) != previous_token
+            ):
+                raise RuntimeError(
+                    "The proposal checkpoint has an inconsistent receipt"
+                )
+            canonical.pop("render_contract", None)
         if definition.results.validate_output is not None:
             definition.results.validate_output(canonical)
-        if outcome.server_owned_answer_token(tool_def=definition) is None:
-            raise RuntimeError(
-                "The committed proposal receipt has no valid proposal identity"
-            )
         aliases = (row["call_id"], *row["replay_call_ids"])
         retained_calls = [calls[alias] for alias in aliases if alias in calls]
         # The immutable journal is the source even when model history was compacted.
         for call in retained_calls or [{"call_id": row["call_id"]}]:
             call_id = call["call_id"]
-            if call_id in outputs and (
-                call.get("tool_ref") != definition.tool_ref
-                or call.get("provider_turn") != row["provider_turn"]
-                or project_tool_model_output(canonical, definition) != outputs[call_id]
-            ):
-                raise RuntimeError(
-                    "The proposal checkpoint differs from its committed receipt"
-                )
+            if call_id in outputs:
+                expected = project_tool_model_output(canonical, definition)
+                tool_refs = {definition.tool_ref}
+                if previous_token is not None:
+                    expected["answer_token"] = previous_token
+                    if definition.name == "vql_propose":
+                        tool_refs.add("vql_propose@6")
+                if (
+                    call.get("tool_ref") not in tool_refs
+                    or call.get("provider_turn") != row["provider_turn"]
+                    or expected != outputs[call_id]
+                ):
+                    raise RuntimeError(
+                        "The proposal checkpoint differs from its committed receipt"
+                    )
             restored.append(
                 SchedulerToolResult(
                     call_id=call_id,
@@ -3037,6 +3069,7 @@ class AgentTurnExecutor:
         attribution: _PreparedAttribution,
         activity: _TurnActivityPublisher,
         reserved_output_tokens: int,
+        durable_frontier: _DurableFrontierSession | None,
         request_overhead: ContextBudget | None = None,
     ) -> _LoopInput:
         if admitted.resume.is_resume:
@@ -3047,7 +3080,19 @@ class AgentTurnExecutor:
                     1,
                     {"role": "system", "content": attribution.initial_evidence_catalog},
                 )
-            return replace(resumed, items=items)
+            receipts = (
+                await _restore_proposal_tool_results(
+                    loop_state=resumed.loop_state,
+                    tool_registry=admitted.tool_registry,
+                    checkpoint_store=durable_frontier.store,
+                    user_id=durable_frontier.user_id,
+                    session_id=durable_frontier.session_id,
+                    run_id=durable_frontier.run_id,
+                )
+                if resumed.loop_state is not None and durable_frontier is not None
+                else ()
+            )
+            return replace(resumed, items=items, restored_tool_results=receipts)
         if admitted.is_direct:
             current_user_message = _current_user_provider_message(
                 admitted.turn_context,
@@ -3309,13 +3354,6 @@ class AgentTurnExecutor:
                 if turn_context.surface == "chat_suggestions"
                 else None
             ),
-            memory_usage_recorder=(
-                lambda citation: self._memories.record_usage(
-                    turn_context.user_id, citation
-                )
-            )
-            if self._memories is not None and turn_context.user_id
-            else None,
             memory_external_context_recorder=(
                 lambda: self._memories.mark_external_context(
                     turn_context.user_id, turn_context.session_id
@@ -3358,6 +3396,7 @@ class AgentTurnExecutor:
             attribution=attribution,
             activity=activity,
             reserved_output_tokens=output_budget or 0,
+            durable_frontier=durable_frontier,
             request_overhead=loop.request_overhead(text=answer_format),
         )
         provider_metadata, runtime_metadata = _turn_runtime_metadata(
@@ -3402,6 +3441,7 @@ class AgentTurnExecutor:
                 previous_response_id=loop_input.previous_response_id,
                 continuation_state=loop_input.continuation_state,
                 resume_state=loop_input.loop_state,
+                restored_tool_results=loop_input.restored_tool_results,
                 input_kind=loop_input.input_kind,
                 resume_frontier_index=loop_input.frontier_index,
                 recovering_admission=(
@@ -3452,6 +3492,21 @@ class AgentTurnExecutor:
             ),
             recommended_skill_ids=recommended_skill_ids,
         )
+        web_sources = native_search_evidence_sources(
+            collected.rollout_response_items, run_id=context.request.run_id
+        )
+        if web_sources:
+            if checkpoint_user_id is None:
+                raise AttributionContractError(
+                    "Web evidence requires an authenticated proof owner"
+                )
+            await persist_and_ingest_current_turn_evidence(
+                attribution_run=attribution.run,
+                user_id=checkpoint_user_id,
+                ledger_id=turn_context.active_ledger_id,
+                sources=web_sources,
+                snapshot_sink=attribution.source_snapshots.persist,
+            )
         persisted_tool_state = (
             tool_runtime_state.to_dict()
             if tool_runtime_state.has_persisted_state
@@ -4135,7 +4190,8 @@ class AgentTurnExecutor:
                 "retains its display and source link; cell.value is for selection "
                 "and data export. For a paraphrase, place [cite:<ref>] next "
                 "to the supported statement using the relevant cell's ref. "
-                "For web sources use their citation_marker at the supported sentence. "
+                "For a web claim, cite the URL returned by the search tool at the "
+                "end of the supported sentence. "
                 "Use ordinary URL links for navigation. "
                 "For rounded figures, percentages or scaled amounts, use cell.format() "
                 "to produce the corresponding source-preserving link. "
@@ -4338,6 +4394,7 @@ class AnswerVerifier:
                 AnswerAttributor.prepare,
                 raw_markdown=agent.draft_markdown,
                 evidence=agent.attribution_snapshot,
+                proposal_group_ids=agent.proposal_group_ids,
             )
             return await asyncio.to_thread(
                 self._verify,
@@ -4502,6 +4559,7 @@ def build_loop_services(
         tool_pool=executor.prepare_tool_pool,
         agent=executor,
         verification=AnswerVerifier(guardian_agent=guardian_agent),
+        record_memory_usage=memories.record_usage if memories is not None else None,
     )
 
 

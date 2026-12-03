@@ -101,10 +101,7 @@ class Query(Contract):
     all_rows: bool = Field(
         default=False,
         exclude_if=lambda value: not value,
-        description=(
-            "Publish this entire detail source as an output. For a sample, "
-            "use a limited View."
-        ),
+        description="Allow an intentional full detail export.",
     )
     parameters: dict[str, Any] = Field(
         default_factory=dict,
@@ -125,12 +122,6 @@ class Predicate(Contract):
     negate: bool = Field(
         default=False, description="Logical NOT of this predicate; SQL null semantics."
     )
-
-    @field_validator("op", mode="before")
-    @classmethod
-    def canonical_operator(cls, value):
-        # Persisted vql/1 programs may use the original inclusive spellings.
-        return "gte" if value == "ge" else "lte" if value == "le" else value
 
     @property
     def fields(self):
@@ -232,6 +223,22 @@ class CurrencyConversion(Contract):
     rates: str = Field(description="Name of a financial.fx relation in this plan.")
 
 
+class TextSimilarity(Contract):
+    """Lexical relevance in [0,1] after Unicode NFKC and case folding.
+
+    The score preserves digits in merchant names and product codes, using word
+    tokens and Chinese n-grams. Compare amounts, card digits, dates and source
+    identities using exact typed predicates.
+    """
+
+    name: Identifier
+    op: Literal["text_similarity"]
+    field: str
+    query: str = Field(
+        min_length=1, description="Literal text to compare to each field value."
+    )
+
+
 class RowExpression(Contract):
     """Arithmetic over the current relation's fields, preserving every row."""
 
@@ -255,14 +262,12 @@ class RowExpression(Contract):
 
 
 Derivation = Annotated[
-    DateBucket | RowExpression,
+    DateBucket | RowExpression | TextSimilarity,
     Field(discriminator="op"),
 ]
 
 
-class View(Contract):
-    name: Identifier
-    source: str
+class Selection(Contract):
     columns: list[str] | None = Field(
         default=None,
         description=(
@@ -303,11 +308,29 @@ class View(Contract):
             "Column transformations evaluated in order before filtering/grouping. "
             "expression composes Decimal arithmetic, currency and period "
             "conversions over named fields. "
+            "text_similarity scores text on [0,1] for filtering or ranking. "
             "date_bucket groups dates or timestamps into calendar dates "
             "(Monday weeks), using its timezone for timestamp instants. "
             "Every selected row is transformed, with original evidence retained."
         ),
     )
+
+
+class View(Selection):
+    name: Identifier
+    source: str
+
+    @property
+    def is_projection(self) -> bool:
+        """Only a column selection or an ordered prefix of the source."""
+        return not (
+            self.where
+            or self.derive
+            or self.group_by
+            or self.aggregates
+            or self.having
+            or self.order_by
+        )
 
 
 class Join(Contract):

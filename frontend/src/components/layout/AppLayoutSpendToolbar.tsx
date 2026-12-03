@@ -1,22 +1,19 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
 import {
-  QUANT_OVERVIEW_CASH_FLOW_MONTHS,
+  OVERVIEW_CASH_FLOW_MONTHS,
   useTransactionSummary,
 } from '@/components/transactions/api'
 import { useLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
-import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/quant/OverviewKpiRow'
+import { ExpenseKpiToolbarPanel, buildExpenseKpiBlock } from '@/pages/overview/OverviewKpiRow'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
-import { useQuantFlowSummary } from '@/shared/api/quantFlowSummary'
+import { useFinancialFlowSummary } from '@/shared/api/financialFlowSummary'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
+import type { CashFlowItem } from '@/shared/api/generated/model/cashFlowItem'
 import { useMemo } from 'react'
 import { APP_LAYOUT_SURFACE_CLASS } from './appLayoutSurface'
-
-const MONEY_OPTIONS = {
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 0,
-} as const
 
 function MonthFlowMetric({
   label,
@@ -24,18 +21,17 @@ function MonthFlowMetric({
   currency,
 }: {
   label: string
-  amount: number | null | undefined
+  amount: CashFlowItem['income'] | null | undefined
   currency: string
 }) {
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2">
       <span className="shrink-0 text-[11px] leading-none text-muted-foreground">{label}</span>
-      {amount != null && Number.isFinite(amount) ? (
+      {amount != null ? (
         <MoneyParts
           amount={amount}
           currency={currency}
-          options={MONEY_OPTIONS}
-          animated
+          options={currencyMoneyOptions(currency)}
           className="shrink-0 text-foreground"
         />
       ) : (
@@ -50,8 +46,8 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
   const today = useLocalDateKey(useProfileTimezone())
   const month = today.slice(0, 7)
 
-  const quantQuery = useQuantFlowSummary(QUANT_OVERVIEW_CASH_FLOW_MONTHS, today)
-  const { data: report } = quantQuery
+  const financialQuery = useFinancialFlowSummary(OVERVIEW_CASH_FLOW_MONTHS, today)
+  const { data: report } = financialQuery
   const { data: budgetPlan } = useBudgetPlan(month, { asOfDate: today })
   const availableBudgetPlan = budgetPlan?.availability === 'available' ? budgetPlan : null
   const todaySummaryQuery = useTransactionSummary({
@@ -70,8 +66,6 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
 
   if (!block || !reportingCurrency) return null
 
-  const todayCurrency = reportingCurrency
-  const monthCurrency = reportingCurrency
   const monthIncome = report?.metrics?.income_mtd_month?.current_mtd_income
   const monthExpense = report?.metrics?.expense_mtd_month?.current_mtd_expense
 
@@ -87,13 +81,13 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
       <ExpenseKpiToolbarPanel
         block={block}
         todaySpent={todaySummary?.expense}
-        todayCurrency={todayCurrency}
+        todayCurrency={reportingCurrency}
       />
       <div className="ml-auto flex min-w-0 shrink-0 items-center gap-3 pl-3">
         <div className="h-4 w-px shrink-0 bg-surface-pressed/70" aria-hidden />
         <div className="flex min-w-0 shrink-0 items-center gap-3 overflow-hidden font-sans text-[13px] font-normal tracking-[-0.01em]">
-          <MonthFlowMetric label="Income" amount={monthIncome} currency={monthCurrency} />
-          <MonthFlowMetric label="Expense" amount={monthExpense} currency={monthCurrency} />
+          <MonthFlowMetric label="Income" amount={monthIncome} currency={reportingCurrency} />
+          <MonthFlowMetric label="Expense" amount={monthExpense} currency={reportingCurrency} />
         </div>
       </div>
     </div>

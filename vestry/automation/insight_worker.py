@@ -11,13 +11,12 @@ from typing import Any
 
 from pydantic_core import to_jsonable_python
 
-from vestry.agents.quant.reports import build_flow_report_parts
 from vestry.application.services.budget_plan import BudgetPlanService
-from vestry.automation.models import AutomationInsightResult
+from vestry.automation.models import AutomationInsightResult, AutomationRunStatus
 from vestry.automation.scheduler import AutomationDispatchRequest
 from vestry.automation.service import AutomationService
 from vestry.domain.entities.transaction import Transaction
-from vestry.domain.financial_metrics import SavingsRate
+from vestry.domain.financial_metrics import MonthlyCashFlow, SavingsRate
 from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.ledger.analysis_scope import FinancialAnalysisScope
@@ -57,10 +56,8 @@ async def read_financial_context(
         Decimal(str(payments["upcoming_deterministic_payments_30d"]))
         + Decimal(str(payments["minimum_debt_service_30d"]))
     )
-    parts = build_flow_report_parts(cash_flow=flows, reporting_currency=currency)
-    position = await repo.get_net_worth(
-        avg_monthly_expense=parts.average_expense, as_of=day
-    )
+    average = MonthlyCashFlow.from_rows(flows).average
+    position = await repo.get_net_worth(avg_monthly_expense=average.expense, as_of=day)
     return {
         "as_of": day.isoformat(),
         "currency": currency,
@@ -77,14 +74,14 @@ async def read_financial_context(
             ],
             "transaction_count": sum(row["transaction_count"] for row in flows),
             "average_monthly_income": str(
-                quantize_currency_amount(parts.average_income, currency)
+                quantize_currency_amount(average.income, currency)
             ),
             "average_monthly_expense": str(
-                quantize_currency_amount(parts.average_expense, currency)
+                quantize_currency_amount(average.expense, currency)
             ),
             **SavingsRate.from_flows(
-                net=parts.average_income - parts.average_expense,
-                income=parts.average_income,
+                net=average.net,
+                income=average.income,
             ).rounded(),
         },
         "net_worth": position["net_worth"],
@@ -429,14 +426,15 @@ class AutomationInsightWorker:
                 # Interrupted workers use the persisted Automation lease.
                 raise
             except Exception as exc:
-                logger.warning(
-                    "automation_insight_failed",
-                    run_id=str(request.automation_run_id),
-                    error_type=type(exc).__name__,
-                )
-                await self.service.fail_attempt(
+                run = await self.service.fail_attempt(
                     chat_run_id=request.chat_run_id, error=str(exc)
                 )
+                if run.status is AutomationRunStatus.FAILED:
+                    logger.exception(
+                        "automation_insight_failed",
+                        run_id=str(request.automation_run_id),
+                        error_type=type(exc).__name__,
+                    )
 
     async def close(self) -> None:
         self._closed = True

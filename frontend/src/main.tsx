@@ -9,6 +9,17 @@ import '@fontsource-variable/inter/index.css'
 import '@fontsource/instrument-serif/400.css'
 import './index.css'
 
+reportStartupPhase('entry_begin')
+const telemetryReady = (async () => {
+  const telemetry = import.meta.env.VITE_VESTRY_DEPLOY_TARGET === 'public_site'
+    ? null : await import('./lib/telemetry')
+  reportStartupPhase('telemetry_loaded')
+  await telemetry?.initializeTelemetry()
+  reportStartupPhase('telemetry_ready')
+  return telemetry
+})()
+let backendReadinessError: unknown
+
 function reportRendererFailure(error: unknown, errorCode: string, componentStack?: string | null) {
   // Keep the original failure inspectable even when crash reporting is disabled or unavailable.
   console.error(
@@ -17,8 +28,15 @@ function reportRendererFailure(error: unknown, errorCode: string, componentStack
   )
   if (import.meta.env.VITE_VESTRY_DEPLOY_TARGET === 'public_site') return
 
-  void import('./lib/telemetry')
-    .then((telemetry) => {
+  void telemetryReady
+    .then(async (telemetry) => {
+      if (!telemetry) return
+      // An early module failure can precede the initial consent read. The fatal
+      // screen renders immediately while reporting waits for that same read.
+      if (errorCode === 'renderer_bootstrap_failed' && error === backendReadinessError) {
+        const status = await window.vestryDesktop?.getBackendStatus().catch(() => null)
+        if (status?.state === 'failed' && status.failureReportingOwned) return
+      }
       // biome-ignore lint/style/useNamingConvention: telemetry event properties are snake_case.
       telemetry.captureTelemetryEvent('app_start_failed', { error_code: errorCode })
       telemetry.captureTelemetryError(error, errorCode, { componentStack })
@@ -35,19 +53,10 @@ async function loadApp(): Promise<ComponentType> {
   return (await import('./App')).default
 }
 
-initializeTypography()
-
 async function bootstrap() {
-  reportStartupPhase('entry_begin')
+  initializeTypography()
   const [telemetry, App] = await Promise.all([
-    (async () => {
-      const telemetry = import.meta.env.VITE_VESTRY_DEPLOY_TARGET === 'public_site'
-        ? null : await import('./lib/telemetry')
-      reportStartupPhase('telemetry_loaded')
-      await telemetry?.initializeTelemetry()
-      reportStartupPhase('telemetry_ready')
-      return telemetry
-    })(),
+    telemetryReady,
     loadApp().then(App => {
       reportStartupPhase('app_module_ready')
       if (window.vestryDesktop) {
@@ -57,7 +66,10 @@ async function bootstrap() {
       }
       return App
     }),
-    window.vestryDesktop?.waitForBackendReady(),
+    window.vestryDesktop?.waitForBackendReady().catch(error => {
+      backendReadinessError = error
+      throw error
+    }),
   ])
   telemetry?.captureTelemetryEvent('app_started')
   const root = document.getElementById('root')

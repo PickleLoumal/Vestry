@@ -26,7 +26,6 @@ def _clear_provider_caches() -> None:
     providers.get_session_history_service.cache_clear()
     providers.get_session_read_state_store.cache_clear()
     providers.get_analysis_workspace_service.cache_clear()
-    providers.get_web_search_client.cache_clear()
 
 
 def test_quant_provider_does_not_expose_shadow_langchain_registry() -> None:
@@ -68,20 +67,6 @@ def test_runtime_composition_has_one_owner_without_rag() -> None:
         _clear_provider_caches()
 
 
-def test_web_search_client_is_process_owned() -> None:
-    _clear_provider_caches()
-    client = SimpleNamespace(name="web-search")
-    try:
-        with patch(
-            "vestry.infrastructure.clients.deepseek_web_search.DeepSeekWebSearchClient",
-            return_value=client,
-        ) as client_cls:
-            assert providers.get_web_search_client() is client
-            assert providers.get_web_search_client() is client
-
-        client_cls.assert_called_once_with()
-    finally:
-        _clear_provider_caches()
 
 
 @pytest.mark.parametrize(
@@ -101,7 +86,6 @@ def test_production_tool_registry_requires_feature_owners(
         with (
             patch.multiple(
                 providers,
-                get_quant_agent=Mock(return_value=SimpleNamespace()),
                 get_market_data_engine=Mock(return_value=SimpleNamespace()),
                 get_proposal_service=Mock(return_value=SimpleNamespace()),
                 get_memories=Mock(return_value=SimpleNamespace()),
@@ -395,7 +379,6 @@ async def test_app_shutdown_closes_the_vestry_runtime_owner() -> None:
 def test_compile_tool_snapshot_reuses_base_registry_across_request_contexts():
     _clear_provider_caches()
     try:
-        quant_agent = SimpleNamespace(name="quant-agent")
         proposal_service = SimpleNamespace(name="proposal-service")
         base_registry = SimpleNamespace(name="base-tool-registry", tool_defs=())
 
@@ -425,11 +408,6 @@ def test_compile_tool_snapshot_reuses_base_registry_across_request_contexts():
             )
 
         with (
-            patch.object(
-                providers,
-                "get_quant_agent",
-                return_value=quant_agent,
-            ),
             patch.object(
                 providers,
                 "get_proposal_service",

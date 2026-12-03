@@ -1,23 +1,15 @@
 # Find a subscription
 
-For a known ID, bind `subscription_id` and `as_of`
-in this lookup. It includes paused plans:
+Call `vql_query` with the selected ID and business date. Include paused plans.
 
-```python
-from ledger_client import query
-
-result = query({
-    "queries": [{"name": "plans", "domain": "subscription", "view": "default",
-                 "parameters": {"as_of": as_of, "active_only": False}}],
-    "views": [{"name": "selected", "source": "plans",
-               "where": [{"field": "id", "op": "eq", "value": subscription_id}],
-               "columns": ["id", "name", "amount", "currency", "frequency",
-                           "schedule.timezone", "schedule.subscription_date"]}],
-    "outputs": ["selected"],
-})
-for row in result["items"]["selected"]["rows"]:
-    print(row)
+```json
+{
+  "domain": "subscription",
+  "parameters": {"as_of": "2026-11-17", "active_only": false},
+  "where": [{"field": "id", "value": "<subscription_id>"}],
+  "columns": ["id", "name", "amount", "currency", "frequency",
+              "schedule.timezone", "schedule.subscription_date"]
+}
 ```
 
-For a name or source URL, change the predicate to that field and retain the
-matching IDs. Select the fields needed for the edit.
+For a name or source URL, filter that field and retain the matching IDs.

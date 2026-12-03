@@ -32,7 +32,7 @@ export function AppNavigationLink({
     if (props['aria-disabled'] || typeof props.to !== 'string') return
     void preloadMenuPage(props.to).catch(() => {})
     // QueryClient owns freshness and in-flight deduplication. Never prefetch the
-    // full journal, deepscan, or all settings on a casual pass across the menu.
+    // full journal, financial report, or all settings on a casual pass across the menu.
     prefetchData(props.to)
   }
   return (

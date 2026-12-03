@@ -20,6 +20,9 @@ from vestry.application.services.journal import (
 from vestry.application.services.transaction_provenance import (
     normalize_transaction_provenance,
 )
+from vestry.application.services.transaction_semantics import (
+    require_bookkeeping_classification,
+)
 from vestry.domain.fx import MissingFxRatesError
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.category_visibility import is_internal_category_name
@@ -49,6 +52,7 @@ from vestry.ledger.services.historical_import import (
     capture_backfill_basis,
 )
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
+from vestry.ledger.transaction_sources import is_external_source
 from vestry.logging import get_logger
 from vestry.market.tools import MarketDataProvider
 
@@ -435,6 +439,8 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                         "Source identity was already used with different data"
                     )
             else:
+                if payload.get("source_type") not in DOMAIN_MANAGED_SOURCE_TYPES:
+                    require_bookkeeping_classification(payload)
                 aggregate = TransactionAggregateModel(
                     id=uuid.uuid4(),
                     ledger_id=ledger_id,
@@ -509,6 +515,11 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                     aggregate.id
                     for aggregate, payload, _, _sources in pending
                     if payload.get("balance_effect") == "backfill"
+                ],
+                ordinary_ids=[
+                    aggregate.id
+                    for aggregate, payload, _, _sources in pending
+                    if payload.get("balance_effect") != "backfill"
                 ],
             )
         rows = list(
@@ -625,7 +636,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 transaction_id=current.id,
             )
-            self._assert_transaction_user_revisable(current, patch)
+            await self._assert_transaction_user_revisable(current, patch, session=session)
             return await self._payload_from_existing_row(session, current)
 
     async def revise(
@@ -710,7 +721,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         previous = await session.get(JournalEntryModel, current.journal_entry_id)
         if previous is None:
             raise RuntimeError("current transaction journal is missing")
-        self._assert_transaction_user_revisable(current, payload)
+        await self._assert_transaction_user_revisable(current, payload, session=session)
 
         merged_payload = {
             **(await self._payload_from_existing_row(session, current)),
@@ -765,6 +776,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             session=session,
             revisions=[(aggregate, normalized)],
             supersedes_journal_entry_id=previous.id,
+            recorded_at=previous.status_changed_at,
             mutation_payload=self._request_payload(payload),
         )
         await session.flush()
@@ -1411,11 +1423,13 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         session,
         revisions,
         supersedes_journal_entry_id=None,
+        recorded_at: datetime | None = None,
         mutation_payload: dict | None = None,
     ) -> None:
         saved_categories, category_snapshots = await self._posting_category_snapshots(
             session, revisions, supersedes_journal_entry_id=supersedes_journal_entry_id
         )
+        recorded_at = recorded_at or datetime.now(UTC)
         rows = []
         for aggregate, normalized in revisions:
             spec = normalized["journal_spec"]
@@ -1423,9 +1437,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 {
                     "id": uuid.uuid4(),
                     "ledger_id": aggregate.ledger_id,
-                    # A revision follows its snapshot/status change, rather
-                    # than the earlier PostgreSQL transaction-start timestamp.
-                    "created_at": datetime.now(UTC),
+                    "created_at": recorded_at,
                     "transaction_id": aggregate.id,
                     "entry_kind": spec.entry_kind,
                     "occurred_at": spec.occurred_at,
@@ -2114,10 +2126,12 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 "edited or deleted directly"
             )
 
-    def _assert_transaction_user_revisable(
+    async def _assert_transaction_user_revisable(
         self,
         transaction: CurrentTransactionModel,
         payload: dict[str, Any],
+        *,
+        session,
     ) -> None:
         source_type = str(transaction.source_type or "").lower()
         entry_kind = str(transaction.entry_kind or "").lower()
@@ -2137,9 +2151,35 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                     "This transaction is managed by a domain workflow; posted "
                     "subscription accounting fields cannot be edited directly"
                 )
-            return
-        if source_type in DOMAIN_MANAGED_SOURCE_TYPES:
+        elif source_type in DOMAIN_MANAGED_SOURCE_TYPES:
             self._assert_transaction_user_deletable(transaction)
+        classification_changed = bool({"type", "transaction_type", "category_id", "tags"}.intersection(payload))
+        if is_external_source(source_type) and (
+            classification_changed or {"exclude_from_budget", "exclude_from_ei"}.intersection(payload)
+        ):
+            record_kind = await session.scalar(
+                select(TransactionSourceIdentityModel.record_kind).where(
+                    TransactionSourceIdentityModel.transaction_id == transaction.id,
+                    TransactionSourceIdentityModel.is_primary.is_(True),
+                )
+            )
+            if record_kind == "balance_adjustment":
+                if (
+                    payload.get("category_id") is not None
+                    or payload.get("exclude_from_budget") is False
+                    or payload.get("exclude_from_ei") is False
+                    or (payload.get("transaction_type") or payload.get("type")) == "transfer"
+                ):
+                    raise ValueError("Balance adjustments remain uncategorized and excluded from income, expense and budget")
+                return
+        if classification_changed:
+            require_bookkeeping_classification({
+                "type": transaction.type,
+                "category_id": transaction.category_id,
+                "tags": transaction.tags,
+                **payload,
+            })
+
 
     async def _assert_not_installment_contract_source(
         self,

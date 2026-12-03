@@ -5,14 +5,13 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
-from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from pydantic import ValidationError
 
 from tests.support.vql_database import relational_session
-from vestry.application.services.financial_analysis_contract import QuantBalance
+from vestry.application.services.financial_analysis_contract import FinancialBalance
 from vestry.application.services.vql_financial import financial_relations
 from vestry.data_contract import columns_for_model
 from vestry.ledger.cashflow_windows import resolve_period_bounds
@@ -54,7 +53,7 @@ async def test_health_series_preserves_fields_before_population_aggregation():
             "report": {
                 "metrics": {"cash_flow": series},
                 "meta": {
-                    "query_type": "deep_scan",
+                    "query_type": "health",
                     "cash_flow_months": 4,
                     "analysis_scope": scope,
                 },
@@ -156,32 +155,32 @@ async def test_health_series_preserves_fields_before_population_aggregation():
 
 async def _query_bundle(repo, view, arguments, domain="financial"):
     with patch(
-        "vestry.application.services.vql_financial.QuantAgent",
-        return_value=SimpleNamespace(sql_repo=repo, market_data_provider=None),
+        "vestry.application.services.vql_financial.LedgerAnalyticsRepository",
+        return_value=repo,
     ):
         relations = financial_relations(None, columns_for_model)
-    selected = Catalog(relations).resolve(domain, view)
-    parameters = dict(arguments)
-    if "as_of" in selected.parameters.model_fields:
-        parameters.setdefault("as_of", "2026-08-31")
-    # Request every view of this producer once, including its summary evidence.
-    bundle = await DomainQueryEngine(
-        Catalog(relations), session_scope=relational_session
-    ).execute(
-        {
-            "queries": [
-                {
-                    "name": r.view,
-                    "domain": r.domain,
-                    "view": r.view,
-                    "parameters": parameters,
-                }
-                for r in relations
-                if r.producer == selected.producer
-                and r.parameters == selected.parameters
-            ]
-        }
-    )
+        selected = Catalog(relations).resolve(domain, view)
+        parameters = dict(arguments)
+        if "as_of" in selected.parameters.model_fields:
+            parameters.setdefault("as_of", "2026-08-31")
+        # Request every view of this producer once, including its summary evidence.
+        bundle = await DomainQueryEngine(
+            Catalog(relations), session_scope=relational_session
+        ).execute(
+            {
+                "queries": [
+                    {
+                        "name": r.view,
+                        "domain": r.domain,
+                        "view": r.view,
+                        "parameters": parameters,
+                    }
+                    for r in relations
+                    if r.producer == selected.producer
+                    and r.parameters == selected.parameters
+                ]
+            }
+        )
     return bundle
 
 
@@ -205,15 +204,15 @@ async def _query(repo, view, arguments, domain="financial"):
 
 def test_balance_shape_rejects_arbitrary_nested_payload():
     with pytest.raises(ValidationError):
-        QuantBalance.model_validate({"totally_wrong_nested_shape": {"amount": "bad"}})
-    schema = QuantBalance.model_json_schema()
+        FinancialBalance.model_validate({"totally_wrong_nested_shape": {"amount": "bad"}})
+    schema = FinancialBalance.model_json_schema()
     assert schema["additionalProperties"] is False
     assert not {"tool_name", "evidence", "query_scope"} & schema["properties"].keys()
 
 
 def test_balance_rejects_negative_installment_commitments():
     with pytest.raises(ValidationError):
-        QuantBalance.model_validate(
+        FinancialBalance.model_validate(
             {
                 "total_assets": 10000,
                 "total_liabilities": 1000,
@@ -359,14 +358,14 @@ async def test_balance_default_includes_aggregate_financial_structure() -> None:
     result = await _query(_InstallmentBalanceRepo(), "balance", {})
 
     assert (
-        result["balance"]["financial_structure"]["installment_commitments"] == 8_000.0
+        result["balance"]["financial_structure"]["installment_commitments"] == "8000.00"
     )
     commitment = next(
         item
         for item in result["evidence"]
         if item["label"] == "Outstanding installments (all due dates)"
     )
-    assert commitment["quantity"]["decimal_value"] == "8000.0"
+    assert commitment["quantity"]["decimal_value"] == "8000.00"
     assert commitment["quantity"]["currency"] == "HKD"
 
 
@@ -411,7 +410,7 @@ async def test_expense_compares_categories_across_equal_periods() -> None:
 
         async def get_expenses_by_period(self, **kwargs):
             self.calls.append(kwargs)
-            if kwargs.get("start_date") == "2026-01-01":
+            if kwargs.get("start_date") == "2025-12-30":
                 return {
                     "currency": "HKD",
                     "total_expense": 120.0,
@@ -458,23 +457,11 @@ async def test_expense_compares_categories_across_equal_periods() -> None:
                         "percentage": 34.78,
                     },
                 ],
-                "comparison": {
-                    "compare_to": "prev_period",
-                    "current_start_date": "2026-03-01",
-                    "current_end_date": "2026-04-30",
-                    "previous_start_date": "2026-01-01",
-                    "previous_end_date": "2026-02-28",
-                    "prev_total": 120.0,
-                    "change_amount": 110.0,
-                    "change_pct": 91.67,
-                    "percentage_state": "available",
-                    "percentage_unavailable_reason": None,
-                },
             }
 
     repo = _ExpenseRepo()
     out = await expenses(
-        SimpleNamespace(sql_repo=repo),
+        repo,
         as_of="2026-04-30",
         period="last_2_complete_months",
         compare_to="prev_period",
@@ -482,6 +469,10 @@ async def test_expense_compares_categories_across_equal_periods() -> None:
     )
 
     assert len(repo.calls) == 2
+    assert all(call["compare_to"] is None for call in repo.calls)
+    assert all(call["group_by"] == "category" for call in repo.calls)
+    assert repo.calls[1]["end_date"] == "2026-02-28"
+    assert out["expense_breakdown"]["comparison"]["prev_total"] == 120
     assert repo.calls[0]["as_of"] == date(2026, 4, 30)
     assert repo.calls[0]["top_n"] == 0
     assert repo.calls[1]["top_n"] == 0
@@ -558,7 +549,7 @@ async def test_expense_compares_calendar_month_to_aligned_trailing_average() -> 
 
     repo = _ExpenseRepo()
     out = await expenses(
-        SimpleNamespace(sql_repo=repo),
+        repo,
         as_of="2026-09-10",
         period="this_month",
         compare_to="calendar_month",
@@ -572,6 +563,7 @@ async def test_expense_compares_calendar_month_to_aligned_trailing_average() -> 
         ("2026-07-01", "2026-07-10"),
         ("2026-06-01", "2026-06-10"),
     ]
+    assert all(call["compare_to"] is None for call in repo.calls)
     assert all(call["as_of"] == date(2026, 9, 10) for call in repo.calls)
     comparison = out["expense_breakdown"]["comparison"]
     assert comparison["alignment"] == "calendar_month_to_date"
@@ -897,10 +889,10 @@ async def test_empty_flow_breakdown_preserves_available_recorded_zero(
     assert totals[0]["display_value"] == "0.00 HKD"
 
     # An unavailable source must not turn a placeholder zero into evidence.
-    from vestry.agents.quant.evidence import extract_quant_evidence
+    from vestry.financial.evidence import extract_financial_evidence
 
     unavailable = {**result, "health": {"status": "unavailable"}}
-    assert extract_quant_evidence(unavailable) == []
+    assert extract_financial_evidence(unavailable) == []
 
 
 @pytest.mark.asyncio

@@ -41,17 +41,6 @@ vi.mock('@/features/categories/hooks', () => ({
   }),
 }))
 
-vi.mock('../../components/transactions/useTransactionBusinessTags', () => ({
-  useTransactionBusinessTags: () => ({
-    data: {
-      tags: ['Fixed Expenses'],
-      total_transactions_with_business_tag: 1,
-    },
-    isLoading: false,
-  }),
-  resolveBusinessTagOptions: (payload?: { tags?: string[] } | null) => payload?.tags ?? [],
-}))
-
 vi.mock('../../components/transactions', async () => {
   const { Dialog, DialogDescription, DialogTitle } = await import('@/components/ui/dialog')
   const { VestryLightDialogContent } = await import('@/components/ui/VestryLightDialog')

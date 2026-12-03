@@ -1,9 +1,7 @@
 import type {
-  ChatQueueingPreference,
   ChatTurnQueueItem,
   ChatTurnQueueSnapshot,
 } from '@/components/chat/chatTurnQueue'
-import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
@@ -31,7 +29,6 @@ import {
   ArrowTurnForwardIcon,
   BubbleChatAddIcon,
   Delete02Icon,
-  MessageMultiple01Icon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
 } from '@hugeicons/core-free-icons'
@@ -46,9 +43,7 @@ interface ChatInputQueueProps {
   onDelete: (clientUserMessageId: string) => void
   onEdit: (clientUserMessageId: string) => void
   onOpenInSideChat: (clientUserMessageId: string) => void
-  onResume: () => void
   onReorder: (orderedIds: readonly string[]) => void
-  onQueueingPreferenceChange: (preference: ChatQueueingPreference) => void
 }
 
 const quoted = (query: string): string => `“${query}”`
@@ -116,7 +111,6 @@ interface ChatInputQueueRowProps {
   onDelete: (clientUserMessageId: string) => void
   onEdit: (clientUserMessageId: string) => void
   onOpenInSideChat: (clientUserMessageId: string) => void
-  onQueueingPreferenceChange: (preference: ChatQueueingPreference) => void
 }
 
 function QueuePrimaryTooltip({ failed }: { failed: boolean }) {
@@ -139,7 +133,6 @@ function ChatInputQueueRow({
   onDelete,
   onEdit,
   onOpenInSideChat,
-  onQueueingPreferenceChange,
 }: ChatInputQueueRowProps) {
   const { submission, delivery, pausedReason } = item
   const id = submission.clientUserMessageId
@@ -288,20 +281,6 @@ function ChatInputQueueRow({
                   onOpenInSideChat(id)
                 }}
               />
-              <VestrySelectionMenuOption
-                label={
-                  queue.queueingPreference === 'queue' ? 'Turn off queueing' : 'Turn on queueing'
-                }
-                selected={false}
-                showCheck={false}
-                icon={<HugeiconsIcon icon={MessageMultiple01Icon} size={15} strokeWidth={1.5} />}
-                onSelect={() => {
-                  setMenuOpen(false)
-                  onQueueingPreferenceChange(
-                    queue.queueingPreference === 'queue' ? 'steer' : 'queue'
-                  )
-                }}
-              />
             </VestrySelectionMenuContent>
           </Popover>
         </div>
@@ -317,12 +296,11 @@ export function ChatInputQueue({
   onDelete,
   onEdit,
   onOpenInSideChat,
-  onResume,
   onReorder,
-  onQueueingPreferenceChange,
 }: ChatInputQueueProps) {
   const reducedMotion = useReducedMotion()
   const items = queue.items.filter((item) => item.delivery === 'queued')
+  const steers = queue.items.filter((item) => item.delivery === 'pendingSteer' || item.delivery === 'acceptedSteer')
   const messageIds = items.map((item) => item.submission.clientUserMessageId)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
 
@@ -341,7 +319,7 @@ export function ChatInputQueue({
       </div>
     )
   }
-  if (items.length === 0) return null
+  if (items.length === 0 && steers.length === 0) return null
 
   return (
     <TooltipProvider>
@@ -350,14 +328,11 @@ export function ChatInputQueue({
         aria-label="Queued chat inputs"
       >
         <div className="hide-scrollbar flex max-h-[30dvh] flex-col gap-px overflow-x-hidden overflow-y-auto px-3 py-[5px]">
-          {queue.pausedReason === 'interrupted' ? (
-            <div className="vestry-type-small flex min-w-0 items-center justify-between gap-2 py-0.5 text-secondary-text">
-              <span className="min-w-0 flex-1">Queue paused because you interrupted</span>
-              <Button type="button" variant="ghost" size="sm" className="h-7" onClick={onResume}>
-                Resume
-              </Button>
+          {steers.map(({ submission }) => (
+            <div key={submission.clientUserMessageId} className="vestry-type-small py-0.5 text-secondary-text" role="status">
+              <span className="mr-2">Steering…</span>{submission.query}
             </div>
-          ) : null}
+          ))}
           <DndContext
             sensors={sensors}
             collisionDetection={closestCenter}
@@ -378,7 +353,6 @@ export function ChatInputQueue({
                     onDelete={onDelete}
                     onEdit={onEdit}
                     onOpenInSideChat={onOpenInSideChat}
-                    onQueueingPreferenceChange={onQueueingPreferenceChange}
                   />
                 ))}
               </AnimatePresence>

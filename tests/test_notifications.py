@@ -134,7 +134,10 @@ async def test_automation_notice_commits_and_rolls_back_with_result(inbox):
     store, _, conn, owner = inbox
     task_id, run_id = uuid4(), uuid4()
     await conn.execute(
-        "INSERT INTO memory.automations VALUES ($1,$2)", task_id, "Monthly review"
+        "INSERT INTO memory.automations(id,name,user_id) VALUES ($1,$2,$3)",
+        task_id,
+        "Monthly review",
+        owner,
     )
     await conn.execute(
         "INSERT INTO memory.automation_runs VALUES ($1,$2,$3,$4,NULL)",
@@ -284,14 +287,17 @@ def test_memory_projection_recovers_every_published_commit(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("last_failure", ["none", "missing_fx", "storage"])
 async def test_every_subscription_occurrence_enqueues_in_posting_transaction(
     monkeypatch,
+    last_failure,
 ):
     from datetime import date
     from decimal import Decimal
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, Mock
 
     from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    from vestry.domain.fx import MissingFxRatesError
     from vestry.ledger.models import AutomationEventOutboxModel
     from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 
@@ -337,11 +343,14 @@ async def test_every_subscription_occurrence_enqueues_in_posting_transaction(
     module = "vestry.ledger.repositories.subscription"
     monkeypatch.setattr(f"{module}.session_scope", scope)
     monkeypatch.setattr(
-        f"{module}.load_subscription_schedule_state",
-        AsyncMock(return_value=([], [], [])),
+        f"{module}.load_subscription_schedule_states",
+        AsyncMock(return_value={subscription: ([], [], [])}),
     )
     monkeypatch.setattr(
-        f"{module}.project_schedule", lambda **_: SimpleNamespace(outstanding=[1, 2, 3])
+        f"{module}.project_schedule",
+        lambda **_: SimpleNamespace(
+            outstanding=[SimpleNamespace(occurrence_key=str(n)) for n in (1, 2, 3)]
+        ),
     )
     repo = LedgerSubscriptionRepository(
         owner_user_id="owner",
@@ -361,13 +370,23 @@ async def test_every_subscription_occurrence_enqueues_in_posting_transaction(
         }
         for n in (1, 2, 3)
     ]
-    monkeypatch.setattr(repo, "_post_occurrence", AsyncMock(side_effect=payments))
+    log = Mock()
+    monkeypatch.setattr(f"{module}.logger", log)
+    outcomes = list(payments)
+    if last_failure == "missing_fx":
+        outcomes[-1] = MissingFxRatesError([{"from": "AUD", "to": "EUR"}])
+    elif last_failure == "storage":
+        outcomes[-1] = OSError("Ledger write failed")
+    monkeypatch.setattr(repo, "_post_occurrence", AsyncMock(side_effect=outcomes))
     result = await repo.run_auto_post(as_of=date(2026, 3, 1))
-    assert result["posted_count"] == 3
-    assert len(added) == 3
+    assert result["failure_count"] == int(last_failure != "none")
+    assert log.exception.call_count == int(last_failure == "storage")
+    assert (
+        result["posted_count"] == len(added) == len(payments) - result["failure_count"]
+    )
     assert all(isinstance(item, AutomationEventOutboxModel) for item in added)
     assert {item.source_ref for item in added} == {
-        item["transaction_id"] for item in payments
+        item["transaction_id"] for item in payments[: len(added)]
     }
 
 
@@ -555,3 +574,27 @@ async def test_notification_mutations_return_authoritative_unread_count(monkeypa
     )
     assert result.unread_count == 2
     assert state.await_args.args[:2] == ("owner", [2])
+
+
+@pytest.mark.asyncio
+async def test_budget_notification_waits_for_fx_and_surfaces_storage_defects(
+    monkeypatch,
+):
+    from unittest.mock import AsyncMock
+
+    from vestry.domain.fx import MissingFxRatesError
+    from vestry.notifications import monitor
+
+    get_plan = AsyncMock(
+        side_effect=[
+            MissingFxRatesError([{"from": "AUD", "to": "EUR"}]),
+            RuntimeError("storage unavailable"),
+        ]
+    )
+    monkeypatch.setattr(monitor.BudgetPlanService, "get_plan", get_plan)
+    publish = AsyncMock()
+    monkeypatch.setattr(monitor, "publish_threshold", publish)
+    await monitor.sync_budget(None, "owner", object())
+    with pytest.raises(RuntimeError, match="storage unavailable"):
+        await monitor.sync_budget(None, "owner", object())
+    publish.assert_not_awaited()

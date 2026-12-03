@@ -7,6 +7,7 @@
  */
 import type { CanonicalLiteral } from './canonicalLiteral'
 import type { DateBucketDerivationDraft } from './dateBucketDerivationDraft'
+import type { DistinctValueDerivationDraft } from './distinctValueDerivationDraft'
 import type { DomainFunctionDerivationDraft } from './domainFunctionDerivationDraft'
 import type { EvidenceObservationKind } from './evidenceObservationKind'
 import type { EvidenceObservationMetadata } from './evidenceObservationMetadata'
@@ -16,6 +17,7 @@ import type { EvidenceObservationSourceAuthority } from './evidenceObservationSo
 import type { EvidenceObservationStructured } from './evidenceObservationStructured'
 import type { LiteralExtremumDerivationDraft } from './literalExtremumDerivationDraft'
 import type { PeriodEquivalentDerivationDraft } from './periodEquivalentDerivationDraft'
+import type { TextSimilarityDerivationDraft } from './textSimilarityDerivationDraft'
 import type { UnresolvedDerivationObservation } from './unresolvedDerivationObservation'
 import type { VerifiableDerivationObservation } from './verifiableDerivationObservation'
 
@@ -61,9 +63,11 @@ export interface EvidenceObservation {
   derivation?:
     | VerifiableDerivationObservation
     | DateBucketDerivationDraft
+    | TextSimilarityDerivationDraft
     | PeriodEquivalentDerivationDraft
     | LiteralExtremumDerivationDraft
     | DomainFunctionDerivationDraft
+    | DistinctValueDerivationDraft
     | null
   unresolved_derivation?: UnresolvedDerivationObservation | null
 }

@@ -709,7 +709,6 @@ export function AccountDetailPage() {
   }, [accountTransactions, activeTransaction])
 
   const statementCollapseDefaultSignatureRef = useRef<string | null>(null)
-  const expectedBalanceSnapshotStrRef = useRef<string | null>(null)
   const reconcileRequestRef = useRef<{ payload: string; key: string } | null>(null)
   const targetAmountInputRef = useRef<HTMLInputElement | null>(null)
   const payIdempotencyKeyRef = useRef<string | null>(null)
@@ -775,7 +774,7 @@ export function AccountDetailPage() {
     ? 'Enter the signed current credit-card balance as the bank presents it. This balance includes installment commitments that already occupy your available credit.'
     : 'Enter the current balance from your external record. If it differs from the ledger, a correction entry is posted.'
 
-  async function submitReconcile(expectedBalance?: string) {
+  async function submitReconcile(expectedBalance: string) {
     if (!account) return
     setReconcileFlash(null)
     setReconcileError(null)
@@ -784,16 +783,11 @@ export function AccountDetailPage() {
       setReconcileError('Enter a valid amount.')
       return
     }
-    const expectedWire = expectedBalance ?? expectedBalanceSnapshotStrRef.current
-    if (!expectedWire) {
-      setReconcileError('Session expired. Close and open reconcile again.')
-      return
-    }
     setReconcileBusy(true)
     const payload = {
       target_balance: targetWire,
       currency: account.currency_code,
-      expected_current_balance: expectedWire,
+      expected_current_balance: expectedBalance,
       date: reconcileDate,
       notes: reconcileNotes.trim() || null,
     }
@@ -823,26 +817,19 @@ export function AccountDetailPage() {
       await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
       await invalidateLedgerDerivedQueries(queryClient)
       if (e instanceof ApiError && e.status === 409) {
-        const body = e.body as {
-          detail?: { error?: string; current_balance?: number }
-        }
-        const cur = body?.detail?.current_balance
-        if (typeof cur === 'number') {
-          expectedBalanceSnapshotStrRef.current = formatCurrencyAmountForWire(
-            cur,
-            account.currency_code
+        const detail = (e.body as {
+          detail?: { error?: string; current_balance?: string }
+        } | null)?.detail
+        if (detail?.error === 'stale_balance' && typeof detail.current_balance === 'string') {
+          setReconcileError(
+            `Balance changed underneath you (now ${moneyDisplayString(
+              detail.current_balance,
+              account.currency_code,
+              currencyMoneyOptions(account.currency_code)
+            )}). Refreshed — adjust and try again.`
           )
+          return
         }
-        setReconcileError(
-          typeof cur === 'number'
-            ? `Balance changed underneath you (now ${moneyDisplayString(
-                cur,
-                account.currency_code,
-                currencyMoneyOptions(account.currency_code)
-              )}). Refreshed — adjust and try again.`
-            : 'Balance changed since load. Data refreshed — try again.'
-        )
-        return
       }
       setReconcileError(e instanceof Error ? e.message : 'Reconcile failed.')
     } finally {
@@ -1084,7 +1071,6 @@ export function AccountDetailPage() {
                               account.current_balance,
                               account.currency_code
                             )
-                            expectedBalanceSnapshotStrRef.current = snap
                             reconcileRequestRef.current = null
                             setReconcileAmountValue(snap)
                             setReconcileDate(getLocalDateKey(new Date(), timezone))

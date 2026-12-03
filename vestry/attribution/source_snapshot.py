@@ -268,7 +268,8 @@ async def persist_tool_result_snapshot_with_retry(
             )
             will_retry = retryable and attempt < max_attempts
             delay = retry_delays[attempt - 1] if will_retry else None
-            logger.warning(
+            report = logger.warning if will_retry else logger.error
+            report(
                 "tool_result_snapshot_persistence_state",
                 proof_status="pending" if will_retry else "missing",
                 run_id=snapshot.run_id,

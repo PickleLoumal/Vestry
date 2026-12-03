@@ -12,8 +12,10 @@ from sentry_sdk.transport import Transport
 
 from tests.orchestrator.test_tool_scheduler import _buffered_call
 from vestry.desktop.sentry import enrich_sentry_event
+from vestry.domain.fx import MissingFxRatesError
 from vestry.logging import _wrap_for_formatter
 from vestry.orchestrator.runtime_context import set_runtime_identity
+from vestry.orchestrator.tool_contract import ExecutionMode
 from vestry.orchestrator.tool_outcome import ToolDependencyUnavailableError, ToolOutcome
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
@@ -32,12 +34,20 @@ SECRET_CANARY = "DIAGNOSTIC_" + "SECRET"
         "dependency",
         "reported",
         "input",
+        "repair",
+        "gmail_not_connected",
+        "reauth_required",
+        "attachment_not_found",
+        "missing_fx",
+        "uncertain_write",
         "serialization",
         "success",
         "denied",
     ],
 )
-async def test_tool_diagnostics_report_failures_and_keep_input_repairs_local(monkeypatch, scenario):
+async def test_tool_diagnostics_report_failures_and_keep_input_repairs_local(
+    monkeypatch, scenario
+):
     envelopes = []
 
     class MemoryTransport(Transport):
@@ -53,6 +63,19 @@ async def test_tool_diagnostics_report_failures_and_keep_input_repairs_local(mon
         "vestry.orchestrator.tool_scheduler.logger",
         structlog.wrap_logger(log, processors=[_wrap_for_formatter]),
     )
+
+    mode = (
+        ExecutionMode.EXTERNAL_WRITE
+        if scenario == "uncertain_write"
+        else ExecutionMode.READ
+    )
+    expected_reads = {
+        "repair",
+        "gmail_not_connected",
+        "reauth_required",
+        "attachment_not_found",
+        "missing_fx",
+    }
 
     async def handler(_arguments, *, call_id):
         assert call_id == "call-test"
@@ -75,6 +98,25 @@ async def test_tool_diagnostics_report_failures_and_keep_input_repairs_local(mon
                 "stderr": "Traceback: missing column",
                 "body": BULK_CANARY,
             }
+        if scenario == "repair":
+            return ToolOutcome.repairable_handler_failure(
+                tool_name="diagnostic_tool",
+                error_type="InputError",
+                error_code="repair",
+                summary="Correct the input.",
+                details={},
+            )
+        if scenario == "missing_fx":
+            raise MissingFxRatesError([{"from": "AUD", "to": "EUR"}])
+        if scenario in expected_reads or scenario == "uncertain_write":
+            return ToolOutcome.handler_failed(
+                tool_name="diagnostic_tool",
+                error_type="ConnectionState",
+                error_code="reauth_required"
+                if scenario == "uncertain_write"
+                else scenario,
+                execution_mode=mode,
+            )
         if scenario == "input":
             return ToolOutcome.input_rejected(
                 tool_name="diagnostic_tool",
@@ -112,6 +154,7 @@ async def test_tool_diagnostics_report_failures_and_keep_input_repairs_local(mon
                     call_id="call-test",
                     tool_name="diagnostic_tool",
                     handler=handler,
+                    execution_mode=mode,
                     arguments={"prompt": BULK_CANARY},
                     deadline_seconds=0.001 if scenario == "timeout" else None,
                     permission=PermissionDecision.deny(reason="User declined")
@@ -125,8 +168,10 @@ async def test_tool_diagnostics_report_failures_and_keep_input_repairs_local(mon
     events = [e.get_event() for e in envelopes if e.get_event()]
     outcomes = [e for e in result.events if isinstance(e, SchedulerToolResult)]
     assert len(outcomes) == 1
-    if scenario in {"success", "denied", "input"}:
+    if scenario in {"success", "denied", "input"} | expected_reads:
         assert not events
+        if scenario in expected_reads:
+            assert outcomes[0].outcome.kind.value == "handler_failed"
         if scenario == "input":
             assert outcomes[0].outcome.details == {"validation_path": "$.query"}
         return
@@ -137,15 +182,9 @@ async def test_tool_diagnostics_report_failures_and_keep_input_repairs_local(mon
     assert event["tags"]["run_id"] == "run-test"
     assert event["contexts"]["log"]["kind"] == outcomes[0].outcome.kind.value
     assert event["contexts"]["log"]["error_code"] == outcomes[0].outcome.error_code
-    assert BULK_CANARY in json.dumps(event)
-    assert SECRET_CANARY in json.dumps(event)
+    assert BULK_CANARY not in json.dumps(event)
+    assert SECRET_CANARY not in json.dumps(event)
     if scenario in {"exception", "timeout", "dependency", "serialization"}:
         assert event["exception"]["values"][-1]["stacktrace"]["frames"]
 
-    if scenario == "reported":
-        assert (
-            event["contexts"]["log"]["failure_details"]["error_message"]
-            == "KeyError: missing column"
-        )
-        assert event["contexts"]["log"]["failure_details"]["exit_code"] == 1
-        assert event["contexts"]["log"]["failure_details"]["execution_id"] == "exec-test"
+    assert "failure_details" not in event["contexts"]["log"]

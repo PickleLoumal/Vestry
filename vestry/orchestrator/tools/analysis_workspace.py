@@ -67,8 +67,8 @@ from vestry.orchestrator.tools.model_projection import (
 )
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "143"
-_ANALYSIS_CONTROL_CONTRACT_VERSION = "96"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "147"
+_ANALYSIS_CONTROL_CONTRACT_VERSION = "97"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
@@ -435,27 +435,12 @@ def _command_diagnostics(value):
     stdout = value.get("stdout")
     stderr = value.get("stderr")
     errors = value.get("ledger_errors") or ()
+    if isinstance(stderr, Mapping) and stderr.get("diagnostic_text") is not None:
+        stderr = dict(stderr)
+        stderr["text"] = stderr.pop("diagnostic_text")
     if not errors:
         return {"stdout": stdout, "stderr": stderr}
 
-    # The SDK reports the host exception to Python too. Suppress that exact
-    # terminal traceback only when the host receipt is present in this poll.
-    if isinstance(stderr, Mapping) and not stderr.get("omitted_bytes"):
-        text = stderr.get("text") or ""
-        prefix, marker, trace = text.rpartition("Traceback (most recent call last):\n")
-        message = errors[-1].get("message")
-        if (
-            marker
-            and message
-            and trace.rstrip("\n").endswith(
-                (
-                    "\nledger_client.VQLError: " + message,
-                    "\nvestry.vql.sdk.ledger_client.VQLError: " + message,
-                )
-            )
-        ):
-            # Keep any earlier independent stderr and the original raw byte count.
-            stderr = {**stderr, "text": prefix}
     projected = []
     for error in errors:
         details = error.get("details") or {}
@@ -750,17 +735,7 @@ def make_analysis_tool_defs(
             "under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to "
             "$VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, "
             "relative_path (from outputs), and mime_type.\n"
-            "For ledger data use Python: from ledger_client import query, describe, sample. "
-            "query(program)['items'][name]['rows'] contains field-to-cell dictionaries. "
-            "Use cell.value in Python; print the cell to retain its evidence. "
-            "For column metadata use describe('transaction', 'default'); no rows are read. "
-            "For examples use sample('transaction', limit=2, columns=[...]). "
-            "Use table['columns'] for returned fields and table['row_count'].value for returned count. "
-            "Python slicing happens after materialization. Publish a filtered, aggregated or "
-            "bounded View for detail reads; set Query.all_rows=True for an intentional full export. "
-            "describe(domain) lists operations; select view= or action= for one schema. "
-            'Example: sample("account", limit=2, where=[{"field":"card_last4",'
-            '"op":"eq","value":"1234"},{"field":"currency_code","value":"HKD"}], columns=["id","name","currency_code"])\n'
+            "Use vql_query for ledger reads and calculations and vql_describe for their contracts.\n"
             "If status is running, poll execution_id with analysis_write. On failure, inspect "
             "the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later "
             "script failure."

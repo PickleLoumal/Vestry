@@ -39,6 +39,8 @@ class _FrameBudget:
         self.completed_cr_size = 0
 
     def feed(self, chunk: bytes) -> None:
+        if not chunk:
+            return
         if not self.events:
             self.size += len(chunk)
             self._check()

@@ -136,53 +136,19 @@ struct SyncStatusPill: View {
 }
 
 struct MoneyParts: View {
-    let minorUnits: Int64
+    let amount: Decimal
     let currencyCode: String
     var sign = ""
 
-    private var magnitude: Int64 {
-        max(0, minorUnits)
-    }
-
-    private var integerText: String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.locale = Locale(identifier: "en_HK")
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 0
-        formatter.usesGroupingSeparator = true
-        return formatter.string(from: NSNumber(value: magnitude / 100)) ?? String(magnitude / 100)
-    }
-
-    private var fractionText: String {
-        String(format: ".%02lld", magnitude % 100)
-    }
-
-    private var normalizedCurrency: String {
-        switch currencyCode
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased()
-            .replacingOccurrences(of: " ", with: "")
-        {
-        case "HK$", "HKD$": "HKD"
-        case "US$", "USD$", "$": "USD"
-        case "CN¥", "CNY¥", "RMB", "RMB¥", "¥": "CNY"
-        case let code: code
-        }
-    }
-
-    private var accessibilityValue: String {
-        "\(sign)\(integerText)\(fractionText) \(normalizedCurrency)"
+    private var formatted: String {
+        sign + MoneyInput.formatted(amount, currency: currencyCode)
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text("\(sign)\(integerText)")
+            Text(formatted)
                 .font(.footnote)
-            Text(fractionText)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-            Text(" \(normalizedCurrency)")
+            Text(" \(currencyCode)")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -192,7 +158,7 @@ struct MoneyParts: View {
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityValue)
+        .accessibilityLabel("\(formatted) \(currencyCode)")
     }
 }
 

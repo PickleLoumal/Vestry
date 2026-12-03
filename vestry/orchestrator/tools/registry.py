@@ -44,9 +44,7 @@ from vestry.orchestrator.tools.spec import (
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
 from vestry.orchestrator.tools_mission import make_financial_mission_tool_defs
-from vestry.orchestrator.tools_web import (
-    make_web_search_tool_def,
-)
+from vestry.orchestrator.tools_web import WEB_SEARCH_TOOL
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 if TYPE_CHECKING:
@@ -57,7 +55,6 @@ if TYPE_CHECKING:
     from vestry.automation.service import AutomationService
     from vestry.market.tools import MarketDataProvider
     from vestry.mission.service import FinancialMissionService
-    from vestry.orchestrator.tools_web import WebSearchClient
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
 # ---------------------------------------------------------------------------
@@ -74,7 +71,7 @@ def create_tool_registry(
     financial_mission_service: FinancialMissionService | None = None,
     analysis_workspace_service: AnalysisWorkspaceExecutor,
     market_data_provider: MarketDataProvider,
-    web_search_client: WebSearchClient,
+    vql_engines=None,
 ) -> ToolRegistry:
     # -- Assemble registry ----------------------------------------------------
 
@@ -87,7 +84,7 @@ def create_tool_registry(
     custom_tool_groups = (("market", _MARKET_TOOLS),)
 
     tool_defs: list[ToolDef] = [
-        make_web_search_tool_def(web_search_client),
+        WEB_SEARCH_TOOL,
         _tool_result_fetch_def(),
     ]
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
@@ -96,7 +93,19 @@ def create_tool_registry(
     from vestry.plugins.platform.native import builtin_plugin_tools
 
     tool_defs.extend(builtin_plugin_tools(analysis_workspace_service))
-    from vestry.orchestrator.tools.vql import make_vql_proposal_tool
+    from vestry.application.services.vql import build_vql_engines
+    from vestry.orchestrator.tools.vql import (
+        make_vql_proposal_tool,
+        make_vql_read_tools,
+        make_vql_write_tool,
+    )
+
+    if vql_engines is None:
+        vql_engines = build_vql_engines(
+            market_data_provider, analysis_workspace_service
+        )
+    tool_defs.extend(make_vql_read_tools(*vql_engines))
+    tool_defs.append(make_vql_write_tool(vql_engines[1]))
 
     tool_defs.append(
         make_vql_proposal_tool(

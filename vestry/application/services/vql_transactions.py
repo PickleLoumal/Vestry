@@ -88,6 +88,12 @@ def transaction_relations(provider):
         field: {**shape, "temporal_basis": "journal_revision"}
         for field, shape in columns.items()
     }
+    columns["reporting_amount.amount"]["temporal_basis"] = (
+        "transaction_date_fx_valuation"
+    )
+    columns["reporting_amount.currency"]["temporal_basis"] = (
+        "current_ledger_reporting_currency"
+    )
     columns["recorded_at"] = {
         "type": "string",
         "format": "date-time",
@@ -138,13 +144,17 @@ def transaction_relations(provider):
                     known_at=args.known_at,
                 )
             )
-            if selection is not None:
-                statement = selection.project(statement).columns(
-                    *statement.selected_columns
-                )
             rates = []
             currency = None
+            native_selection = selection
             if any(name.startswith("reporting_amount.") for name in fields):
+                # FX acquisition consumes the selected relation before the native
+                # graph is built. Apply its selection once at that boundary.
+                if selection is not None:
+                    statement = selection.project(statement).columns(
+                        *statement.selected_columns
+                    )
+                    native_selection = None
                 analytics = LedgerAnalyticsRepository(market_data_provider=provider)
                 currency = await analytics.get_reporting_currency()
                 rates = await analytics.reporting_rates(
@@ -152,6 +162,7 @@ def transaction_relations(provider):
                     date_field="transaction_date",
                     base_currency=currency,
                     ledger_id=ledger_id,
+                    known_at=args.known_at,
                 )
                 source = statement.subquery("posted_reporting")
                 priced, rate = reporting_rate_join(
@@ -185,7 +196,12 @@ def transaction_relations(provider):
                         "reporting_currency": currency,
                         "reporting_valuation": "transaction_date",
                         "fx_policy": (
-                            "canonical_ledger_historical_or_current_for_future_dates"
+                            "stored_rates_visible_at_known_at"
+                            if args.known_at is not None
+                            else (
+                                "canonical_ledger_historical_"
+                                "or_current_for_future_dates"
+                            )
                         ),
                     }
                     if currency
@@ -225,6 +241,7 @@ def transaction_relations(provider):
                 statement,
                 ("transaction_id", "position") if tags else ("transaction_id",),
                 capture,
+                selection=native_selection,
                 unique_keys=(("transaction_id", "position"),)
                 if tags
                 else (("transaction_id",),),
@@ -276,8 +293,9 @@ def transaction_relations(provider):
                 "Posted journal revisions on or before as_of, at optional known_at, "
                 "in original "
                 "currency, with reporting_amount valued at each transaction date "
-                "in the ledger reporting currency. Stored account and linked "
-                "contract identities, exact "
+                "in the current ledger reporting currency. known_at limits the "
+                "revisions and FX observations published through that instant. "
+                "Stored account and linked contract identities, exact "
                 "journal descriptions and historical category snapshots. Reference "
                 "labels and contract links use the current entity registry. Selection, "
                 "ordering, joins and aggregates are relation operations. Account "

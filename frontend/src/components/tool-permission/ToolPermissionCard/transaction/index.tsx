@@ -6,7 +6,7 @@ import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail
 import type { AccountOption, TransactionType } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
-import { longBusinessTagLabel } from '@/shared/businessTags'
+import { shortBusinessTagLabel } from '@/shared/businessTags'
 import { proposalRowDisplayMeta } from '../../proposalTableDisplay'
 import type { ProposalGroupView, ProposalItemView } from '../../proposals/types'
 import { MoneyDisplayParts } from '@/components/common/MoneyParts'
@@ -212,14 +212,7 @@ function transactionAccountNode(
 }
 
 function hashTagLabel(tag: string): string {
-  const raw = tag.trim().toLowerCase()
-  if (raw === 'everyday') return '#Daily'
-  const long = longBusinessTagLabel(tag)
-  const normalized = long.trim().toLowerCase()
-  if (normalized === 'daily expenses') return '#Daily'
-  if (normalized === 'fixed expenses') return '#Fixed'
-  if (normalized === 'unexpected expenses') return '#Unexpected'
-  const cleaned = tag.trim().replace(/^#/, '')
+  const cleaned = shortBusinessTagLabel(tag.trim().replace(/^#/, ''))
   return cleaned ? `#${cleaned}` : '#'
 }
 

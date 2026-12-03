@@ -15,17 +15,17 @@ const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
 
 vi.mock('@/shared/api/fetcher', () => ({ customFetch: apiMocks.customFetch }))
 
-import { prefetchOverviewPresetData } from '@/pages/quant/overviewPeriodPrefetch'
+import { prefetchOverviewPresetData } from '@/pages/overview/overviewPeriodPrefetch'
 import {
   invalidateLedgerDerivedQueries,
-  quantKeys,
+  financialKeys,
   undoCreatedTransaction,
   undoUpdatedTransaction,
   useBookkeepingSuggestions,
   useCategoryMatrix,
   useDeleteTransaction,
-  useQuantDeepscan,
-  useQuantOverviewPeriod,
+  useFinancialReport,
+  useOverviewPeriod,
   useTransactionAccounts,
   useTransactionSummary,
   useTransactionsList,
@@ -350,24 +350,24 @@ describe('invalidateLedgerDerivedQueries', () => {
   })
 })
 
-describe('useQuantOverviewPeriod', () => {
+describe('useOverviewPeriod', () => {
   beforeEach(() => {
     apiMocks.customFetch.mockReset()
   })
 
   it('shows a retained period immediately on return, even while stale data refreshes', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const key = quantKeys.overviewPeriod('2026-10-01', '2026-10-15')
+    const key = financialKeys.overviewPeriod('2026-10-01', '2026-10-15')
     const cached = { marker: 'cached' }
     client.setQueryData(key, cached, { updatedAt: Date.now() - 10 * 60_000 })
     const request = deferred<object>()
     apiMocks.customFetch.mockReturnValue(request.promise)
     const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
-    const first = renderHook(() => useQuantOverviewPeriod('2026-10-01', '2026-10-15'), { wrapper })
+    const first = renderHook(() => useOverviewPeriod('2026-10-01', '2026-10-15'), { wrapper })
     expect(first.result.current.data).toBe(cached)
     expect(first.result.current.isPending).toBe(false)
     first.unmount()
-    const returned = renderHook(() => useQuantOverviewPeriod('2026-10-01', '2026-10-15'), { wrapper })
+    const returned = renderHook(() => useOverviewPeriod('2026-10-01', '2026-10-15'), { wrapper })
     expect(returned.result.current.data).toBe(cached)
     expect(returned.result.current.isPending).toBe(false)
     expect(returned.result.current.isFetching).toBe(true)
@@ -383,7 +383,7 @@ describe('useQuantOverviewPeriod', () => {
       .mockReturnValueOnce(secondRequest.promise)
 
     const { result, rerender } = renderHook(
-      ({ startDate, endDate }) => useQuantOverviewPeriod(startDate, endDate),
+      ({ startDate, endDate }) => useOverviewPeriod(startDate, endDate),
       {
         wrapper: queryWrapper,
         initialProps: { startDate: '2026-08-01', endDate: '2026-08-23' },
@@ -414,7 +414,7 @@ describe('useQuantOverviewPeriod', () => {
       const range = getPeriodDates(option.value, 'Asia/Hong_Kong')
       if (!range) throw new Error(`Expected a range for ${option.value}`)
       expect(
-        queryClient.getQueryData(quantKeys.overviewPeriod(range.start, range.end))
+        queryClient.getQueryData(financialKeys.overviewPeriod(range.start, range.end))
       ).toBeDefined()
     }
   })
@@ -551,16 +551,16 @@ it('loads every account-scoped page instead of truncating statement activity at 
 })
 
 function useTestOverview() {
-  return useQuantOverviewPeriod('2026-09-01', '2026-09-30')
+  return useOverviewPeriod('2026-09-01', '2026-09-30')
 }
 
 describe('report query cancellation', () => {
-  it.each(['deepscan', 'matrix', 'overview'] as const)(
+  it.each(['report', 'matrix', 'overview'] as const)(
     'aborts unused %s requests',
     async (kind) => {
       apiMocks.customFetch.mockReset().mockImplementation(() => new Promise(() => {}))
       const useReport = {
-        deepscan: useQuantDeepscan,
+        report: useFinancialReport,
         matrix: useCategoryMatrix,
         overview: useTestOverview,
       }[kind]
@@ -576,7 +576,7 @@ describe('report query cancellation', () => {
 
 it('drops old currency totals before fetching the new reporting currency', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const key = quantKeys.overviewPeriod('2026-09-01', '2026-09-30')
+  const key = financialKeys.overviewPeriod('2026-09-01', '2026-09-30')
   client.setQueryData(key, { reporting_currency: 'HKD', expense: 800 })
   client.setQueryData(['unrelated'], { value: 'keep' })
   await invalidateLedgerDerivedQueries(client, { reset: true })
@@ -586,7 +586,7 @@ it('drops old currency totals before fetching the new reporting currency', async
 
 it('does not display old totals while an active report changes currency', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const key = quantKeys.overviewPeriod('2026-09-01', '2026-09-30')
+  const key = financialKeys.overviewPeriod('2026-09-01', '2026-09-30')
   client.setQueryData(key, { reporting_currency: 'HKD', expense: 800 })
   const next = deferred<unknown>()
   apiMocks.customFetch.mockReset().mockReturnValue(next.promise)

@@ -9,7 +9,7 @@ import httpx
 import pytest
 from sentry_sdk.utils import event_from_exception
 
-from vestry.desktop.sentry import enrich_sentry_event, structure_sentry_breadcrumb
+from vestry.desktop.sentry import enrich_sentry_event
 from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 
 BULK_CONTENT = "BULK_" + "CONTENT_CANARY"
@@ -26,7 +26,9 @@ def allow_crash_reports(monkeypatch):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 429, 500, 503])
-async def test_provider_failure_preserves_original_cause_and_response(stream, status):
+async def test_provider_failure_keeps_original_cause_and_status_without_response_body(
+    stream, status
+):
     async def handler(_request):
         return httpx.Response(
             status,
@@ -60,31 +62,49 @@ async def test_provider_failure_preserves_original_cause_and_response(stream, st
     result = enrich_sentry_event(event, hint)
     assert result["tags"]["http_status"] == status
     assert result["tags"]["provider"] == "qwen"
-    assert (
-        result["exception"]["values"][-1]["value"]
-        == "Transaction suggestions could not be loaded"
-    )
+    assert result["exception"]["values"][-1]["type"] == "RuntimeError"
     assert result["exception"]["values"][0]["stacktrace"]["frames"]
     serialized = json.dumps(result)
-    assert "quota_exceeded" in serialized
-    assert "provider-request-1" in serialized
-    assert "CREDENTIAL" not in serialized
-    assert "BULK_CONTENT_CANARY" in serialized
+    assert "quota_exceeded" not in serialized and "CREDENTIAL" not in serialized
+    assert BULK_CONTENT not in serialized
 
 
-def test_fixture_preserves_all_diagnostic_fields_and_content():
+def test_python_stack_and_log_location_omit_user_directories():
+    from types import SimpleNamespace
+
+    path = "/Users/PRIVATE/workspace/vestry/worker.py"
+    frame = {"filename": path, "module": "vestry.worker", "lineno": 18}
+    payload = enrich_sentry_event(
+        {
+            "exception": {
+                "values": [{"type": "OSError", "stacktrace": {"frames": [frame]}}]
+            }
+        },
+        {
+            "log_record": SimpleNamespace(
+                msg={"event": "worker_failed", "code.file.path": path}
+            )
+        },
+    )
+    assert payload["exception"]["values"][0]["stacktrace"]["frames"] == [
+        {"filename": "worker.py", "module": "vestry.worker", "lineno": 18}
+    ]
+    assert payload["contexts"]["log"]["code.file.path"] == "worker.py"
+    assert "PRIVATE" not in json.dumps(payload)
+
+
+def test_fixture_excludes_business_fields_and_credentials():
     fixture = json.loads(
         Path("benchmarks/sentry_diagnostics/detail_fixture.json").read_text()
     )
     result = enrich_sentry_event(fixture["event"], {})
     serialized = json.dumps(result)
-    assert all(value in serialized for value in fixture["diagnostics"].values())
-    assert result["request"]["headers"]["Cookie"] == "[Filtered]"
-    assert result["breadcrumbs"][0]["data"]["password"] == "[Filtered]"
-    assert result["contexts"]["run"]["nested"]["api_key"] == "[Filtered]"
-    for credential in ("COOKIE_CREDENTIAL", "PASSWORD_CREDENTIAL", "NESTED_CREDENTIAL"):
-        assert credential not in serialized
-    assert "BULK_CONTENT_CANARY" in serialized
+    assert "headers" not in result["request"]
+    assert "BULK_CONTENT_CANARY" not in serialized
+    assert not any(
+        value in serialized
+        for value in ("COOKIE_CREDENTIAL", "PASSWORD_CREDENTIAL", "NESTED_CREDENTIAL")
+    )
 
 
 @pytest.mark.parametrize(
@@ -97,10 +117,10 @@ def test_fixture_preserves_all_diagnostic_fields_and_content():
         ("token=QUERY_SECRET&attempt=2", "QUERY_SECRET"),
     ],
 )
-def test_original_error_text_is_not_rewritten(text, secret):
+def test_arbitrary_exception_text_stays_local(text, secret):
     event, hint = event_from_exception(RuntimeError(text))
     result = enrich_sentry_event(event, hint)
-    assert secret in json.dumps(result)
+    assert secret not in json.dumps(result)
 
 
 def test_consent_is_checked_at_send_time(monkeypatch):
@@ -110,7 +130,7 @@ def test_consent_is_checked_at_send_time(monkeypatch):
     assert enrich_sentry_event({"message": "diagnostic"}, {}) is None
 
 
-def test_live_sdk_envelope_preserves_details_and_attachments():
+def test_live_sdk_envelope_preserves_stack_without_scope_attachments():
     from sentry_sdk import Client
     from sentry_sdk.attachments import Attachment
     from sentry_sdk.transport import Transport
@@ -139,14 +159,11 @@ def test_live_sdk_envelope_preserves_details_and_attachments():
     try:
         assert client.capture_event(event, hint=hint)
         payload = envelopes[0].get_event()
-        assert [item.type for item in envelopes[0].items] == ["event", "attachment"]
+        assert [item.type for item in envelopes[0].items] == ["event"]
         assert payload["user"]["username"] == "Alice"
         assert payload["contexts"]["operation"]["run_id"] == "run-1"
-        assert (
-            "Missing field liquidity_flag" in payload["exception"]["values"][0]["value"]
-        )
-        assert "sk-secret-value" in json.dumps(payload)
-        assert envelopes[0].items[1].payload.get_bytes() == ATTACHMENT_CONTENT
+        assert payload["exception"]["values"][0]["stacktrace"]["frames"]
+        assert "sk-secret-value" not in json.dumps(payload)
     finally:
         client.close()
 
@@ -187,7 +204,10 @@ def test_structlog_exception_reaches_sdk_as_exception_not_only_a_string():
                 raise RuntimeError("Outer operation failure") from cause
         except RuntimeError:
             logger.exception(
-                "vestry_loop_failed", run_id="run-42", stage="verification"
+                "vestry_loop_failed",
+                run_id="run-42",
+                stage="verification",
+                duration_ms=123,
             )
         sentry_sdk.flush()
     payload = envelopes[0].get_event()
@@ -198,11 +218,22 @@ def test_structlog_exception_reaches_sdk_as_exception_not_only_a_string():
     assert payload["tags"]["run_id"] == "run-42"
     assert payload["tags"]["stage"] == "verification"
     assert payload["contexts"]["log"]["event"] == "vestry_loop_failed"
+    assert payload["contexts"]["log"]["duration_ms"] == 123
+    assert "duration_ms" not in payload["tags"]
     assert payload["exception"]["values"][0]["stacktrace"]["frames"]
 
 
-@pytest.mark.parametrize("event_level,expected", [(40, 0), (30, 1)])
-def test_warning_threshold_ablation_preserves_recovered_failure(event_level, expected):
+@pytest.mark.parametrize(
+    "variant,expected_attempts,expected_events",
+    [
+        ("warning_without_dedupe", 101, 101),
+        ("warning_with_dedupe", 101, 2),
+        ("production", 1, 1),
+    ],
+)
+def test_warning_threshold_ablation_preserves_terminal_diagnostics(
+    variant, expected_attempts, expected_events, monkeypatch, tmp_path
+):
     import logging
 
     import sentry_sdk
@@ -210,7 +241,34 @@ def test_warning_threshold_ablation_preserves_recovered_failure(event_level, exp
     from sentry_sdk.integrations.logging import LoggingIntegration
     from sentry_sdk.transport import Transport
 
+    from vestry.desktop.serve import _init_sentry
+    from vestry.infrastructure.sentry_event_policy import SentryEventPolicy
     from vestry.logging import _wrap_for_formatter
+
+    options = {}
+    monkeypatch.setenv("SENTRY_DSN", "https://public@example.invalid/1")
+    with monkeypatch.context() as setup:
+        setup.setattr(sentry_sdk, "is_initialized", lambda: False)
+        setup.setattr(sentry_sdk, "init", lambda **kwargs: options.update(kwargs))
+        _init_sentry()
+    # Exercise the configured logging integration and SDK hooks offline. Other
+    # process-global integrations are unrelated to this logging experiment.
+    policy = SentryEventPolicy(tmp_path / "claims.sqlite3")
+    monkeypatch.setattr("vestry.infrastructure.sentry_event_policy._policy", policy)
+    if variant != "production":
+        options["integrations"] = [
+            LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)
+        ]
+    hook = (
+        enrich_sentry_event
+        if variant == "warning_without_dedupe"
+        else options["before_send"]
+    )
+    attempts = []
+
+    def observe(event, hint):
+        attempts.append(event["level"])
+        return hook(event, hint)
 
     envelopes = []
 
@@ -218,36 +276,45 @@ def test_warning_threshold_ablation_preserves_recovered_failure(event_level, exp
         def capture_envelope(self, envelope):
             envelopes.append(envelope)
 
+    options.update(
+        before_send=observe, transport=MemoryTransport, default_integrations=False
+    )
     logger = structlog.wrap_logger(
         logging.getLogger("warning-ablation"), processors=[_wrap_for_formatter]
     )
-    with sentry_sdk.init(
-        dsn="https://public@example.com/1",
-        transport=MemoryTransport,
-        default_integrations=False,
-        integrations=[LoggingIntegration(event_level=event_level)],
-        before_breadcrumb=structure_sentry_breadcrumb,
-        before_send=enrich_sentry_event,
-        include_local_variables=False,
-        send_client_reports=False,
-    ):
+    with sentry_sdk.init(**options), sentry_sdk.isolation_scope() as scope:
+        scope.clear_breadcrumbs()
+        for attempt in range(1, 101):
+            try:
+                raise TimeoutError("Transient provider timeout")
+            except TimeoutError as exc:
+                logger.warning("provider_retry", error=str(exc), attempt=attempt)
         try:
-            raise ValueError("Retryable provider failure")
-        except ValueError as exc:
-            logger.warning(
-                "provider_retry", error=str(exc), attempt=1, body=BULK_CONTENT
-            )
+            raise RuntimeError("Provider retries exhausted")
+        except RuntimeError:
+            logger.exception("provider_failed", stage="request", run_id="run-42")
         sentry_sdk.flush()
+
     events = [envelope.get_event() for envelope in envelopes if envelope.get_event()]
-    assert len(events) == expected
-    if expected:
-        event = events[0]
-        assert event["level"] == "warning"
-        assert event["exception"]["values"][0]["type"] == "ValueError"
-        assert event["exception"]["values"][0]["stacktrace"]["frames"]
-        assert event["logentry"]["message"] == "provider_retry"
-        assert event["contexts"]["log"]["attempt"] == 1
-        assert BULK_CONTENT in json.dumps(event)
+    assert len(attempts) == expected_attempts
+    assert len(events) == expected_events
+    assert not any(
+        item.type == "log" for envelope in envelopes for item in envelope.items
+    )
+    terminal = events[-1]
+    assert terminal["level"] == "error"
+    assert terminal["exception"]["values"][-1]["type"] == "RuntimeError"
+    assert terminal["exception"]["values"][-1]["value"] == "provider_failed"
+    assert terminal["exception"]["values"][-1]["stacktrace"]["frames"]
+    assert terminal["tags"]["run_id"] == "run-42"
+    assert terminal["contexts"]["log"]["stage"] == "request"
+    retries = [
+        crumb["data"]["attempt"]
+        for crumb in terminal["breadcrumbs"]["values"]
+        if crumb.get("data", {}).get("event") == "provider_retry"
+    ]
+    assert retries == list(range(1, 101))
+    policy.close()
 
 
 def test_log_boundary_respects_explicit_no_exception_and_success():
@@ -334,7 +401,7 @@ async def test_concurrent_requests_keep_user_and_request_context_isolated(monkey
     assert len(events) == 2
     for event in events:
         assert event["user"]["id"] == event["contexts"]["http_request"]["request_id"]
-        assert event["user"]["username"] in event["exception"]["values"][0]["value"]
+        assert event["user"]["username"] not in event["exception"]["values"][0]["value"]
         assert event["user"]["name"] == f"User {event['user']['id'][-1]}"
 
 
@@ -367,18 +434,18 @@ def test_structured_log_extra_remains_json_serializable_and_handles_cycles():
     data["cycle"] = data
     record = logging.LogRecord("test", logging.ERROR, __file__, 1, data, (), None)
     result = enrich_sentry_event({}, {"log_record": record})
-    assert "[Circular]" in json.dumps(result)
-    assert str(UUID(int=1)) in json.dumps(result)
+    assert "cycle" not in json.dumps(result)
+    assert result["contexts"]["log"]["event"] == "diagnostic_log"
 
 
-def test_serialized_structured_log_messages_are_not_filtered():
+def test_free_text_logs_cannot_include_credentials():
     value = (
         "{'Cookie': 'sid=COOKIE_ONE; csrf=COOKIE_TWO', "
         "'x-api-key': 'API_CREDENTIAL', 'client_secret': 'CLIENT_CREDENTIAL'}"
     )
     result = enrich_sentry_event({"logentry": {"message": value}}, {})
     for secret in ["COOKIE_ONE", "COOKIE_TWO", "API_CREDENTIAL", "CLIENT_CREDENTIAL"]:
-        assert secret in json.dumps(result)
+        assert secret not in json.dumps(result)
 
 
 @pytest.mark.asyncio
@@ -427,10 +494,7 @@ async def test_unhandled_http_exception_retains_request_context():
     event = envelopes[0].get_event()
     assert event["user"]["username"] == "Alice"
     assert event["contexts"]["http_request"]["request_id"] == request_id
-    assert (
-        event["exception"]["values"][-1]["value"]
-        == "Unhandled database connection failure"
-    )
+    assert event["exception"]["values"][-1]["value"] == "RuntimeError"
 
 
 @pytest.mark.asyncio

@@ -2,13 +2,14 @@
 name: goal-builder
 display_name: Goal builder
 domain: personal_finance
-version: "13"
+version: "14"
 priority: 96
 description: "Builds and changes factor-only, funding-only, or combined factor-and-funding Vestry Goals from plain language using the canonical Goal contract, real ledger observations and the selected ledger command."
 when_to_use: "Use for creating or revising a Goal definition, changing Goal lifecycle, binding or funding a Goal account, contributing/releasing Goal funds, or archiving a Goal."
 allowed_tools:
   - Skill
-  - analysis_exec
+  - vql_query
+  - vql_describe
   - ask_user_question
   - market_fx_rates
 ---
@@ -30,7 +31,7 @@ planning and savings-rate adjustments when the Goal involves accumulating money.
 
 ## Read authoritative state
 
-Read `vql` relation `goal.definitions` before changing an existing Goal and
+Use `vql_query` to read `goal.definitions` before changing an existing Goal and
 `vql` relation `goal.catalog` when selecting or changing factors. Read
 `vql` relation `goal.default` when existing Goals or shared funding affect the decision.
 Choose other reads for missing evidence. Select factors from their catalog

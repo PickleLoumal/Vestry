@@ -15,7 +15,6 @@ const QUEUE_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const QUEUE_CHANGED_EVENT = 'vestry:feedback-queued'
 
 let queueMutationTail: Promise<void> = Promise.resolve()
-const flushesInFlight = new Map<string, Promise<void>>()
 
 export type BetaFeedbackCategory = 'bug' | 'idea' | 'question' | 'ai_response' | 'other'
 export type BetaFeedbackSource = 'help_menu' | 'settings' | 'thumbs_down'
@@ -40,7 +39,7 @@ export interface BetaFeedbackSubmission {
   /** Selected "what went wrong" tags included with the feedback. */
   reasons?: BetaFeedbackReason[]
   message: string
-  includeDiagnostics: boolean
+  diagnostics?: Record<string, unknown> | null
   ownerId: string
   context?: BetaFeedbackContext
 }
@@ -61,6 +60,7 @@ interface QueuedFeedback {
   nextAttemptAt: string
   state: 'pending' | 'failed'
   lastErrorCode?: string
+  reviewed?: boolean
 }
 
 interface LegacyQueuedFeedback extends Omit<QueuedFeedback, 'payload'> {
@@ -69,12 +69,17 @@ interface LegacyQueuedFeedback extends Omit<QueuedFeedback, 'payload'> {
 }
 
 function restoreQueuedFeedback(item: QueuedFeedback | LegacyQueuedFeedback): QueuedFeedback {
-  if ('ownerId' in item.payload) return item as QueuedFeedback
+  if ('ownerId' in item.payload) {
+    const current = item as QueuedFeedback
+    if (current.reviewed) return current
+    return { ...current, reviewed: true, payload: { ...current.payload, diagnostics: null, context: undefined } }
+  }
   const legacy = item as LegacyQueuedFeedback
   const payload = legacy.payload
   return {
     ...item,
     state: item.state ?? 'pending',
+    reviewed: true,
     payload: {
       id: item.id.replaceAll('-', ''),
       ownerId: legacy.ownerId ?? '',
@@ -82,8 +87,7 @@ function restoreQueuedFeedback(item: QueuedFeedback | LegacyQueuedFeedback): Que
       category: String(payload.category ?? 'other'),
       source: String(payload.source ?? 'settings'),
       reasons: Array.isArray(payload.reasons) ? payload.reasons as string[] : [],
-      diagnostics: payload.diagnostics as FeedbackPayload['diagnostics'],
-      context: payload.diagnostics ? payload.context as FeedbackPayload['context'] : undefined,
+      diagnostics: null,
     },
   }
 }
@@ -104,16 +108,19 @@ async function openDb(): Promise<IDBDatabase> {
 async function readQueue(): Promise<QueuedFeedback[]> {
   const db = await openDb()
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly')
-    const request = tx.objectStore(STORE_NAME).getAll()
-    request.onsuccess = () =>
-      resolve(
-        ((request.result as (QueuedFeedback | LegacyQueuedFeedback)[]) ?? []).map(restoreQueuedFeedback).sort(
-          (left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt)
-        )
-      )
-    request.onerror = () => reject(request.error)
-    tx.oncomplete = () => db.close()
+    const tx = db.transaction(STORE_NAME, 'readwrite')
+    const store = tx.objectStore(STORE_NAME)
+    const request = store.getAll()
+    let rows: QueuedFeedback[] = []
+    request.onsuccess = () => {
+      rows = request.result.map(item => {
+        const current = restoreQueuedFeedback(item)
+        if (current !== item) store.put(current)
+        return current
+      }).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+    }
+    tx.oncomplete = () => { db.close(); resolve(rows) }
+    tx.onabort = () => { db.close(); reject(tx.error) }
   })
 }
 
@@ -144,17 +151,10 @@ async function deleteQueued(id: string): Promise<void> {
 }
 
 async function withQueueMutation<T>(operation: () => Promise<T>): Promise<T> {
-  const previous = queueMutationTail
-  let release: () => void = () => undefined
-  queueMutationTail = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await previous
-  try {
-    return await operation()
-  } finally {
-    release()
-  }
+  if (navigator.locks) return navigator.locks.request('vestry-feedback-outbox', operation)
+  const pending = queueMutationTail.then(operation)
+  queueMutationTail = pending.then(() => undefined, () => undefined)
+  return pending
 }
 
 async function pruneExpired(queue: QueuedFeedback[]): Promise<QueuedFeedback[]> {
@@ -166,7 +166,10 @@ async function pruneExpired(queue: QueuedFeedback[]): Promise<QueuedFeedback[]> 
   return active
 }
 
-async function buildDiagnostics(): Promise<Record<string, unknown>> {
+export async function buildFeedbackDiagnostics(): Promise<Record<string, unknown>> {
+  // Capture identity-scoped observations before IPC can yield to an account switch.
+  const recentEvents = getRecentTelemetryEvents()
+  const sentryEventId = getLastSentryEventId()
   const [appInfo, backendStatus] = await Promise.all([
     window.vestryDesktop?.getAppInfo().catch(() => null) ?? null,
     window.vestryDesktop?.getBackendStatus().catch(() => null) ?? null,
@@ -178,8 +181,8 @@ async function buildDiagnostics(): Promise<Record<string, unknown>> {
     locale: navigator.language,
     sidecar_state: backendStatus?.state,
     error_codes: backendStatus?.lastError ? ['desktop_backend_failed'] : [],
-    recent_events: getRecentTelemetryEvents(),
-    sentry_event_id: getLastSentryEventId(),
+    recent_events: recentEvents,
+    sentry_event_id: sentryEventId,
   }
 }
 
@@ -212,9 +215,9 @@ export async function submitBetaFeedback(
     category: submission.category,
     source: submission.source,
     reasons: submission.reasons ?? [],
-    diagnostics: submission.includeDiagnostics ? await buildDiagnostics() : null,
+    diagnostics: submission.diagnostics ?? null,
     context:
-      submission.includeDiagnostics && submission.context
+      submission.diagnostics && submission.context
         ? {
             session_id: submission.context.sessionId,
             interaction_id: submission.context.interactionId,
@@ -240,6 +243,7 @@ export async function submitBetaFeedback(
       const createdAt = new Date().toISOString()
       await putQueued({
         id: idempotencyKey,
+        reviewed: true,
         payload,
         createdAt,
         expiresAt: new Date(Date.now() + QUEUE_TTL_MS).toISOString(),
@@ -257,9 +261,10 @@ export async function submitBetaFeedback(
   }
 }
 
-async function flushQueueOnce(ownerId: string): Promise<void> {
+async function flushQueueOnce(ownerId: string, isActive: () => boolean): Promise<void> {
   const queue = await readQueue()
   for (const item of queue) {
+    if (!isActive()) return
     if (Date.parse(item.expiresAt) <= Date.now()) {
       await deleteQueued(item.id)
       continue
@@ -269,7 +274,6 @@ async function flushQueueOnce(ownerId: string): Promise<void> {
     if (Date.parse(item.nextAttemptAt) > Date.now()) continue
     try {
       await invoke(item.payload)
-      await deleteQueued(item.id)
     } catch (error) {
       if (!(error instanceof FeedbackDeliveryError && error.retryable)) {
         await putQueued({
@@ -289,17 +293,15 @@ async function flushQueueOnce(ownerId: string): Promise<void> {
       })
       break
     }
+    await deleteQueued(item.id)
   }
 }
 
-export function flushBetaFeedbackQueue(ownerId: string): Promise<void> {
-  const existing = flushesInFlight.get(ownerId)
-  if (existing) return existing
-  const pending = flushQueueOnce(ownerId).finally(() => {
-    flushesInFlight.delete(ownerId)
-  })
-  flushesInFlight.set(ownerId, pending)
-  return pending
+export async function flushBetaFeedbackQueue(ownerId: string, isActive = () => true): Promise<void> {
+  const deliver = () => flushQueueOnce(ownerId, isActive)
+  // Windows share IndexedDB. Serialize delivery while leaving the outbox readable during network I/O.
+  if (navigator.locks) return navigator.locks.request('vestry-feedback-delivery', deliver)
+  return withQueueMutation(deliver)
 }
 
 export async function pruneExpiredBetaFeedbackQueue(): Promise<void> {
@@ -327,7 +329,7 @@ export function startBetaFeedbackQueue(ownerId?: string): () => void {
     try {
       do {
         requested = false
-        if (ownerId) await flushBetaFeedbackQueue(ownerId)
+        if (ownerId) await flushBetaFeedbackQueue(ownerId, () => !stopped)
         else await pruneExpiredBetaFeedbackQueue()
         if (stopped) return
         const queue = await readQueue()

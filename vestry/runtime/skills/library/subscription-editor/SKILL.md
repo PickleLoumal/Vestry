@@ -2,14 +2,15 @@
 name: subscription-editor
 display_name: Subscription editor
 domain: personal_finance
-version: "7"
+version: "9"
 priority: 94
 description: "Create, update, pause, resume or delete a recurring subscription with subscription.change. Resolve an unknown plan or missing schedule terms using subscription.default."
 when_to_use: "Use to create, edit, pause, resume or delete a recurring plan. Read-only spending analysis and subscription cost reviews use Finance manager."
 allowed_tools:
   - Skill
   - ask_user_question
-  - analysis_exec
+  - vql_query
+  - vql_describe
 aliases:
   - subscriptions
   - subscription

@@ -26,6 +26,7 @@ import {
 import type { ReactNode } from 'react'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useComposerDraft } from '../useComposerDraft'
 import { useChatPageController } from '../useChatPageController'
 import { MODEL_STORAGE_KEY, SESSION_STORAGE_KEY, scopedChatStorageKey } from '../chatStreamUtils'
 
@@ -195,19 +196,10 @@ const wsMocks = vi.hoisted(() => {
   return { FakeChatWsClient }
 })
 
-vi.mock('@/shared/api/ws', () => ({
-  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
-  ChatWsClient: wsMocks.FakeChatWsClient,
-  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
-  ChatWsRequestError: class ChatWsRequestError extends Error {
-    constructor(
-      public code: string,
-      message: string
-    ) {
-      super(message)
-    }
-  },
-}))
+vi.mock('@/shared/api/ws', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api/ws')>()
+  return { ...actual, ChatWsClient: wsMocks.FakeChatWsClient }
+})
 
 // Imported after the ws mock so the provider picks up the fake client.
 import { ChatStreamProvider, useChatStream } from '@/components/chat/ChatStreamProvider'
@@ -1230,7 +1222,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     h.release()
     await waitFor(() => expect(client()).not.toBe(h.sourceClient))
     await act(async () => {
-      client()!.handlers.onBootstrapError?.(new Error('synthetic replay failure'), false)
+      client()!.handlers.onBootstrapError?.(new Error('synthetic replay failure'))
       await pending
     })
     expect({
@@ -1295,7 +1287,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
       h.getPage().handleCancelMessageEdit()
       h.getPage().setInput('normal pending request')
       h.getPage().setFiles([savedFile])
-      h.sourceClient.handlers.onBootstrapError?.(new Error('synthetic offline'), false)
+      h.sourceClient.handlers.onBootstrapError?.(new Error('synthetic offline'))
     })
     await act(async () => {
       expect(await h.getPage().handleSend()).toBe(false)
@@ -1313,21 +1305,33 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(h.getPage().files).toEqual([savedFile])
   })
 
-  it('updates an idle composer from another window and protects an edit awaiting persistence', async () => {
+  it('updates an idle composer and preserves newer edits when a remote send is acknowledged', async () => {
     const h = await prepareChat()
     const key = scopedChatStorageKey('vestry_chat_draft:review-source', 'user-1')
-    function remoteDraft(input: string) {
-      storage[key] = JSON.stringify({ input })
-      window.dispatchEvent(new StorageEvent('storage', { key, newValue: storage[key] }))
-    }
-    act(() => remoteDraft('other window'))
-    expect(h.getPage().input).toBe('other window')
+    const changed = vi.fn()
+    const other = renderHook(() => useComposerDraft(key, changed))
     act(() => {
-      h.getPage().setInput('editing locally')
-      remoteDraft('')
+      other.result.current.setInput('other window')
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: storage[key] }))
     })
-    expect(h.getPage().input).toBe('editing locally')
-    await waitFor(() => expect(JSON.parse(storage[key]).input).toBe('editing locally'))
+    expect(h.getPage().input).toBe('other window')
+    act(() => h.getPage().setInput('editing locally'))
+    act(() => other.result.current.consumeDraft())
+    expect(other.result.current.draft.input).toBe('editing locally')
+    expect(JSON.parse(storage[key]).input).toBe('editing locally')
+  })
+
+  it('preserves typed text when another window restores an interrupted queue', async () => {
+    const h = await prepareChat()
+    const key = scopedChatStorageKey('vestry_chat_draft:review-source', 'user-1')
+    act(() => h.getPage().setInput('still typing'))
+    const remoteDraft = JSON.parse(storage[key])
+    remoteDraft.input = ['queued message', remoteDraft.input].join('\n\n')
+    act(() => {
+      localStorage.setItem(key, JSON.stringify(remoteDraft))
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: storage[key] }))
+    })
+    expect(h.getPage().input).toBe('queued message\n\nstill typing')
   })
 
   it('a second window closing a restored draft cannot resurrect a sent message', async () => {
@@ -1356,9 +1360,11 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     let sent!: Promise<boolean>
     act(() => { sent = h.getPage().handleSend() })
     try {
-      await waitFor(() => expect(h.getStream().store.getSnapshot(h.source).messages)
-        .toContainEqual(expect.objectContaining({ role: 'user', content: 'sent text' })))
-      expect(h.getPage().input).toBe('')
+      await waitFor(() => {
+        expect(h.getStream().store.getSnapshot(h.source).messages)
+          .toContainEqual(expect.objectContaining({ role: 'user', content: 'sent text' }))
+        expect(h.getPage().input).toBe('')
+      })
       act(() => h.getPage().setInput('next draft'))
     } finally {
       await act(async () => { release(); await sent })

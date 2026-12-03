@@ -88,6 +88,10 @@ final class CaptureViewModel {
             }
         }
 
+        let ledger = try context.fetch(FetchDescriptor<LedgerSnapshot>()).first
+        if ledger?.isIndependent == true && account.currencyCode == "JPY" && amount % 100 != 0 {
+            throw SyncCoordinator.SyncFailure.rejected("日元金额必须是整数")
+        }
         let category = categories.first { $0.id == draft.categoryID }
         let destination = accounts.first { $0.id == draft.destinationAccountID }
         let description = draft.descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -131,6 +135,10 @@ final class CaptureViewModel {
         transaction.additionalTags = draft.kind == .transfer ? [] : draft.additionalTags
 
         do {
+            if ledger?.isIndependent == true {
+                transaction.syncState = .local
+                try IndependentLedger.replacePostings(for: transaction, context: context)
+            }
             try context.save()
         } catch {
             context.rollback()

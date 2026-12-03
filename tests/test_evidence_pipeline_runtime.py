@@ -26,7 +26,7 @@ import pytest
 
 from tests.support.responses import assistant_message_events
 from vestry.agents.guardian import GuardianAgent
-from vestry.agents.quant.balance_evidence import extract_balance_evidence
+from vestry.financial.balance_evidence import extract_balance_evidence
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.source_snapshot import (
     ToolResultProofRef,

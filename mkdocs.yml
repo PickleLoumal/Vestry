@@ -85,7 +85,6 @@ nav:
     - AI Agents:
       - Overview: reference/vestry/agents/index.md
       - Scout Agent: reference/vestry/agents/scout/index.md
-      - Quant Analyst: reference/vestry/agents/quant/index.md
       - Guardian Agent: reference/vestry/agents/guardian/index.md
       - Strategist Agent: reference/vestry/agents/strategist/index.md
     - Test Factories: reference/tests/factories/index.md

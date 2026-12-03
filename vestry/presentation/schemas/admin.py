@@ -23,7 +23,7 @@ class DiagMonthResponse(BaseModel):
     net: float
     per_ledger: list[dict]
     per_currency: list[dict]
-    quant_ssot: dict
+    reporting_totals: dict
 
 
 # ---------------------------------------------------------------------------

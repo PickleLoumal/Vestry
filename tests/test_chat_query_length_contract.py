@@ -278,16 +278,14 @@ async def test_turn_start_accepts_durable_automation_attempt_session_id() -> Non
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("plugin_id", "label", "skill"),
+    ("plugin_id", "label"),
     [
-        ("budget", "Budget", "budget-reallocation"),
-        ("pdf", "PDF", "pdf"),
-        ("spreadsheets", "Spreadsheets", "spreadsheets"),
+        ("budget", "Budget"),
+        ("pdf", "PDF"),
+        ("spreadsheets", "Spreadsheets"),
     ],
 )
-async def test_turn_start_resolves_plugin_mention_to_runtime_skill(
-    plugin_id, label, skill
-) -> None:
+async def test_turn_start_resolves_canonical_plugin_mention(plugin_id, label) -> None:
     request = TurnStartRequestModel.model_validate(
         {
             "id": "plugin-mention",
@@ -335,8 +333,6 @@ async def test_turn_start_resolves_plugin_mention_to_runtime_skill(
             "type": "plugin",
             "id": plugin_id,
             "label_snapshot": label,
-            "skill_name": skill,
-            "plugin_namespace": None,
         },
     )
     assert actor_handle.submitted_op.input_items == (

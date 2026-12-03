@@ -17,7 +17,7 @@ market_return = nav_return + ratio_return + nav_return * ratio_return
 ```
 
 This separates underlying-NAV movement from change in the price-to-NAV ratio
-without inventing a causal residual. Run the calculation in `analysis_exec`
+without inventing a causal residual. Bind the four observations to `vql_query` metrics
 only when both price and NAV observations are aligned by share class, currency,
 and timestamp.
 

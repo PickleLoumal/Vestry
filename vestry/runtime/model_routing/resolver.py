@@ -170,19 +170,6 @@ def resolve(
             else mode.replace("chatgpt:", "openai:", 1)
         )
 
-    # DeepSeek retired these API models; preserve the selected effort at cutover.
-    if provider == "deepseek" and model in {
-        "deepseek-v4-flash",
-        "deepseek-v4-flash-vision-exp",
-    }:
-        from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode_strict
-
-        profile = resolve_chat_model_mode_strict(mode)
-        if profile.provider.value != provider or profile.provider_model != model:
-            raise ValueError("Model mode does not match its provider/model")
-        model = DEFAULT_VISION_MODEL.model
-        mode = f"{model}-effort-{profile.reasoning_effort}"
-
     option = get_option(provider, model)
     if option is None or not model_allowed_for_slot(definition, provider, model):
         origin = "configured" if source == "settings" else source
@@ -194,7 +181,11 @@ def resolve(
     # slot preference must not silently select a non-visual model for an image.
     if input_modality == "image" and slot_id is ModelSlot.TRANSACTION_DEFAULTS:
         raise ValueError("Quick suggestions accepts text only")
-    if input_modality == "image" and provider not in {"openai", "chatgpt"}:
+    if (
+        input_modality == "image"
+        and option != DEFAULT_VISION_MODEL
+        and provider not in {"openai", "chatgpt"}
+    ):
         provider = DEFAULT_VISION_MODEL.provider
         model = DEFAULT_VISION_MODEL.model
         mode = DEFAULT_VISION_MODE

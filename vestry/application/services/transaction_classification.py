@@ -1,4 +1,4 @@
-"""Artifact-backed classification with durable source identity and reusable judgments."""
+"""Classify transaction batches with source identities and reusable judgments."""
 
 from __future__ import annotations
 
@@ -8,9 +8,10 @@ import json
 from typing import Literal
 from weakref import WeakValueDictionary
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vestry.analysis_runtime import analysis_session_scope_id
+from vestry.application.services.ledger_commands.contracts import TransactionSourceRow
 from vestry.application.services.transaction_artifact import (
     apply_classification,
     apply_resolutions,
@@ -26,6 +27,9 @@ from vestry.application.services.transaction_batch_classification import (
 from vestry.application.services.transaction_import_candidates import (
     ImportMatch,
     match_import_items,
+)
+from vestry.application.services.transaction_provenance import (
+    normalize_transaction_provenance,
 )
 from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.infrastructure.clients.typesafe import TypeSafeClient
@@ -49,12 +53,46 @@ class BatchResolution(BaseModel):
 
 
 class BatchArguments(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    items_artifact: ArtifactRef
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "oneOf": [
+                {"required": ["rows"], "properties": {"rows": {"type": "array"}}},
+                {
+                    "required": ["items_artifact"],
+                    "properties": {"items_artifact": {"type": "object"}},
+                },
+            ]
+        },
+    )
+    rows: list[TransactionSourceRow] | None = Field(
+        default=None,
+        min_length=1,
+        description="Normalized transactions. Supply rows or items_artifact.",
+    )
+    items_artifact: ArtifactRef | None = None
     resolutions: list[BatchResolution] = Field(default_factory=list)
     classification_ref: str | None = None
     limit: int | None = Field(default=None, ge=1)
     exclude_rows: list[int] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def one_input(self):
+        if (self.rows is None) == (self.items_artifact is None):
+            raise ValueError("Supply exactly one of rows or items_artifact")
+        return self
+
+    async def load_items(self, workspace, scope):
+        if self.rows is not None:
+            return [
+                normalize_transaction_provenance(
+                    row.model_dump(mode="json", by_alias=True, exclude_unset=True)
+                )
+                for row in self.rows
+            ]
+        return await asyncio.to_thread(
+            read_items, workspace, self.items_artifact.model_dump(), scope
+        )
 
 
 class BatchSuggestion(BaseModel):
@@ -104,9 +142,7 @@ def build_batch_classifier(workspace, market_data_provider, *, store=None):
             raise ValueError("Batch classification requires actor and session")
         args = BatchArguments.model_validate(arguments)
         scope = analysis_session_scope_id(owner_id=actor, session_id=session_id)
-        items = await asyncio.to_thread(
-            read_items, workspace, args.items_artifact.model_dump(), scope
-        )
+        items = await args.load_items(workspace, scope)
         original_hash = transaction_items_hash(items)
         if args.resolutions and not args.classification_ref:
             raise ValueError("User resolutions require the returned classification_ref")
@@ -132,9 +168,11 @@ def build_batch_classifier(workspace, market_data_provider, *, store=None):
             owner_user_id=actor,
         )
         categories = await repository.get_categories()
-        matches = match_import_items(items, await repository.source_snapshot())
+        matches = await match_import_items(items, repository)
         excluded = set(args.exclude_rows)
-        excluded.update(m.row for m in matches if m.kind != "possible_duplicate")
+        excluded.update(
+            m.row for m in matches if m.kind in {"imported", "repeated_source"}
+        )
         selected = [i for i in range(1, len(items) + 1) if i not in excluded]
         if args.limit is not None:
             selected = selected[: args.limit]
@@ -209,6 +247,11 @@ def build_batch_classifier(workspace, market_data_provider, *, store=None):
             pending = {
                 "status": "interrupted",
                 "row_count": len(items),
+                "matches": [m.model_dump() for m in matches],
+                "input_sha256": original_hash,
+                "selected_rows": selected,
+                "excluded_rows": sorted(excluded),
+                "limit": args.limit,
                 "suggestions": [],
                 "unresolved": [
                     {
@@ -278,6 +321,24 @@ def build_batch_classifier(workspace, market_data_provider, *, store=None):
                         }
                     ),
                 )
+                conflicts = [
+                    m.row
+                    for m in matches
+                    if m.kind == "source_conflict" and m.row in selected
+                ]
+                if conflicts:
+                    result["status"] = "needs_review"
+                    result["unresolved"].append(
+                        {
+                            "rows": conflicts,
+                            "fields": ["sources"],
+                            "reasons": {
+                                "sources": (
+                                    "source identities refer to different occurrences"
+                                )
+                            },
+                        }
+                    )
                 for group in result["unresolved"]:
                     sample = items[group["rows"][0] - 1]
                     notes = str(sample.get("notes") or "")

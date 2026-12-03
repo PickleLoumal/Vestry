@@ -89,7 +89,7 @@ Useful env overrides (dev):
 - `VESTRY_PG_BIN` — PostgreSQL bin dir (default: resolved from the `pgembed` wheel)
 - `VESTRY_DESKTOP_RENDERER_PORT` — Vite renderer port (default `5173`)
 - `VESTRY_DESKTOP_RENDERER_HOST` — Vite renderer host (default `localhost`)
-- `VESTRY_DESKTOP_RENDERER_PATH` — initial desktop route (default `/quant`)
+- `VESTRY_DESKTOP_RENDERER_PATH` — initial desktop route (default `/overview`)
 - `VESTRY_DESKTOP_API_PORT` — local sidecar API port and Vite proxy target (default `8642`)
 
 ### Development sidecar reuse

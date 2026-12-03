@@ -10,14 +10,17 @@
  * Single month cash flow entry.
  */
 export interface CashFlowItem {
-  /** Period identifier (YYYY-MM) */
+  /**
+   * Period identifier (YYYY-MM)
+   * @pattern ^\d{4}-\d{2}$
+   */
   period: string
   /** Total income for the period */
-  income: number
+  income: number | string
   /** Total expenses for the period */
-  expense: number
+  expense: number | string
   /** Net cash flow (income - expense) */
-  net: number
+  net: number | string
   /** True when the calendar month is incomplete at the analysis as-of date */
   is_partial: boolean
   /**

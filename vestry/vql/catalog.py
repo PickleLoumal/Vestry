@@ -137,6 +137,9 @@ class Relation(ResultShape):
     # select the rows they want to publish before the source is opened.
     detail_output: bool = False
 
+    # An exact projection of a full function capture with the same bound arguments.
+    projection_from: tuple[str, Callable[[dict, dict], dict]] | None = None
+
     def bound_effect(self, parameters: BaseModel):
         if (
             self.effect_when_present is not None
@@ -160,9 +163,12 @@ class Relation(ResultShape):
         return schema
 
     def describe(self):
+        from vestry.vql.contracts import Selection
+
         return {
             "domain": self.domain,
             "view": self.view,
+            "selection": schema_resource(parameter_schema(Selection), "selection"),
             "effect": self.effect,
             **(
                 {"effect_when_present": self.effect_when_present}
@@ -278,7 +284,7 @@ def command_schema(commands):
     )
     properties["parameters"]["description"] = (
         "Fields of the selected command. Use "
-        "ledger_client.describe(domain, action=action) for its parameter schema."
+        "vql_describe with domain and action for its parameter schema."
     )
     return _schema_without_titles(envelope)
 

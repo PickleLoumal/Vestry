@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
 )
 from tests.support.vql_projection import evidence_projection
 from tests.support.vql_reads import (
@@ -477,6 +476,20 @@ def test_payment_occurrences_route_passes_date_window_and_as_of(monkeypatch) -> 
     ]
 
 
+@pytest.mark.parametrize("failure", [RuntimeError, ValueError])
+def test_payment_occurrence_service_error_has_a_stable_public_response(
+    monkeypatch, failure
+):
+    class FailingRead:
+        async def payment_occurrences(self, **kwargs):
+            raise failure("unexpected internal service detail")
+
+    monkeypatch.setattr(ledgers, "LedgerReadService", lambda **kwargs: FailingRead())
+    result = TestClient(_app()).get("/ledgers/payment-occurrences")
+    assert result.status_code == 502
+    assert result.json() == {"detail": "Unable to load payment occurrences."}
+
+
 def test_payment_occurrences_route_rejects_inverted_date_window() -> None:
     client = TestClient(_app())
     headers = {"Authorization": "Bearer dev-token"}
@@ -502,7 +515,6 @@ def test_ledger_queries_are_native_code_capabilities_without_old_tool_entries() 
                 store=InMemoryProposalStore(), executors={}
             ),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )

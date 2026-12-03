@@ -8,16 +8,13 @@ import {
 import { describe, expect, it, vi } from 'vitest'
 import {
   enrichSentryEvent,
-  diagnosticValue,
-  DIAGNOSTIC_MAX_BYTES,
   parseDiagnosticUser,
-  requestBodyDiagnostics,
 } from '../../../packages/telemetry/sentry'
 
 describe('real Sentry envelopes', () => {
   it.each([
-    [true, 0],
-    [false, 1],
+    [true, 1],
+    [false, 3],
   ] as const)(
     'SDK error-filter ablation: enabled=%s retains %s errors',
     async (filter, expected) => {
@@ -38,116 +35,23 @@ describe('real Sentry envelopes', () => {
       client.init()
       const scope = new Scope()
       scope.setClient(client)
-      scope.captureException(
-        new Error('ResizeObserver loop completed with undelivered notifications.')
-      )
+      const observerNoise = 'ResizeObserver loop completed with undelivered notifications.'
+      const scriptNoise = 'Script error.'
+      const defect = new TypeError('ResizeObserver could not render the chat timeline')
+      defect.stack = `TypeError: ${defect.message}\n    at renderTimeline (app:///renderer.js:18:3)`
+      scope.captureException(new Error(observerNoise))
+      scope.captureException(new Error(scriptNoise))
+      scope.captureException(defect)
       await client.flush()
       expect(events).toHaveLength(expected)
+      const payloads = JSON.stringify(events)
+      expect(payloads.includes(observerNoise)).toBe(!filter)
+      expect(payloads.includes(scriptNoise)).toBe(!filter)
+      expect(payloads).toContain(defect.message)
+      expect(payloads).toContain('renderTimeline')
       await client.close()
     }
   )
-  it('retains duplicate multipart fields and exact uploaded bytes as SDK attachments', async () => {
-    const data = new FormData()
-    data.append('category', 'one')
-    data.append('category', 'two')
-    data.append('file', new Blob(['原始 CSV\nBODY_CANARY'], { type: 'text/csv' }), 'ledger.csv')
-    const file = data.get('file') as File
-    // jsdom has FileReader but lacks Chromium's Blob.arrayBuffer method.
-    Object.defineProperty(file, 'arrayBuffer', {
-      value: () =>
-        new Promise((resolve) => {
-          const reader = new FileReader()
-          reader.onload = () => resolve(reader.result)
-          reader.readAsArrayBuffer(file)
-        }),
-    })
-    const result = await requestBodyDiagnostics(data)
-    expect((result.body as unknown[]).slice(0, 2)).toEqual([
-      ['category', 'one'],
-      ['category', 'two'],
-    ])
-    expect(result.attachments[0].filename).toBe('request-0-ledger.csv')
-    expect(new TextDecoder().decode(result.attachments[0].data)).toBe('原始 CSV\nBODY_CANARY')
-  })
-  it('keeps deep context and error identity while bounding large diagnostic attachments', async () => {
-    const envelopes: unknown[] = []
-    const client = new BrowserClient({
-      dsn: 'https://public@example.com/1',
-      stackParser: defaultStackParser,
-      integrations: [],
-      normalizeDepth: 3,
-      maxValueLength: 16384,
-      beforeSend: (event, hint) =>
-        enrichSentryEvent(
-          event as unknown as Record<string, unknown>,
-          hint
-        ) as unknown as typeof event,
-      transport: () => ({
-        send: async (envelope) => {
-          envelopes.push(envelope)
-          return { statusCode: 200 }
-        },
-        flush: async () => true,
-      }),
-    })
-    const scope = new Scope()
-    scope.setClient(client)
-    const body = { details: `${'原始证据'.repeat(100000)}FINAL_CANARY` }
-    const child = Object.assign(new Error('Provider failed'), {
-      status: 429,
-      provider: 'typesafe',
-      model: 'jev-1.13.0',
-      body,
-    })
-    scope.captureException(new AggregateError([child], 'Suggestion task failed'), {
-      captureContext: {
-        contexts: {
-          operation: { request_headers: { Authorization: 'Bearer SESSION_CANARY' }, request_id: 'request-large', a: { b: { c: { input: 'DEEP_CANARY' } } } },
-        },
-      },
-    })
-    await client.flush()
-    const [, items] = envelopes[0] as [unknown, [{ type: string }, unknown][]]
-    const event = items.find(([header]) => header.type === 'event')?.[1] as Record<string, unknown>
-    const attachment = items.find(([header]) => header.type === 'attachment')?.[1] as Uint8Array
-    const diagnostic = JSON.parse(new TextDecoder().decode(attachment))
-    expect(diagnostic.operation.a.b.c.input).toBe('DEEP_CANARY')
-    expect(diagnostic.operation.request_headers.Authorization).toBe('[Filtered]')
-    expect(JSON.stringify(event)).not.toContain('SESSION_CANARY')
-    expect(new TextDecoder().decode(attachment)).not.toContain('SESSION_CANARY')
-    expect(diagnostic.exception_details.exceptions[0].api_error.details).toContain('原始证据')
-    expect(diagnostic.exception_details.exceptions[0].api_error.details).toContain('[Diagnostic truncated]')
-    expect(attachment.byteLength).toBeLessThanOrEqual(DIAGNOSTIC_MAX_BYTES)
-    expect(new TextDecoder().decode(attachment)).not.toContain('FINAL_CANARY')
-    expect(event.tags).toMatchObject({
-      provider: 'typesafe',
-      model: 'jev-1.13.0',
-      http_status: 429,
-    })
-    expect(JSON.stringify(event).length).toBeLessThan(1024 * 1024)
-    await client.close()
-  })
-  it('bounds deep/shared graphs without invoking accessors or recursively reporting failures', () => {
-    let graph: unknown = { text: 'x'.repeat(1000000) }
-    for (let depth = 0; depth < 30; depth += 1) graph = { left: graph, right: graph }
-    const normalized = diagnosticValue(graph)
-    expect(JSON.stringify(normalized).length).toBeLessThan(DIAGNOSTIC_MAX_BYTES)
-    const getter = vi.fn(() => { throw new Error('unsafe getter') })
-    const input = Object.defineProperty({}, 'unsafe', { enumerable: true, get: getter })
-    expect(diagnosticValue(input)).toEqual({ unsafe: '[Accessor]' })
-    expect(getter).not.toHaveBeenCalled()
-    const proxy = new Proxy({}, { ownKeys: () => { throw new Error('unsafe proxy') } })
-    expect(() => enrichSentryEvent({}, { originalException: proxy })).not.toThrow()
-  })
-  it('does not allocate oversized uploaded inputs for diagnostics', async () => {
-    const blob = new Blob(['x'.repeat(DIAGNOSTIC_MAX_BYTES + 1)])
-    const read = vi.fn(() => { throw new Error('must not read') })
-    Object.defineProperty(blob, 'arrayBuffer', { value: read })
-    const result = await requestBodyDiagnostics(blob)
-    expect(read).not.toHaveBeenCalled()
-    expect(result.attachments).toEqual([])
-    expect(result.body).toMatchObject({ diagnostic_truncated: true, bytes: blob.size })
-  })
   it.each([
     [true, 1],
     [false, 2],
@@ -221,21 +125,13 @@ describe('real Sentry envelopes', () => {
     await client.flush()
     expect(envelopes).toHaveLength(1)
     const [, items] = envelopes[0] as [unknown, [{ type: string }, Record<string, unknown>][]]
-    expect(items.map(([header]) => header.type)).toEqual(['event', 'attachment'])
-    const event = items[0][1]
-    expect(event).toMatchObject({
-      user: { id: 'account-a', username: 'alice', name: 'Alice Chen' },
-      contexts: {
-        operation: { componentStack: 'ProposalReviewCard' },
-        exception_details: { exceptions: [{ api_error: { error: { code: 'quota_exceeded' } } }] },
-      },
+    expect(items.map(([header]) => header.type)).toEqual(['event'])
+    expect(items[0][1]).toMatchObject({
+      user: { id: 'account-a' }, contexts: { operation: { request_id: 'request-1' } },
+      exception: { values: [{ type: 'Error', value: 'rate_limited', stacktrace: { frames: expect.any(Array) } }] },
       breadcrumbs: [{ message: 'proposal.approve' }],
-      exception: { values: [{ value: expect.stringContaining('Model quota exhausted') }] },
     })
-    expect(JSON.stringify(event)).toContain('sk-secret-value')
-    expect(new TextDecoder().decode(items[1][1] as unknown as Uint8Array)).toBe(
-      'ATTACHMENT_CONTENT'
-    )
+    expect(JSON.stringify(envelopes)).not.toMatch(/sk-secret-value|ATTACHMENT_CONTENT|quota_exceeded/)
     await client.close()
   })
 })

@@ -15,7 +15,7 @@ function fixture(t, { packaged = true, enabled = true, failConfiguration = false
   const source = ts.createSourceFile('main.ts', fs.readFileSync(path.join(root, 'src/main.ts'), 'utf8'), ts.ScriptTarget.Latest, true)
   const startup = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'startUpdaterAfterBootstrap')
   const startupState = source.statements.filter(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(
-    declaration => declaration.name.getText(source).startsWith('updaterStartup')))
+    declaration => declaration.name.getText(source).startsWith('updaterStartup') || declaration.name.getText(source) === 'MAX_UPDATER_STARTUP_ATTEMPTS'))
   const check = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'checkForApplicationUpdates')
   const menuBuilder = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'installApplicationMenu')
   let preferencesHandler
@@ -38,27 +38,42 @@ function fixture(t, { packaged = true, enabled = true, failConfiguration = false
   buildSync({
     stdin: { contents: `
       import * as path from 'node:path'
+      import { SentryEventPolicy } from '../../packages/telemetry/sentry-event-policy'
       const app = { name: 'Vestry', isPackaged: ${packaged}, getVersion: () => '0.4.0', getPath: () => ${JSON.stringify(directory)} }
       const process = { platform: ${JSON.stringify('darwin')}, resourcesPath: ${JSON.stringify(directory)}, execPath: '/Applications/Vestry.app/Contents/MacOS/Vestry' }
       const appConfig = { updates: { enabled: ${enabled}, channel: 'beta' } }
       let updaterController = null
-      const errors = [], states = []
+      const errors = [], states = [], samples = []
+      const desktopSentryPolicy = new SentryEventPolicy()
       let menus = 0, menu = [], desktopUpdateStatus = { phase: 'idle' }
       const Menu = { buildFromTemplate: template => template, setApplicationMenu: template => { menus++; menu = template } }
       const currentMenuBarPreferences = () => ({ enabled: false })
       const setMenuBarEnabled = () => {}, openFeedback = () => {}
       const dialog = { showMessageBox: async () => {} }
-      const Sentry = { captureException: error => errors.push(String(error)) }
+      const Sentry = { captureException: (error, scope) => {
+        errors.push(String(error))
+        const event = desktopSentryPolicy.beforeSend({
+          ...scope, release: 'test', event_id: String(errors.length),
+          exception: { values: [{ type: error.name, value: error.message }] }
+        }, { originalException: error })
+        if (event) samples.push(event)
+      } }
       const win = { isDestroyed: () => false, webContents: { send() {} } }
       const getLiveMainWindow = () => win
       let stopping = false
       const runtimeIsStopping = () => stopping
       const updateE2E = null
       const writeUpdatePreferences = () => {}, updatePreferencesFile = () => ''
-      let checks = 0, eventCallback
+      let checks = 0, starts = 0, eventCallback
+      let remainingFailures = ${failures}
       const nativePreferences = { autoCheck: false, autoDownload: false, channel: 'beta' }
       const nativeBinding = {
-        start: (options, callback) => { eventCallback = callback; return JSON.stringify(nativePreferences) },
+        start: (options, callback) => {
+          starts++
+          if (remainingFailures-- > 0) throw new Error('configuration unavailable')
+          eventCallback = callback
+          return JSON.stringify(nativePreferences)
+        },
         getPreferences: () => JSON.stringify(nativePreferences),
         setPreferences: () => {},
         checkForUpdates: () => { checks++; eventCallback(JSON.stringify({ event: 'state', state: { phase: 'checking' } })) },
@@ -70,23 +85,18 @@ function fixture(t, { packaged = true, enabled = true, failConfiguration = false
       const retries = new Map()
       const setTimeout = (callback, delay) => { const token = { unref() {} }; retries.set(token, { callback, delay }); return token }
       const clearTimeout = token => retries.delete(token)
-      let preferenceReads = 0
-      let remainingFailures = ${failures}
-      const currentUpdatePreferences = () => {
-        preferenceReads++
-        if (remainingFailures-- > 0) throw new Error('configuration unavailable')
-        return { autoCheck: false, autoDownload: false, channel: 'beta' }
-      }
+      const currentUpdatePreferences = () => nativePreferences
       ${startupState.map(node => node.getText(source)).join('\n')}
       ${startup.getText(source).replace("require(path.join(process.resourcesPath, 'native', 'vestry-sparkle.node'))", 'nativeBinding')}
       ${check.getText(source)}
       export const start = startUpdaterAfterBootstrap
       export const check = checkForApplicationUpdates
+      export const emit = event => eventCallback(JSON.stringify(event))
       export const updateMenu = () => { installApplicationMenu(); return menu[0].submenu.find(item => item.label?.includes('Update')) }
       export const stop = () => { stopping = true }
       export const retry = async () => { const next = retries.entries().next().value; if (next) { retries.delete(next[0]); next[1].callback(); await updaterStartup } }
       export const getPreferences = ${preferencesHandler.getText(source)}
-      export const snapshot = () => ({ controller: updaterController, errors, states, menus, preferenceReads, checks, delays: [...retries.values()].map(item => item.delay) })
+      export const snapshot = () => ({ controller: updaterController, errors, states, menus, samples, starts, checks, delays: [...retries.values()].map(item => item.delay) })
     `, resolveDir: path.join(root, 'src'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'cjs', target: 'node20',
     external: ['electron', 'electron-updater', 'semver'], outfile: output, logLevel: 'silent',
@@ -108,6 +118,27 @@ test('installed app configures Sparkle through the production deferred loader', 
   assert.equal(typeof controller?.checkForUpdates, 'function')
   assert.equal(menus, 1)
   assert.equal((await probe.getPreferences()).supported, true)
+})
+
+test('one native update failure is reported per cause until a completed check', async t => {
+  const probe = fixture(t)
+  await probe.start()
+  const signatureError = { event: 'error', check: 'background', causes: [{ domain: 'SUSparkleErrorDomain', code: 3001 }] }
+  for (let attempt = 0; attempt < 50; attempt++) {
+    probe.emit({ ...signatureError, message: `Bad signature in temp path ${attempt}` })
+    probe.emit({ event: 'state', state: { phase: 'checking' } })
+  }
+  probe.emit({ ...signatureError, message: 'Local filesystem denied installation',
+    causes: [{ domain: 'SUSparkleErrorDomain', code: 4012 }] })
+  const samples = probe.snapshot().samples
+  assert.equal(samples.length, 2)
+  assert.equal(samples[0].tags.cause_error_code, 'SUSparkleErrorDomain:3001')
+  assert.doesNotMatch(JSON.stringify(samples), /temp path/)
+  assert.equal(samples[0].tags.stage, 'desktop_update')
+  assert.equal(samples[1].tags.cause_error_code, 'SUSparkleErrorDomain:4012')
+  probe.emit({ event: 'recovered' })
+  probe.emit({ ...signatureError, message: 'Signature failure after recovery' })
+  assert.equal(samples.length, 3)
 })
 
 test('settings requested during startup wait for the same initialization', async t => {
@@ -171,6 +202,25 @@ test('background retry backs off and restores initialization without reopening t
   await probe.retry()
   assert.ok(probe.snapshot().controller)
   assert.deepEqual(probe.snapshot().delays, [])
+})
+
+test('repeated settings reads respect backoff and manual checks can recover an exhausted startup', async t => {
+  const probe = fixture(t, { failures: 5 })
+  await probe.start()
+  for (const delay of [30_000, 60_000, 120_000, 240_000]) {
+    const started = probe.snapshot().starts
+    assert.equal((await probe.getPreferences()).supported, false)
+    assert.deepEqual(probe.snapshot().delays, [delay])
+    assert.equal(probe.snapshot().starts, started)
+    await probe.retry()
+  }
+  assert.deepEqual(probe.snapshot().delays, [])
+  assert.equal(probe.snapshot().errors.length, 5)
+  for (let attempt = 0; attempt < 10; attempt++) await probe.start()
+  assert.equal(probe.snapshot().errors.length, 5)
+  await probe.check()
+  assert.equal(probe.snapshot().samples.length, 1)
+  assert.equal(probe.snapshot().checks, 1)
 })
 
 test('a pending initialization retry cannot start updates during shutdown', async t => {

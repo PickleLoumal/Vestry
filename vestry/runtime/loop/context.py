@@ -74,14 +74,6 @@ def _sanitize_chat_mentions(
             "label_snapshot": label_snapshot,
         }
         if mention_type == "plugin":
-            skill_ids = _coerce_string_tuple(raw.get("skill_ids"))
-            plugin_namespace = _normalize_optional_str(raw.get("plugin_namespace"))
-            if not skill_ids and plugin_namespace is None:
-                continue
-            if skill_ids:
-                mention["skill_ids"] = list(skill_ids)
-            if plugin_namespace:
-                mention["plugin_namespace"] = plugin_namespace
             out.append(mention)
             continue
         for key in (

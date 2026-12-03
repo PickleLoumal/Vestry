@@ -109,6 +109,8 @@ def test_bind_rebind_and_unbind_freeze_possible_binding_state() -> None:
             {
                 "funding_mode": "virtual",
                 "expected_state": _expected_state(binding_revision=None),
+                "funds_disposition": "transfer",
+                "expected_funding_source_revision": "source-revision-1",
                 "idempotency_key": "goal-rebind-0001",
             }
         )

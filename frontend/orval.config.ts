@@ -31,7 +31,7 @@ export default defineConfig({
       // Output to generated folder (don't mix with hand-written code)
       target: 'src/shared/api/generated/endpoints',
       schemas: 'src/shared/api/generated/model',
-      mode: 'tags-split', // Split by OpenAPI tags (Health, Agents, Quant, etc.)
+      mode: 'tags-split', // Split by OpenAPI tags (Health, Agents, Financial, etc.)
       client: 'react-query',
       httpClient: 'fetch',
       clean: true,

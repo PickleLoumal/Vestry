@@ -87,10 +87,10 @@ it.skipIf(!cookiePath)(
       render(
         <QueryClientProvider client={client}>
           <UserAuthProvider>
-            <MemoryRouter initialEntries={['/quant']}>
+            <MemoryRouter initialEntries={['/overview']}>
               <AppGlobalSearch />
               <Routes>
-                <Route path="/quant" element={<div>Overview</div>} />
+                <Route path="/overview" element={<div>Overview</div>} />
                 <Route path="/memory" element={<MemoryManagerPage />} />
               </Routes>
             </MemoryRouter>

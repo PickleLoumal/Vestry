@@ -113,6 +113,8 @@ def update_category(
                 parent_id=parent_id,
                 notes=notes,
                 category_type=normalized_type,
+                patch_parent_id=parent_id is not None,
+                patch_notes=notes is not None,
             )
         )
         if updated is None:

@@ -189,7 +189,7 @@ export const learnChapters: LearnChapter[] = [
             title: "Tools carry the rules",
             bullets: [
               "Ledger tools retrieve typed financial records.",
-              "Quant tools calculate metrics such as net worth, cash flow, runway, and savings rate.",
+              "VQL calculates metrics such as net worth, cash flow, runway, and savings rate.",
               "Planning tools compare budgets, goals, and scenarios.",
               "Proposal tools prepare structured changes for review.",
             ],

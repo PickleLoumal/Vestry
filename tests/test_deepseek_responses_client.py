@@ -624,8 +624,8 @@ async def test_program_output_remains_selected_across_provider_continuations():
     "first_name,first_arguments,recovery_code",
     [
         ("calculate", '{"amount": 100 "currency": "HKD"}', "invalid_arguments_json"),
-        ("quant_deep_scan", "{}", "unknown_tool"),
-        ("quant_deep_scan", "{}", "search_required"),
+        ("financial_health", "{}", "unknown_tool"),
+        ("financial_health", "{}", "search_required"),
     ],
 )
 async def test_correctable_calls_recover_through_loop_and_finish_usage_accounting(
@@ -702,7 +702,7 @@ async def test_correctable_calls_recover_through_loop_and_finish_usage_accountin
 
     handlers = {"calculate": calculate}
     if recovery_code == "search_required":
-        handlers["quant_deep_scan"] = calculate
+        handlers["financial_health"] = calculate
         handlers["tool_search"] = calculate
     snapshot = _tool_snapshot(handlers)
     if recovery_code == "search_required":
@@ -710,7 +710,7 @@ async def test_correctable_calls_recover_through_loop_and_finish_usage_accountin
             handlers,
             tool_defs=tuple(
                 replace(tool, catalog=replace(tool.catalog, exposure="searchable"))
-                if tool.name == "quant_deep_scan"
+                if tool.name == "financial_health"
                 else tool
                 for tool in snapshot.tool_defs
             ),
@@ -1665,7 +1665,20 @@ async def test_tool_free_stream_preserves_native_text_without_forcing_tool_choic
 
 
 @pytest.mark.asyncio
-async def test_native_web_search_preserves_one_identified_lifecycle() -> None:
+@pytest.mark.parametrize(
+    ("model", "search_type", "expected_tools"),
+    [
+        ("deepseek-v4-pro", "web_search", ["web_search"]),
+        (
+            "deepseek-flash",
+            "deepseek_web_search",
+            ["deepseek_web_search", "deepseek_read_url"],
+        ),
+    ],
+)
+async def test_native_web_search_preserves_one_identified_lifecycle(
+    model: str, search_type: str, expected_tools: list[str]
+) -> None:
     search_item = {
         "id": "ws_1",
         "type": "web_search_call",
@@ -1682,7 +1695,10 @@ async def test_native_web_search_preserves_one_identified_lifecycle() -> None:
         },
     }
 
-    async def handler(_request: httpx.Request) -> httpx.Response:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert [
+            tool["type"] for tool in json.loads(request.content)["tools"]
+        ] == expected_tools
         response = {
             "id": "resp_search",
             "status": "completed",
@@ -1705,13 +1721,13 @@ async def test_native_web_search_preserves_one_identified_lifecycle() -> None:
                     "type": "response.web_search_call.searching",
                     "item_id": "ws_1",
                     "output_index": 0,
-                    "action": search_item["action"],
+                    "action": {"type": "search"},
                 },
                 {
                     "type": "response.web_search_call.completed",
                     "item_id": "ws_1",
                     "output_index": 0,
-                    "item": search_item,
+                    "action": {"type": "search"},
                 },
                 {
                     "type": "response.output_item.done",
@@ -1724,9 +1740,9 @@ async def test_native_web_search_preserves_one_identified_lifecycle() -> None:
 
     client = _client(handler)
     stream = await client.create(
-        model="deepseek-v4-pro",
+        model=model,
         input=[{"role": "user", "content": "Search the market."}],
-        tools=[{"type": "web_search"}],
+        tools=[{"type": search_type}],
         stream=True,
     )
     search_events = [

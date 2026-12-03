@@ -109,7 +109,12 @@ def format_source_locator(tokens) -> str:
     """Quote JSON member names so punctuation and empty keys remain exact."""
     result = ""
     for token in tokens:
-        if not token or any(character in token for character in ".[]"):
+        # A leading slash switches the parser to JSON Pointer syntax.
+        if (
+            not token
+            or (not result and token.startswith("/"))
+            or any(character in token for character in ".[]")
+        ):
             result += "[" + json.dumps(token, ensure_ascii=False) + "]"
         else:
             result += ("." if result else "") + token
@@ -181,6 +186,12 @@ def resolve_source_locator_context(
                     raise KeyError(token)
                 token = str(current.index(match))
                 current = match
+        elif isinstance(current, str) and (span := re.fullmatch(r"(\d+):(\d+)", token)):
+            # Half-open Unicode code point offsets within the captured source string.
+            start, end = map(int, span.groups())
+            if not 0 <= start < end <= len(current):
+                raise KeyError(token)
+            current = current[start:end]
         else:
             raise KeyError(token)
         resolved_path.append(token)

@@ -69,7 +69,8 @@ async def test_many_steps_share_one_committed_set_and_exact_sources(
                 "description": f"Fused {i}",
                 "amount": "1.23",
                 "currency": "HKD",
-                "tags": [f"tag-{i}"],
+                "category_id": card_case["expense_category"],
+                "tags": ["Daily Expenses", f"tag-{i}"],
                 "sources": [
                     {
                         "provider": "fusion-test",
@@ -130,6 +131,7 @@ async def test_many_steps_share_one_committed_set_and_exact_sources(
         assert_proof(bundle, f"step{i}")
         if domain == "transaction":
             assert datasets[f"step{i}_tags"]["rows"] == [
+                {"transaction_id": rows[0]["transaction_id"], "tag": "Daily Expenses"},
                 {"transaction_id": rows[0]["transaction_id"], "tag": f"tag-{i}"}
             ]
             sources = datasets[f"step{i}_sources"]["rows"]

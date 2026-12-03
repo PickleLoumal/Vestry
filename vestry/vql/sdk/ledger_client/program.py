@@ -102,7 +102,7 @@ class Query(TypedDict):
     view: NotRequired[str]
     all_rows: NotRequired[bool]
     """
-    Publish this entire detail source as an output. For a sample, use a limited View.
+    Allow an intentional full detail export.
     """
     parameters: NotRequired[dict[str, Any]]
     """
@@ -142,6 +142,24 @@ class SetUnion(TypedDict):
 
 
 type SourceAddress = str | SourceReference
+
+
+class TextSimilarity(TypedDict):
+    """
+    Lexical relevance in [0,1] after Unicode NFKC and case folding.
+
+    The score preserves digits in merchant names and product codes, using word
+    tokens and Chinese n-grams. Compare amounts, card digits, dates and source
+    identities using exact typed predicates.
+    """
+
+    name: Identifier
+    op: Literal["text_similarity"]
+    field: str
+    query: str
+    """
+    Literal text to compare to each field value.
+    """
 
 
 class WindowField(TypedDict):
@@ -223,12 +241,10 @@ class FactInput(TypedDict):
     ref: SourceAddress
 
 
-type Derive = DateBucket | RowExpression
+type Derive = DateBucket | RowExpression | TextSimilarity
 
 
 class View(TypedDict):
-    name: Identifier
-    source: str
     columns: NotRequired[list[str] | None]
     """
     Output projection after derive, where, group_by and aggregates. For grouped results, names are group keys or aggregate names. Omit to retain the result's columns.
@@ -253,8 +269,10 @@ class View(TypedDict):
     aggregates: NotRequired[list[Aggregate]]
     derive: NotRequired[list[Derive]]
     """
-    Column transformations evaluated in order before filtering/grouping. expression composes Decimal arithmetic, currency and period conversions over named fields. date_bucket groups dates or timestamps into calendar dates (Monday weeks), using its timezone for timestamp instants. Every selected row is transformed, with original evidence retained.
+    Column transformations evaluated in order before filtering/grouping. expression composes Decimal arithmetic, currency and period conversions over named fields. text_similarity scores text on [0,1] for filtering or ranking. date_bucket groups dates or timestamps into calendar dates (Monday weeks), using its timezone for timestamp instants. Every selected row is transformed, with original evidence retained.
     """
+    name: Identifier
+    source: str
 
 
 type Inputs = FactInput | AssumptionInput

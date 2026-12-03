@@ -11,8 +11,10 @@ model id or read ``settings.*_model`` directly for product AI work.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 from typing import Literal
 
 from vestry.runtime.providers.openai_models import OPENAI_API_MODELS, OPENAI_MODELS
@@ -20,6 +22,10 @@ from vestry.runtime.providers.openai_models import OPENAI_API_MODELS, OPENAI_MOD
 ProviderId = Literal[
     "xai", "gemini", "glm", "deepseek", "qwen", "openai", "chatgpt", "typesafe"
 ]
+
+PREFERENCE_ALIASES: dict[str, dict[str, str]] = json.loads(
+    Path(__file__).with_name("preference_aliases.json").read_text(encoding="utf-8")
+)
 
 _DEEPSEEK_FLASH_MODEL = "deepseek-flash"
 
@@ -353,11 +359,10 @@ def defaults_from_settings(
 
         candidate_model = (model or "").strip()
         candidate_provider = provider
-        if candidate_model in {
-            "deepseek-v4-flash",
-            "deepseek-v4-flash-vision-exp",
-        } and (not provider_explicit or provider == "deepseek"):
-            return "deepseek", _DEEPSEEK_FLASH_MODEL, "settings"
+        if candidate_model in PREFERENCE_ALIASES["models"] and (
+            not provider_explicit or provider == "deepseek"
+        ):
+            return "deepseek", PREFERENCE_ALIASES["models"][candidate_model], "settings"
         # Retired provider settings no longer require keys hidden by the product.
         if (provider_explicit and provider in {"xai", "gemini", "glm", "qwen"}) or (
             model_explicit

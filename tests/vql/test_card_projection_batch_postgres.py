@@ -122,6 +122,8 @@ async def test_projection_reused_across_sessions_and_refreshed_after_payment(car
             "currency": "HKD",
             "date": "2026-09-22",
             "description": "Dated statement charge",
+            "category_id": case["expense_category"],
+            "tags": ["Daily Expenses"],
         }
     )
     engine = await initialize_ledger_engine()

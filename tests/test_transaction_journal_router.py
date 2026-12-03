@@ -44,7 +44,7 @@ def _foreign_purchase_payload() -> dict[str, object]:
         "date": "2026-03-17",
         "source_account_id": "account-hkd",
         "category_id": "category-travel",
-        "tags": ["travel"],
+        "tags": ["Daily Expenses", "travel"],
     }
 
 

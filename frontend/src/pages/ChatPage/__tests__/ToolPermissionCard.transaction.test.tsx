@@ -49,7 +49,7 @@ describe('ToolPermissionCard.transaction', () => {
     await waitFor(() => expect(approve).toHaveBeenCalledWith(42, group.group_id, group.version))
   })
 
-  it('keeps optional transaction tags outside the edit gate', () => {
+  it('updates required budget tags when the draft switches transaction type', () => {
     const group = buildProposalGroup([])
     group.items[0].current_revision.payload.type = 'income'
     const { result } = renderHook(() =>
@@ -63,7 +63,7 @@ describe('ToolPermissionCard.transaction', () => {
     act(() => result.current.startEdit(group.items[0]))
     expect(result.current.editingItemMissingRequiredTag).toBe(false)
     act(() => result.current.setDraftValues((draft) => ({ ...draft, type: 'expense' })))
-    expect(result.current.editingItemMissingRequiredTag).toBe(false)
+    expect(result.current.editingItemMissingRequiredTag).toBe(true)
     act(() => result.current.setDraftValues((draft) => ({ ...draft, type: 'transfer' })))
     expect(result.current.editingItemMissingRequiredTag).toBe(false)
   })
@@ -78,7 +78,7 @@ describe('ToolPermissionCard.transaction', () => {
     try {
       render(
         <ToolPermissionCard
-          proposalGroup={buildProposalGroup(['固定支出'])}
+          proposalGroup={buildProposalGroup(['Fixed Expenses'])}
           messageId={42}
           canAct
           onApproveProposalGroup={approve}
@@ -97,7 +97,7 @@ describe('ToolPermissionCard.transaction', () => {
     }
   })
 
-  it('allows approval when optional transaction tags are omitted', () => {
+  it('requires a budget tag before approving an expense', () => {
     render(
       <ToolPermissionCard
         proposalGroup={buildProposalGroup()}
@@ -108,8 +108,8 @@ describe('ToolPermissionCard.transaction', () => {
       />
     )
 
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
-    expect(screen.queryByText('Select a tag for each proposal before approving.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled()
+    expect(screen.getByText('Select a tag for each proposal before approving.')).toBeInTheDocument()
     expect(screen.getByText('Not tagged')).toBeInTheDocument()
     expect(screen.queryByText('Memo', { exact: true })).not.toBeInTheDocument()
     expect(screen.queryByText('Review and approve')).not.toBeInTheDocument()
@@ -118,7 +118,7 @@ describe('ToolPermissionCard.transaction', () => {
   it('keeps approval enabled when all pending transaction proposals already have tags', () => {
     render(
       <ToolPermissionCard
-        proposalGroup={buildProposalGroup(['固定支出'])}
+        proposalGroup={buildProposalGroup(['Fixed Expenses'])}
         messageId={42}
         canAct
         onApproveProposalGroup={vi.fn()}
@@ -137,7 +137,7 @@ describe('ToolPermissionCard.transaction', () => {
   it('does not show an edit button while a transaction proposal is awaiting approval', () => {
     render(
       <ToolPermissionCard
-        proposalGroup={buildProposalGroup(['固定支出'])}
+        proposalGroup={buildProposalGroup(['Fixed Expenses'])}
         messageId={42}
         canAct
         onApproveProposalGroup={vi.fn()}
@@ -154,7 +154,7 @@ describe('ToolPermissionCard.transaction', () => {
     async (outcome) => {
       const onApprove = vi.fn()
       const onReject = vi.fn()
-      const group = buildProposalGroup(['固定支出'])
+      const group = buildProposalGroup(['Fixed Expenses'])
       const props = {
         proposalGroup: group,
         messageId: 42,
@@ -200,7 +200,7 @@ describe('ToolPermissionCard.transaction', () => {
   )
 
   it('renders the account card thumbnail without masked digits in transaction proposals', () => {
-    const proposalGroup = buildProposalGroup(['固定支出'])
+    const proposalGroup = buildProposalGroup(['Fixed Expenses'])
     proposalGroup.items[0].current_revision.payload.source_account_id = 'acct_unionpay'
 
     const { container } = render(
@@ -219,7 +219,7 @@ describe('ToolPermissionCard.transaction', () => {
   })
 
   it('places transaction account mentions below the amount instead of the description', () => {
-    const proposalGroup = buildProposalGroup(['固定支出'])
+    const proposalGroup = buildProposalGroup(['Fixed Expenses'])
     proposalGroup.items[0].current_revision.payload.source_account_id = 'acct_unionpay'
 
     render(
@@ -244,7 +244,7 @@ describe('ToolPermissionCard.transaction', () => {
   })
 
   it('shows the ledger FX settlement under a foreign-currency expense', () => {
-    const proposalGroup = buildProposalGroup(['固定支出'])
+    const proposalGroup = buildProposalGroup(['Fixed Expenses'])
     proposalGroup.items[0].current_revision.payload.amount = 17.74
     proposalGroup.items[0].current_revision.payload.currency = 'USD'
     proposalGroup.items[0].current_revision.payload.settled_amount = 138.37
@@ -268,7 +268,7 @@ describe('ToolPermissionCard.transaction', () => {
   it.each(['pending', 'approved', 'rejected'] as const)(
     'renders %s transaction details identically with or without a historical memo',
     (status) => {
-      const group = buildProposalGroup(['固定支出'])
+      const group = buildProposalGroup(['Fixed Expenses'])
       group.status = status
       group.items.forEach((item) => {
         item.status = status
@@ -298,7 +298,7 @@ describe('ToolPermissionCard.transaction', () => {
   it('shows subtotal even when the proposal has only one transaction', () => {
     render(
       <ToolPermissionCard
-        proposalGroup={buildProposalGroup(['固定支出'])}
+        proposalGroup={buildProposalGroup(['Fixed Expenses'])}
         messageId={42}
         canAct
         onApproveProposalGroup={vi.fn()}
@@ -334,7 +334,7 @@ describe('ToolPermissionCard.transaction', () => {
   it('keeps an invoice footer spacer without decorative thank-you copy', () => {
     const { container } = render(
       <ToolPermissionCard
-        proposalGroup={buildProposalGroup(['固定支出'])}
+        proposalGroup={buildProposalGroup(['Fixed Expenses'])}
         messageId={42}
         canAct
         onApproveProposalGroup={vi.fn()}

@@ -32,7 +32,6 @@ def test_legacy_firefly_scripts_are_gone() -> None:
         "scripts/full_financial_scan.py",
         "scripts/fix_mariadb_permissions.sh",
         "scripts/docker_rebuild.sh",
-        "scripts/test/quant_agent_test.py",
         "scripts/test/scout_quant.py",
     ]
 

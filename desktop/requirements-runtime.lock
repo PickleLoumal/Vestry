@@ -91,7 +91,6 @@ aiohttp==3.14.1 \
     # via
     #   aiohttp-client-cache
     #   openbb-core
-    #   xai-sdk
 aiohttp-client-cache==0.11.1 \
     --hash=sha256:06ea196e35219a6f1ecc2f96639106eeea5fc1ec9808c805aa3a2e5cbfa62df6 \
     --hash=sha256:32e63ad210240f8224f3e12772fe53ac102cf24c7cf18ddb86acbb9fdf9e4b6f
@@ -199,6 +198,7 @@ beautifulsoup4==4.14.3 \
     # via
     #   openbb-federal-reserve
     #   openbb-sec
+    #   vestry
     #   yfinance
 billiard==4.2.4 \
     --hash=sha256:525b42bdec68d2b983347ac312f892db930858495db601b5836ac24e6477cde5 \
@@ -840,9 +840,7 @@ grpcio==1.76.0 \
     --hash=sha256:f9f7bd5faab55f47231ad8dba7787866b69f5e93bc306e3915606779bbfb4ba8 \
     --hash=sha256:fd5ef5932f6475c436c4a55e4336ebbe47bd3272be04964a03d316bbf4afbcbc \
     --hash=sha256:ff8a59ea85a1f2191a0ffcc61298c571bc566332f82e5f5be1b83c9d8e668a62
-    # via
-    #   opentelemetry-exporter-otlp-proto-grpc
-    #   xai-sdk
+    # via opentelemetry-exporter-otlp-proto-grpc
 h11==0.16.0 \
     --hash=sha256:4e35b956cf45792e4caa5885e69fba00bdbc6ffafbfa020300e549b208ee5ff1 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
@@ -1721,7 +1719,6 @@ opentelemetry-sdk==1.39.1 \
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-exporter-otlp-proto-http
     #   vestry
-    #   xai-sdk
 opentelemetry-semantic-conventions==0.60b1 \
     --hash=sha256:87c228b5a0669b748c76d76df6c364c369c28f1c465e50f661e39737e84bc953 \
     --hash=sha256:9fa8c8b0c110da289809292b0591220d3a7b53c1526a23021e977d68597893fb
@@ -1751,7 +1748,6 @@ packaging==25.0 \
     #   matplotlib
     #   opentelemetry-instrumentation
     #   statsmodels
-    #   xai-sdk
 pandas==2.3.3 \
     --hash=sha256:0242fe9a49aa8b4d78a4fa03acb397a58833ef6199e9aa40a95f027bb3a1b6e7 \
     --hash=sha256:1611aedd912e1ff81ff41c745822980c49ce4a7907537be8692c8dbc31924593 \
@@ -2038,7 +2034,6 @@ protobuf==6.33.2 \
     # via
     #   googleapis-common-protos
     #   opentelemetry-proto
-    #   xai-sdk
     #   yfinance
 psutil==7.2.2 \
     --hash=sha256:0746f5f8d406af344fd547f1c8daa5f5c33dbc293bb8d6a16d80b4bb88f59372 \
@@ -2117,7 +2112,6 @@ pydantic==2.12.5 ; python_full_version < '3.15' \
     #   openbb-core
     #   pydantic-settings
     #   vestry
-    #   xai-sdk
 pydantic==2.14.2 ; python_full_version >= '3.15' \
     --hash=sha256:7efbf7507b937931cd32a5755acb00ea1cf5ccb1d4e8067a5850d5069e382118 \
     --hash=sha256:fb7b2db6cefe8414dd612edeede49c4c433acb0432b0f92b95024e45f66c505d
@@ -2128,7 +2122,6 @@ pydantic==2.14.2 ; python_full_version >= '3.15' \
     #   openbb-core
     #   pydantic-settings
     #   vestry
-    #   xai-sdk
 pydantic-core==2.41.5 ; python_full_version < '3.15' \
     --hash=sha256:0177272f88ab8312479336e1d777f6b124537d47f2123f89cb37e0accea97f90 \
     --hash=sha256:01a3d0ab748ee531f4ea6c3e48ad9dac84ddba4b0d82291f87248f2f9de8d740 \
@@ -2591,7 +2584,6 @@ requests==2.34.2 \
     #   openbb-core
     #   opentelemetry-exporter-otlp-proto-http
     #   requests-cache
-    #   xai-sdk
     #   yfinance
 requests-cache==1.2.1 \
     --hash=sha256:1285151cddf5331067baa82598afe2d47c7495a1334bfe7a7d329b43e9fd3603 \
@@ -3087,10 +3079,6 @@ wrapt==1.17.3 \
     # via
     #   opentelemetry-instrumentation
     #   opentelemetry-instrumentation-httpx
-xai-sdk==1.5.0 \
-    --hash=sha256:4dc56bec2d67811c67030a50b42c4a1bc60f43947d4baaa840acf0aef246e816 \
-    --hash=sha256:f88529d844f962fbb24464351a5962cc21a7d080e088bf656709ca7856270c8c
-    # via vestry
 xlrd==2.0.2 \
     --hash=sha256:08b5e25de58f21ce71dc7db3b3b8106c1fa776f3024c54e45b45b374e89234c9 \
     --hash=sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9

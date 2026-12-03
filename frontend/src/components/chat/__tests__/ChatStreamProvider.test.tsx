@@ -11,7 +11,7 @@ import { ChatWindowCoordinator } from '../chatWindowCoordinator'
 
 const authMock = vi.hoisted(() => ({ actorId: 'user-1' }))
 
-const telemetryMocks = vi.hoisted(() => ({ captureTelemetryEvent: vi.fn() }))
+const telemetryMocks = vi.hoisted(() => ({ captureTelemetryEvent: vi.fn(), captureTelemetryError: vi.fn() }))
 
 vi.mock('@/lib/telemetry', () => telemetryMocks)
 
@@ -158,20 +158,7 @@ const wsMocks = vi.hoisted(() => {
 vi.mock('@/shared/api/ws', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/ws')>()
   Object.assign(wsMocks.FakeChatWsClient, { parseHistoryNotifications: actual.ChatWsClient.parseHistoryNotifications })
-  return {
-  ...actual,
-  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
-  ChatWsClient: wsMocks.FakeChatWsClient,
-  // biome-ignore lint/style/useNamingConvention: mock must match exported class.
-  ChatWsRequestError: class ChatWsRequestError extends Error {
-    code: string
-
-    constructor(code: string, message: string) {
-      super(message)
-      this.code = code
-    }
-  },
-  }
+  return { ...actual, ChatWsClient: wsMocks.FakeChatWsClient }
 })
 
 vi.mock('@/contexts/UserAuthContext', () => ({
@@ -299,6 +286,24 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(settle).not.toHaveBeenCalled()
   })
 
+  it.each(['different session', 'changed revision'])('releases an older history request with a %s so the user can retry', async reason => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalled())
+    const client = wsMocks.FakeChatWsClient.latest!
+    await act(async () => { await client.replayComplete(100, { beforeSequence: 50, hasMore: true }) })
+    client.request.mockResolvedValueOnce({
+      historyRevision: reason === 'changed revision' ? 101 : 0,
+      notifications: [], sessionState: { sessionId: reason === 'different session' ? 'wrong' : 'session-1' },
+      beforeSequence: 1, hasMore: false,
+    })
+    await act(async () => { await result.current.loadOlderHistory('session-1') })
+    expect(result.current.store.getSnapshot('session-1').historyPagination).toEqual({
+      beforeSequence: 50, hasMore: true, isLoading: false, error: expect.any(String),
+    })
+    expect(telemetryMocks.captureTelemetryError).toHaveBeenCalledTimes(reason === 'different session' ? 1 : 0)
+  })
+
   it('keeps the replacement cursor when a page requested before rollback arrives late', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
     act(() => result.current.connect('session-1'))
@@ -391,6 +396,26 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1)
   })
 
+  it('lets a follower retry exhausted history through the existing owner', async () => {
+    const owner = renderHook(() => useChatStream(), { wrapper })
+    act(() => owner.result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1))
+    const client = wsMocks.FakeChatWsClient.latest!
+    const follower = renderHook(() => useChatStream(), { wrapper })
+    act(() => follower.result.current.connect('session-1'))
+    await waitFor(() => expect(follower.result.current.status).toBe('open'))
+    act(() => {
+      client.close()
+      client.handlers.onBootstrapError?.(new ChatWsRequestError('CHAT_RECONNECT_EXHAUSTED', 'failed'))
+    })
+    await waitFor(() => expect(follower.result.current.store.getSnapshot('session-1').historyError).toBeTruthy())
+    act(() => follower.result.current.connect('session-1'))
+    await waitFor(() => expect(client.connect).toHaveBeenCalledTimes(2))
+    await act(async () => { await client.replayComplete(0) })
+    await waitFor(() => expect(follower.result.current.store.getSnapshot('session-1').historyReady).toBe(true))
+    expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1)
+  })
+
   it('shares context with a consumer from another provider module generation', async () => {
     const next = await import('../ChatStreamProvider?hmr-generation=next')
     expect(next.ChatStreamProvider).not.toBe(ChatStreamProvider)
@@ -408,7 +433,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     const rejected = expect(pending).rejects.toMatchObject({ code: 'CHAT_BOOTSTRAP_FAILED' })
     act(() => {
       client.close()
-      client.handlers.onBootstrapError?.(new ChatWsRequestError('CHAT_BOOTSTRAP_FAILED', 'failed'), false)
+      client.handlers.onBootstrapError?.(new ChatWsRequestError('CHAT_BOOTSTRAP_FAILED', 'failed'))
     })
     await rejected
     expect(result.current.store.getSnapshot('session-1')).toMatchObject({
@@ -417,6 +442,37 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(client.request).not.toHaveBeenCalled()
     act(() => result.current.connect('session-1'))
     await waitFor(() => expect(result.current.store.getSnapshot('session-1').historyError).toBeNull())
+  })
+
+  it('reports progress from real transcript batches before publishing historical messages', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+    act(() => result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest?.connect).toHaveBeenCalled())
+    const client = wsMocks.FakeChatWsClient.latest!
+    const store = result.current.store
+    act(() => {
+      client.emitEnvelope(env(runStarted('history-run')))
+      client.emitCanonical({
+        type: 'item/started', threadId: 'session-1', turnId: 'history-run', startedAtMs: 1,
+        item: { type: 'agentMessage', id: 'answer', phase: 'final_answer', text: '' },
+      })
+      for (let i = 0; i < 410; i++) {
+        client.emitCanonical({
+          type: 'item/agentMessage/delta', threadId: 'session-1', turnId: 'history-run',
+          itemId: 'answer', delta: 'x',
+        })
+      }
+    })
+    const reportProgress = vi.fn(() => {
+      expect(store.getSnapshot('session-1').historyReady).toBe(false)
+    })
+    await act(async () => {
+      await client.handlers.onReplayComplete(client.canonicalSeq, undefined, reportProgress)
+    })
+    expect(reportProgress.mock.calls.length).toBeGreaterThanOrEqual(2)
+    const snapshot = store.getSnapshot('session-1')
+    expect(snapshot.historyReady).toBe(true)
+    expect(snapshot.messages.at(-1)?.content).toBe('x'.repeat(410))
   })
 
   it('lets the original replay failure reach the single WebSocket reporting boundary', async () => {
@@ -433,6 +489,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     wsMocks.FakeChatWsClient.latest = null
     wsMocks.FakeChatWsClient.instances = []
     telemetryMocks.captureTelemetryEvent.mockReset()
+    telemetryMocks.captureTelemetryError.mockReset()
     seq = 0
   })
 
@@ -596,8 +653,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     await act(async () => {
       outcome = await followUp
     })
-    // The interrupt pauses the queue, so the admitted follow-up remains queued
-    // after the replay barrier opens instead of steering the stopped turn.
+    // Input submitted while interruption is pending is held until terminal delivery.
     expect(outcome).toBe('queued')
   })
 
@@ -765,6 +821,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     await act(async () => {
       await result.current.submitTurn('session-1', {
         clientUserMessageId: 'queued-1',
+        queue: true,
         query: 'UI details',
         mentions: [],
         model: 'grok-4.3-latest',
@@ -772,6 +829,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       })
       await result.current.submitTurn('session-1', {
         clientUserMessageId: 'queued-2',
+        queue: true,
         query: 'Multiple queue support',
         mentions: [],
         model: 'grok-4.3-latest',
@@ -792,13 +850,6 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
       pendingSteers: 1,
       queuedMessages: 1,
-      items: [
-        expect.objectContaining({
-          submission: expect.objectContaining({
-            clientUserMessageId: 'queued-1',
-          }),
-        }),
-      ],
     })
     expect(
       result.current.store
@@ -807,7 +858,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         .filter(
           (item) => item.kind === 'steering_user_message' && item.clientUserMessageId === 'queued-2'
         )
-    ).toHaveLength(1)
+    ).toHaveLength(0)
 
     const startedSteer = {
       type: 'item/started' as const,
@@ -827,7 +878,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       wsMocks.FakeChatWsClient.latest?.handlers.onItemStarted?.(startedSteer)
     })
     expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
-      pendingSteers: 1,
+      pendingSteers: 0,
       queuedMessages: 1,
     })
 
@@ -854,7 +905,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     ).toHaveLength(1)
   })
 
-  it('keeps queued messages after interrupt response and pauses them on terminal', async () => {
+  it('keeps queued messages after interrupt response and restores them to the draft on terminal', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
     act(() => {
       result.current.connect('session-1')
@@ -874,6 +925,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       })
       await result.current.submitTurn('session-1', {
         clientUserMessageId: 'queued',
+        queue: true,
         query: 'Keep this follow-up',
         mentions: [],
         model: 'grok-4.3-latest',
@@ -909,19 +961,8 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     await waitFor(() =>
       expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
         interruptPending: false,
-        pausedReason: 'interrupted',
-        items: [
-          expect.objectContaining({
-            submission: expect.objectContaining({
-              clientUserMessageId: 'initial',
-            }),
-          }),
-          expect.objectContaining({
-            submission: expect.objectContaining({
-              clientUserMessageId: 'queued',
-            }),
-          }),
-        ],
+        pausedReason: null,
+        items: [],
       })
     )
   })
@@ -992,7 +1033,7 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(result.current.turnQueue.snapshot('session-1')).toMatchObject({
       activeTurnId: null,
       interruptPending: false,
-      pausedReason: 'interrupted',
+      pausedReason: null,
     })
   })
 
@@ -1571,7 +1612,6 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         model: 'grok-4.3-latest',
         effort: 'high',
       })
-      result.current.turnQueue.setQueueingPreference('session-1', 'steer')
     })
     act(() => client?.handlers.onStatusChange?.('connecting'))
 

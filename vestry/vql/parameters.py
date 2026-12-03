@@ -6,6 +6,8 @@ from typing import Annotated, ClassVar, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from vestry.temporal_types import PeriodComparisonMode
+
 
 class Parameters(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -27,8 +29,8 @@ class RecordedObservation(Observation):
     known_at: AwareDatetime | None = Field(
         default=None,
         description=(
-            "Inclusive recorded-time cutoff for immutable revisions. "
-            "Omit to use all currently known revisions; as_of is the independent "
+            "Inclusive recorded-time cutoff for revisions and observations. "
+            "Omit to use the latest available records; as_of is the independent "
             "business-date cutoff."
         ),
     )
@@ -36,13 +38,6 @@ class RecordedObservation(Observation):
 
 class PostedTransactions(RecordedObservation):
     pass
-
-
-class TransactionDefaults(Observation):
-    query: str = Field(min_length=1)
-    amount: Decimal | None = None
-    tags: list[str] | None = None
-    transaction_type: Literal["expense", "income", "transfer"] | None = None
 
 
 class TransactionSources(Parameters):
@@ -225,7 +220,7 @@ class FlowTrend(FlowTotal):
 
 
 class ExpenseComparison(FlowCategories):
-    compare_to: Literal["prev_period", "yoy", "calendar_month"]
+    compare_to: PeriodComparisonMode
     comparison_months: int = Field(
         default=3,
         gt=0,

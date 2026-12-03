@@ -109,6 +109,7 @@ async def test_structured_answer_request_preserves_markdown_and_follow_ups(
     "plugin_id", ["budget", "pdf", "spreadsheets", "gmail", "goal"]
 )
 async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> None:
+    from tests.test_tools_registry_golden import _build_registry
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeAssistantMessage,
@@ -116,7 +117,7 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> 
         RuntimeTextDelta,
     )
     from vestry.runtime.loop.models import PendingTurnInput
-    from vestry.runtime.plugin_mentions import render_plugin_mention_context
+    from vestry.runtime.plugin_mentions import PLUGIN_MENTION_DEFINITIONS
 
     client = _FakeResponsesClient(
         streams=[
@@ -154,20 +155,35 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> 
 
     events = [
         event
-        async for event in ModelToolLoop(client=client).run(
+        async for event in ModelToolLoop(
+            client=client, tool_registry=_build_registry()
+        ).run(
             model="qwen-test",
             input=[{"role": "user", "content": "原始问题"}],
             metadata={"run_id": "turn-1", "provider": "qwen"},
+            runtime_metadata={
+                "input_items": [
+                    {"type": "text", "text": "[@pdf](plugin://pdf)"},
+                    {"type": "mention", "path": "plugin://pdf"},
+                ]
+            },
             pending_input_source=pending_input_source,
         )
     ]
 
     assert len(client.create_calls) == 2
-    assert client.create_calls[1]["input"][-1] == {
-        "type": "message",
-        "role": "user",
-        "content": "补充条件\n\n" + render_plugin_mention_context([plugin_id]),
-    }
+    first_hints = [
+        m for m in client.create_calls[0]["input"] if m.get("role") == "developer"
+    ]
+    assert len(first_hints) == 1
+    assert "`PDF` plugin" in first_hints[0]["content"]
+    second = client.create_calls[1]["input"]
+    assert second[-2] == {"type": "message", "role": "user", "content": "补充条件"}
+    assert second[-1]["role"] == "developer"
+    assert (
+        f"`{PLUGIN_MENTION_DEFINITIONS[plugin_id].label}` plugin"
+        in second[-1]["content"]
+    )
     assert not any(
         item.get("role") == "system" for item in client.create_calls[1]["input"]
     )
@@ -188,9 +204,12 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up(plugin_id) -> 
         if getattr(item, "client_user_message_id", None) == "message-2"
     ]
     assert len(steered) == 1
-    assert steered[0].content == (
-        "补充条件\n\n" + render_plugin_mention_context([plugin_id])
-    )
+    assert steered[0].content == "补充条件"
+    assert [
+        m.content
+        for m in completed.response_items
+        if getattr(m, "role", None) == "developer"
+    ] == [first_hints[0]["content"], second[-1]["content"]]
 
 
 @pytest.mark.asyncio
@@ -4877,7 +4896,7 @@ async def test_bookkeeping_suggestion_preserves_full_followup_tool_capability(
         "propose_transaction",
         "propose_transactions",
         "tool_result_fetch",
-        "quant_deep_scan",
+        "financial_health",
     )
     tool_defs = tuple(
         ToolDef(
@@ -4886,7 +4905,7 @@ async def test_bookkeeping_suggestion_preserves_full_followup_tool_capability(
             handler=_handler,
             description_builder=f"Run {name}.",
             display=ToolDisplaySpec(
-                capability_kind=("analysis" if name == "quant_deep_scan" else "action"),
+                capability_kind=("analysis" if name == "financial_health" else "action"),
             ),
         )
         for name in names
@@ -6040,7 +6059,7 @@ async def test_large_tool_output_keeps_live_output_and_uses_persisted_model_refe
             [
                 ResponseToolCall(
                     call_id="call_heavy_1",
-                    tool_name="quant_deep_scan",
+                    tool_name="financial_health",
                     arguments="{}",
                 ),
                 ResponseCompleted(
@@ -6067,7 +6086,7 @@ async def test_large_tool_output_keeps_live_output_and_uses_persisted_model_refe
     )
 
     @_runtime_tool_handler
-    async def quant_deep_scan(_arguments: dict[str, object]) -> dict[str, object]:
+    async def financial_health(_arguments: dict[str, object]) -> dict[str, object]:
         return {
             "summary": "Heavy ledger export",
             "metrics": {
@@ -6082,13 +6101,13 @@ async def test_large_tool_output_keeps_live_output_and_uses_persisted_model_refe
 
     tool_defs = (
         ToolDef(
-            name="quant_deep_scan",
+            name="financial_health",
             input_schema={
                 "type": "object",
                 "properties": {},
                 "additionalProperties": False,
             },
-            handler=quant_deep_scan,
+            handler=financial_health,
             description_builder="Run deep financial scan.",
             results=ToolResultSpec(
                 persist_above_chars=120,
@@ -6097,7 +6116,7 @@ async def test_large_tool_output_keeps_live_output_and_uses_persisted_model_refe
         ),
     )
     registry = _tool_snapshot(
-        {"quant_deep_scan": quant_deep_scan},
+        {"financial_health": financial_health},
         tool_defs=tool_defs,
         request=build_vestry_loop_tool_pool_request(provider="xai", model="grok-test"),
     )
@@ -6114,7 +6133,7 @@ async def test_large_tool_output_keeps_live_output_and_uses_persisted_model_refe
         event
         async for event in loop.run(
             model="grok-4.3-latest",
-            input=[{"role": "user", "content": "Run the deep scan"}],
+            input=[{"role": "user", "content": "Review financial health"}],
             metadata={"session_id": "sess-1"},
         )
     ]
@@ -6123,11 +6142,11 @@ async def test_large_tool_output_keeps_live_output_and_uses_persisted_model_refe
     assert type(non_reasoning_events[0]).__name__ == "RuntimeWorkUpdate"
     assert non_reasoning_events[1] == RuntimeToolStart(
         call_id="call_heavy_1",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         is_native=False,
     )
     assert isinstance(non_reasoning_events[2], RuntimeToolEnd)
-    assert non_reasoning_events[2].tool_name == "quant_deep_scan"
+    assert non_reasoning_events[2].tool_name == "financial_health"
     assert non_reasoning_events[2].output["summary"] == "Heavy ledger export"
     assert len(non_reasoning_events[2].output["rows"]) == 23
     assert non_reasoning_events[5] == RuntimeTextDelta(text="Referenced heavy result.")
@@ -6155,7 +6174,7 @@ async def test_large_tool_output_keeps_live_output_and_uses_persisted_model_refe
     assert client.create_calls[1]["previous_response_id"] == "resp_heavy_1"
     provider_output = json.loads(client.create_calls[1]["input"][0]["output"])
     assert provider_output["kind"] == "tool_result_reference"
-    assert provider_output["tool_name"] == "quant_deep_scan"
+    assert provider_output["tool_name"] == "financial_health"
     assert provider_output["fetch_tool"] == "tool_result_fetch"
     assert provider_output["reference_id"] == persisted.reference_id
     assert provider_output["preview"] == {
@@ -6250,7 +6269,7 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
     result_store.persist(
         session_id="sess-1",
         call_id="call_heavy_1",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         output={
             "summary": "Heavy ledger export",
             "metrics": {"runway_months": 7.5, "avg_burn": 12_500},
@@ -6292,7 +6311,7 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
     assert non_reasoning_events[2].output == {
         "kind": "tool_result_fetch_result",
         "reference_id": "tr_fetch_1",
-        "tool_name": "quant_deep_scan",
+        "tool_name": "financial_health",
         "view": "full",
         "selected_path": "metrics.runway_months",
         "value": 7.5,

@@ -56,7 +56,7 @@ def grouped_join():
                 "name": "small",
                 "source": "tx",
                 "where": [
-                    {"field": "amount", "op": "le", "value": 2},
+                    {"field": "amount", "op": "lte", "value": 2},
                 ],
             },
         ],

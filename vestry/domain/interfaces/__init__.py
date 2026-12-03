@@ -14,7 +14,7 @@ Client Interfaces:
         Contract for LLM API calls. Implemented by AsyncLLMClient.
 
 Agent Interfaces:
-    IQuantAgent, IGuardianAgent:
+    IGuardianAgent:
         Contracts for specialist agent implementations.
 
 Design Pattern:
@@ -39,7 +39,6 @@ Example:
 
 from vestry.domain.interfaces.agents import (
     IGuardianAgent,
-    IQuantAgent,
 )
 from vestry.domain.interfaces.clients import ILLMClient
 from vestry.domain.interfaces.repositories import ITransactionRepository
@@ -47,6 +46,5 @@ from vestry.domain.interfaces.repositories import ITransactionRepository
 __all__ = [
     "IGuardianAgent",
     "ILLMClient",
-    "IQuantAgent",
     "ITransactionRepository",
 ]

@@ -1,4 +1,4 @@
-import { ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
+import { transactionRequiresBudgetTag } from '@/shared/businessTags'
 import type { ProposalItemView } from '../../proposals/types'
 
 export const normalizedTagValues = (value: unknown): string[] => {
@@ -19,10 +19,12 @@ export const proposalMissingBudgetTag = (
   payload: Record<string, unknown>,
   tagOptions: string[]
 ): boolean => {
-  if (actionType !== 'create_installment') return false
-  return !normalizedTagValues(payload.tags).some((tag) =>
-    ledgerBusinessTagCoveredByOptions(tag, tagOptions)
-  )
+  const source = Array.isArray(payload.sources) ? payload.sources[0] : undefined
+  const expense = actionType === 'create_transaction'
+    && transactionRequiresBudgetTag(String(payload.type ?? payload.transaction_type))
+    && source?.record_kind !== 'balance_adjustment'
+  return (expense || actionType === 'create_installment')
+    && !normalizedTagValues(payload.tags).some((tag) => tagOptions.includes(tag))
 }
 
 export const itemRequiresBudgetTag = (item: ProposalItemView, tagOptions: string[]): boolean =>

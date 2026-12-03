@@ -8,6 +8,7 @@ from vestry.attribution.semantic_context import quantity_context
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.vql.contracts import AssumptionInput
 from vestry.vql.results import scalar_value, seal_result
+from vestry.vql.runtime_contract import literal_column
 
 
 def bind_inputs(inputs, evidence):
@@ -99,18 +100,22 @@ def bind_inputs(inputs, evidence):
         raw = observation.model_dump(mode="json", exclude_none=True)
         data[node.name] = {"value": scalar_value(raw)}
         observations[path] = observation
+        if observation.numeric_value is not None or observation.unit is not None:
+            shape = {"type": "quantity"}
+        elif observation.structured is not None:
+            shape = {
+                "type": "object"
+                if isinstance(observation.structured, dict)
+                else "array"
+            }
+        else:
+            datatype = observation.literal.datatype if observation.literal else "string"
+            shape = literal_column(datatype)
         items[node.name] = {
             "rows": [{"key": key, "cells": {"value": path}}],
             "columns": {
                 "value": {
-                    "type": "quantity"
-                    if observation.numeric_value is not None
-                    or observation.unit is not None
-                    else "object"
-                    if isinstance(observation.structured, dict)
-                    else "array"
-                    if observation.structured is not None
-                    else "literal",
+                    **shape,
                     "label": observation.label,
                     **{
                         field: getattr(observation, field)

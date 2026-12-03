@@ -35,7 +35,7 @@ QUANTITY_DIMENSIONS = (
 
 def quantity_context(metadata):
     """Select semantic attributes, never source locators or digest metadata."""
-    return {
+    context = {
         name: metadata[name]
         for name in (
             *QUANTITY_DIMENSIONS,
@@ -46,6 +46,9 @@ def quantity_context(metadata):
         )
         if name in metadata
     }
+    if isinstance(metadata.get("period_is_partial"), bool):
+        context["period_is_partial"] = metadata["period_is_partial"]
+    return context
 
 
 def _scenario_basis(observations, scenario_id=None):
@@ -72,7 +75,27 @@ def derivation_origin(observations, *, scenario_id=None):
     }
 
 
-def aggregate_context(observations, *, scenario_id=None):
+def distinct_measure(measures):
+    """A shared value can claim only a measure supported by every witness."""
+    declared = set(measures)
+    if len(declared - {None}) > 1:
+        raise ValueError("Distinct value witnesses have conflicting measures")
+    return declared.pop() if len(declared) == 1 else None
+
+
+def combined_period_state(observations):
+    """One partial input suffices; complete requires an explicit flag on every input."""
+    complete = bool(observations)
+    for item in observations:
+        partial = (item.metadata or {}).get("period_is_partial")
+        if partial is True:
+            return True
+        if partial is not False:
+            complete = False
+    return False if complete else None
+
+
+def aggregate_context(observations, *, scenario_id=None, include_period=True):
     """Carry complete dimension sets through repeated aggregation, including null."""
     contexts = [quantity_context(item.metadata or {}) for item in observations]
     origins = []
@@ -94,8 +117,11 @@ def aggregate_context(observations, *, scenario_id=None):
                     values.append(value)
         dimensions[name] = values
     basis = _scenario_basis(observations, scenario_id)
-    return {
+    result = {
         **({"member_dimensions": dimensions} if dimensions else {}),
         **({"field_origins": origins} if origins else {}),
         **({"scenario_basis": basis} if basis else {}),
     }
+    if include_period and (period := combined_period_state(observations)) is not None:
+        result["period_is_partial"] = period
+    return result

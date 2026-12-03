@@ -1,5 +1,4 @@
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
-import type { QuantReport } from '@/shared/api/generated/model'
 import { getApiBaseUrl, isLocalApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
 import { useCallback, useState } from 'react'
 
@@ -72,26 +71,9 @@ export function useApi() {
     return res.json()
   }, [config])
 
-  const deepScan = useCallback(async (): Promise<QuantReport> => {
-    const res = await fetch(`${config.url.replace(/\/$/, '')}/quant/deepscan`, {
-      method: 'POST',
-      headers: await authHeaders({
-        'Content-Type': 'application/json',
-        'X-Vestry-User': '1',
-      }),
-      credentials: isLocalAppMode() ? 'include' : 'omit',
-      body: JSON.stringify({
-        cash_flow_months: 3,
-      }),
-    })
-    if (!res.ok) throw new Error(`API Error ${res.status}`)
-    return res.json()
-  }, [config])
-
   return {
     config,
     updateConfig,
     healthCheck,
-    deepScan,
   }
 }

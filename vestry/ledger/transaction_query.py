@@ -26,10 +26,7 @@ from vestry.ledger.tag_query import (
     normalize_transaction_tags_for_write,
     row_matches_business_tag_filter,
 )
-from vestry.ledger.transaction_text_search import (
-    normalize_transaction_literal,
-    score_transaction_text,
-)
+from vestry.vql.text_match import TextFeatures, normalize_literal, text_similarity
 
 TransactionTextMatch = Literal["exact", "contains", "fuzzy"]
 TransactionSortField = Literal[
@@ -235,6 +232,7 @@ class LedgerTransactionQueryPage:
 def _matches_request(
     tx: Transaction,
     request: LedgerTransactionQueryRequest,
+    fuzzy_query: TextFeatures | None,
 ) -> tuple[bool, float]:
     if (
         request.exclude_from_ei is not None
@@ -277,17 +275,14 @@ def _matches_request(
         return False, 0.0
     if request.text_query is None:
         return True, 0.0
-    query = normalize_transaction_literal(request.text_query)
-    description = normalize_transaction_literal(tx.description)
+    if fuzzy_query is not None:
+        match = text_similarity(fuzzy_query, TextFeatures.from_text(tx.description))
+        return match.is_match, match.score
+    query = normalize_literal(request.text_query)
+    description = normalize_literal(tx.description)
     if request.text_match == "exact":
         return description == query, 0.0
-    if request.text_match == "contains":
-        return query in description, 0.0
-    score = score_transaction_text(
-        query=request.text_query,
-        candidate=tx.description,
-    )
-    return score.is_match, score.score
+    return query in description, 0.0
 
 
 def _sort_value(
@@ -299,7 +294,7 @@ def _sort_value(
     if request.sort_by == "amount":
         return tx.amount
     if request.sort_by == "description":
-        return normalize_transaction_literal(tx.description)
+        return normalize_literal(tx.description)
     if request.sort_by == "relevance":
         return relevance[tx.id]
     return tx.date
@@ -352,8 +347,13 @@ def select_transaction_query_page(
 ) -> LedgerTransactionQuerySelection:
     relevance: dict[str, float] = {}
     matched: list[Transaction] = []
+    fuzzy_query = (
+        TextFeatures.from_text(request.text_query)
+        if request.text_query and request.text_match == "fuzzy"
+        else None
+    )
     for tx in rows:
-        is_match, score = _matches_request(tx, request)
+        is_match, score = _matches_request(tx, request, fuzzy_query)
         if not is_match:
             continue
         matched.append(tx)

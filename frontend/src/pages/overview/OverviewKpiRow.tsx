@@ -1,0 +1,817 @@
+import {
+  MonthlyBudgetHoverCard,
+  type MonthlyBudgetHoverSummary,
+} from '@/components/budgeting/MonthlyBudgetHoverCard'
+import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
+import type { Period } from '@/components/transactions/PeriodSelector'
+import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
+import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
+import { Skeleton } from '@/components/ui/skeleton'
+import { compareDecimals, divideDecimals } from '@/lib/decimal'
+import { cn } from '@/lib/utils'
+import { monthlyExpenseChange } from '@/shared/monthlyExpenseChange'
+import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import type { FinancialReport } from '@/shared/api/generated/model'
+import type { OverviewMetricComparison } from '@/shared/api/generated/model/overviewMetricComparison'
+import type { OverviewPeriodResponse } from '@/shared/api/generated/model/overviewPeriodResponse'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
+import {
+  Cash01Icon,
+  MoneyReceive01Icon,
+  MoneySend01Icon,
+  WalletCardsIcon,
+} from '@hugeicons/core-free-icons'
+import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
+import { ArrowDownIcon, ArrowUpIcon } from '@radix-ui/react-icons'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
+import { type OverviewMetricRouteKey, buildOverviewMetricHref } from './overviewMetricRoutes'
+
+const KPI_TICKS = 40
+const KPI_LOADING_CARD_KEYS = ['net-wealth', 'cash', 'income', 'expenses'] as const
+
+/** Matches `TransactionList` summary NumberFlow locale. */
+const KPI_NUMBER_LOCALES = 'en-HK'
+
+const KPI_PERCENT_FORMAT: Format = {
+  style: 'percent',
+  maximumFractionDigits: 2,
+  minimumFractionDigits: 0,
+  signDisplay: 'never',
+}
+
+const KPI_FAVORABLE_TEXT = 'text-green-ink'
+const KPI_LIABILITY_TEXT = 'text-rose-ink'
+const KPI_TICK_EMPTY_FILL = 'color-mix(in srgb, var(--progress-track) 70%, transparent)'
+const KPI_TICK_PACE_MARKER_FILL = '#f2b705'
+const KPI_TICK_PROJECTED_MARKER_FILL = '#8b7cf0'
+const KPI_TICK_DEFICIT_FILL = '#dc2626'
+const KPI_TICK_ACTUAL_START_FILL = '#5a9a88'
+const KPI_TICK_ACTUAL_MIDDLE_FILL = '#6dad95'
+const KPI_TICK_ACTUAL_END_FILL = '#77bba6'
+const KPI_TICK_WIDTH = 2
+const KPI_TICK_GAP = 2
+const KPI_TICK_HEIGHT = 8
+const KPI_TICK_NEEDLE_HEIGHT = 14
+const KPI_TICK_SVG_HEIGHT = KPI_TICK_NEEDLE_HEIGHT
+const MONTHLY_DETAILS_CLOSE_DELAY_MS = 180
+
+function ToolbarMoneyFlow({
+  amount,
+  currency,
+  className,
+}: {
+  amount: number
+  currency: string
+  className?: string
+}) {
+  return (
+    <MoneyParts
+      amount={amount}
+      currency={currency}
+      options={currencyMoneyOptions(currency)}
+      className={className}
+    />
+  )
+}
+
+/** Currency-native minor units; optional hero line fades the fractional part to 50% opacity. */
+function KpiCurrencyParts({
+  amount,
+  currency,
+  leadingToneClassName,
+  fadeFractional = false,
+}: {
+  amount: number
+  currency: string
+  leadingToneClassName?: string
+  /** Only the large KPI headline uses split opacity; captions stay solid. */
+  fadeFractional?: boolean
+}) {
+  return (
+    <MoneyParts
+      amount={amount}
+      currency={currency}
+      options={currencyMoneyOptions(currency)}
+      animated
+      className={cn(
+        leadingToneClassName,
+        // NumberFlow ignores integer/minor classNames; fade cents via ::part.
+        fadeFractional && '[&::part(fraction)]:opacity-50 [&::part(decimal)]:opacity-50'
+      )}
+      integerClassName={leadingToneClassName}
+      currencyClassName={leadingToneClassName}
+      minorClassName={
+        fadeFractional ? cn(leadingToneClassName, 'opacity-50') : leadingToneClassName
+      }
+    />
+  )
+}
+
+/**
+ * Month-over-month display: arrow follows **actual change direction**; color follows **sentiment**
+ * (emerald = favorable, red = unfavorable). Inverted series (e.g. expenses) flip only sentiment.
+ * Percent magnitude is always positive; sign is not repeated in the digits.
+ */
+export type MomDisplay =
+  | { mode: 'dash' }
+  | {
+      mode: 'unavailable'
+      reason: 'zero_baseline' | 'crosses_zero' | 'missing_position' | null
+    }
+  | { mode: 'flat'; pct: number | string }
+  | {
+      mode: 'trend'
+      direction: 'up' | 'down'
+      sentiment: 'up' | 'down'
+      pct: number | string
+    }
+
+function periodComparison(
+  comparison: OverviewMetricComparison,
+  invertTrend = false
+): MomDisplay {
+  if (
+    comparison.percentage_state !== 'available' ||
+    comparison.percentage_change == null ||
+    !Number.isFinite(comparison.percentage_change)
+  ) {
+    return {
+      mode: 'unavailable',
+      reason: comparison.percentage_unavailable_reason,
+    }
+  }
+  const raw = comparison.percentage_change
+  if (Math.abs(raw) < 0.05) {
+    return { mode: 'flat', pct: Math.abs(raw) }
+  }
+  const direction: 'up' | 'down' = raw >= 0 ? 'up' : 'down'
+  const sentiment: 'up' | 'down' = invertTrend ? (direction === 'up' ? 'down' : 'up') : direction
+  return {
+    mode: 'trend',
+    direction,
+    sentiment,
+    pct: Math.abs(raw),
+  }
+}
+
+/**
+ * Legacy KPI window (calendar month / quarter / year). The Overview KPI row now
+ * uses the Transactions `Period` presets; this type remains for
+ * `SpendingSummaryCard`, which still renders its own window tabs.
+ */
+export type IncomeKpiWindow = 'month' | 'quarter' | 'year'
+
+function KpiMomRow({
+  mom,
+  compact = false,
+  compareSuffix: compareSuffixProp,
+}: {
+  mom: MomDisplay
+  compact?: boolean
+  /** Non-compact KPI row only; page ranges compare with the adjacent prior range. */
+  compareSuffix?: string
+}) {
+  const iconCls = compact ? 'h-2.5 w-2.5' : 'h-3 w-3'
+  const longSuffix = compareSuffixProp ?? ' vs prior period'
+  const suffix = compact ? ' MoM' : longSuffix
+  if (mom.mode === 'dash') {
+    return (
+      <Skeleton
+        className={cn('rounded-md bg-surface-pressed/80', compact ? 'h-2.5 w-14' : 'h-3 w-16')}
+        aria-label="Comparison unavailable"
+      />
+    )
+  }
+  if (mom.mode === 'unavailable') {
+    return (
+      <span className="text-muted-foreground">
+        {mom.reason === 'missing_position'
+          ? 'Unclassified'
+          : mom.reason === 'crosses_zero'
+            ? 'Crossed zero'
+            : 'No baseline'}
+      </span>
+    )
+  }
+  const Icon = mom.mode === 'flat' ? null : mom.direction === 'up' ? ArrowUpIcon : ArrowDownIcon
+  const color =
+    mom.mode === 'flat'
+      ? 'text-foreground'
+      : mom.sentiment === 'up'
+        ? KPI_FAVORABLE_TEXT
+        : KPI_LIABILITY_TEXT
+
+  return (
+    <>
+      {Icon ? (
+        <Icon className={cn(iconCls, 'shrink-0', color)} aria-hidden />
+      ) : (
+        <span className="text-muted-foreground">— </span>
+      )}
+      {typeof mom.pct === 'number' ? (
+        <NumberFlow
+          value={mom.pct / 100}
+          locales={KPI_NUMBER_LOCALES}
+          format={KPI_PERCENT_FORMAT}
+          className={color}
+        />
+      ) : (
+        <span className={color}>{mom.pct}%</span>
+      )}
+      {suffix ? <span className="text-muted-foreground">{suffix}</span> : null}
+    </>
+  )
+}
+
+function tickFillColor(filledIndex: number, filledCount: number): string {
+  if (filledCount <= 0) return KPI_TICK_EMPTY_FILL
+  const t = filledIndex / Math.max(filledCount - 1, 1)
+  if (t < 0.35) return KPI_TICK_ACTUAL_START_FILL
+  if (t < 0.7) return KPI_TICK_ACTUAL_MIDDLE_FILL
+  return KPI_TICK_ACTUAL_END_FILL
+}
+
+/** Compact top-bar strip; dimensions intentionally remain independent from the Budget page card. */
+function KpiTickStrip({
+  ratio,
+  flat = false,
+  tickCount = KPI_TICKS,
+  paceMarkerRatio,
+  projectedMarkerRatio,
+  deficitOverPace = false,
+}: {
+  ratio: number
+  flat?: boolean
+  tickCount?: number
+  paceMarkerRatio?: number
+  projectedMarkerRatio?: number | null
+  deficitOverPace?: boolean
+}) {
+  const ticks = Math.max(1, Math.floor(tickCount))
+  const tickIndices = Array.from({ length: ticks }, (_, tick) => tick)
+  const svgWidth = ticks * KPI_TICK_WIDTH + (ticks - 1) * KPI_TICK_GAP
+  const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
+  const marker =
+    paceMarkerRatio != null && Number.isFinite(paceMarkerRatio)
+      ? Math.min(1, Math.max(0, paceMarkerRatio))
+      : null
+  const projected =
+    projectedMarkerRatio != null && Number.isFinite(projectedMarkerRatio)
+      ? Math.min(1, Math.max(0, projectedMarkerRatio))
+      : null
+  const filled = Math.round(r * ticks)
+  const needleIdx = filled <= 0 ? 0 : Math.min(ticks - 1, filled - 1)
+  const markerIdx =
+    marker == null ? null : Math.min(ticks - 1, Math.max(0, Math.round(marker * ticks) - 1))
+  const projectedIdx =
+    projected == null ? null : Math.min(ticks - 1, Math.max(0, Math.round(projected * ticks) - 1))
+  const svgHeight = flat ? KPI_TICK_HEIGHT : KPI_TICK_SVG_HEIGHT
+  const paceMarkerLabel =
+    marker == null ? '' : `, pace marker at ${(marker * 100).toFixed(0)} percent`
+  const projectedMarkerLabel =
+    projected == null ? '' : `, projected marker at ${(projected * 100).toFixed(0)} percent`
+  return (
+    <div
+      className={cn('flex w-full', flat ? 'items-center py-0' : 'items-end py-1')}
+      role="img"
+      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${flat ? `${paceMarkerLabel}${projectedMarkerLabel}` : `, marker on segment ${needleIdx + 1}${paceMarkerLabel}${projectedMarkerLabel}`}`}
+    >
+      <svg
+        width={svgWidth}
+        height={svgHeight}
+        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+        className="block max-w-full shrink-0 overflow-visible"
+        aria-hidden="true"
+        focusable="false"
+      >
+        {tickIndices.map((tick) => {
+          const isProjectedMarker = projectedIdx === tick
+          const isPaceMarker = markerIdx === tick
+          const isDeficitOverPace =
+            deficitOverPace && markerIdx != null && tick > markerIdx && tick < filled
+          const height = flat || tick !== needleIdx ? KPI_TICK_HEIGHT : KPI_TICK_NEEDLE_HEIGHT
+          return (
+            <rect
+              key={`kpi-tick-${tick}`}
+              x={tick * (KPI_TICK_WIDTH + KPI_TICK_GAP)}
+              y={svgHeight - height}
+              width={KPI_TICK_WIDTH}
+              height={height}
+              rx={KPI_TICK_WIDTH / 2}
+              ry={KPI_TICK_WIDTH / 2}
+              fill={
+                isProjectedMarker
+                  ? KPI_TICK_PROJECTED_MARKER_FILL
+                  : isPaceMarker
+                    ? KPI_TICK_PACE_MARKER_FILL
+                    : isDeficitOverPace
+                      ? KPI_TICK_DEFICIT_FILL
+                      : tick < filled
+                        ? tickFillColor(tick, filled)
+                        : KPI_TICK_EMPTY_FILL
+              }
+              shapeRendering="geometricPrecision"
+            />
+          )
+        })}
+      </svg>
+    </div>
+  )
+}
+
+function clamp01(x: number): number {
+  if (!Number.isFinite(x)) return 0
+  return Math.min(1, Math.max(0, x))
+}
+
+function expenseBudgetStrip(
+  budgetPlan: BudgetPlanResponse | null | undefined,
+  reportingCurrency: string,
+  gaugeRatio: number
+): {
+  tickExpense: number
+  expenseBudgetLine: MonthlyBudgetHoverSummary | undefined
+} {
+  const tb = budgetPlan?.total_amount ?? 0
+  const ts = budgetPlan?.spent ?? 0
+  const dailyBudget = budgetPlan?.daily_budget_amount ?? 0
+  const budgetCurrency = budgetPlan?.currency ?? reportingCurrency
+  const paceMarker = clamp01(budgetPlan?.forecast.expected_ratio ?? 0)
+
+  if (budgetPlan && tb > 0) {
+    return {
+      tickExpense: clamp01(budgetPlan.forecast.actual_ratio ?? 0),
+      expenseBudgetLine: {
+        spent: ts,
+        budget: tb,
+        dailyBudget,
+        currency: budgetCurrency,
+        paceMarker,
+        forecast: budgetPlan.forecast,
+        elapsedDays: budgetPlan.elapsed_day_count,
+        plan: budgetPlan,
+      },
+    }
+  }
+  return {
+    tickExpense: clamp01(gaugeRatio),
+    expenseBudgetLine: undefined,
+  }
+}
+
+/** Shared model for the Overview “Monthly expenses” KPI and the AppLayout spend strip. */
+export type ExpenseKpiBlock = {
+  currency: string
+  momExpense: MomDisplay
+  tickExpense: number
+  expenseBudgetLine: MonthlyBudgetHoverSummary | undefined
+}
+
+type ExpenseFlowReport = {
+  metrics: Pick<FinancialReport['metrics'], 'cash_flow' | 'avg_monthly_expense' | 'expense_mtd_month'>
+}
+
+export function buildExpenseKpiBlock(
+  report: ExpenseFlowReport | null | undefined,
+  budgetPlan: BudgetPlanResponse | null | undefined,
+  reportingCurrency: string
+): ExpenseKpiBlock {
+  const metrics = report?.metrics
+  const cf = [...(metrics?.cash_flow ?? [])].sort((a, b) => a.period.localeCompare(b.period))
+  const last = cf[cf.length - 1]
+  const prev = cf[cf.length - 2]
+  const mtd = metrics?.expense_mtd_month
+  const expense = mtd?.current_mtd_expense ?? last?.expense ?? metrics?.avg_monthly_expense
+  // Without an MTD report, only two complete calendar months are comparable.
+  const change = mtd
+    ? monthlyExpenseChange(mtd.current_mtd_expense, mtd.prior_mtd_expense, 2)
+    : last?.is_partial === false && prev?.is_partial === false
+      ? monthlyExpenseChange(last.expense, prev.expense, 2)
+      : null
+  const momExpense: MomDisplay = !change
+    ? { mode: 'dash' }
+    : change.flat
+      ? { mode: 'flat', pct: change.pct }
+      : {
+          mode: 'trend',
+          direction: change.direction,
+          sentiment: change.direction === 'up' ? 'down' : 'up',
+          pct: change.pct,
+        }
+  const maxExpense = cf
+    .slice(-6)
+    .reduce<string | number>(
+      (max, row) => (compareDecimals(row.expense, max) === 1 ? row.expense : max),
+      0
+    )
+  const gaugeRatio =
+    expense == null
+      ? 0
+      : compareDecimals(expense, maxExpense) === 1
+        ? 1
+        : Number(divideDecimals(expense, maxExpense, 6) ?? 0)
+  const { tickExpense, expenseBudgetLine } = expenseBudgetStrip(
+    budgetPlan,
+    reportingCurrency,
+    gaugeRatio
+  )
+  return {
+    currency: reportingCurrency,
+    momExpense,
+    tickExpense,
+    expenseBudgetLine,
+  }
+}
+
+function MonthlyPaceHoverDisclosure({ block }: { block: ExpenseKpiBlock }) {
+  const [open, setOpen] = useState(false)
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const detailsId = useId()
+
+  const clearScheduledClose = useCallback(() => {
+    if (closeTimerRef.current == null) return
+    clearTimeout(closeTimerRef.current)
+    closeTimerRef.current = null
+  }, [])
+
+  const openDetails = useCallback(() => {
+    clearScheduledClose()
+    setOpen(true)
+  }, [clearScheduledClose])
+
+  const scheduleClose = useCallback(() => {
+    clearScheduledClose()
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null
+      setOpen(false)
+    }, MONTHLY_DETAILS_CLOSE_DELAY_MS)
+  }, [clearScheduledClose])
+
+  useEffect(() => clearScheduledClose, [clearScheduledClose])
+
+  return (
+    <div
+      className="relative min-w-0 flex-1"
+      onPointerEnter={openDetails}
+      onPointerLeave={scheduleClose}
+      onFocusCapture={openDetails}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) scheduleClose()
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        clearScheduledClose()
+        setOpen(false)
+      }}
+    >
+      <button
+        type="button"
+        aria-label="Show monthly pace details"
+        aria-expanded={open}
+        aria-controls={detailsId}
+        className="electron-no-drag w-full cursor-pointer rounded-md px-2 py-1 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
+      >
+        <KpiTickStrip
+          ratio={block.tickExpense}
+          flat
+          paceMarkerRatio={block.expenseBudgetLine?.paceMarker}
+          projectedMarkerRatio={block.expenseBudgetLine?.forecast.projected_ratio}
+          deficitOverPace={block.expenseBudgetLine?.forecast.pace_status === 'deficit'}
+        />
+      </button>
+      <MonthlyBudgetHoverCard id={detailsId} open={open} line={block.expenseBudgetLine} />
+    </div>
+  )
+}
+
+/**
+ * Donut ring: **today spent** vs backend dynamic daily budget pace. Swiss gray arc on zinc track.
+ */
+function ToolbarDailyBudgetRing({
+  ratio,
+  currency,
+  dailyBudgetAmount,
+  todaySpent,
+}: {
+  ratio: number
+  currency: string
+  dailyBudgetAmount: number
+  todaySpent: number | null | undefined
+}) {
+  const r = Math.min(1, Math.max(0, ratio))
+  /** Smaller footprint, heavier stroke for legibility in the top bar. */
+  const size = 13
+  const stroke = 3
+  const cx = size / 2
+  const radius = cx - stroke / 2
+  const circ = 2 * Math.PI * radius
+  const offset = circ * (1 - r)
+
+  const spentLabel =
+    todaySpent != null && Number.isFinite(todaySpent)
+      ? moneyDisplayString(todaySpent, currency, currencyMoneyOptions(currency))
+      : '—'
+  const dailyLabel =
+    dailyBudgetAmount > 0
+      ? moneyDisplayString(dailyBudgetAmount, currency, currencyMoneyOptions(currency))
+      : '—'
+
+  const ariaLabel =
+    dailyBudgetAmount > 0
+      ? `Daily budget pace ${dailyLabel}, spent ${spentLabel}, ${(r * 100).toFixed(0)} percent of daily pace`
+      : 'No monthly tag budget; daily pace unavailable'
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      className="shrink-0"
+      role="img"
+      aria-label={ariaLabel}
+    >
+      <title>{ariaLabel}</title>
+      <circle
+        cx={cx}
+        cy={cx}
+        r={radius}
+        fill="none"
+        className="text-progress-track"
+        stroke="currentColor"
+        strokeWidth={stroke}
+      />
+      <circle
+        cx={cx}
+        cy={cx}
+        r={radius}
+        fill="none"
+        className="text-secondary-text"
+        stroke="currentColor"
+        strokeWidth={stroke}
+        strokeLinecap="round"
+        strokeDasharray={circ}
+        strokeDashoffset={offset}
+        transform={`rotate(-90 ${cx} ${cx})`}
+      />
+    </svg>
+  )
+}
+
+/**
+ * One-row shell: **Today** (label → amount → **daily-budget ring**) and **Monthly** (label → spent/limit → flat strip), then MoM.
+ */
+export function ExpenseKpiToolbarPanel({
+  block,
+  todaySpent: reportedTodaySpent,
+  todayCurrency,
+  todayLabel = 'Today',
+  monthlyLabel = 'Monthly',
+  className,
+}: {
+  block: ExpenseKpiBlock
+  todaySpent: number | null | undefined
+  /** Falls back to budget/ledger currency when omitted. */
+  todayCurrency?: string
+  todayLabel?: string
+  monthlyLabel?: string
+  className?: string
+}) {
+  const budgetCurr = block.expenseBudgetLine?.currency ?? block.currency
+  const forecast = block.expenseBudgetLine?.forecast
+  const spendDayCurr = forecast ? budgetCurr : (todayCurrency ?? budgetCurr)
+  const todaySpent = forecast ? forecast.today_spend : reportedTodaySpent
+  const dailyBudgetAmount = block.expenseBudgetLine?.dailyBudget ?? 0
+  const todayRingRatio = forecast?.today_budget_ratio ?? 0
+
+  return (
+    <NumberFlowGroup>
+      <div
+        className={cn(
+          'flex h-8 max-w-full items-center gap-3 overflow-visible font-sans text-[13px] font-normal tracking-[-0.01em]',
+          className
+        )}
+      >
+        <div className="flex min-w-0 shrink-0 items-center gap-2">
+          <span className="shrink-0 text-[11px] leading-none text-muted-foreground">
+            {todayLabel}
+          </span>
+          {dailyBudgetAmount > 0 ? (
+            <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-[13px] text-foreground">
+              <span className="shrink-0">
+                {todaySpent != null && Number.isFinite(todaySpent) ? (
+                  <ToolbarMoneyFlow amount={todaySpent} currency={spendDayCurr} />
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                )}
+              </span>
+              <span className="shrink-0 text-muted-foreground">/</span>
+              <ToolbarMoneyFlow
+                amount={dailyBudgetAmount}
+                currency={spendDayCurr}
+                className="text-muted-foreground"
+              />
+            </p>
+          ) : (
+            <span className="shrink-0 text-foreground">
+              {todaySpent != null && Number.isFinite(todaySpent) ? (
+                <ToolbarMoneyFlow amount={todaySpent} currency={spendDayCurr} />
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              )}
+            </span>
+          )}
+          <ToolbarDailyBudgetRing
+            ratio={todayRingRatio}
+            currency={spendDayCurr}
+            dailyBudgetAmount={dailyBudgetAmount}
+            todaySpent={todaySpent}
+          />
+        </div>
+
+        <div className="h-4 w-px shrink-0 bg-surface-pressed/70" aria-hidden />
+
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="shrink-0 text-[11px] leading-none text-muted-foreground">
+            {monthlyLabel}
+          </span>
+          {block.expenseBudgetLine ? (
+            <p className="flex shrink-0 flex-nowrap items-baseline gap-x-1 text-[13px] text-foreground">
+              <span className="shrink-0">
+                <ToolbarMoneyFlow
+                  amount={block.expenseBudgetLine.spent}
+                  currency={block.expenseBudgetLine.currency}
+                />
+              </span>
+              <span className="shrink-0 text-muted-foreground">/</span>
+              <ToolbarMoneyFlow
+                amount={block.expenseBudgetLine.budget}
+                currency={block.expenseBudgetLine.currency}
+                className="text-muted-foreground"
+              />
+            </p>
+          ) : (
+            <span className="shrink-0 text-[11px] text-muted-foreground">—</span>
+          )}
+          <MonthlyPaceHoverDisclosure block={block} />
+        </div>
+
+        <div className="h-4 w-px shrink-0 bg-surface-pressed/70" aria-hidden />
+
+        <div className="flex shrink-0 flex-nowrap items-center gap-x-1 text-[11px]">
+          <KpiMomRow mom={block.momExpense} compact />
+        </div>
+      </div>
+    </NumberFlowGroup>
+  )
+}
+
+export function OverviewKpiRow({
+  period,
+  isLoading,
+  reportingCurrency,
+  selectedPeriod = 'mtd',
+  startDate,
+  endDate,
+  className,
+  cardGridClassName,
+}: {
+  period: OverviewPeriodResponse | null | undefined
+  isLoading: boolean
+  /** Settings reporting currency; the page-level hook is the only preference source. */
+  reportingCurrency: string | null
+  selectedPeriod?: Period
+  startDate?: string
+  endDate?: string
+  className?: string
+  cardGridClassName?: string
+}) {
+  const model = useMemo(() => {
+    return {
+      currency: period?.reporting_currency ?? reportingCurrency ?? '',
+      balance: period?.net_worth.current ?? null,
+      cash: period?.liquid_assets?.current ?? null,
+      income: period?.income.current ?? null,
+      expense: period?.expense.current ?? null,
+      momBalance: period ? periodComparison(period.net_worth) : ({ mode: 'dash' } as const),
+      momCash: period?.liquid_assets
+        ? periodComparison(period.liquid_assets)
+        : ({ mode: 'dash' } as const),
+      momIncome: period ? periodComparison(period.income) : ({ mode: 'dash' } as const),
+      momExpense: period ? periodComparison(period.expense, true) : ({ mode: 'dash' } as const),
+      netWorthTrend: period?.positions.some((point) => point.net_worth == null)
+        ? []
+        : (period?.positions.map((point) => point.net_worth as number) ?? []),
+      cashTrend: period?.positions.some((point) => point.liquid_assets == null)
+        ? []
+        : (period?.positions.map((point) => point.liquid_assets as number) ?? []),
+      incomeTrend: period?.flows.map((bucket) => bucket.income) ?? [],
+      expenseTrend: period?.flows.map((bucket) => bucket.expense) ?? [],
+    }
+  }, [period, reportingCurrency])
+
+  if (isLoading || !reportingCurrency || !period) {
+    return (
+      <div className={cn(OVERVIEW_KPI_GRID_CLASS_NAME, cardGridClassName, className)}>
+        {KPI_LOADING_CARD_KEYS.map((key) => (
+          <OverviewKpiCard
+            key={key}
+            label={<Skeleton className="h-3 w-24 rounded-md bg-surface-pressed/80" />}
+          >
+            <Skeleton className="h-12 w-full rounded-lg" />
+          </OverviewKpiCard>
+        ))}
+      </div>
+    )
+  }
+
+  const cards = [
+    {
+      title: 'Net wealth',
+      icon: WalletCardsIcon,
+      amount: model.balance,
+      mom: model.momBalance,
+      compareSuffix: '',
+      trend: model.netWorthTrend,
+      invertTrend: false,
+      route: 'net-worth',
+    },
+    {
+      title: 'Cash',
+      icon: Cash01Icon,
+      amount: model.cash,
+      mom: model.momCash,
+      compareSuffix: '',
+      trend: model.cashTrend,
+      invertTrend: false,
+      route: 'cash',
+    },
+    {
+      title: 'Income',
+      icon: MoneyReceive01Icon,
+      amount: model.income,
+      mom: model.momIncome,
+      compareSuffix: '',
+      trend: model.incomeTrend,
+      invertTrend: false,
+      route: 'income',
+    },
+    {
+      title: 'Expenses',
+      icon: MoneySend01Icon,
+      amount: model.expense,
+      mom: model.momExpense,
+      compareSuffix: '',
+      trend: model.expenseTrend,
+      invertTrend: true,
+      route: 'expenses',
+    },
+  ] as const
+
+  return (
+    <div className={cn(OVERVIEW_KPI_GRID_CLASS_NAME, cardGridClassName, className)}>
+      {cards.map((c) => {
+        const href = buildOverviewMetricHref({
+          route: c.route as OverviewMetricRouteKey,
+          period: selectedPeriod,
+          startDate,
+          endDate,
+        })
+        return (
+          <Link
+            key={c.title}
+            to={href}
+            aria-label={`Open ${c.title} trend`}
+            className="group min-w-0 rounded-[18px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-strong"
+          >
+            <FlowTrendKpiCard
+              title={c.title}
+              titleIcon={c.icon}
+              value={
+                c.amount === null ? (
+                  <span aria-label="Total unavailable">—</span>
+                ) : (
+                  <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
+                )
+              }
+              change={
+                <KpiMomRow
+                  mom={c.mom}
+                  compareSuffix={
+                    'compareSuffix' in c && typeof c.compareSuffix === 'string'
+                      ? c.compareSuffix
+                      : undefined
+                  }
+                />
+              }
+              trend={c.trend}
+              invertTrend={c.invertTrend}
+              revealSignature={`${c.route}:${period.start_date}:${period.end_date}`}
+              className="transition-colors group-hover:bg-surface-soft/40"
+            />
+          </Link>
+        )
+      })}
+    </div>
+  )
+}

@@ -14,7 +14,7 @@ from uuid import uuid4
 import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-from vestry.ledger.cashflow_windows import resolve_period_bounds
+from vestry.ledger.cashflow_windows import PeriodComparisonWindow, resolve_period_bounds
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.services.posted_flow import posted_flow_type
 
@@ -211,18 +211,14 @@ def test_comparison_bounds_reject_incomplete_current_range(
     start_bound: date | None,
     end_bound: date | None,
 ) -> None:
-    repo = LedgerAnalyticsRepository(
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-    )
-
     with pytest.raises(
         ValueError,
         match="start_date and end_date are both required",
     ):
-        repo._comparison_bounds(
+        PeriodComparisonWindow.resolve(
             compare_to="prev_period",
-            start_bound=start_bound,
-            end_bound=end_bound,
+            current_start_date=start_bound,
+            current_end_date=end_bound,
         )
 
 
@@ -301,6 +297,7 @@ async def test_projection_fx_rate_date_policy(day_offset: int) -> None:
             (("USD", "HKD", projection_date),),
             session=ANY,
             ledger_id=ledger_id,
+            known_at=None,
         )
         repo._fx_service.get_rate.assert_not_awaited()
 
@@ -344,7 +341,7 @@ async def test_connect_initializes_engine():
 
 
 @pytest.mark.asyncio
-async def test_daily_expense_output_preserves_kwd_reporting_quantum(monkeypatch):
+async def test_daily_flows_share_read_and_preserve_kwd_reporting_quantum(monkeypatch):
     repo = LedgerAnalyticsRepository(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
@@ -352,6 +349,7 @@ async def test_daily_expense_output_preserves_kwd_reporting_quantum(monkeypatch)
     flow_rows_mock = AsyncMock(
         return_value=[
             {
+                "type": "expense",
                 "transaction_date": anchor,
                 "amount_base": Decimal("1.2345"),
                 "category_path": "Food",
@@ -359,11 +357,19 @@ async def test_daily_expense_output_preserves_kwd_reporting_quantum(monkeypatch)
                 "category_icon_key": None,
             },
             {
+                "type": "expense",
                 "transaction_date": date(2026, 1, 1),
                 "amount_base": Decimal("0.1115"),
                 "category_path": "Food",
                 "category_id": "food",
                 "category_icon_key": None,
+            },
+            {
+                "type": "income",
+                "transaction_date": anchor,
+                "amount_base": Decimal("6.7895"),
+                "category_path": "Food",
+                "category_id": "food",
             },
         ]
     )
@@ -381,11 +387,27 @@ async def test_daily_expense_output_preserves_kwd_reporting_quantum(monkeypatch)
     monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="KWD"))
     monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
 
-    result = await repo.get_expense_daily_windows_1m(
+    windows = await repo.get_daily_flow_windows(
+        "personal",
         anchor_date=anchor,
         range_start=anchor,
     )
 
+    flow_rows_mock.assert_awaited_once_with(
+        session=None,
+        ledger_id="ledger-1",
+        base_currency="KWD",
+        start_bound=date(2026, 1, 1),
+        end_bound=anchor,
+        respect_ei_exclusion=True,
+        tag="personal",
+    )
+    income = windows["income"]
+    assert income["days"][0]["by_category"][0]["amount"] == 6.790
+    assert income["current_window_total_income"] == 6.790
+    assert income["days"][0]["prior_by_category"] == []
+    assert income["prior_window_total_income"] == 0
+    result = windows["expense"]
     assert result["days"] == [
         {
             "date": "2026-02-01",
@@ -881,7 +903,7 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch, missing_cash
                     "liquid_assets": (
                         None if missing_cash else 8000.0
                         if f"{as_of.year}-{as_of.month:02d}" == last_key
-                        else 10000.0
+                        else Decimal("10000.41666")
                     )
                 }
             }
@@ -935,14 +957,15 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch, missing_cash
 
     # cash_series uses the actual position at each month endpoint.
     cash_by_month = dict(zip(result["months"], result["cash_series"], strict=True))
-    assert cash_by_month[this_key] == (None if missing_cash else 10000.0)
+    assert cash_by_month[this_key] == (None if missing_cash else 10000.42)
     assert cash_by_month[last_key] == (None if missing_cash else 8000.0)
 
     # Trailing burn (window=3): every month is income-stable, so net burn is 0.
     assert result["burn_series"] == [0.0, 0.0, 0.0]
 
     # Zero-income coverage = cash / trailing avg expense. Only this month has spend
-    # (250 over a 3-month window => 83.33/mo): 10000 / 83.33 == 120.0 months.
+    # The exact position gives 120.00 months. Using the 10000.42 chart value
+    # before division would incorrectly round coverage up to 120.01 months.
     gross_by_month = dict(
         zip(result["months"], result["zero_income_coverage_series"], strict=True)
     )

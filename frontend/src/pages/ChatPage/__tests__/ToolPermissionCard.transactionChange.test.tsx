@@ -50,7 +50,7 @@ function changeGroup(status: 'pending' | 'approved' | 'rejected' = 'pending') {
       type: 'expense',
       source_account_id: 'acct_1',
       category_id: 'cat_food',
-      tags: ['日常开支', 'vacation'],
+      tags: ['Daily Expenses', 'vacation'],
       amount: '100',
       currency: 'HKD',
       description: 'Lunch',
@@ -60,7 +60,7 @@ function changeGroup(status: 'pending' | 'approved' | 'rejected' = 'pending') {
       type: 'expense',
       source_account_id: 'acct_1',
       category_id: 'cat_food',
-      tags: ['日常开支', 'vacation'],
+      tags: ['Daily Expenses', 'vacation'],
       amount: '120',
       currency: 'HKD',
       description: 'Lunch',
@@ -198,12 +198,12 @@ it('uses the native ledger tag menu and retains unrelated tags', async () => {
   )
   fireEvent.click(screen.getByRole('button', { name: /Ledger tag:/ }))
   fireEvent.change(screen.getByRole('textbox', { name: 'Search ledger tags' }), {
-    target: { value: '固定支出' },
+    target: { value: 'Fixed Expenses' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'Fixed' }))
   await waitFor(() =>
     expect(edit).toHaveBeenCalledWith(42, group.group_id, group.items[0].item_id, group.version, {
-      patch: { tags: ['vacation', '固定支出'] },
+      patch: { tags: ['vacation', 'Fixed Expenses'] },
     })
   )
 })

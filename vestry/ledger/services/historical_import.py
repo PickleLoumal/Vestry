@@ -97,15 +97,24 @@ async def capture_backfill_basis(session, ledger_id, normalized, *, accounts):
     return basis
 
 
-async def apply_backfill_basis(session, ledger_id, basis, transaction_ids):
+async def apply_backfill_basis(
+    session, ledger_id, basis, transaction_ids, *, ordinary_ids
+):
     if not basis:
         return
+    # The original observation includes the backfill, but cannot include a new
+    # ordinary movement in this batch. Both still extend the opening date.
+    included_amount = func.sum(PostingModel.amount_signed)
+    if ordinary_ids:
+        included_amount = included_amount.filter(
+            JournalEntryModel.transaction_id.not_in(ordinary_ids)
+        )
     rows = (
         await session.execute(
             select(
                 PostingModel.account_id,
                 func.min(JournalEntryModel.occurred_at),
-                func.sum(PostingModel.amount_signed),
+                included_amount,
             )
             .join(
                 JournalEntryModel, PostingModel.journal_entry_id == JournalEntryModel.id

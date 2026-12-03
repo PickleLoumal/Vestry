@@ -232,7 +232,7 @@ async def test_health_projects_window_metrics_without_repeating_balance():
                 },
             },
             "meta": {
-                "query_type": "deep_scan",
+                "query_type": "health",
                 "cash_flow_months": 3,
                 "analysis_scope": {
                     "window": {
@@ -253,6 +253,10 @@ async def test_health_projects_window_metrics_without_repeating_balance():
         "Net-Burn Runway (3-mo)",
         "Liquid Assets",
     } <= labels
+    burn = next(e for e in snapshot.evidence if e.label == "Monthly Net Burn (3-mo)")
+    # The snapshot contains the burn value and omits its signed-net operand.
+    assert burn.kind == "fact"
+    assert Decimal(burn.quantity.decimal_value) == 2000
     assert not {"Net Worth", "Total Assets", "Total Liabilities"} & labels
     assert (
         bundle["sources"][0]["data"]["report"]["metrics"]["net_worth"]

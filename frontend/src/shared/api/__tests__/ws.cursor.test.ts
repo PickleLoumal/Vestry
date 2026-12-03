@@ -178,9 +178,9 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     const socket = lastSocket()!
     socket.open()
     socket.receive({ method: 'vestry/replay/completed', params: { seq: 100, beforeSequence: 25, hasMore: true } })
-    expect(onReplayComplete).toHaveBeenLastCalledWith(100, { beforeSequence: 25, hasMore: true })
+    expect(onReplayComplete).toHaveBeenLastCalledWith(100, { beforeSequence: 25, hasMore: true }, expect.any(Function))
     socket.receive({ method: 'vestry/replay/completed', params: { seq: 105 } })
-    expect(onReplayComplete).toHaveBeenLastCalledWith(105)
+    expect(onReplayComplete).toHaveBeenLastCalledWith(105, undefined, expect.any(Function))
     client.close()
   })
 
@@ -270,7 +270,7 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     lastSocket()!.open()
     lastSocket()!.receive({ method: 'vestry/replay/completed', params: { seq: 10 } })
     await flush()
-    expect(onBootstrapError).toHaveBeenCalledWith(error, false)
+    expect(onBootstrapError).toHaveBeenCalledWith(error)
     expect(client.getLastSeq()).toBe(0)
     expect(client.getStatus()).toBe('closed')
   })
@@ -292,8 +292,7 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     })
     await flush()
     expect(onBootstrapError).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }),
-      false
+      expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' })
     )
     expect(client.getStatus()).toBe('closed')
     await vi.advanceTimersByTimeAsync(10_000)
@@ -340,7 +339,7 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     client.close()
   })
 
-  it('retains the native subscribe send failure while allowing transport recovery', async () => {
+  it('recovers temporary subscription write failures silently', async () => {
     vi.useFakeTimers()
     const error = new Error('Socket buffer unavailable')
     const onBootstrapError = vi.fn()
@@ -350,7 +349,7 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     vi.spyOn(socket, 'send').mockImplementation(() => { throw error })
     socket.open()
     await flush()
-    expect(onBootstrapError).toHaveBeenCalledWith(error, true)
+    expect(onBootstrapError).not.toHaveBeenCalled()
     expect(client.getStatus()).toBe('closed')
     await vi.advanceTimersByTimeAsync(500)
     expect(FakeWebSocket.instances).toHaveLength(2)
@@ -474,7 +473,7 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     lastSocket()?.open()
 
     lastSocket()?.receive({ method: 'vestry/replay/completed', params: { seq: 9 } })
-    expect(onReplayComplete).toHaveBeenCalledWith(9)
+    expect(onReplayComplete).toHaveBeenCalledWith(9, undefined, expect.any(Function))
   })
 
   it('routes a Mission Board update through the ordinary sequenced sidecar stream', async () => {

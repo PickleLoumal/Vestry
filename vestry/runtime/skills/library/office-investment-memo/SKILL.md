@@ -2,7 +2,7 @@
 name: office-investment-memo
 display_name: Investment memo
 domain: finance
-version: "7"
+version: "8"
 priority: 56
 description: "Draft a professional, evidence-backed VC, PE, public-equity, or credit investment memo with traceable analysis and a balanced decision record."
 when_to_use: "Use for a full investment memo, deal summary, quick take, follow-on update, or committee decision document across private and public investments."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -35,7 +37,7 @@ sources. Use market_quote_history, market_fx_rates, and
 market_macro_indicators only for their canonical dated observations. Cite the
 source and date for every external premise and distinguish facts from synthesis.
 
-Use analysis_exec to normalize historicals, reconcile tables, calculate growth,
+Align historical definitions. Use `vql_query` metrics on sourced observations to calculate growth,
 margins, unit economics, capitalization, dilution, leverage, coverage,
 valuation, returns, scenarios, and sensitivities. Require every output to tie to
 evidenced facts and explicit assumptions. Missing terms or diligence remain

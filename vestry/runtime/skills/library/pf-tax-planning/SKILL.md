@@ -2,7 +2,7 @@
 name: pf-tax-planning
 display_name: Tax planning
 domain: personal_finance
-version: "6"
+version: "7"
 priority: 72
 description: "Build a jurisdiction-specific tax planning model from current official rules and explicit income, expense, entity, and timing evidence."
 when_to_use: "Use for estimated taxes, withholding or reserves, deductions, retirement contributions, entity-election illustrations, year-end timing, or tax payment planning."
@@ -10,6 +10,8 @@ allowed_tools:
   - market_quote_history
   - market_fx_rates
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -29,7 +31,7 @@ deadlines, thresholds, contribution limits, rates, and inflation adjustments.
 Prefer the competent tax authority and government sources; identify the tax
 year and retrieval date for every rule.
 
-Use canonical Quant and Ledger reads for the user's recorded income, expenses,
+Use `vql_query` with the tax period and account scope for the user's recorded income, expenses,
 cash flow, balance, and relevant source transactions. Ledger categories are
 bookkeeping facts, not automatic tax classifications. Ask the user to confirm
 business purpose, substantiation, ownership, entity treatment, prior-year tax,

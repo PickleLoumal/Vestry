@@ -35,8 +35,9 @@ from vestry.application.services.installment_policy import (
 from vestry.domain.financial_metrics import (
     LiquidityCoverage,
     MetricAvailability,
+    MonthlyCashFlow,
     NetWorthPositionKind,
-    calculate_survival_runway,
+    RunwayMetric,
 )
 from vestry.domain.fx import MissingFxRatesError
 from vestry.ledger.account_visibility import (
@@ -47,10 +48,12 @@ from vestry.ledger.account_visibility import (
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
 from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
 from vestry.ledger.cashflow_windows import (
-    CalendarMonthComparisonWindow,
     CashFlowWindow,
     CashFlowWindowMode,
+    PeriodComparisonWindow,
+    mtd_comparison_periods,
     resolve_period_bounds,
+    shift_calendar_month,
 )
 from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.db import initialize_ledger_engine, session_scope
@@ -136,14 +139,6 @@ class LedgerFlowSummaryInputs:
     cash_flow: list[dict[str, Any]]
     expense_mtd: dict[str, Any]
     income_mtd: dict[str, Any]
-
-
-def _mtd_comparison_bounds(today: date) -> tuple[date, date, date, date]:
-    start_current = date(today.year, today.month, 1)
-    py, pm = (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)
-    start_prior = date(py, pm, 1)
-    end_prior = date(py, pm, min(today.day, monthrange(py, pm)[1]))
-    return start_current, today, start_prior, end_prior
 
 
 def _quantized_money_float(
@@ -235,8 +230,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     """
 
     # Trailing window (months) for the Accounts-matrix burn/runway series,
-    # matching the deep-scan default cash-flow window so the per-month numbers
-    # stay consistent with the KPI cards / Quant page.
+    # matching the financial report default cash-flow window so the per-month numbers
+    # stay consistent with the KPI cards and financial overview.
     _CATEGORY_MATRIX_RUNWAY_WINDOW = 3
 
     def __init__(
@@ -413,14 +408,15 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return quantize_currency_amount(amount * rate, base_currency)
 
     async def _conversion_rates(
-        self, currencies_and_dates, *, base_currency, session, ledger_id
+        self, currencies_and_dates, *, base_currency, session, ledger_id, known_at=None
     ):
         requests = tuple(
             sorted(
                 {
                     (currency.upper(), base_currency, day)
                     for currency, day in currencies_and_dates
-                    if currency.upper() != base_currency and day <= self._today()
+                    if currency.upper() != base_currency
+                    and (known_at is not None or day <= self._today())
                 }
             )
         )
@@ -430,6 +426,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             requests,
             session=session,
             ledger_id=ledger_id,
+            known_at=known_at,
         )
         missing = [
             {"from": base, "to": quote}
@@ -597,7 +594,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return reported_flow_relation(flows, currency=base_currency, rates=rates)
 
     async def reporting_rates(
-        self, statement, *, date_field, base_currency, ledger_id, session=None
+        self,
+        statement,
+        *,
+        date_field,
+        base_currency,
+        ledger_id,
+        session=None,
+        known_at=None,
     ):
         """Price distinct currency/date coordinates without reading transaction rows."""
         source = statement.subquery("fx_requirements")
@@ -616,6 +620,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             base_currency=base_currency,
             session=session,
             ledger_id=ledger_id,
+            known_at=known_at,
         )
         rates = []
         today = self._today()
@@ -623,7 +628,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             key = (
                 currency,
                 base_currency,
-                day.isoformat() if day <= today else "current",
+                day.isoformat() if known_at is not None or day <= today else "current",
             )
             if key not in rate_cache:
                 rate_cache[key] = await self._fx_service.get_rate(
@@ -835,10 +840,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             for item in breakdown:
                 exact_value = Decimal(str(item["value"]))
                 item["allocation"] = float(exact_value / total_assets)
-                item["value"] = _quantized_money_float(
-                    exact_value,
-                    base_currency,
-                )
+                if not exact:
+                    item["value"] = _quantized_money_float(exact_value, base_currency)
         breakdown.sort(key=lambda x: x["value"], reverse=True)
 
         liquidity_coverage = LiquidityCoverage.calculate(
@@ -1192,12 +1195,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         from vestry.ledger.services.reported_flow import (
             monthly_cashflow_relation,
             monthly_records,
+            mtd_comparison_records,
+            mtd_comparison_relation,
         )
         from vestry.postgres_relations import PostgresRelations
 
-        current_start, current_end, prior_start, prior_end = _mtd_comparison_bounds(
-            window.as_of
-        )
+        periods = mtd_comparison_periods(window.as_of)
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             currency = await self._reporting_currency(session, ledger_id)
@@ -1211,7 +1214,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 session=session,
                 ledger_id=ledger_id,
                 base_currency=currency,
-                start_bound=min(window.start_date, prior_start),
+                start_bound=min(window.start_date, periods["prior"][0]),
                 end_bound=window.as_of,
                 respect_ei_exclusion=scope.respect_ei_exclusion,
             )
@@ -1220,47 +1223,19 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             monthly = flows.filter(
                 flows.transaction_date.between(window.start_date, window.end_date)
             )
-            comparisons = flows.aggregate(
-                **{
-                    f"{period}_mtd_{kind}": flows.amount_base.sum(
-                        where=(flows.type == kind)
-                        & flows.transaction_date.between(start, end)
-                    ).fill_null(0)
-                    for period, start, end in (
-                        ("current", current_start, current_end),
-                        ("prior", prior_start, prior_end),
-                    )
-                    for kind in ("expense", "income")
-                }
-            )
             records = await plan.execute_results(
                 session,
-                {"monthly": monthly_cashflow_relation(monthly), "mtd": comparisons},
+                {
+                    "monthly": monthly_cashflow_relation(monthly),
+                    "mtd": mtd_comparison_relation(flows, periods),
+                },
             )
-        periods = {
-            "current_period": {
-                "start_date": current_start.isoformat(),
-                "end_date": current_end.isoformat(),
-            },
-            "prior_period": {
-                "start_date": prior_start.isoformat(),
-                "end_date": prior_end.isoformat(),
-            },
-        }
-        mtd = records["mtd"][0]
+        comparisons = mtd_comparison_records(records["mtd"][0], periods)
         return LedgerFlowSummaryInputs(
             scope=scope,
             cash_flow=monthly_records(records["monthly"], window),
-            expense_mtd={
-                **periods,
-                "current_mtd_expense": mtd["current_mtd_expense"],
-                "prior_mtd_expense": mtd["prior_mtd_expense"],
-            },
-            income_mtd={
-                **periods,
-                "current_mtd_income": mtd["current_mtd_income"],
-                "prior_mtd_income": mtd["prior_mtd_income"],
-            },
+            expense_mtd=comparisons["expense"],
+            income_mtd=comparisons["income"],
         )
 
     async def get_monthly_cashflow(
@@ -1667,25 +1642,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     )
         return projections
 
-    @staticmethod
-    def _calendar_aligned_prior_month_day(d: date) -> date:
-        """Same calendar day in the previous month, clamped to that month's length."""
-        if d.month == 1:
-            py, pm = d.year - 1, 12
-        else:
-            py, pm = d.year, d.month - 1
-        dim = monthrange(py, pm)[1]
-        dom = min(d.day, dim)
-        return date(py, pm, dom)
-
-    async def _flow_daily_calendar_month_mtd(
+    async def get_daily_flow_windows(
         self,
-        *,
-        tx_type: str,
         tag: str | None = None,
+        *,
         anchor_date: date | None = None,
         range_start: date | None = None,
-    ) -> dict[str, Any]:
+    ) -> dict[str, dict[str, Any]]:
         """
         Daily flow totals with prior-period same-DOM comparison.
 
@@ -1705,20 +1668,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             end_current = date(
                 anchor.year, anchor.month, monthrange(anchor.year, anchor.month)[1]
             )
-        if anchor.month == 1:
-            py, pm = anchor.year - 1, 12
-        else:
-            py, pm = anchor.year, anchor.month - 1
-        start_prior = date(py, pm, 1)
-        end_prior = date(py, pm, monthrange(py, pm)[1])
-
-        is_expense = tx_type == "expense"
-        cur_field = "expense" if is_expense else "income"
-        prior_field = "prior_period_expense" if is_expense else "prior_period_income"
+        end_prior = anchor.replace(day=1) - timedelta(days=1)
+        start_prior = end_prior.replace(day=1)
 
         # Include the prior-DOM of the first current day (may precede start_prior
         # when the window starts mid-month, e.g. 30d spanning two months).
-        prior_of_start = self._calendar_aligned_prior_month_day(start_current)
+        prior_of_start = shift_calendar_month(start_current, -1)
         query_start = min(start_prior, start_current, prior_of_start)
 
         async with session_scope() as session:
@@ -1730,18 +1685,18 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             base_currency=base_currency,
             start_bound=query_start,
             end_bound=end_current,
-            tx_type=tx_type,
             respect_ei_exclusion=True,
             tag=tag,
         )
 
-        by_date_totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
-        by_date_category: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
+        by_date_totals: dict[tuple[str, date], Decimal] = defaultdict(Decimal)
+        by_date_category: dict[tuple[str, date], dict[str, dict[str, Any]]] = (
+            defaultdict(dict)
+        )
         for row in flow_rows:
-            d: date = row["transaction_date"]
+            key = (row["type"], row["transaction_date"])
             amt = Decimal(str(row["amount_base"]))
-            ds = d.isoformat()
-            by_date_totals[ds] += amt
+            by_date_totals[key] += amt
             if amt > 0:
                 path = (
                     row.get("category_path") or row.get("category") or "Uncategorized"
@@ -1749,7 +1704,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 cid = row.get("category_id")
                 icon_key = row.get("category_icon_key")
                 bucket_key = str(cid) if cid else f"path:{path}"
-                day_buckets = by_date_category[ds]
+                day_buckets = by_date_category[key]
                 if bucket_key not in day_buckets:
                     day_buckets[bucket_key] = {
                         "amount": Decimal("0"),
@@ -1758,74 +1713,22 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         "icon_key": icon_key,
                     }
                 b = day_buckets[bucket_key]
-                b["amount"] = Decimal(str(b["amount"])) + amt
+                b["amount"] += amt
                 if b.get("icon_key") is None and icon_key:
                     b["icon_key"] = icon_key
 
-        days_out: list[dict[str, Any]] = []
-        d = start_current
-        while d <= end_current:
-            ds = d.isoformat()
-            prior_d = self._calendar_aligned_prior_month_day(d)
-            prior_ds = prior_d.isoformat()
-            raw_buckets = list(by_date_category.get(ds, {}).values())
-            top_buckets = sorted(raw_buckets, key=lambda x: x["amount"], reverse=True)[
-                :8
-            ]
-            by_category = [
+        categories = {
+            key: [
                 {
-                    "category_path": str(b["category_path"]),
-                    "amount": _quantized_money_float(b["amount"], base_currency),
-                    "category_id": b.get("category_id"),
-                    "icon_key": b.get("icon_key"),
+                    **bucket,
+                    "amount": _quantized_money_float(bucket["amount"], base_currency),
                 }
-                for b in top_buckets
-                if b["amount"] > 0
+                for bucket in sorted(
+                    buckets.values(), key=lambda item: item["amount"], reverse=True
+                )[:8]
             ]
-            prior_raw = list(by_date_category.get(prior_ds, {}).values())
-            prior_top = sorted(prior_raw, key=lambda x: x["amount"], reverse=True)[:8]
-            prior_by_category = [
-                {
-                    "category_path": str(b["category_path"]),
-                    "amount": _quantized_money_float(b["amount"], base_currency),
-                    "category_id": b.get("category_id"),
-                    "icon_key": b.get("icon_key"),
-                }
-                for b in prior_top
-                if b["amount"] > 0
-            ]
-            days_out.append(
-                {
-                    "date": ds,
-                    cur_field: _quantized_money_float(
-                        by_date_totals.get(ds, Decimal("0")), base_currency
-                    ),
-                    prior_field: _quantized_money_float(
-                        by_date_totals.get(prior_ds, Decimal("0")), base_currency
-                    ),
-                    "by_category": by_category,
-                    "prior_by_category": prior_by_category,
-                }
-            )
-            d += timedelta(days=1)
-
-        n_days = len(days_out)
-        current_total = sum(
-            (by_date_totals.get(item["date"], Decimal("0")) for item in days_out),
-            Decimal("0"),
-        )
-        daily_avg = _quantized_money_float(
-            current_total / n_days if n_days else Decimal("0"),
-            base_currency,
-        )
-        cur_total = _quantized_money_float(current_total, base_currency)
-        prior_mtd_sum = Decimal("0")
-        pd = start_prior
-        while pd <= end_prior:
-            prior_mtd_sum += by_date_totals.get(pd.isoformat(), Decimal("0"))
-            pd += timedelta(days=1)
-        prior_total = _quantized_money_float(prior_mtd_sum, base_currency)
-
+            for key, buckets in by_date_category.items()
+        }
         periods = {
             "current_period": {
                 "start_date": start_current.isoformat(),
@@ -1836,149 +1739,80 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 "end_date": end_prior.isoformat(),
             },
         }
-        if is_expense:
-            return {
+        windows = {}
+        for kind in ("expense", "income"):
+            days = []
+            current_total = Decimal(0)
+            day = start_current
+            while day <= end_current:
+                key = (kind, day)
+                prior_key = (kind, shift_calendar_month(day, -1))
+                amount = by_date_totals.get(key, Decimal(0))
+                current_total += amount
+                days.append(
+                    {
+                        "date": day.isoformat(),
+                        kind: _quantized_money_float(amount, base_currency),
+                        f"prior_period_{kind}": _quantized_money_float(
+                            by_date_totals.get(prior_key, Decimal(0)), base_currency
+                        ),
+                        "by_category": categories.get(key, []),
+                        "prior_by_category": categories.get(prior_key, []),
+                    }
+                )
+                day += timedelta(days=1)
+            prior_total = sum(
+                (
+                    amount
+                    for (direction, day), amount in by_date_totals.items()
+                    if direction == kind and start_prior <= day <= end_prior
+                ),
+                Decimal(0),
+            )
+            windows[kind] = {
                 **periods,
-                "days": days_out,
-                "daily_average_expense": daily_avg,
-                "current_window_total_expense": cur_total,
-                "prior_window_total_expense": prior_total,
+                "days": days,
+                f"daily_average_{kind}": _quantized_money_float(
+                    current_total / len(days), base_currency
+                ),
+                f"current_window_total_{kind}": _quantized_money_float(
+                    current_total, base_currency
+                ),
+                f"prior_window_total_{kind}": _quantized_money_float(
+                    prior_total, base_currency
+                ),
             }
-        return {
-            **periods,
-            "days": days_out,
-            "daily_average_income": daily_avg,
-            "current_window_total_income": cur_total,
-            "prior_window_total_income": prior_total,
-        }
+        return windows
 
-    async def get_expense_daily_windows_1m(
-        self,
-        tag: str | None = None,
-        anchor_date: date | None = None,
-        range_start: date | None = None,
-    ) -> dict[str, Any]:
-        """
-        Daily expense (reporting currency) with prior-period comparison.
-
-        Default window: full calendar month of ``anchor_date``. Pass ``range_start``
-        for an inclusive ``[range_start, anchor]`` span (Overview 30d / custom).
-        """
-        return await self._flow_daily_calendar_month_mtd(
-            tx_type="expense",
-            tag=tag,
-            anchor_date=anchor_date,
-            range_start=range_start,
+    async def get_mtd_comparisons(
+        self, tag: str | None = None, *, as_of: date
+    ) -> dict[str, dict[str, Any]]:
+        """Reduce both MTD flows over the same scoped reporting-currency postings."""
+        from vestry.ledger.services.reported_flow import (
+            mtd_comparison_records,
+            mtd_comparison_relation,
         )
+        from vestry.postgres_relations import PostgresRelations
 
-    async def get_income_daily_windows_1m(
-        self,
-        tag: str | None = None,
-        anchor_date: date | None = None,
-        range_start: date | None = None,
-    ) -> dict[str, Any]:
-        """Daily income; same windowing as expense overview."""
-        return await self._flow_daily_calendar_month_mtd(
-            tx_type="income",
-            tag=tag,
-            anchor_date=anchor_date,
-            range_start=range_start,
-        )
-
-    async def _flow_mtd_vs_prior_calendar_month(
-        self,
-        *,
-        tx_type: str,
-        tag: str | None = None,
-        as_of: date | None = None,
-    ) -> dict[str, Any]:
-        today = as_of or ledger_business_date()
-        start_current, _, start_prior, _ = _mtd_comparison_bounds(today)
-        range_start = min(start_current, start_prior)
-
+        periods = mtd_comparison_periods(as_of)
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
-            base_currency = await self._reporting_currency(session, ledger_id)
-        flow_rows = await self.load_posted_flow_rows(
-            session=None,
-            ledger_id=ledger_id,
-            base_currency=base_currency,
-            start_bound=range_start,
-            end_bound=today,
-            tx_type=tx_type,
-            respect_ei_exclusion=True,
-            tag=tag,
-        )
-
-        return self._flow_mtd_from_rows(
-            flow_rows, tx_type=tx_type, as_of=today, reporting_currency=base_currency
-        )
-
-    @staticmethod
-    def _flow_mtd_from_rows(
-        flow_rows, *, tx_type: str, as_of: date, reporting_currency: str
-    ) -> dict[str, float]:
-        start_current, today, start_prior, end_prior = _mtd_comparison_bounds(as_of)
-        cur_total = Decimal("0")
-        prior_total = Decimal("0")
-        for row in flow_rows:
-            if row["type"] != tx_type:
-                continue
-            d: date = row["transaction_date"]
-            amt = Decimal(str(row["amount_base"]))
-            if start_current <= d <= today:
-                cur_total += amt
-            if start_prior <= d <= end_prior:
-                prior_total += amt
-
-        periods = {
-            "current_period": {
-                "start_date": start_current.isoformat(),
-                "end_date": today.isoformat(),
-            },
-            "prior_period": {
-                "start_date": start_prior.isoformat(),
-                "end_date": end_prior.isoformat(),
-            },
-        }
-        if tx_type == "expense":
-            return {
-                **periods,
-                "current_mtd_expense": _quantized_money_float(
-                    cur_total, reporting_currency
-                ),
-                "prior_mtd_expense": _quantized_money_float(
-                    prior_total, reporting_currency
-                ),
-            }
-        return {
-            **periods,
-            "current_mtd_income": _quantized_money_float(cur_total, reporting_currency),
-            "prior_mtd_income": _quantized_money_float(prior_total, reporting_currency),
-        }
-
-    async def get_expense_mtd_vs_prior_mtd(
-        self, tag: str | None = None, *, as_of: date | None = None
-    ) -> dict[str, Any]:
-        """
-        Calendar month-to-date expense vs the same calendar-day span last month.
-
-        Current window: first day of this month … ``today``. Prior window: first day of
-        the previous calendar month … the same day-of-month as today, clamped to that
-        month's last day (e.g. Mar 31 → Feb 28/29). Same posted-flow semantics as
-        monthly cash-flow expense (``expense`` + ``respect_ei_exclusion``).
-        """
-        return await self._flow_mtd_vs_prior_calendar_month(
-            tx_type="expense", tag=tag, as_of=as_of
-        )
-
-    async def get_income_mtd_vs_prior_mtd(
-        self, tag: str | None = None, *, as_of: date | None = None
-    ) -> dict[str, Any]:
-        """Month-to-date income vs same span in the prior calendar month."""
-        return await self._flow_mtd_vs_prior_calendar_month(
-            tx_type="income", tag=tag, as_of=as_of
-        )
+            currency = await self._reporting_currency(session, ledger_id)
+            statement = await self.reporting_flow_relation(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=currency,
+                start_bound=periods["prior"][0],
+                end_bound=as_of,
+                tag=tag,
+                respect_ei_exclusion=True,
+            )
+            plan = PostgresRelations()
+            flows = plan.bind("reporting_flows", statement)
+            (row,) = await plan.execute(
+                session, mtd_comparison_relation(flows, periods)
+            )
+        return mtd_comparison_records(row, periods)
 
     async def get_account_activity_series(
         self,
@@ -2142,9 +1976,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return category_records(rows, scope)
 
     async def get_cashflow_breakdowns(
-        self, *, scope: FinancialAnalysisScope, tag: str | None = None
+        self,
+        *,
+        scope: FinancialAnalysisScope,
+        tag: str | None = None,
+        include_categories: bool = True,
     ):
-        """Compile five same-window projections over one native source graph."""
+        """Compile the requested same-window projections over one native source graph."""
         from sqlalchemy import true
 
         from vestry.ledger.services.posted_flow import posted_tags_match
@@ -2189,20 +2027,21 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             primary = flows.filter(flows.tag_primary)
             projections = {
                 "primary": monthly_cashflow_relation(primary),
-                "expenses": category_breakdown_relation(
-                    primary.filter(primary.type == "expense"), scope.category_view
-                ),
-                "incomes": category_breakdown_relation(
-                    primary.filter(primary.type == "income"), scope.category_view
-                ),
                 "fixed": monthly_cashflow_relation(flows.filter(flows.tag_fixed)),
                 "daily": monthly_cashflow_relation(flows.filter(flows.tag_daily)),
             }
+            if include_categories:
+                projections["expenses"] = category_breakdown_relation(
+                    primary.filter(primary.type == "expense"), scope.category_view
+                )
+                projections["incomes"] = category_breakdown_relation(
+                    primary.filter(primary.type == "income"), scope.category_view
+                )
             rows = await plan.execute_results(session, projections)
         return (
             monthly_records(rows["primary"], scope.window),
-            category_records(rows["expenses"], scope),
-            category_records(rows["incomes"], scope),
+            category_records(rows["expenses"], scope) if include_categories else [],
+            category_records(rows["incomes"], scope) if include_categories else [],
             monthly_records(rows["fixed"], scope.window),
             monthly_records(rows["daily"], scope.window),
         )
@@ -2533,61 +2372,44 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 if previous_expense > 0
                 else None
             )
-        cash_series_by_month = {
-            label: (
-                _quantized_money_float(liquid, currency)
-                if (
-                    liquid := position_series[position_date_by_label[label]][
-                        "financial_structure"
-                    ].get("liquid_assets")
-                )
-                is not None
-                else None
-            )
+        liquid_assets_by_month = {
+            label: position_series[position_date_by_label[label]][
+                "financial_structure"
+            ].get("liquid_assets")
             for label in month_labels
         }
-        cash_series = [cash_series_by_month[label] for label in month_labels]
+        cash_series = [
+            _quantized_money_float(cash, currency) if cash is not None else None
+            for cash in liquid_assets_by_month.values()
+        ]
 
         # Trailing-window burn and the two canonical coverage metrics. Burn is
         # explicitly deficit-only; it is descriptive and is not a runway basis.
-        # Survival runway delegates to the same implementation as deep scan.
+        # Survival runway delegates to the same implementation as financial report.
         window = self._CATEGORY_MATRIX_RUNWAY_WINDOW
         burn_series: list[float] = []
         zero_income_coverage_series: list[float | None] = []
         survival_runway_series: list[float | None] = []
         for i, label in enumerate(month_labels):
             win_labels = month_labels[max(0, i - window + 1) : i + 1]
-            n = Decimal(len(win_labels) or 1)
-            avg_income = (
-                sum(
-                    (month_income.get(m, Decimal("0")) for m in win_labels),
-                    Decimal("0"),
-                )
-                / n
+            monthly = MonthlyCashFlow.from_rows(
+                [
+                    {
+                        "income": month_income.get(m, Decimal(0)),
+                        "expense": month_expense.get(m, Decimal(0)),
+                    }
+                    for m in win_labels
+                ]
             )
-            avg_expense = (
-                sum(
-                    (month_expense.get(m, Decimal("0")) for m in win_labels),
-                    Decimal("0"),
-                )
-                / n
-            )
-            avg_burn = (
-                sum(
-                    (
-                        max(
-                            month_expense.get(m, Decimal("0"))
-                            - month_income.get(m, Decimal("0")),
-                            Decimal("0"),
-                        )
-                        for m in win_labels
-                    ),
-                    Decimal("0"),
-                )
-                / n
-            )
+            avg_burn = sum(
+                (
+                    max(row["expense"] - row["income"], Decimal(0))
+                    for row in monthly.rows
+                ),
+                Decimal(0),
+            ) / len(monthly.rows)
             burn_series.append(_quantized_money_float(avg_burn, currency))
-            cash = cash_series_by_month[label]
+            cash = liquid_assets_by_month[label]
             if cash is None:
                 # Position coverage is unknown; flow-based burn remains valid,
                 # but neither coverage metric can treat missing cash as zero.
@@ -2597,7 +2419,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             cash_i = max(Decimal(str(cash)), Decimal("0"))
             coverage = LiquidityCoverage.calculate(
                 liquid_assets=cash_i,
-                average_monthly_expense=(avg_expense if avg_expense > 0 else None),
+                average_monthly_expense=(
+                    monthly.average.expense if monthly.average.expense > 0 else None
+                ),
             )
             zero_income_coverage_series.append(
                 round(float(coverage.months), 2)
@@ -2605,10 +2429,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 and coverage.months is not None
                 else None
             )
-            survival = calculate_survival_runway(
+            survival = RunwayMetric.from_net_flow(
                 liquid_assets=cash_i,
-                average_monthly_income=avg_income,
-                average_monthly_expense=avg_expense,
+                average_net=monthly.average.net,
             )
             survival_runway_series.append(
                 float(round(survival.months, 2))
@@ -2929,12 +2752,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     sort_by=(sort_by or "amount").lower(),
                     top_n=top_n,
                 )
+            comparison_window = None
             if compare_to:
-                prev_start, prev_end = self._comparison_bounds(
+                comparison_window = PeriodComparisonWindow.resolve(
                     compare_to=compare_to,
-                    start_bound=start_bound,
-                    end_bound=end_bound,
+                    current_start_date=start_bound,
+                    current_end_date=end_bound,
                 )
+                prev_start, prev_end = comparison_window.trailing_periods[0]
                 previous = select_reporting_flows(
                     plan.bind(
                         "previous_flows",
@@ -3024,41 +2849,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         if trend:
             result["trend"] = trend
 
-        if compare_to:
-            prev_total = records["previous"][0]["total"]
-            change_amount = total_value - prev_total
-            percentage_available = prev_total > 0
-            change_pct = (
-                change_amount / prev_total * Decimal("100")
-                if percentage_available
-                else None
+        if comparison_window is not None:
+            result["comparison"] = comparison_window.comparison(
+                total_value, records["previous"][0]["total"]
             )
-            result["comparison"] = {
-                "compare_to": compare_to,
-                "current_start_date": (
-                    start_bound.isoformat() if start_bound is not None else None
-                ),
-                "current_end_date": (
-                    end_bound.isoformat() if end_bound is not None else None
-                ),
-                "previous_start_date": (
-                    prev_start.isoformat() if prev_start is not None else None
-                ),
-                "previous_end_date": (
-                    prev_end.isoformat() if prev_end is not None else None
-                ),
-                "prev_total": prev_total,
-                "change_pct": change_pct,
-                "percentage_state": (
-                    MetricAvailability.AVAILABLE.value
-                    if percentage_available
-                    else MetricAvailability.UNAVAILABLE.value
-                ),
-                "percentage_unavailable_reason": (
-                    None if percentage_available else "zero_baseline"
-                ),
-                "change_amount": change_amount,
-            }
 
         if include_transactions:
             result["transactions"] = [
@@ -3087,33 +2881,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             else:
                 cursor = date(cursor.year, cursor.month + 1, 1)
         return labels
-
-    def _comparison_bounds(
-        self,
-        *,
-        compare_to: str,
-        start_bound: date | None,
-        end_bound: date | None,
-    ) -> tuple[date | None, date | None]:
-        if start_bound is None or end_bound is None:
-            raise ValueError(
-                "start_date and end_date are both required for period comparison"
-            )
-        compare_mode = (compare_to or "").lower()
-        if compare_mode == "yoy":
-            return self._shift_year(start_bound, -1), self._shift_year(end_bound, -1)
-        if compare_mode == "calendar_month":
-            window = CalendarMonthComparisonWindow.resolve(
-                current_start_date=start_bound,
-                current_end_date=end_bound,
-                trailing_months=1,
-            )
-            return window.trailing_periods[0]
-        # prev_period by default
-        span_days = (end_bound - start_bound).days + 1
-        end_prev = start_bound - timedelta(days=1)
-        start_prev = end_prev - timedelta(days=span_days - 1)
-        return start_prev, end_prev
 
     def _category_path_from_map(
         self,
@@ -3158,14 +2925,3 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             month += 12
             year -= 1
         return date(year, month, 1)
-
-    def _shift_year(self, value: date | None, years: int) -> date | None:
-        if value is None:
-            return None
-        target_year = value.year + years
-        try:
-            return date(target_year, value.month, value.day)
-        except ValueError:
-            # Handle Feb-29 and month-end edge cases.
-            safe_day = min(value.day, 28)
-            return date(target_year, value.month, safe_day)

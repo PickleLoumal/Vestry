@@ -31,6 +31,7 @@ from vestry.vql.contracts import (
     Reuse,
     RowExpression,
     SetUnion,
+    TextSimilarity,
     View,
     decode_parameters,
 )
@@ -45,8 +46,11 @@ from vestry.vql.quantity_types import (
     conversion_shape,
     derived_shape,
     filtered_columns,
+    numeric_shape,
     projected_columns,
+    union_columns,
 )
+from vestry.vql.results import reused_columns
 from vestry.vql.sources import DatabaseReader
 
 
@@ -68,6 +72,7 @@ class Read:
 class Plan:
     reads: tuple[Read, ...]
     operators: tuple[Join | View | Metric | SetUnion | Analytic, ...]
+    logical_views: dict[str, View]
     schemas: dict
     outputs: tuple[str, ...]
     detail_exports: tuple[tuple[str, Read], ...]
@@ -112,13 +117,6 @@ def operator_references(node):
             ),
         )
     return ()
-
-
-def numeric_shape(shape):
-    return any(
-        branch.get("type") in {"number", "integer", "quantity"}
-        for branch in (shape, *shape.get("anyOf", []))
-    )
 
 
 def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
@@ -444,7 +442,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     "Result reuse requires an authenticated source snapshot"
                 )
             bundle, source_name = reused[name]
-            schemas[name] = bundle["items"][source_name]["columns"]
+            schemas[name] = reused_columns(bundle, source_name)
         elif isinstance(node, Metric):
             shapes = [
                 scoped_field(
@@ -466,32 +464,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
             schemas[name] = {"value": {"type": "quantity"}}
             operators.append(node)
         elif isinstance(node, SetUnion):
-            schema = dict(schemas[node.sources[0]])
-            coordinates = (
-                "format",
-                "unit",
-                "currency",
-                "currency_field",
-                "per_unit",
-                "per_unit_field",
-                "measure",
-            )
-            for source in node.sources[1:]:
-                other = schemas[source]
-                if schema.keys() != other.keys():
-                    raise ValueError("Union relations require the same named fields")
-                for name, shape in schema.items():
-                    compatible = (
-                        numeric_shape(shape) and numeric_shape(other[name])
-                    ) or shape.get("type") == other[name].get("type")
-                    if not compatible or any(
-                        shape.get(key) != other[name].get(key) for key in coordinates
-                    ):
-                        raise ValueError(
-                            f"Union field {name!r} has incompatible types "
-                            "or financial coordinates"
-                        )
-            schemas[node.name] = schema
+            schemas[node.name], _ = union_columns([schemas[s] for s in node.sources])
             operators.append(node)
         elif isinstance(node, Analytic):
             source = dict(schemas[node.source])
@@ -592,7 +565,11 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     }
                     continue
                 shape = input_field(source, derivation.field, "derive", index, "field")
-                if isinstance(derivation, DateBucket):
+                if isinstance(derivation, TextSimilarity):
+                    if shape.get("type") != "string" or shape.get("format"):
+                        raise ValueError("text_similarity requires a text field")
+                    source[derivation.name] = {"type": "quantity", "unit": "ratio"}
+                elif isinstance(derivation, DateBucket):
                     if shape.get("format") not in {"date", "date-time"}:
                         raise ValueError(
                             "date_bucket requires a calendar date or timestamp field"
@@ -742,6 +719,10 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                 pending.append(source)
     reads = {read.query.name: read for read in reads if read.query.name in required}
     operators = [operator for operator in operators if operator.name in required]
+    # Retain the logical selection for evidence before rewriting SQL operators.
+    logical_views = {
+        name: nodes[name] for name in required if isinstance(nodes[name], View)
+    }
     consumers = {name: [] for name in required}
     for name in required:
         for source in dependencies[name]:
@@ -815,8 +796,12 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         for operator in reversed(operators):
             needed = demanded.get(operator.name, set())
             if isinstance(operator, SetUnion):
+                # DISTINCT compares the full logical tuple before any later projection.
+                comparison_fields = (
+                    schemas[operator.name] if operator.distinct else needed
+                )
                 for source in operator.sources:
-                    demanded.setdefault(source, set()).update(needed)
+                    demanded.setdefault(source, set()).update(comparison_fields)
             elif isinstance(operator, Analytic):
                 derived = {f.name for f in operator.functions}
                 demanded.setdefault(operator.source, set()).update(
@@ -985,6 +970,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
     return Plan(
         tuple(reads.values()),
         tuple(operators),
+        logical_views,
         {
             name: filtered_columns(schema, reads[name].where)
             if name in reads

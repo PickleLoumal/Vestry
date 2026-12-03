@@ -111,6 +111,7 @@ class CsvTransactionDraft:
     external_id: str | None
     account_source_value: str | None
     category_source_value: str | None
+    budget_tag: str | None
     account_id: str | None
     category_id: str | None
     settled_amount: Decimal | None
@@ -640,6 +641,7 @@ def normalize_csv_row(
             external_id=source_external_id(raw_row, mapping),
             account_source_value=_mapped_value(mapping, raw_row, "account"),
             category_source_value=_mapped_value(mapping, raw_row, "category"),
+            budget_tag=_mapped_value(mapping, raw_row, "tags_source"),
             account_id=defaults.account_id or mapping.get("default_account_id"),
             category_id=defaults.category_id or mapping.get("default_category_id"),
             settled_amount=settled_amount,

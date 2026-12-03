@@ -256,11 +256,101 @@ async def test_mcp_catalog_and_real_call_round_trip(tmp_path):
         result = await client.call_tool("read_email", {"message_id": "a"})
         assert not result.isError
         assert (
-            result.structuredContent["messages"][0]["payload"]["body"]["content"]
-            == "Receipt £25"
+            result.structuredContent["messages"][0]["body"][0]["text"] == "Receipt £25"
         )
     with pytest.raises(GmailError, match="invalid_gmail_arguments"):
         await call(service, "read_email", {"actor": "other", "message_id": "a"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("plain_body", ["Debit HK$48", ""])
+async def test_readable_message_selects_one_body_and_preserves_part_identity(
+    tmp_path, plain_body
+):
+    raw = email_raw()
+    html = (
+        "<head><style>secret</style></head><table><tr><td>Debit</td>"
+        "<td>HK$<strong>48</strong></td></tr></table><script>hidden</script>"
+    )
+    raw["payload"] = {
+        "mimeType": "multipart/mixed",
+        "parts": [
+            {
+                "partId": "0",
+                "mimeType": "multipart/alternative",
+                "parts": [
+                    {
+                        "partId": "0.0",
+                        "mimeType": "multipart/related",
+                        "headers": [
+                            {
+                                "name": "Content-Type",
+                                "value": 'multipart/related; start="<main>"',
+                            }
+                        ],
+                        "parts": [
+                            {
+                                "partId": "0.0.0",
+                                "mimeType": "image/png",
+                                "body": {"data": encode(b"pixel")},
+                            },
+                            {
+                                "partId": "0.0.1",
+                                "mimeType": "text/html",
+                                "headers": [{"name": "Content-ID", "value": "<main>"}],
+                                "body": {"attachmentId": "html"},
+                            },
+                        ],
+                    },
+                    {
+                        "partId": "0.1",
+                        "mimeType": "text/plain",
+                        "body": {"data": encode(plain_body.encode())},
+                    },
+                ],
+            },
+            {
+                "partId": "1",
+                "mimeType": "text/plain",
+                "filename": "receipt.txt",
+                "body": {"attachmentId": "file", "size": 120},
+            },
+        ],
+    }
+    paths = []
+
+    def google(request):
+        paths.append(request.url.path)
+        if paths[-1].endswith("/attachments/html"):
+            return httpx.Response(200, json={"data": encode(html.encode())})
+        assert request.url.params["format"] == "full"
+        return httpx.Response(200, json=raw)
+
+    service = GmailService(auth_fixture(tmp_path, google), "owner", "chat", None)
+    output = await call(service, "read_email", {"message_id": "a"})
+    batch = await call(service, "batch_read_email", {"message_ids": ["a"]})
+    assert output["messages"] == batch["messages"]
+    result = output["messages"][0]
+    part_id, mime_type = ("0.1", "text/plain") if plain_body else ("0.0.1", "text/html")
+    assert result["body"] == [
+        {"part_id": part_id, "mime_type": mime_type, "text": "Debit HK$48"}
+    ]
+    assert result["attachments"] == [
+        {
+            "part_id": "1",
+            "filename": "receipt.txt",
+            "mime_type": "text/plain",
+            "size": 120,
+            "attachment_id": "file",
+        }
+    ]
+    assert len(paths) == (2 if plain_body else 4)
+    assert "payload" not in result
+    (evidence,) = gmail_evidence(output)
+    assert evidence.metadata["part_id"] == part_id
+    assert evidence.metadata["message_id"] == "a"
+    assert evidence.locator == "messages.0.body.0.text"
+    assert gmail_evidence(batch)[0].source_revision == evidence.source_revision
 
 
 def test_full_mime_tree_binary_content_charset_and_no_arbitrary_text_cutoff():
@@ -390,7 +480,9 @@ async def test_search_page_keeps_all_results_without_transport_headers_or_compac
     assert result.checkpoint is None
     summarizer.assert_not_awaited()
 
-    full = await call(service, "read_email", {"message_id": identifiers[0]})
+    full = await call(
+        service, "read_email", {"message_id": identifiers[0], "format": "full"}
+    )
     assert "signature" in json.dumps(full)
     assert full["messages"][0]["payload"]["body"]["content"] == "Receipt £25"
     assert not requests[-1].url.params.get_list("metadataHeaders")
@@ -439,7 +531,11 @@ async def test_empty_email_headers_survive_mcp_and_evidence_attachment(
         definition.name, output, definition.evidence
     ).payload
     messages = attached["messages"] or attached["threads"][0]["messages"]
-    assert messages[0]["payload"]["headers"][0]["value"] == ""
+    message = messages[0]
+    message_headers = (message if name != "search_emails" else message["payload"])[
+        "headers"
+    ]
+    assert message_headers[0]["value"] == ""
     assert attached["evidence"]
     observations = gmail_evidence(output)
     assert all(

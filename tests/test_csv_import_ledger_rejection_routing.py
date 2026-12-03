@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import json
 from uuid import UUID
 
 import pytest
 
+from tests.test_csv_review_resolution_agent import JevFixture, runtime
 from vestry.domain.fx import MissingFxRatesError
 from vestry.imports.analysis import CsvImportAnalysisContext
 from vestry.imports.contracts import (
@@ -13,7 +13,6 @@ from vestry.imports.contracts import (
 )
 from vestry.imports.ledger_precheck import ledger_rejected_issue
 from vestry.imports.matching import ExistingAccount, ExistingCategory
-from vestry.imports.reconcile import reconcile_row_issues
 from vestry.imports.review_actions import ClassifyRowAction, SetCurrencyAction
 from vestry.imports.review_capabilities import (
     ReviewCapabilityId,
@@ -22,7 +21,6 @@ from vestry.imports.review_capabilities import (
     resolve_review_capability,
 )
 from vestry.imports.review_resolver import resolve_selected_review_rows
-from vestry.runtime.loop.model_loop import RuntimeCompleted
 
 
 @pytest.mark.parametrize(
@@ -145,58 +143,13 @@ def test_explicit_ledger_owner_disambiguates_a_rejection() -> None:
     assert resolution.capability_id is ReviewCapabilityId.TRANSFER_RELATIONSHIP
 
 
-class _CategoryRuntime:
-    provider = "test"
-    model = "test"
-    mode = "direct"
-
-    def __init__(self) -> None:
-        self.requests = 0
-
-    async def stream(self, **kwargs):
-        self.requests += 1
-        payload = json.loads(kwargs["input_items"][0]["content"])
-        assert payload["rows"][0]["required_capability_ids"] == ["category"]
-        await kwargs["tool_registry"].handlers["propose_csv_expense"](
-            {
-                "row": "r0",
-                "category": "c0",
-                "confidence": 0.99,
-                "evidence": "The selected expense category matches the row.",
-            },
-            call_id="ledger-category-owner",
-        )
-        yield RuntimeCompleted(response_id="ledger-category-owner", usage={})
-
-
 class _ForbiddenRuntime:
-    provider = "forbidden"
-    model = "forbidden"
-    mode = "direct"
-
-    async def stream(self, **_kwargs):
-        raise AssertionError("unowned Ledger rejections must not reach the model")
-        yield  # pragma: no cover
-
-
-class _TypeRuntime:
     provider = "test"
     model = "test"
-    mode = "direct"
+    mode = "test"
 
-    async def stream(self, **kwargs):
-        payload = json.loads(kwargs["input_items"][0]["content"])
-        assert "type_semantic" in payload["rows"][0]["required_capability_ids"]
-        await kwargs["tool_registry"].handlers["propose_csv_expense"](
-            {
-                "row": "r0",
-                "category": "c0",
-                "confidence": 0.99,
-                "evidence": "The debit merchant row is an expense.",
-            },
-            call_id="ledger-type-owner",
-        )
-        yield RuntimeCompleted(response_id="ledger-type-owner", usage={})
+    async def resolve(self, **_kwargs):
+        raise AssertionError("unowned Ledger rejections must not reach the model")
 
 
 async def test_resolver_routes_ledger_rejection_back_to_category_action() -> None:
@@ -213,6 +166,7 @@ async def test_resolver_routes_ledger_rejection_back_to_category_action() -> Non
             "amount": "18.50",
             "currency": "CNY",
             "transaction_type": "expense",
+            "tags": ["Daily Expenses"],
             "account": {"id": "account-1", "name": "Card"},
             "category": {
                 "id": "category-income",
@@ -229,7 +183,7 @@ async def test_resolver_routes_ledger_rejection_back_to_category_action() -> Non
         transaction_id=None,
     )
 
-    runtime = _CategoryRuntime()
+    client = JevFixture()
     result = await resolve_selected_review_rows(
         run_id=UUID(int=7002),
         session_id=UUID(int=7003),
@@ -244,10 +198,11 @@ async def test_resolver_routes_ledger_rejection_back_to_category_action() -> Non
                 ),
             )
         ),
-        runtime=runtime,
+        runtime=runtime(client),
     )
 
-    assert runtime.requests == 1
+    assert len(client.calls) == 1
+    assert set(client.calls[0]["questions"]) == {"r0:category:expense"}
     assert result.row_statuses == {str(row.id): "ready"}
     assert len(result.items) == 1
     item = result.items[0]
@@ -258,49 +213,6 @@ async def test_resolver_routes_ledger_rejection_back_to_category_action() -> Non
     assert item.required_input is None
     assert item.status is CsvReviewResolutionItemStatus.RESOLVED
 
-
-def test_reconcile_drops_a_persisted_legacy_leaf_rejection() -> None:
-    row = CsvImportRow(
-        id=UUID(int=7004),
-        row_number=1,
-        raw_data={"description": "RIZE"},
-        normalized_data={
-            "date": "2026-08-04",
-            "description": "RIZE",
-            "amount": "16.99",
-            "currency": "USD",
-            "transaction_type": "expense",
-            "account": {"id": "account-1", "name": "Card"},
-            "category": {
-                "id": "category-parent",
-                "name": "App 订阅",
-                "path": ["App 订阅"],
-                "type": "expense",
-            },
-        },
-        confidence=1.0,
-        decision="include",
-        issues=(
-            {
-                "code": "ledger_rejected",
-                "message": (
-                    "Import failed for this row: Transactions must be assigned "
-                    "to a leaf category Fix it and approve again."
-                ),
-                "field": "commit",
-                "reason_code": "ledger_rejected_unknown",
-                "owner": "ledger_precision",
-            },
-        ),
-        duplicate=None,
-        relationship=None,
-        fingerprint="b" * 64,
-        transaction_id=None,
-    )
-
-    reconciled = reconcile_row_issues(row, edited=False)
-
-    assert reconciled.issues == ()
 
 
 async def test_unknown_ledger_rejection_remains_exact_needs_user() -> None:
@@ -315,6 +227,7 @@ async def test_unknown_ledger_rejection_remains_exact_needs_user() -> None:
             "amount": "18.50",
             "currency": "CNY",
             "transaction_type": "expense",
+            "tags": ["Daily Expenses"],
             "account": {"id": "account-1", "name": "Card"},
             "category": {
                 "id": "category-expense",
@@ -369,6 +282,7 @@ async def test_ledger_currency_owner_uses_exact_account_currency() -> None:
             "amount": "18.50",
             "currency": "CNY",
             "transaction_type": "expense",
+            "tags": ["Daily Expenses"],
             "account": {"id": "account-1", "name": "Card", "currency": "CNY"},
             "category": {
                 "id": "category-expense",
@@ -411,6 +325,7 @@ async def test_ledger_type_owner_can_reclassify_the_row() -> None:
         row_number=1,
         raw_data={"description": "Coffee"},
         normalized_data={
+            "tags": ["Daily Expenses"],
             "date": "2026-08-04",
             "description": "Coffee",
             "amount": "18.50",
@@ -441,7 +356,7 @@ async def test_ledger_type_owner_can_reclassify_the_row() -> None:
                 ),
             )
         ),
-        runtime=_TypeRuntime(),
+        runtime=runtime(JevFixture()),
     )
 
     assert result.row_statuses == {str(row.id): "ready"}

@@ -13,6 +13,7 @@ from email.utils import formataddr, getaddresses
 from urllib.parse import quote, urlencode
 
 import httpx
+from bs4 import BeautifulSoup
 
 from vestry.infrastructure.credentials import CredentialError
 
@@ -24,6 +25,7 @@ ROOT = "https://gmail.googleapis.com/gmail/v1/users/me"
 MAX_BYTES = 100 * 1024 * 1024
 TEXT_LIMIT = 100_000
 SUMMARY_HEADERS = ("Subject", "From", "To", "Cc", "Date", "Reply-To")
+SUMMARY_HEADER_NAMES = frozenset(h.lower() for h in SUMMARY_HEADERS)
 
 
 class AttachmentSelectionError(GmailError):
@@ -116,21 +118,74 @@ def mime(payload: c.MimePayload) -> EmailMessage:
     return message
 
 
+def text_content(part: dict, encoded: str) -> str:
+    content_type = EmailMessage()
+    content_type["Content-Type"] = headers(part).get("content-type", part["mimeType"])
+    data = decode(encoded)
+    try:
+        return data.decode(
+            content_type.get_content_charset() or "utf-8", errors="replace"
+        )
+    except LookupError:
+        return data.decode("utf-8", errors="replace")
+
+
+def visible_html_text(content: str) -> str:
+    document = BeautifulSoup(content, "html.parser")
+    for tag in document.select("head, script, style, template, [hidden]"):
+        tag.decompose()
+    for tag in document.find_all(
+        ["br", "p", "div", "tr", "li", "h1", "h2", "h3", "blockquote"]
+    ):
+        tag.append("\n")
+    for tag in document.find_all(["td", "th"]):
+        tag.append(" ")
+    return "\n".join(
+        " ".join(line.split())
+        for line in document.get_text().splitlines()
+        if line.strip()
+    )
+
+
+def is_file(part: dict) -> bool:
+    return (
+        bool(part.get("filename"))
+        or headers(part).get("content-disposition", "").split(";", 1)[0].strip().lower()
+        == "attachment"
+    )
+
+
+def attachment_parts(payload: dict):
+    for part in parts(payload):
+        external = part.get("body", {}).get("attachmentId")
+        if is_file(part) or (
+            external and part.get("mimeType") not in {"text/plain", "text/html"}
+        ):
+            yield part
+
+
+def attachment_reference(part: dict) -> c.AttachmentRef:
+    body = part.get("body", {})
+    return c.AttachmentRef(
+        part_id=part.get("partId", ""),
+        filename=part.get("filename", ""),
+        mime_type=part.get("mimeType", "application/octet-stream"),
+        size=body.get("size", 0),
+        attachment_id=body.get("attachmentId"),
+    )
+
+
+def message_url(email: str, message_id: str) -> str:
+    query = urlencode({"authuser": email})
+    return f"https://mail.google.com/mail/u/?{query}#all/{quote(message_id, safe='')}"
+
+
 def read_part(part: dict) -> c.ReadPart:
     body = part.get("body", {})
     content = None
     binary = body.get("data")
     if part.get("mimeType", "").startswith("text/") and binary is not None:
-        content_type = EmailMessage()
-        content_type["Content-Type"] = headers(part).get(
-            "content-type", part["mimeType"]
-        )
-        try:
-            content = decode(binary).decode(
-                content_type.get_content_charset() or "utf-8", errors="replace"
-            )
-        except LookupError:
-            content = decode(binary).decode("utf-8", errors="replace")
+        content = text_content(part, binary)
         binary = None
     return c.ReadPart(
         part_id=part.get("partId", ""),
@@ -173,20 +228,18 @@ def classification_to_google(values: list[c.ClassificationLabel]) -> list[dict]:
     ]
 
 
-def normalized(raw: dict, email: str, format: str = "full") -> c.Message:
-    body = raw.get("payload", {})
-    return c.Message(
-        id=raw["id"],
-        thread_id=raw.get("threadId", ""),
-        label_ids=raw.get("labelIds", []),
-        snippet=raw.get("snippet", ""),
-        internal_date=raw.get("internalDate"),
-        raw=raw.get("raw"),
-        format=format,
-        payload=read_part(body) if body else None,
-        history_id=raw.get("historyId"),
-        size_estimate=raw.get("sizeEstimate"),
-        classification_label_values=[
+def message_metadata(raw: dict, email: str, format: str) -> dict:
+    return {
+        "id": raw["id"],
+        "thread_id": raw.get("threadId", ""),
+        "label_ids": raw.get("labelIds", []),
+        "snippet": raw.get("snippet", ""),
+        "internal_date": raw.get("internalDate"),
+        "raw": raw.get("raw"),
+        "format": format,
+        "history_id": raw.get("historyId"),
+        "size_estimate": raw.get("sizeEstimate"),
+        "classification_label_values": [
             c.ClassificationLabel(
                 label_id=value["labelId"],
                 fields=[
@@ -198,10 +251,15 @@ def normalized(raw: dict, email: str, format: str = "full") -> c.Message:
             )
             for value in raw.get("classificationLabelValues", [])
         ],
-        url=(
-            f"https://mail.google.com/mail/u/?{urlencode({'authuser': email})}"
-            f"#all/{quote(raw['id'], safe='')}"
-        ),
+        "url": message_url(email, raw["id"]),
+    }
+
+
+def normalized(raw: dict, email: str, format: str = "full") -> c.Message:
+    payload = raw.get("payload")
+    return c.Message(
+        **message_metadata(raw, email, format),
+        payload=read_part(payload) if payload else None,
     )
 
 
@@ -289,6 +347,81 @@ class GmailService:
             "GET", f"/messages/{segment(message_id)}", params=params
         )
 
+    async def body_parts(self, message_id: str, part: dict) -> list[c.MessageText]:
+        if is_file(part):
+            return []
+        mime_type = part.get("mimeType", "").lower()
+        children = part.get("parts", [])
+        if mime_type == "multipart/related" and children:
+            # RFC 2387: start names the root; otherwise the first part is the root.
+            content_type = EmailMessage()
+            content_type["Content-Type"] = headers(part).get("content-type", mime_type)
+            start = content_type.get_param("start")
+            root = next(
+                (
+                    p
+                    for p in children
+                    if start and headers(p).get("content-id") == start
+                ),
+                children[0],
+            )
+            return await self.body_parts(message_id, root)
+        if mime_type == "multipart/alternative":
+            for child in sorted(
+                children, key=lambda p: p.get("mimeType") != "text/plain"
+            ):
+                selected = await self.body_parts(message_id, child)
+                if selected:
+                    return selected
+            return []
+        if mime_type.startswith("multipart/"):
+            return [
+                text
+                for child in children
+                for text in await self.body_parts(message_id, child)
+            ]
+        if mime_type not in {"text/plain", "text/html"}:
+            return []
+        body = part.get("body", {})
+        if not body.get("data") and body.get("attachmentId"):
+            body = await self.request(
+                "GET",
+                f"/messages/{segment(message_id)}/attachments/{segment(body['attachmentId'])}",
+            )
+        text = text_content(part, body["data"]) if body.get("data") else ""
+        if mime_type == "text/html":
+            text = await asyncio.to_thread(visible_html_text, text)
+        if not text.strip():
+            return []
+        return [
+            c.MessageText(
+                part_id=part.get("partId", ""), mime_type=mime_type, text=text
+            )
+        ]
+
+    async def readable(self, raw: dict) -> c.ReadableMessage:
+        payload = raw.get("payload", {})
+        return c.ReadableMessage(
+            **message_metadata(raw, self.email, "readable"),
+            headers=[
+                h
+                for h in payload.get("headers", [])
+                if h["name"].lower() in SUMMARY_HEADER_NAMES
+            ],
+            body=await self.body_parts(raw["id"], payload),
+            attachments=[attachment_reference(p) for p in attachment_parts(payload)],
+        )
+
+    async def read_message(self, identifier: str, format: str, *, summary=False):
+        raw = await self.message(
+            identifier, "full" if format == "readable" else format, summary=summary
+        )
+        return (
+            await self.readable(raw)
+            if format == "readable"
+            else normalized(raw, self.email, format)
+        )
+
     async def search(self, request: c.Search) -> dict:
         params = [("maxResults", str(min(request.max_results, 500)))]
         if request.query:
@@ -313,18 +446,13 @@ class GmailService:
             total_messages=len(messages),
             truncated=len(messages) > request.max_messages,
             messages=[
-                normalized(item, self.email)
-                for item in messages[-request.max_messages :]
+                await self.readable(item) for item in messages[-request.max_messages :]
             ],
         )
 
     async def attachment(self, request: c.ReadAttachment) -> c.Attachment:
         message = await self.message(request.message_id)
-        attachments = [
-            part
-            for part in parts(message.get("payload", {}))
-            if part.get("filename") or part.get("body", {}).get("attachmentId")
-        ]
+        attachments = list(attachment_parts(message.get("payload", {})))
         matches = [
             part
             for part in attachments
@@ -340,15 +468,7 @@ class GmailService:
                 if not matches
                 else "attachment_filename_ambiguous",
                 request.message_id,
-                [
-                    {
-                        "attachment_id": part.get("body", {}).get("attachmentId"),
-                        "filename": part.get("filename", ""),
-                        "mime_type": part.get("mimeType", "application/octet-stream"),
-                        "size": part.get("body", {}).get("size", 0),
-                    }
-                    for part in attachments
-                ],
+                [attachment_reference(part).model_dump() for part in attachments],
             )
         part = matches[0]
         attachment_id = part.get("body", {}).get("attachmentId")
@@ -387,7 +507,7 @@ class GmailService:
                     "plugin": "gmail",
                     "message_id": request.message_id,
                     "attachment_id": attachment_id,
-                    "url": normalized(message, self.email).url,
+                    "url": message_url(self.email, message["id"]),
                 },
             )
             try:
@@ -537,11 +657,7 @@ class GmailService:
         async def read(identifier: str):
             async with slots:
                 try:
-                    return normalized(
-                        await self.message(identifier, format, summary=summary),
-                        self.email,
-                        format,
-                    )
+                    return await self.read_message(identifier, format, summary=summary)
                 except (GmailError, CredentialError) as exc:
                     return c.Failure(id=identifier, code=exc.code)
 
@@ -596,14 +712,10 @@ class GmailService:
                 )
         elif name == "read_email":
             result.messages = [
-                normalized(
-                    await self.message(request.message_id, request.format),
-                    self.email,
-                    request.format,
-                )
+                await self.read_message(request.message_id, request.format)
             ]
         elif name == "batch_read_email":
-            await self.read_messages(request.message_ids[:100], "full", result)
+            await self.read_messages(request.message_ids[:100], "readable", result)
         elif name == "read_email_thread":
             result.threads = [await self.thread(request)]
         elif name == "batch_read_email_threads":

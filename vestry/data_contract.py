@@ -1,7 +1,9 @@
 """Logical fields declared by Pydantic domain models, independent of wire codecs."""
 
 from collections.abc import Mapping
+from copy import deepcopy
 from decimal import Decimal
+from functools import lru_cache
 from types import UnionType
 from typing import Annotated, Union, get_args, get_origin
 
@@ -48,6 +50,13 @@ def _numeric_annotation(annotation, path):
 
 def columns_for_model(model, path="", *, element=None):
     """Publish field shapes before execution, including empty relations."""
+    # Relation declarations specialize the returned shapes for their own units
+    # and presentation. Keep the process-wide structural contract immutable.
+    return deepcopy(_model_columns(model, path, element))
+
+
+@lru_cache(maxsize=256)
+def _model_columns(model, path, element):
     schema = TypeAdapter(model).json_schema()
 
     def native_shape(node, name):

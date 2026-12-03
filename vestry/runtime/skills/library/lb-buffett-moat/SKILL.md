@@ -2,13 +2,15 @@
 name: lb-buffett-moat
 display_name: Buffett moat analysis
 domain: investing
-version: "4"
+version: "5"
 priority: 46
 description: "Evaluate a public company's moat, financial quality, capital allocation, valuation, and long-term visibility from cited sources."
 when_to_use: "Use for Buffett-style business quality, moat, management, valuation, or long-horizon stock analysis."
 allowed_tools:
   - market_quote_history
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -31,5 +33,5 @@ context only. Separate durable evidence from narrative claims and do not convert
 a qualitative moat judgment into a precise score unless the user supplied a
 scoring rubric.
 
-Use `analysis_exec` for margins, returns on capital, reinvestment, balance-sheet
+Use `vql_query` metrics from source references for margins, returns on capital, reinvestment, balance-sheet
 trends, valuation ranges, and sensitivity tables. Do not imitate a living or historical person's voice.

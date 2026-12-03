@@ -199,9 +199,9 @@ class _FakeAccountingConnection:
                     {
                         "attempt_id": attempt_id,
                         "provider_turn": 0,
-                        "tool_name": "quant_get_balance",
+                        "tool_name": "analysis_exec",
                         "arguments_hash": "sha256:" + "a" * 64,
-                        "semantic_key": "quant_get_balance:fixture",
+                        "semantic_key": "analysis_exec:fixture",
                         "read_only": True,
                         "stage": stage,
                         "source_revision": (
@@ -816,7 +816,7 @@ def _observation(
         ToolCallFingerprint(
             call_id_hash=f"call-{index}",
             semantic_fingerprint="same-read",
-            tool_name="quant_get_balance",
+            tool_name="analysis_exec",
             provider_turn=0,
             capability_kind="read",
         )

@@ -331,7 +331,7 @@ async def test_native_having_null_groups_and_empty_count():
                 "source": "entries",
                 "group_by": ["group_name"],
                 "aggregates": [{"name": "total", "op": "sum", "field": "amount"}],
-                "having": [{"field": "total", "op": "ge", "value": 10}],
+                "having": [{"field": "total", "op": "gte", "value": 10}],
             }
         )
     )
@@ -427,7 +427,7 @@ async def test_native_outputs_keep_requested_source_and_selected_members():
             {
                 "name": "large",
                 "source": "entries",
-                "where": [{"field": "amount", "op": "ge", "value": 50}],
+                "where": [{"field": "amount", "op": "gte", "value": 50}],
                 "aggregates": [{"name": "total", "op": "sum", "field": "amount"}],
             }
         )
@@ -562,7 +562,7 @@ async def test_native_group_limit_retains_only_selected_group_members(
                 "source": "entries",
                 "group_by": ["group_name"],
                 "aggregates": [{"name": "total", "op": "sum", "field": "amount"}],
-                "having": [{"field": "total", "op": "ge", "value": 10}],
+                "having": [{"field": "total", "op": "gte", "value": 10}],
                 "order_by": [{"field": "total", "descending": True}],
                 "limit": limit,
             }

@@ -273,7 +273,7 @@ _LEDGER_REJECTION_CAPABILITY_BY_FIELD: Final[
     }
 )
 
-_BLOCKER_CAPABILITY_BY_CODE: Final[Mapping[str, ReviewCapabilityId]] = (
+_BLOCKER_CAPABILITY_BY_CODE: Final[Mapping[str, ReviewCapabilityId | None]] = (
     MappingProxyType(
         {
             "missing_date": ReviewCapabilityId.MAPPING_PARSER,
@@ -286,6 +286,7 @@ _BLOCKER_CAPABILITY_BY_CODE: Final[Mapping[str, ReviewCapabilityId]] = (
             ),
             "same_transfer_account": ReviewCapabilityId.TRANSFER_RELATIONSHIP,
             "missing_category": ReviewCapabilityId.CATEGORY,
+            "missing_budget_tag": None,
             "category_type_mismatch": ReviewCapabilityId.CATEGORY,
             "fx_settlement": ReviewCapabilityId.FX_SETTLEMENT,
             "ledger_rejected": ReviewCapabilityId.LEDGER_PRECISION,
@@ -690,7 +691,7 @@ class ReviewCapabilityRegistry:
 
     @property
     def supported_blocker_codes(self) -> frozenset[str]:
-        return frozenset(_BLOCKER_CAPABILITY_BY_CODE)
+        return frozenset(code for code, owner in _BLOCKER_CAPABILITY_BY_CODE.items() if owner is not None)
 
     @property
     def recurring_review_fields(self) -> frozenset[str]:
