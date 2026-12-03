@@ -2,7 +2,7 @@
 name: inv-dcf-valuation
 display_name: DCF valuation
 domain: investing
-version: "4"
+version: "5"
 priority: 58
 description: "Build an evidence-backed discounted-cash-flow valuation with explicit assumptions, scenarios, sensitivities, and enterprise-to-equity reconciliation."
 when_to_use: "Use for intrinsic value, DCF, WACC, terminal value, margin of safety, or bear/base/bull cash-flow valuation of a public company."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -45,7 +47,7 @@ external benchmarks and user assumptions separately from reported facts.
    growth toward a sustainable terminal state; do not extrapolate a peak cycle.
 4. Calculate cost of equity, after-tax cost of debt, market-value capital weights,
    WACC, discount factors, present values, terminal value, equity value, per-share
-   value, margin of safety, and probability-weighted results in `analysis_exec`.
+   value, margin of safety and probability-weighted results with `vql_query` metrics on named source and scenario inputs.
 5. Show a WACC/terminal-growth sensitivity grid and at least one operating-driver
    sensitivity. Use an exit multiple only when a cited, definition-compatible
    mature-peer benchmark exists; otherwise omit it.

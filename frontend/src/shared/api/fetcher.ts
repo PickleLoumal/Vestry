@@ -1,8 +1,6 @@
-import { captureTelemetryError } from '@/lib/telemetry'
-import { apiErrorMessage, dispatchUserUnauthorized } from '@/lib/userClient'
+import { apiErrorMessage, dispatchUserUnauthorized, reportApiFailure } from '@/lib/userClient'
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
-import { requestBodyDiagnostics } from '../../../../packages/telemetry/sentry'
 /**
  * Custom Fetch Mutator for Orval
  *
@@ -49,14 +47,12 @@ export class ApiError extends Error {
  */
 export class ValidationError extends Error {
   zodError: ZodError
-  rawData: unknown
 
-  constructor(zodError: ZodError, rawData: unknown) {
+  constructor(zodError: ZodError) {
     const issues = zodError.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
     super(`Response validation failed: ${issues}`)
     this.name = 'ValidationError'
     this.zodError = zodError
-    this.rawData = rawData
   }
 }
 
@@ -66,7 +62,8 @@ export class ValidationError extends Error {
  */
 interface FetcherOptions<TBody = unknown> extends Omit<RequestInit, 'body'> {
   body?: TBody
-  responseType?: 'json' | 'response'
+  responseType?: 'json' | 'response' | 'blob'
+  blobIntegrity?: BlobIntegrity
   /**
    * Optional Zod schema for runtime response validation.
    * When provided, the response will be validated using z.parse().
@@ -75,7 +72,7 @@ interface FetcherOptions<TBody = unknown> extends Omit<RequestInit, 'body'> {
    * @example
    * customFetch('/api/report', {
    *   method: 'GET',
-   *   zodSchema: QuantReportSchema,
+   *   zodSchema: FinancialReportSchema,
    * })
    */
   zodSchema?: ZodSchema
@@ -91,7 +88,7 @@ interface FetcherOptions<TBody = unknown> extends Omit<RequestInit, 'body'> {
  *
  * @example
  * // Orval will generate calls like:
- * customFetch<QuantReport>('/quant/deepscan', {
+ * customFetch<FinancialReport>('/financial/report', {
  *   method: 'POST',
  *   body: { limit: 500 }
  * })
@@ -105,12 +102,10 @@ export async function customFetch<TResponse>(
   const startedAt = performance.now()
   const requestSignal = signal ?? options.signal
   let failureStage = 'request_setup'
-  let responseStatus: number | undefined
+  let response: Response | undefined
   let requestUrl = url
-  let requestHeaders: Record<string, string> | undefined
-  let responseHeaders: Record<string, string> | undefined
   try {
-    const { body, headers: customHeaders, zodSchema, responseType, ...restOptions } = options
+    const { body, headers: customHeaders, zodSchema, responseType, blobIntegrity, ...restOptions } = options
 
     const baseUrl = getApiBaseUrl()
 
@@ -168,13 +163,10 @@ export async function customFetch<TResponse>(
 
     headers.set('X-Request-ID', requestId)
     requestUrl = `${baseUrl}${url}`
-    requestHeaders = Object.fromEntries(headers.entries())
     failureStage = 'transport'
-    const response = await fetch(requestUrl, requestInit)
+    response = await fetch(requestUrl, requestInit)
 
-    responseStatus = response.status
     failureStage = 'response_body'
-    responseHeaders = Object.fromEntries(response.headers.entries())
     if (response.status === 401 && !isAdminPath(url)) {
       dispatchUserUnauthorized(`${baseUrl}${url}`, startedAt)
     }
@@ -194,6 +186,19 @@ export async function customFetch<TResponse>(
 
     // Parse response
     if (responseType === 'response') return response as TResponse
+    if (responseType === 'blob') {
+      const blob = await response.blob()
+      if (blobIntegrity) {
+        failureStage = 'artifact_integrity'
+        if (blob.size !== blobIntegrity.byteLength) {
+          throw new ArtifactIntegrityError('Artifact byte length does not match its manifest.')
+        }
+        if (bytesToHex(sha256(new Uint8Array(await blob.arrayBuffer()))) !== blobIntegrity.sha256) {
+          throw new ArtifactIntegrityError('Artifact content SHA-256 does not match its manifest.')
+        }
+      }
+      return blob as TResponse
+    }
     // Handle empty responses (204 No Content)
     if (response.status === 204) {
       return undefined as TResponse
@@ -223,11 +228,7 @@ export async function customFetch<TResponse>(
       const result = zodSchema.safeParse(data)
 
       if (!result.success) {
-        if (import.meta.env.DEV) {
-          console.error('[API] Zod validation failed:', result.error.format())
-          console.error('[API] Raw data:', data)
-        }
-        throw new ValidationError(result.error, data)
+        throw new ValidationError(result.error)
       }
 
       return result.data as TResponse
@@ -235,51 +236,17 @@ export async function customFetch<TResponse>(
 
     return data as TResponse
   } catch (error) {
-    // AbortSignal may reject with a caller-supplied reason, including a TypeError.
-    // Match that reason; an unrelated transport failure still needs reporting.
-    const cancelled =
-      (typeof error === 'object' &&
-        error !== null &&
-        'name' in error &&
-        error.name === 'AbortError') ||
-      (requestSignal?.aborted && error === requestSignal.reason)
-    if (!cancelled) {
-      const durationMs = Math.round(performance.now() - startedAt)
-      const [input, backend] = await Promise.all([
-        requestBodyDiagnostics(options.body).catch((diagnosticsError: unknown) => ({
-          body: { diagnostics_error: String(diagnosticsError) },
-          attachments: [],
-        })),
-        window.vestryDesktop?.getBackendStatus?.().catch(() => null) ?? null,
-      ])
-      captureTelemetryError(
-        error,
-        'api_request_failed',
-        {
-          request_id: requestId,
-          method: options.method ?? 'GET',
-          endpoint: url.split('?')[0],
-          url: requestUrl,
-          stage: failureStage,
-          backend,
-          backend_state: backend?.state,
-          renderer_online: navigator.onLine,
-          renderer_visibility: document.visibilityState,
-          http_status: responseStatus,
-          request_body: input.body,
-          request_headers: requestHeaders,
-          response_headers: responseHeaders,
-          response_body:
-            error instanceof ApiError
-              ? error.body
-              : error instanceof ValidationError
-                ? error.rawData
-                : undefined,
-          duration_ms: durationMs,
-        },
-        input.attachments
-      )
-    }
+    reportApiFailure(error, {
+      requestId,
+      startedAt,
+      method: options.method,
+      url: requestUrl,
+      endpoint: url,
+      stage: failureStage,
+      signal: requestSignal,
+      response,
+      responseBody: error instanceof ApiError ? error.body : undefined,
+    })
     throw error
   }
 }
@@ -309,12 +276,7 @@ export async function customFetchBinary<TResponse = Blob>(
   options: FetcherOptions = {},
   signal?: AbortSignal
 ): Promise<TResponse> {
-  const response = await customFetch<Response>(
-    url,
-    { ...options, responseType: 'response' },
-    signal
-  )
-  return (await response.blob()) as TResponse
+  return customFetch<TResponse>(url, { ...options, responseType: 'blob' }, signal)
 }
 
 /** Fetch an authenticated binary response without routing it through JSON parsing. */
@@ -326,19 +288,5 @@ export async function customFetchBlob(
 ): Promise<Blob> {
   const headers = new Headers(options.headers)
   if (!headers.has('Accept')) headers.set('Accept', '*/*')
-  const response = await customFetch<Response>(
-    url,
-    { ...options, headers, responseType: 'response' },
-    signal
-  )
-  const blob = await response.blob()
-  if (blob.size !== integrity.byteLength) {
-    throw new ArtifactIntegrityError('Artifact byte length does not match its manifest.')
-  }
-
-  const bytes = new Uint8Array(await blob.arrayBuffer())
-  if (bytesToHex(sha256(bytes)) !== integrity.sha256) {
-    throw new ArtifactIntegrityError('Artifact content SHA-256 does not match its manifest.')
-  }
-  return blob
+  return customFetchBinary<Blob>(url, { ...options, headers, blobIntegrity: integrity }, signal)
 }

@@ -10,22 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
-from typing import Any, TypeVar
+from typing import Any
 
 import sentry_sdk
 
-from vestry.attribution.contracts import (
-    AnswerBlock,
-    AnswerDocument,
-    AttributedAnswer,
-    AttributionIssue,
-    BlockquoteBlock,
-    ListBlock,
-    ProposalRefBlock,
-)
 from vestry.attribution.evaluation import (
     ShadowEvaluationInput,
     ShadowEvaluationRunner,
@@ -33,7 +24,7 @@ from vestry.attribution.evaluation import (
 from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.infrastructure.sentry_telemetry import runtime_trace
 from vestry.logging import get_logger
-from vestry.orchestrator.tool_outcome import server_owned_proposal_group_id
+from vestry.memories.citations import cited_memories
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -49,18 +40,16 @@ from vestry.runtime.contracts import (
     merge_artifact_payloads,
 )
 from vestry.runtime.durable_intent import DurableIntentLeaseLost
-from vestry.runtime.json_types import thaw_json_object, thaw_json_value
+from vestry.runtime.json_types import thaw_json_object
 from vestry.runtime.loop.admission import plan_turn
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import (
-    AgentOutcome,
     PendingTurnInputSource,
     TurnExecutionContext,
     TurnOutcome,
     TurnRequest,
     TurnStatus,
-    VerificationOutcome,
     VestryLoopServices,
 )
 from vestry.runtime.online_session import OnlineSessionRequired
@@ -69,7 +58,6 @@ from vestry.runtime.providers.contracts import ResolvedProvider
 from vestry.runtime.run_usage import run_usage_registry
 
 logger = get_logger(__name__)
-_ItemT = TypeVar("_ItemT")
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,7 +354,6 @@ class VestryLoop:
             start_evidence_checking()
             with sentry_sdk.start_span(op="runtime.verification", name="verification"):
                 verification = await self._services.verification(context, agent)
-            verification = self._reconcile_proposal_anchors(agent, verification)
             finish_evidence_checking()
             record = verification.record
             emitter.emit(
@@ -404,7 +391,20 @@ class VestryLoop:
                     else ProviderAttemptSummary()
                 ),
             )
+            memory = cited_memories(verification.answer.attribution)
             published_final_identity = agent.final_response_identity
+            if memory:
+                published_final_identity = published_final_identity.model_copy(
+                    update={"memory_citation": memory}
+                )
+                if (
+                    memory.rollout_ids
+                    and turn_snapshot.user_id
+                    and self._services.record_memory_usage
+                ):
+                    await self._services.record_memory_usage(
+                        turn_snapshot.user_id, memory
+                    )
             for artifact in artifacts:
                 emitter.emit(
                     ArtifactEvent,
@@ -644,135 +644,6 @@ class VestryLoop:
         finally:
             if task is not None:
                 self._shadow_tasks.discard(task)
-
-    @staticmethod
-    def _unique_by(items: Sequence[_ItemT], *, key: Any) -> tuple[_ItemT, ...]:
-        seen: set[str] = set()
-        ordered: list[_ItemT] = []
-        for item in items:
-            item_key = key(item)
-            if item_key in seen:
-                continue
-            seen.add(item_key)
-            ordered.append(item)
-        return tuple(ordered)
-
-    @staticmethod
-    def _reconcile_proposal_anchors(
-        agent: AgentOutcome,
-        verification: VerificationOutcome,
-    ) -> VerificationOutcome:
-        expected_group_ids: list[str] = []
-        expected_group_id_set: set[str] = set()
-        for tool_result in agent.tool_results:
-            if tool_result.status != "success" or tool_result.output is None:
-                continue
-            raw_output = thaw_json_value(tool_result.output)
-            group_id = server_owned_proposal_group_id(raw_output)
-            if group_id is not None and group_id not in expected_group_id_set:
-                expected_group_ids.append(group_id)
-                expected_group_id_set.add(group_id)
-
-        seen: set[str] = set()
-        changed = False
-
-        def reconcile(children: tuple[AnswerBlock, ...]) -> tuple[AnswerBlock, ...]:
-            nonlocal changed
-            reconciled: list[AnswerBlock] = []
-            for block in children:
-                if isinstance(block, ProposalRefBlock):
-                    if (
-                        block.group_id not in expected_group_id_set
-                        or block.group_id in seen
-                    ):
-                        changed = True
-                        continue
-                    seen.add(block.group_id)
-                elif isinstance(block, ListBlock):
-                    items = []
-                    for item in block.items:
-                        item_blocks = reconcile(item.blocks)
-                        items.append(
-                            item
-                            if item_blocks == item.blocks
-                            else item.model_copy(update={"blocks": item_blocks})
-                        )
-                    next_items = tuple(items)
-                    if next_items != block.items:
-                        block = block.model_copy(update={"items": next_items})
-                elif isinstance(block, BlockquoteBlock):
-                    nested = reconcile(block.blocks)
-                    if nested != block.blocks:
-                        block = block.model_copy(update={"blocks": nested})
-                reconciled.append(block)
-            return tuple(reconciled)
-
-        document = verification.answer.document
-        blocks = list(reconcile(document.blocks))
-        missing = [group_id for group_id in expected_group_ids if group_id not in seen]
-        if missing:
-            changed = True
-            block_ids = {
-                block.block_id
-                for block in VestryLoop._walk_answer_blocks(tuple(blocks))
-            }
-            next_index = 1
-            for group_id in missing:
-                while True:
-                    block_id = (
-                        f"{document.document_id}:proposal-reconciled:{next_index:04d}"
-                    )
-                    next_index += 1
-                    if block_id not in block_ids:
-                        break
-                block_ids.add(block_id)
-                blocks.append(ProposalRefBlock(block_id=block_id, group_id=group_id))
-
-        if not changed:
-            return verification
-
-        issue = AttributionIssue(
-            code="PROPOSAL_ANCHOR_RECONCILED",
-            severity="warning",
-            message=(
-                "Proposal answer anchors were reconciled with validated "
-                "server-owned proposal results."
-            ),
-        )
-        rebuilt_document = AnswerDocument.create(
-            document_id=document.document_id,
-            revision=document.revision,
-            visibility=document.visibility,
-            blocks=tuple(blocks),
-            plain_text=document.plain_text,
-            suggested_actions=document.suggested_actions,
-        )
-        graph = verification.answer.attribution.with_issues(
-            (*verification.answer.attribution.issues, issue)
-        )
-        answer = AttributedAnswer(document=rebuilt_document, attribution=graph)
-        record = replace(
-            verification.record,
-            status="flagged",
-            summary="Answer delivered with verification flags.",
-            graph_hash=graph.graph_hash,
-            issues=(*verification.record.issues, issue),
-        )
-        return VerificationOutcome(answer=answer, record=record)
-
-    @staticmethod
-    def _walk_answer_blocks(
-        blocks: tuple[AnswerBlock, ...],
-    ) -> tuple[AnswerBlock, ...]:
-        walked: list[AnswerBlock] = []
-        for block in blocks:
-            walked.append(block)
-            if isinstance(block, ListBlock):
-                for item in block.items:
-                    walked.extend(VestryLoop._walk_answer_blocks(item.blocks))
-            elif isinstance(block, BlockquoteBlock):
-                walked.extend(VestryLoop._walk_answer_blocks(block.blocks))
-        return tuple(walked)
 
 
 __all__ = ["TurnRun", "TurnStreamUpdate", "VestryLoop"]

@@ -587,15 +587,20 @@ async def test_terminal_keeps_consumed_input_and_resolves_pending_by_outcome(
             "WHERE turn_id=$1 ORDER BY ordinal",
             case.run_id,
         )
-        assert [r["state"] for r in states] == [
-            "committed",
-            "committed",
-            "cancelled" if status == "interrupted" else "committed",
-        ]
+        assert [r["state"] for r in states] == ["committed"] * (
+            2 if status == "interrupted" else 3
+        )
         stored = await conn.fetchval(
             "SELECT status FROM chat_turns WHERE turn_id=$1", case.run_id
         )
         assert stored == status
+    pending_receipt = await case.control.input_admission(
+        user_id="owner",
+        thread_id="thread",
+        client_user_message_id="not-consumed",
+        input_items=({"type": "text", "text": "not-consumed"},),
+    )
+    assert (pending_receipt is None) == (status == "interrupted")
     # Failed pending input is recorded exactly once, without inventing execution.
     serialized = [r.event for r in records if r.item_kind == "response_item"]
     assert sum("not-consumed" in str(item) for item in serialized) == (

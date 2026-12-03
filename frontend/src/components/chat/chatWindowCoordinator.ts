@@ -51,7 +51,6 @@ const CRITICAL_INTENT_KINDS = new Set([
   'interrupt',
   'steer-queued',
   'retry-queued',
-  'resume-queue',
 ])
 
 const errorMessage = (error: unknown): string =>

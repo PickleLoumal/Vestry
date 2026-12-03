@@ -13,10 +13,11 @@
     "dev": "tsx src/index.tsx",
     "build": "node esbuild.config.mjs",
     "start": "node dist/vestry.js",
-    "test": "tsx --test src/api/client.test.ts src/commands/installment.test.ts",
+    "test": "tsx --test src/api/client.test.ts src/commands/installment.test.ts src/interactive/booking.test.tsx",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@noble/hashes": "1.8.0",
     "@vestry/runtime-contracts": "file:../runtime-contracts",
     "chalk": "^5.6.2",
     "ink": "6.8.0",
@@ -24,7 +25,8 @@
     "openapi-fetch": "0.17.0",
     "react": "19.2.0",
     "react-devtools-core": "^6.1.5",
-    "yargs": "18.0.0"
+    "yargs": "18.0.0",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@types/node": "25.3.0",

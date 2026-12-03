@@ -70,10 +70,9 @@ def test_read_exposes_one_inline_source_and_preserves_memory_line_contract(newli
     ]
     projected = tool.results.model_projector(output)
     assert projected["content"].startswith("L9: The user")
-    assert projected["source_citation"] == {
-        "citation_marker": "[cite:v1]",
-        "source_authority": "historical_profile",
-    }
+    assert projected["citations"] == [
+        {"path": payload["path"], "lines": [9, 10], "citation_marker": "[cite:v1]"}
+    ]
     assert "evidence" not in projected
     answer = _compile_answer_for_delivery(
         draft="The saved preference excludes this service from cuts. [cite:v1]",
@@ -91,3 +90,203 @@ def test_read_exposes_one_inline_source_and_preserves_memory_line_contract(newli
     )
     assert len(verified.evidence) == 1
     assert verified.evidence[0].status == "passed"
+
+
+@pytest.mark.parametrize("operation", ["read", "partial", "search", "save"])
+@pytest.mark.parametrize("fact", ["First", "Second", "Direct"])
+async def test_published_citation_uses_the_selected_captured_passage(
+    tmp_path, operation, fact
+):
+    from unittest.mock import AsyncMock
+
+    from tests.test_vestry_loop_engine import (
+        _Agent,
+        _ProviderRegistry,
+        _tool_pool,
+        _Verifier,
+    )
+    from vestry.memories import wiki
+    from vestry.memories.contracts import ReadArguments, SearchArguments
+    from vestry.memories.local import LocalMemories
+    from vestry.runtime.loop.engine import VestryLoop
+    from vestry.runtime.loop.models import TurnRequest, VestryLoopServices
+
+    threads = [
+        "00000000-0000-4000-a000-000000000001",
+        "00000000-0000-4000-a000-000000000002",
+    ]
+    metadata = wiki.WikiMetadata(
+        id="preferences/ledger",
+        title="Ledger",
+        summary="Facts",
+        sources=[
+            wiki.WikiSource(
+                path=f"sessions/{id_}.jsonl", line_start=2, line_end=2, label="Chat"
+            )
+            for id_ in threads
+        ],
+    )
+    raw_body = (
+        "First 中文 preference. [cite:1]\nSecond preference. [cite:2]\n"
+        "Direct preference."
+    )
+    document = wiki.encode_page(metadata, raw_body)
+    path = "knowledge/preferences/ledger.md"
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    target.write_bytes(document.replace("\n", "\r\n").encode())
+    first = next(
+        i for i, text in enumerate(document.splitlines(), 1) if text.startswith("First")
+    )
+    line = first + ["First", "Second", "Direct"].index(fact)
+    files = LocalMemories(tmp_path)
+    if operation == "search":
+        tool_name = "memories_search"
+        payload = files.search(SearchArguments(queries=[fact], context_lines=2))
+    elif operation == "save":
+        tool_name = "memories_save_page"
+        payload = {
+            **metadata.model_dump(),
+            "body": raw_body,
+            "citation": {"path": path, "line_start": first, "line_end": first + 2},
+            "changes": [],
+        }
+    else:
+        tool_name = "memories_read"
+        payload = files.read(
+            ReadArguments(
+                path=path,
+                line_offset=line if operation == "partial" else 1,
+                max_lines=1 if operation == "partial" else None,
+            )
+        )
+    # The page can change between the read and publication.
+    target.write_text(
+        wiki.encode_page(
+            metadata.model_copy(update={"sources": list(reversed(metadata.sources))}),
+            raw_body,
+        )
+    )
+    tool = next(
+        t
+        for t in memory_tools(
+            SimpleNamespace(config=SimpleNamespace(use_memories=True))
+        )
+        if t.name == tool_name
+    )
+    output = materialize_tool_evidence(tool.name, payload, tool.evidence).payload
+    proof = ToolResultSnapshot.capture(
+        interaction_id="r",
+        user_id="u",
+        session_id="s",
+        run_id="r",
+        call_id="capture",
+        tool_name=tool.name,
+        arguments={},
+        payload=output,
+    )
+    run = AttributionRun.open(run_id="r", session_id="s")
+    handles = run.ingest_tool_result(
+        call_id="capture",
+        tool_name=tool.name,
+        drafts=tuple(
+            EvidenceDraft.model_validate_json(json.dumps(d)) for d in output["evidence"]
+        ),
+    )
+    snapshot = run.freeze()
+    refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+    selected = next(
+        item for item in snapshot.evidence if fact in item.literal.lexical_value
+    )
+    output["evidence"] = [
+        MaterializedToolEvidence(
+            model_ref=handle.model_reference,
+            handle=handle,
+            item=refs.evidence_by_id[handle.evidence_id],
+        ).model_dump(mode="json")
+        for handle in handles
+    ]
+    model_view = tool.results.model_projector(output)
+    marker = next(
+        reference["citation_marker"]
+        for reference in model_view["citations"]
+        if reference["lines"] == [line, line]
+    )
+    agent = _Agent("r")
+    agent.snapshot = snapshot
+    agent.answer = _compile_answer_for_delivery(
+        draft=f"{fact} preference. {marker}",
+        snapshot=snapshot,
+        visibility="user",
+    )
+    verified = verify_answer_snapshot(
+        agent.answer, interaction_id="r", source_snapshots=(proof,)
+    )
+    assert all(item.status == "passed" for item in verified.evidence)
+    record = AsyncMock()
+    loop = VestryLoop(
+        services=VestryLoopServices(
+            tool_pool=_tool_pool,
+            agent=agent,
+            verification=_Verifier(agent),
+            record_memory_usage=record,
+        ),
+        provider_registry=_ProviderRegistry(),
+    )
+    result = await loop.invoke(
+        TurnRequest(
+            query="What did I prefer?",
+            provider="glm",
+            run_id="r",
+            session_id="s",
+            metadata={"user_id": "u"},
+        )
+    )
+    citation = result.final_response_identity.memory_citation
+    [entry] = citation.entries
+    assert (entry.path, entry.line_start, entry.line_end, entry.evidence_id) == (
+        path,
+        line,
+        line,
+        selected.evidence_id,
+    )
+    expected = {"First": threads[:1], "Second": threads[1:], "Direct": []}
+    assert citation.rollout_ids == expected[fact]
+    if citation.rollout_ids:
+        record.assert_awaited_once_with("u", citation)
+    else:
+        record.assert_not_awaited()
+
+
+def test_role_filtered_search_proves_only_delivered_source_lines(tmp_path):
+    from vestry.memories.contracts import SearchArguments
+    from vestry.memories.local import LocalMemories
+
+    session = "original-session"
+    path = f"sessions/{session}.jsonl"
+    file = tmp_path / path
+    file.parent.mkdir()
+    file.write_text(
+        "\n".join(
+            json.dumps({"payload": {"role": role, "content": text}})
+            for role, text in [
+                ("user", "first"),
+                ("assistant", "hidden"),
+                ("user", "last"),
+            ]
+        )
+    )
+    results = LocalMemories(tmp_path).search(
+        SearchArguments(path=path, role="user", queries=["first"], context_lines=2)
+    )
+    tool = next(
+        t
+        for t in memory_tools(
+            SimpleNamespace(config=SimpleNamespace(use_memories=True))
+        )
+        if t.name == "memories_search"
+    )
+    observations = list(tool.evidence.extractors[0](results))
+    assert [row.metadata["start_line_number"] for row in observations] == [1, 3]
+    assert all(row.metadata["rollout_ids"] == [session] for row in observations)
+    assert all("hidden" not in row.literal.lexical_value for row in observations)

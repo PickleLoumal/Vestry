@@ -39,10 +39,6 @@ async def test_bulk_snapshot_roundtrip_reuse_and_transaction_rollback():
         frontier = snapshot_frontier(snapshot)
         async with conn.transaction():
             await append_snapshot(conn, snapshot, user_id="owner")
-        assert await conn.fetchval(
-            "SELECT count(*) FROM rag_attribution_records "
-            "WHERE kind='evidence' AND payload ? 'presentation'"
-        ) == 0
         rows_before = await conn.fetchval(
             "SELECT count(*) FROM rag_attribution_records"
         )

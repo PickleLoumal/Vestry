@@ -25,6 +25,10 @@ class SupabaseJwtError(ValueError):
     """Raised when a Supabase access token cannot be trusted."""
 
 
+class SupabaseSigningKeysUnavailable(SupabaseJwtError):
+    """The verifier could not obtain usable signing keys from its configured issuer."""
+
+
 @dataclass(frozen=True, slots=True)
 class SupabaseJwtClaims:
     subject: str
@@ -72,8 +76,11 @@ class SupabaseJwtVerifier:
         jwk = await self._find_jwk(kid)
         try:
             key = jwt.PyJWK(jwk).key
-        except (jwt.InvalidKeyError, jwt.PyJWKError) as exc:
-            raise SupabaseJwtError("Supabase JWT signing key is malformed") from exc
+        except (jwt.InvalidKeyError, jwt.PyJWKError, ValueError, TypeError) as exc:
+            self._cached_jwks = None
+            raise SupabaseSigningKeysUnavailable(
+                "Supabase JWT signing key is malformed"
+            ) from exc
         try:
             payload = jwt.decode(
                 token,
@@ -143,10 +150,7 @@ class SupabaseJwtVerifier:
 
     @staticmethod
     def _jwk_for_kid(jwks: dict[str, Any], kid: str) -> dict[str, Any] | None:
-        keys = jwks.get("keys")
-        if not isinstance(keys, list):
-            raise SupabaseJwtError("Supabase JWKS response is malformed")
-        for key in keys:
+        for key in jwks["keys"]:
             if isinstance(key, dict) and key.get("kid") == kid:
                 return key
         return None
@@ -172,12 +176,16 @@ class SupabaseJwtVerifier:
                     response.raise_for_status()
                     jwks = response.json()
             except httpx.HTTPError as exc:
-                raise SupabaseJwtError("Supabase JWKS fetch failed") from exc
+                raise SupabaseSigningKeysUnavailable(
+                    "Supabase JWKS fetch failed"
+                ) from exc
             except ValueError as exc:
-                raise SupabaseJwtError("Supabase JWKS response is malformed") from exc
+                raise SupabaseSigningKeysUnavailable(
+                    "Supabase JWKS response is malformed"
+                ) from exc
 
-        if not isinstance(jwks, dict):
-            raise SupabaseJwtError("Supabase JWKS response is malformed")
+        if not isinstance(jwks, dict) or not isinstance(jwks.get("keys"), list):
+            raise SupabaseSigningKeysUnavailable("Supabase JWKS response is malformed")
         self._cached_jwks = jwks
         self._cached_at = now
         return jwks

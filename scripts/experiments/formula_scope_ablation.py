@@ -45,7 +45,7 @@ def cases() -> list[tuple[str, list[dict], bool, str | None]]:
         {
             "ledger_id": "ledger-a",
             "entity_scope": "ledger:ledger-a",
-            "tool_name": "quant_get_cashflow",
+            "tool_name": "analysis_exec",
             "arguments": {"months": 3},
             "start_date": "2026-06-01",
             "end_date": "2026-08-31",

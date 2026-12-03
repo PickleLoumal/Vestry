@@ -2,14 +2,14 @@
 name: data-sec-edgar
 display_name: SEC filing research
 domain: markets
-version: "5"
+version: "6"
 priority: 44
 description: "Research SEC filings and issuer financial disclosures through cited public sources."
 when_to_use: "Use for 10-K, 10-Q, 8-K, proxy, insider filing, or US issuer disclosure questions."
 allowed_tools:
   - web_search
-  - analysis_exec
-  - analysis_write
+  - vql_query
+  - vql_describe
 ---
 
 # SEC filing research
@@ -28,7 +28,6 @@ and source URL before analyzing it. Prefer filed statements and notes over
 aggregators. Distinguish reported facts from management guidance and analyst
 interpretation.
 
-Use `analysis_exec` only after the required filing values have current evidence
-refs. It may calculate period changes, margins, ratios, reconciliations, or tables;
-it may not download filings or query EDGAR directly. Cite every filing-derived
+Use `vql_query` metrics to calculate period changes, margins and ratios from typed
+source references for the filing observations. Keep the accession and reporting period. Cite every filing-derived
 claim and identify missing periods or incomparable accounting scopes.

@@ -1,101 +1,95 @@
-"""Source-agnostic matching of normalized import rows against posted transactions."""
+"""Reconcile normalized artifact rows with ledger-owned source and payment evidence."""
 
 from collections import defaultdict
-from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from vestry.application.services.transaction_provenance import TransactionSource
-
 
 class ImportMatch(BaseModel):
     row: int
-    kind: Literal["imported", "repeated_source", "possible_duplicate"]
+    kind: Literal[
+        "imported",
+        "repeated_source",
+        "possible_duplicate",
+        "source_conflict",
+        "unmatched",
+        "insufficient_fields",
+    ]
     transaction_ids: list[str] = Field(default_factory=list)
     duplicate_of_row: int | None = None
 
 
-def _amount(value):
-    return Decimal(str(value))
-
-
-def match_import_items(items: list[dict], records: list[dict]) -> list[ImportMatch]:
-    """Only occurrence identity proves duplication. Financial matches need review."""
-    identities = defaultdict(list)
-    financial = defaultdict(list)
-    for record in records:
-        for source in record["source_identities"]:
-            identities[
-                (
-                    source["provider"],
-                    source.get("account_id") or record["account_id"],
-                    source["external_id"],
-                )
-            ].append(record["id"])
-        key = (
-            record["account_id"],
-            record.get("counter_account_id"),
-            record["date"],
-            record["type"],
-            record.get("original_currency") or record["currency"],
-            _amount(record.get("original_amount") or record["amount"]),
-        )
-        financial[key].append(record)
-
-    matches, seen = [], {}
-    for index, item in enumerate(items, 1):
+async def match_import_items(items, repository) -> list[ImportMatch]:
+    probes = []
+    repeated = {}
+    overlapping = set()
+    first_row = {}
+    for row, item in enumerate(items, 1):
+        account = item.get("source_account_id")
         sources = [
-            TransactionSource.model_validate(source)
-            for source in item.get("sources", [])
+            {
+                "provider": source["provider"],
+                "account_id": source.get("account_id") or account,
+                "external_id": source["external_id"],
+            }
+            for source in item.get("sources", ())
         ]
-        source_keys = [
-            (
-                source.provider,
-                source.account_id or item["source_account_id"],
-                source.external_id,
-            )
-            for source in sources
-        ]
-        repeated = [seen[key] for key in source_keys if key in seen]
-        if repeated:
-            matches.append(
-                ImportMatch(
-                    row=index, kind="repeated_source", duplicate_of_row=min(repeated)
-                )
-            )
-            continue
-        for key in source_keys:
-            seen[key] = index
-        existing = sorted({tid for key in source_keys for tid in identities[key]})
-        if existing:
-            matches.append(
-                ImportMatch(row=index, kind="imported", transaction_ids=existing)
-            )
-            continue
-        key = (
-            item["source_account_id"],
-            item.get("destination_account_id") if item["type"] == "transfer" else None,
-            str(item["date"]),
-            item["type"],
-            item.get("original_currency") or item["currency"],
-            _amount(item.get("original_amount") or item["amount"]),
+        # An occurrence without its account namespace cannot prove duplication.
+        owners = set()
+        for source in sources:
+            if source["account_id"]:
+                key = (source["provider"], source["account_id"], source["external_id"])
+                owners.add(first_row.setdefault(key, row))
+        prior = owners - {row}
+        if len(owners) > 1:
+            overlapping.add(row)
+        elif prior:
+            repeated[row] = next(iter(prior))
+        probes.append(
+            {
+                "ordinal": row,
+                "account_id": account,
+                "destination": item.get("destination_account_id")
+                if item["type"] == "transfer"
+                else None,
+                "day": item.get("date"),
+                "direction": item["type"],
+                "currency": item.get("original_currency") or item.get("currency"),
+                "amount": item.get("original_amount")
+                if item.get("original_amount") is not None
+                else item.get("amount"),
+                "sources": sources,
+            }
         )
-        possible = []
-        source_accounts = {(provider, account) for provider, account, _ in source_keys}
-        for record in financial[key]:
-            # Known distinct occurrences from the same source remain distinct.
-            if any(
-                (s["provider"], s.get("account_id") or record["account_id"])
-                in source_accounts
-                for s in record["source_identities"]
-            ):
-                continue
-            possible.append(record["id"])
-        if possible:
-            matches.append(
-                ImportMatch(
-                    row=index, kind="possible_duplicate", transaction_ids=possible
-                )
+    hits = defaultdict(lambda: defaultdict(list))
+    for row, exact, transaction_id in await repository.import_match_evidence(probes):
+        hits[row][exact].append(str(transaction_id))
+    result = []
+    for probe in probes:
+        row = probe["ordinal"]
+        exact = hits[row][True]
+        candidates = hits[row][False]
+        if len(exact) > 1 or row in overlapping:
+            kind = "source_conflict"
+        elif row in repeated:
+            kind = "repeated_source"
+        elif exact:
+            kind = "imported"
+        elif candidates:
+            kind = "possible_duplicate"
+        elif any(
+            probe[f] is None for f in ("account_id", "day", "currency", "amount")
+        ) or (probe["direction"] == "transfer" and not probe["destination"]):
+            kind = "insufficient_fields"
+        else:
+            kind = "unmatched"
+        result.append(
+            ImportMatch(
+                row=row,
+                kind=kind,
+                transaction_ids=exact or candidates,
+                duplicate_of_row=repeated.get(row),
             )
-    return matches
+        )
+    return result

@@ -41,7 +41,7 @@ def program():
             {
                 "name": "selected",
                 "source": "tx",
-                "where": [{"field": "amount", "op": "le", "value": "2"}],
+                "where": [{"field": "amount", "op": "lte", "value": "2"}],
                 "aggregates": [{"name": "total", "op": "sum", "field": "amount"}],
             },
         ],
@@ -393,6 +393,7 @@ def test_duration_metric_displays_its_inferred_time_unit():
             "meaning": name,
             "scope": {},
             "source_paths": [],
+            "availability": "available",
             "coverage": "complete",
         }
     metric = Metric(

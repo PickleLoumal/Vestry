@@ -83,6 +83,46 @@ class ProviderDefaults:
                 raise ValueError(f"ProviderDefaults.{field_name} must be non-negative")
 
 
+def create_provider_client(
+    provider: ProviderName,
+    *,
+    timeout: int | None = None,
+    qwen_thinking_max_output_tokens: int | None = None,
+) -> ProviderClientProtocol:
+    """Construct a caller-owned client with the provider's native transport defaults."""
+    options = {} if timeout is None else {"timeout": timeout}
+    if provider in {ProviderName.OPENAI, ProviderName.CHATGPT}:
+        from vestry.infrastructure.clients.openai_responses import OpenAIResponsesClient
+
+        return OpenAIResponsesClient(provider=provider.value, **options)
+    if provider is ProviderName.DEEPSEEK:
+        from vestry.infrastructure.clients.deepseek_responses import (
+            DeepSeekResponsesClient,
+        )
+
+        return DeepSeekResponsesClient(**options)
+    if provider is ProviderName.GEMINI:
+        from vestry.infrastructure.clients.gemini_responses import GeminiResponsesClient
+
+        return GeminiResponsesClient(**options)
+    if provider is ProviderName.GLM:
+        from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
+
+        return GLMResponsesClient(**options)
+    if provider is ProviderName.QWEN:
+        from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
+
+        return QwenResponsesClient(
+            thinking_max_output_tokens=qwen_thinking_max_output_tokens, **options
+        )
+
+    if provider is ProviderName.XAI:
+        from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
+
+        return XAIResponsesClient(**options)
+    raise ValueError(f"Unsupported provider {provider!r}")
+
+
 class BaseProviderAdapter:
     def __init__(
         self,
@@ -155,14 +195,14 @@ class ProviderRegistry:
         chatgpt_factory: Callable[[], ProviderClientProtocol] | None = None,
     ) -> None:
         self._defaults = defaults or ProviderDefaults()
-        self._xai_factory = xai_factory
-        self._gemini_factory = gemini_factory
-        self._glm_factory = glm_factory
-        self._deepseek_factory = deepseek_factory
-        self._qwen_factory = qwen_factory
-        self._openai_factories = {
+        self._factories = {
             ProviderName.OPENAI: openai_factory,
             ProviderName.CHATGPT: chatgpt_factory,
+            ProviderName.DEEPSEEK: deepseek_factory,
+            ProviderName.GLM: glm_factory,
+            ProviderName.GEMINI: gemini_factory,
+            ProviderName.QWEN: qwen_factory,
+            ProviderName.XAI: xai_factory,
         }
         self._adapters: dict[ProviderName, BaseProviderAdapter] = {}
 
@@ -234,35 +274,33 @@ class ProviderRegistry:
         return adapter
 
     def _build_adapter(self, provider: ProviderName) -> BaseProviderAdapter:
-        if provider in self._openai_factories:
+        factory = self._factories[provider]
+        client = (
+            factory()
+            if factory
+            else create_provider_client(
+                provider,
+                qwen_thinking_max_output_tokens=self._defaults.qwen_thinking_output_token_floor,
+            )
+        )
+        if provider in {ProviderName.OPENAI, ProviderName.CHATGPT}:
             from .openai import OpenAIProviderAdapter
 
-            factory = self._openai_factories[provider]
             return OpenAIProviderAdapter(
                 provider=provider,
-                client=factory() if factory else None,
+                client=client,
                 default_model=self._defaults.openai_model,
             )
         if provider is ProviderName.GEMINI:
             from .gemini import GeminiProviderAdapter
 
-            client = (
-                self._gemini_factory() if self._gemini_factory is not None else None
-            )
             return GeminiProviderAdapter(
                 client=client,
                 default_model=self._defaults.gemini_model,
             )
         if provider is ProviderName.GLM:
-            from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
-
             from .glm import GLMProviderAdapter
 
-            client = (
-                self._glm_factory()
-                if self._glm_factory is not None
-                else GLMResponsesClient()
-            )
             return GLMProviderAdapter(
                 client=client,
                 default_model=self._defaults.glm_model,
@@ -275,17 +313,8 @@ class ProviderRegistry:
                 ),
             )
         if provider is ProviderName.DEEPSEEK:
-            from vestry.infrastructure.clients.deepseek_responses import (
-                DeepSeekResponsesClient,
-            )
-
             from .deepseek import DeepSeekGenerationPolicy, DeepSeekProviderAdapter
 
-            client = (
-                self._deepseek_factory()
-                if self._deepseek_factory is not None
-                else DeepSeekResponsesClient()
-            )
             return DeepSeekProviderAdapter(
                 client=client,
                 default_model=self._defaults.deepseek_model,
@@ -296,19 +325,8 @@ class ProviderRegistry:
                 ),
             )
         if provider is ProviderName.QWEN:
-            from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
-
             from .qwen import QwenProviderAdapter
 
-            client = (
-                self._qwen_factory()
-                if self._qwen_factory is not None
-                else QwenResponsesClient(
-                    thinking_max_output_tokens=(
-                        self._defaults.qwen_thinking_output_token_floor
-                    )
-                )
-            )
             return QwenProviderAdapter(
                 client=client,
                 default_model=self._defaults.qwen_model,
@@ -320,13 +338,14 @@ class ProviderRegistry:
                 ),
             )
 
-        from .xai import XAIProviderAdapter
+        if provider is ProviderName.XAI:
+            from .xai import XAIProviderAdapter
 
-        client = self._xai_factory() if self._xai_factory is not None else None
-        return XAIProviderAdapter(
-            client=client,
-            default_model=self._defaults.xai_model,
-        )
+            return XAIProviderAdapter(
+                client=client,
+                default_model=self._defaults.xai_model,
+            )
+        raise ValueError(f"Unsupported provider {provider!r}")
 
 
 __all__ = [

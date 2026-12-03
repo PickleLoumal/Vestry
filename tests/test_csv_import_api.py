@@ -18,7 +18,6 @@ from vestry.imports.contracts import (
     CsvReviewResolutionItemStatus,
 )
 from vestry.imports.matching import ExistingAccount
-from vestry.imports.reconcile import reconcile_row_issues
 from vestry.imports.review_action_engine import build_review_basis
 from vestry.imports.review_actions import (
     CSV_REVIEW_ACTION_CONTRACT_VERSION,
@@ -250,6 +249,7 @@ def test_analysis_profiles_mapping_and_keeps_incomplete_row_in_review() -> None:
                 },
                 "counter_account": None,
                 "category": None,
+                "tags": [],
                 "transaction_type": "expense",
                 "semantic": None,
                 "recurring": None,
@@ -268,7 +268,10 @@ def test_analysis_profiles_mapping_and_keeps_incomplete_row_in_review() -> None:
                 ],
                 "readiness": {
                     "complete": False,
-                    "blockers": [{"code": "missing_category", "label": "a category"}],
+                    "blockers": [
+                        {"code": "missing_category", "label": "a category"},
+                        {"code": "missing_budget_tag", "label": "a budget tag"},
+                    ],
                     "checklist": [
                         {"id": "date", "label": "Date", "done": True},
                         {"id": "amount", "label": "Amount", "done": True},
@@ -276,6 +279,7 @@ def test_analysis_profiles_mapping_and_keeps_incomplete_row_in_review() -> None:
                         {"id": "account", "label": "Account", "done": True},
                         {"id": "type", "label": "Type", "done": True},
                         {"id": "category", "label": "Category", "done": False},
+                        {"id": "budget_tag", "label": "Budget tag", "done": False},
                     ],
                 },
                 "raw": {
@@ -410,11 +414,11 @@ def test_user_can_filter_and_confirm_detected_recurring_rows() -> None:
             "file": (
                 "statement.csv",
                 (
-                    "Date,Description,Amount,Currency,Account,Category\n"
-                    "2026-01-12,Netflix Premium,-88.00,HKD,Daily card,Subscriptions\n"
-                    "2026-02-12,Netflix Premium,-88.00,HKD,Daily card,Subscriptions\n"
-                    "2026-03-12,Netflix Premium,-88.00,HKD,Daily card,Subscriptions\n"
-                    "2026-03-13,Coffee,-42.00,HKD,Daily card,Dining\n"
+                    "Date,Description,Amount,Currency,Account,Category,Tag\n"
+                    "2026-01-12,Netflix Premium,-88.00,HKD,Daily card,Subscriptions,Daily Expenses\n"
+                    "2026-02-12,Netflix Premium,-88.00,HKD,Daily card,Subscriptions,Daily Expenses\n"
+                    "2026-03-12,Netflix Premium,-88.00,HKD,Daily card,Subscriptions,Daily Expenses\n"
+                    "2026-03-13,Coffee,-42.00,HKD,Daily card,Dining,Daily Expenses\n"
                 ),
                 "text/csv",
             )
@@ -530,10 +534,10 @@ def test_user_confirms_recurring_candidate_as_installment_before_import() -> Non
             "file": (
                 "statement.csv",
                 (
-                    "Date,Description,Amount,Currency,Account,Category\n"
-                    "2026-01-12,Laptop plan,-432.31,CNY,Daily card,Shopping\n"
-                    "2026-02-12,Laptop plan,-432.31,CNY,Daily card,Shopping\n"
-                    "2026-03-12,Laptop plan,-432.31,CNY,Daily card,Shopping\n"
+                    "Date,Description,Amount,Currency,Account,Category,Tag\n"
+                    "2026-01-12,Laptop plan,-432.31,CNY,Daily card,Shopping,Daily Expenses\n"
+                    "2026-02-12,Laptop plan,-432.31,CNY,Daily card,Shopping,Daily Expenses\n"
+                    "2026-03-12,Laptop plan,-432.31,CNY,Daily card,Shopping,Daily Expenses\n"
                 ),
                 "text/csv",
             )
@@ -1732,13 +1736,7 @@ def test_invalidated_resolution_409_keeps_incomplete_rows_readable() -> None:
         basis=build_review_basis(
             session_version=confirmed["version"],
             mapping=store._sessions[session_id].mapping,
-            rows=(
-                reconcile_row_issues(
-                    row,
-                    account_matches=store._sessions[session_id].account_matches,
-                    edited=False,
-                ),
-            ),
+            rows=(row,),
             account_matches=store._sessions[session_id].account_matches,
             category_matches=store._sessions[session_id].category_matches,
         ),
@@ -1809,7 +1807,7 @@ def test_approve_locks_the_ready_version_and_enqueues_one_idempotent_commit() ->
         files={
             "file": (
                 "statement.csv",
-                "Date,Description,Amount,Category\n2026-07-01,Coffee,-42.00,Dining\n",
+                "Date,Description,Amount,Category,Tag\n2026-07-01,Coffee,-42.00,Dining,Daily Expenses\n",
                 "text/csv",
             )
         },
@@ -1856,7 +1854,7 @@ def test_approved_imports_reject_row_and_mapping_edits() -> None:
         files={
             "file": (
                 "statement.csv",
-                "Date,Description,Amount,Category\n2026-07-01,Coffee,-42.00,Dining\n",
+                "Date,Description,Amount,Category,Tag\n2026-07-01,Coffee,-42.00,Dining,Daily Expenses\n",
                 "text/csv",
             )
         },

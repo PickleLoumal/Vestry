@@ -376,6 +376,48 @@ async def test_period_comparison_applies_identical_native_filters(
 
 
 @pytest.mark.asyncio
+async def test_calendar_category_comparison_binds_each_window_once(
+    period_source, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from vestry.application.services.financial_analysis import expenses
+
+    repo, install = period_source
+    install(
+        [
+            (date(2026, 9, 2), "10.05", "Current"),
+            (date(2026, 7, 3), "3.99", "Older"),
+            (date(2026, 7, 20), "30.00", "Outside"),
+        ]
+    )
+    bind = AsyncMock(wraps=repo.reporting_flow_relation)
+    monkeypatch.setattr(repo, "reporting_flow_relation", bind)
+
+    answer = await expenses(
+        repo,
+        as_of=date(2026, 9, 10),
+        period="this_month",
+        compare_to="calendar_month",
+        comparison_months=2,
+        group_by="category",
+    )
+    comparison = answer["expense_breakdown"]["comparison"]
+    assert [
+        (call.kwargs["start_bound"], call.kwargs["end_bound"])
+        for call in bind.await_args_list
+    ] == [(date(2026, month, 1), date(2026, month, 10)) for month in (9, 8, 7)]
+    assert comparison["prev_total"] == 0
+    assert comparison["change_amount"] == Decimal("10.05")
+    assert comparison["change_pct"] is None
+    assert comparison["percentage_unavailable_reason"] == "zero_baseline"
+    assert comparison["trailing_average"] == Decimal("1.995")
+    older = next(row for row in comparison["categories"] if row["path"] == "Older")
+    assert older["category_id"] == "Older"
+    assert older["trailing_average"] == Decimal("1.995")
+
+
+@pytest.mark.asyncio
 async def test_period_comparison_preserves_exact_bounds_and_decimal_totals(
     period_source,
 ):

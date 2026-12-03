@@ -33,7 +33,7 @@ afterEach(() => {
 describe('navigation first-screen queries', () => {
   it('warms account identities on Quant without requesting balance analytics', async () => {
     const value = client()
-    await prefetchNavigationData(value, '/quant', 'Asia/Hong_Kong', 'user')
+    await prefetchNavigationData(value, '/overview', 'Asia/Hong_Kong', 'user')
     expect(fetcher.mock.calls.some(([url]) => url === '/accounts/identities')).toBe(true)
     expect(fetcher.mock.calls.some(([url]) => url === '/accounts/')).toBe(false)
     expect(fetcher.mock.calls.some(([url]) => url.startsWith('/transactions/list'))).toBe(false)
@@ -99,7 +99,7 @@ describe('navigation first-screen queries', () => {
     expect(fetcher.mock.calls.filter(([url]) => url.startsWith('/transactions/list'))).toHaveLength(
       1
     )
-    expect(fetcher.mock.calls.some(([url]) => url.includes('deepscan'))).toBe(false)
+    expect(fetcher.mock.calls.some(([url]) => url.includes('report'))).toBe(false)
   })
 
   it('warms the budget-linked date range instead of the saved journal period', async () => {
@@ -134,7 +134,7 @@ describe('navigation first-screen queries', () => {
     const value = client()
     await prefetchNavigationData(
       value,
-      '/quant',
+      '/overview',
       'Asia/Hong_Kong',
       'old-user',
       undefined,
@@ -150,11 +150,11 @@ describe('navigation first-screen queries', () => {
     const count = fetcher.mock.calls.length
     expect(count).toBe(4)
     expect(
-      fetcher.mock.calls.some(([url]) => url.startsWith('/quant/category-matrix?months=12'))
+      fetcher.mock.calls.some(([url]) => url.startsWith('/financial/category-matrix?months=12'))
     ).toBe(true)
     expect(
       fetcher.mock.calls.some(
-        ([url]) => url.includes('deepscan') || url.startsWith('/transactions/list')
+        ([url]) => url.includes('report') || url.startsWith('/transactions/list')
       )
     ).toBe(false)
     await prefetchNavigationData(value, '/accounts', 'Asia/Hong_Kong', 'user')

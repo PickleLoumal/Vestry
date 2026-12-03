@@ -1,7 +1,13 @@
 # ruff: noqa: E501
 """Versioned Jev judgments. Criteria are hypotheses, never asserted row facts."""
 
-PROMPT_VERSION = "2026-09-20.2"
+from vestry.application.services.transaction_semantics import (
+    requires_budget_tag,
+    requires_category,
+)
+from vestry.ledger.tag_query import BUDGET_TAG_CRITERIA
+
+PROMPT_VERSION = "2026-12-03.1"
 MODEL = "jev-1.13.0"
 
 UNKNOWN = {
@@ -86,12 +92,12 @@ RULES = [
     "冻结成功、解冻成功、芝麻免押下单成功 are authorization events, not completed purchases or refund income. Preserve their provenance without creating a cash-flow posting.",
     "For expense account is payer; income account is receiver; transfer source and destination must differ. A withdrawal payment-method bank may be the receiving bank; read product, counterparty and linked records. 余额/账户余额/账户余额(个人余额) are labels for this Alipay balance; 中国工商银行储蓄卡(3423)/工商银行储蓄卡(3423) are same named card, not two distinct endpoints.",
     "Payment labels joined by & may contain discounts/coupons. Coupons are not separate owned accounts. Do not invent funding allocations, fee, net cash, FX or actual settlement amounts when absent. 支付寶HK alone does not prove the exported amount is HKD.",
-    "Vestry currently accepts both parent AND child category IDs. Classification must match income/expense type if supplied. Direct ledger write category_id may be null, while missing category is incomplete categorization quality. Do not impose a leaf-only restriction. Use provided full category catalog; broad valid parent is allowed, unknown is preferable to an invented use.",
+    "A posted income or expense requires a category of the same type. Choose a supported parent or child from the supplied catalog. An expense also requires one budget tag. Keep unsupported choices unknown in the draft.",
     "First identify the event. Dependent account and category decisions are made after seeing the selected event/type. A model review flags issues but must not silently repair original fields.",
     "A recurring subscription requires product/name, amount and currency, account identity, schedule.frequency (weekly/monthly/quarterly/yearly), schedule.subscription_date and timezone. Current active status and user confirmation cannot be inferred just from historic payments. Optional category may be null. Do not auto-post or duplicate historical charges.",
     "An installment requires amount_basis, amount, currency, frequency, installments_total, installments_paid, first due anchor/start_date, account_id, fee_basis and fee_amount if applicable. Do not invent 12 periods, zero fees or paid count; statement repayment is not an installment contract.",
     "A single 会员 purchase need not auto-renew. 连续包月 is explicit monthly subscription evidence. Regular historic dates are observations, not proof of unchanged future schedule. Product/price changes, trial rates, missed months and different products under one merchant need review. Do not merge distinct products merely because the merchant is the same.",
-    "No real ledger account/category IDs, ledger history, approvals, native-account currencies, current vendor contracts or DB submission results are supplied. Report unavailable facts as unknown; never manufacture UUIDs or declare actual posting accepted. As-of date is 2026-09-20; source ends 2026-07-18, so current active subscriptions are not proven.",
+    "No real ledger account/category IDs, ledger history, approvals, native-account currencies, current vendor contracts or DB submission results are supplied. Report unavailable facts as unknown; never manufacture UUIDs or declare actual posting accepted. Determine current status only from evidence covering the requested as-of date.",
 ]
 
 
@@ -147,23 +153,9 @@ def event_questions(n):
     return spec
 
 
-def field_questions(n, routes, categories):
+def field_questions(n, accounts, categories, direction):
     target = f"Evaluate records.{n} using its ACTUAL selected event and direction. "
     spec = {
-        "route": choice(
-            target
-            + "Select primary account and destination together. Expense=payer; income=receiver; transfer=outgoing→incoming own account; nontransfer destination=none. Evidence gaps=unknown. Treat equivalent aliases as the same account.",
-            routes,
-        ),
-        "category": choice(
-            target
-            + "Select the best supported existing category, with type equal to selected.direction. Parent or child are both legal; use broad parent when only broad purpose is supported. Transfers/no_posting use none. Insufficient purpose uses unknown.",
-            {
-                k: {"type": v["type"], "parent_and_child_are_legal": True}
-                for k, v in categories.items()
-            }
-            | UNKNOWN,
-        ),
         "selection": choice(
             target
             + "How should this record be handled as a historical ledger candidate?",
@@ -174,6 +166,35 @@ def field_questions(n, routes, categories):
             },
         ),
     }
+    if direction in {"income", "expense", "transfer"}:
+        role = "receiving" if direction == "income" else "paying"
+        spec["account"] = choice(
+            target
+            + f"Identify the {role} account. Use unknown if the evidence is insufficient.",
+            accounts,
+        )
+    if direction == "transfer":
+        spec["counter_account"] = choice(
+            target
+            + "Identify the receiving account for this transfer between owned accounts.",
+            accounts,
+        )
+    if requires_category(direction):
+        spec["category"] = choice(
+            target
+            + "Select the category supported by the purchase or income. Parent and child categories are both valid; choose unknown if the purpose is unclear.",
+            {
+                path: definition
+                for path, definition in categories.items()
+                if definition["type"] == direction
+            }
+            | {"unknown": UNKNOWN["unknown"]},
+        )
+    if requires_budget_tag(direction):
+        spec["budget_tag"] = choice(
+            target + "Select the budget tag supported by the purchase purpose.",
+            BUDGET_TAG_CRITERIA | {"unknown": UNKNOWN["unknown"]},
+        )
     return spec
 
 

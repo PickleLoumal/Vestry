@@ -1,26 +1,19 @@
-"""Runtime-owned Sentry traces and complete structured diagnostic logs."""
+"""Runtime-owned Sentry traces and aggregate metrics."""
 
 from __future__ import annotations
 
-import json
 import logging
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 import sentry_sdk
-from sentry_sdk import logger as sentry_logger
 from sentry_sdk.tracing import Span
 from sqlalchemy.exc import SQLAlchemyError
 
-from vestry.desktop.sentry import (
-    diagnostic_message,
-    diagnostic_user,
-    diagnostic_value,
-    exception_summary,
-)
+from vestry.desktop.sentry import diagnostic_user
 from vestry.infrastructure import telemetry_consent
 
 if TYPE_CHECKING:
@@ -84,8 +77,7 @@ def runtime_trace_id(run_id: str) -> str:
 
 
 def sample_runtime_trace(context: dict[str, Any]) -> float:
-    # Runtime traces are complete for this small beta. Do not sample unrelated
-    # background HTTP polling, or propagate diagnostic IDs to external providers.
+    # Buffer owned runtime spans until the error hook can associate a technical sample.
     return float(
         telemetry_consent.crash_reports_enabled()
         and context.get("transaction_context", {}).get("op")
@@ -129,46 +121,27 @@ async def runtime_trace(request: TurnRequest) -> AsyncIterator[Span]:
             yield span
 
 
-def emit_diagnostic_log(method: str, event: Mapping[str, Any]) -> None:
-    """Bridge structlog once, before stdlib turns its dictionary into text."""
-    # LoggingIntegration owns these as error events, with the original exception
-    # and structured context. A second Logs copy bypasses error deduplication.
-    if method in {"warning", "warn", "error", "exception", "critical", "fatal"}:
-        return
-    if not sentry_sdk.get_client().options.get("enable_logs"):
-        return
-    from vestry.orchestrator import runtime_context
-
-    # Logs attributes are scalars. Preserve nested diagnostic fields as JSON.
-    attributes = {}
-    normalized = diagnostic_value(
-        {key: value for key, value in event.items() if key not in {"event", "exc_info"}}
-    )
-    for key, converted in normalized.items():
-        attributes[key] = (
-            converted
-            if isinstance(converted, (str, int, float, bool))
-            else json.dumps(converted, ensure_ascii=False)
-        )
-    exc_info = event.get("exc_info")
-    if isinstance(exc_info, tuple) and isinstance(exc_info[1], BaseException):
-        attributes["exception"] = exception_summary(exc_info[1])
-    for key, value in {
-        "run_id": runtime_context.get_runtime_run_id(),
-        "session_id": runtime_context.get_runtime_session_id(),
-        "provider": runtime_context.get_runtime_provider(),
-        "model": runtime_context.get_runtime_provider_model(),
-    }.items():
-        if value is not None:
-            attributes.setdefault(key, value)
-    level = {"warn": "warning", "exception": "error", "critical": "fatal"}.get(
-        method, method
-    )
-    log = getattr(sentry_logger, level, sentry_logger.info)
-    log(diagnostic_message(event), attributes=attributes)
-
-
-def authorize_sentry_log(
-    log: dict[str, Any], _hint: dict[str, Any]
-) -> dict[str, Any] | None:
-    return log if telemetry_consent.crash_reports_enabled() else None
+def aggregate_sentry_metric(
+    metric: dict[str, Any], _hint: dict[str, Any]
+) -> dict[str, Any]:
+    """Keep the published usage dimensions and the Sentry metric wire metadata."""
+    metric["attributes"] = {
+        key: value
+        for key, value in metric["attributes"].items()
+        if key
+        in {
+            "provider",
+            "model",
+            "scenario",
+            "reasoning_effort",
+            "usage_kind",
+            "input_type",
+            "cost_source",
+            "sentry.environment",
+            "sentry.release",
+            "sentry.sdk.name",
+            "sentry.sdk.version",
+            "sentry.is_localhost",
+        }
+    }
+    return metric

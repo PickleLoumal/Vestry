@@ -14,7 +14,7 @@ export interface ExpenseMtdMonthComparison {
   current_period: FlowPeriod
   prior_period: FlowPeriod
   /** Sum of expenses from month-start through today in reporting currency */
-  current_mtd_expense?: number
+  current_mtd_expense?: number | string
   /** Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length) */
-  prior_mtd_expense?: number
+  prior_mtd_expense?: number | string
 }

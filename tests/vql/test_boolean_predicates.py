@@ -84,7 +84,7 @@ UNKNOWN = {"field": "category", "op": "is_null"}
                 "op": "and",
                 "predicates": [
                     {"op": "or", "predicates": [EXCLUDED, UNKNOWN]},
-                    {"field": "amount", "op": "ge", "value": 15},
+                    {"field": "amount", "op": "gte", "value": 15},
                 ],
             },
             {"unknown"},

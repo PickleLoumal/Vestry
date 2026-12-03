@@ -163,6 +163,7 @@ async def test_commit_dispatch_failure_releases_committing_claim_for_retry() -> 
                     "amount": 42.0,
                     "currency": "HKD",
                     "transaction_type": "expense",
+                    "tags": ["Daily Expenses"],
                     "account": {"id": str(UUID(int=779))},
                     "category": {
                         "id": str(UUID(int=784)),
@@ -241,6 +242,7 @@ async def test_background_dispatch_uses_the_claimed_generation() -> None:
                     "amount": 42.0,
                     "currency": "HKD",
                     "transaction_type": "expense",
+                    "tags": ["Daily Expenses"],
                     "account": {"id": str(UUID(int=781))},
                 },
                 confidence=1.0,
@@ -302,6 +304,7 @@ async def test_lost_publish_ack_preserves_completed_commit() -> None:
                     "amount": 42.0,
                     "currency": "HKD",
                     "transaction_type": "expense",
+                    "tags": ["Daily Expenses"],
                     "account": {"id": str(UUID(int=783))},
                     "category": {
                         "id": str(UUID(int=785)),

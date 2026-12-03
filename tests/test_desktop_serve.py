@@ -59,13 +59,13 @@ def test_sentry_init_enables_complete_diagnostics_without_profiles_or_sessions(
 
     assert "auto_session_tracking=False" in source
     assert "profiles_sample_rate=0" in source
-    assert "enable_logs=True" in source
-    assert "before_send_log=authorize_sentry_log" in source
+    assert "enable_logs=False" in source
+    assert 'max_request_body_size="never"' in source
     assert "before_send_transaction=enrich_sentry_event" in source
     assert "send_client_reports=True" in source
 
 
-def test_sentry_init_captures_warnings_without_sampling(monkeypatch) -> None:
+def test_sentry_init_keeps_warning_breadcrumbs_and_captures_errors(monkeypatch) -> None:
     import logging
     from unittest.mock import Mock
 
@@ -73,11 +73,74 @@ def test_sentry_init_captures_warnings_without_sampling(monkeypatch) -> None:
 
     init = Mock()
     monkeypatch.setenv("SENTRY_DSN", "https://public@example.com/1")
+    monkeypatch.setattr(sentry_sdk, "is_initialized", lambda: False)
     monkeypatch.setattr(sentry_sdk, "init", init)
     serve._init_sentry()
     options = init.call_args.kwargs
     assert options["sample_rate"] == 1.0
-    assert options["integrations"][0]._handler.level == logging.WARNING
+    logging_integration = options["integrations"][0]
+    assert logging_integration._breadcrumb_handler.level == logging.INFO
+    assert logging_integration._handler.level == logging.ERROR
+
+
+def test_startup_fatal_marker_requires_confirmed_delivery(
+    monkeypatch, tmp_path, capsys
+):
+    import sentry_sdk
+    from urllib3.response import HTTPResponse
+
+    import vestry.infrastructure.sentry_event_policy as reports
+
+    prefs = tmp_path / "prefs.json"
+    prefs.write_text('{"consentGranted":true,"crashReports":true}')
+    monkeypatch.setenv("VESTRY_RUNTIME_MODE", "local_app")
+    monkeypatch.setenv("VESTRY_TELEMETRY_PREFERENCES_FILE", str(prefs))
+    monkeypatch.setattr(reports, "_policy", None)
+    statuses = []
+    responses = iter([500, 200])
+
+    def respond(*_args, **_kwargs):
+        status = next(responses, 500)
+        statuses.append(status)
+        return HTTPResponse(body=b"", status=status)
+
+    monkeypatch.setattr(reports.ReportingHttpTransport, "_request", respond)
+    with sentry_sdk.init(
+        dsn="https://public@example.invalid/1",
+        transport=reports.ReportingHttpTransport,
+        default_integrations=False,
+        send_client_reports=False,
+        before_send=reports.before_send,
+    ):
+        for expected in ["", " sentry_reported=1", " sentry_reported=1"]:
+            try:
+                raise RuntimeError("primary error\nadditional information")
+            except RuntimeError as exc:
+                serve._capture_exception(exc, stage="migrations")
+            assert capsys.readouterr().out.splitlines() == [
+                f"VESTRY_DESKTOP_FATAL stage=migrations{expected} "
+                "error=primary error additional information"
+            ]
+    assert statuses == [500, 200]
+
+
+def test_launcher_and_worker_factory_share_one_sentry_client():
+    import os
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from vestry.desktop.serve import _init_sentry; import sentry_sdk; "
+            "_init_sentry(); client = sentry_sdk.get_client(); "
+            "assert client.is_active(); _init_sentry(); "
+            "assert sentry_sdk.get_client() is client; client.close()",
+        ],
+        env={**os.environ, "SENTRY_DSN": "https://public@127.0.0.1:1/1"},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 class TestParseArgs:

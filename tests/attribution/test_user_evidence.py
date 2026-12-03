@@ -51,70 +51,24 @@ def test_structured_scalar_and_period_total_retain_complete_model_identities():
 
 
 @pytest.mark.parametrize(
-    "query,dimension",
+    "query",
     [
-        ("本月预算16000", "scalar"),
-        ("房租只付1500块", "scalar"),
-        ("本月支出有10笔", "count"),
-        ("预算分成3类", "scalar"),
-        ("收入增长15", "scalar"),
+        "本月预算16000",
+        "房租只付1500块",
+        "预算分成3类",
+        "收入增长15",
     ],
 )
-def test_context_does_not_assign_a_currency_to_untyped_text(query, dimension):
+def test_context_does_not_assign_a_currency_to_untyped_text(query):
     (draft,) = user_quantity_evidence(
         query,
         reporting_currency="HKD",
         reporting_ledger_id="ledger-1",
     )
-    assert draft.quantity.dimension == dimension
+    assert draft.quantity.dimension == "scalar"
     assert draft.quantity.currency is None
     assert "unit_inference_source" not in draft.metadata
     assert "scope_payload" not in draft.metadata
-
-
-@pytest.mark.parametrize(
-    "text,dimension,unit",
-    [
-        ("提高3个百分点", "percentage", "percentage_point"),
-        ("3 pp", "percentage", "percentage_point"),
-        ("共3笔", "count", "count"),
-        ("3 items", "count", "count"),
-        ("3倍", "ratio", "ratio"),
-        ("3 times", "ratio", "ratio"),
-        ("3 quarter", "duration", "quarter"),
-        ("3 quarters", "duration", "quarter"),
-    ],
-)
-def test_explicit_user_units_survive_source_capture_and_model_projection(
-    text, dimension, unit
-):
-    from decimal import Decimal
-
-    from vestry.attribution.references import model_evidence_cell
-    from vestry.attribution.source_locator import resolve_source_locator
-    from vestry.runtime.loop.source_evidence import current_turn_evidence_sources
-
-    (source,) = current_turn_evidence_sources(
-        query=text,
-        reporting_currency="HKD",
-        ledger_id="ledger-1",
-        automation_trigger_evidence=(),
-    )
-    (draft,) = source.drafts
-    assert draft.quantity.decimal_value == Decimal("3")
-    assert draft.quantity.dimension == dimension
-    assert draft.quantity.canonical_unit == unit
-    assert draft.quantity.currency is None
-    assert "scope_payload" not in draft.metadata
-    assert resolve_source_locator(source.content.payload, draft.locator)[0] == (
-        draft.metadata["source_quote"]
-    )
-    start = draft.metadata["source_start_byte"]
-    end = draft.metadata["source_end_byte"]
-    assert text.encode()[start:end].decode() == draft.metadata["source_quote"]
-    cell = model_evidence_cell("v1", draft.model_dump(mode="json"))
-    assert cell["dimension"] == dimension
-    assert cell["unit"] == unit
 
 
 def test_equal_user_amounts_keep_independent_source_spans() -> None:
@@ -438,3 +392,39 @@ def test_visible_decimal_parsing_is_exact_beyond_default_context(
         )
     assert len(parsed) == 1
     assert parsed[0].decimal_value == Decimal(expected)
+
+
+@pytest.mark.parametrize(
+    ("text", "surface", "unit", "dimension"),
+    [
+        ("增长2个百分点", "2个百分点", "percentage_point", "percentage"),
+        ("本月支出有10笔", "10笔", "count", "count"),
+        ("收入是去年的2倍", "2倍", "ratio", "ratio"),
+        ("规划4 quarters", "4 quarters", "quarter", "duration"),
+        ("计划3", "3", "scalar", "scalar"),
+    ],
+)
+def test_declared_user_units_keep_source_spans_and_model_dimensions(
+    text, surface, unit, dimension
+):
+    from vestry.attribution.references import model_evidence_cell
+    from vestry.attribution.source_locator import resolve_source_locator
+    from vestry.attribution.user_evidence import user_query_source_payload
+
+    (draft,) = user_quantity_evidence(
+        text, reporting_currency="HKD", reporting_ledger_id="ledger-1"
+    )
+    cell = model_evidence_cell("v1", draft.model_dump(mode="json"))
+    assert draft.quantity.dimension == dimension
+    assert draft.quantity.canonical_unit == unit
+    assert draft.quantity.currency is None
+    assert "scope_payload" not in draft.metadata
+    assert cell["dimension"] == (dimension if dimension != "scalar" else "unspecified")
+    assert cell["unit"] == (unit if dimension != "scalar" else "unspecified")
+    assert cell["per_unit"] == "unspecified_in_literal_text"
+    start, end = draft.metadata["source_start_byte"], draft.metadata["source_end_byte"]
+    assert text.encode("utf-8")[start:end].decode("utf-8") == surface
+    assert (
+        resolve_source_locator(user_query_source_payload(text), draft.locator)[0]
+        == surface
+    )

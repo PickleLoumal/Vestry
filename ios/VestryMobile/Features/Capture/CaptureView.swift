@@ -324,20 +324,28 @@ struct CaptureView: View {
         .frame(minHeight: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("日期")
-        .accessibilityValue(viewModel.draft.transactionDate.formatted(date: .abbreviated, time: .omitted))
+        .accessibilityValue(dateLabel(viewModel.draft.transactionDate))
+    }
+
+    private func dateLabel(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeZone = ledgers.first?.calendar.timeZone ?? .current
+        return formatter.string(from: date)
     }
 
     private var relativeDateLabel: String {
-        let calendar = Calendar.current
+        let calendar = ledgers.first?.calendar ?? .current
         let start = calendar.startOfDay(for: viewModel.draft.transactionDate)
         let today = calendar.startOfDay(for: .now)
         let dayOffset = calendar.dateComponents([.day], from: today, to: start).day ?? 0
         switch dayOffset {
-        case -1: return "Yesterday"
-        case 0: return "Today"
-        case 1: return "Tomorrow"
+        case -1: return "昨天"
+        case 0: return "今天"
+        case 1: return "明天"
         default:
             let formatter = RelativeDateTimeFormatter()
+            formatter.calendar = calendar
             formatter.dateTimeStyle = .named
             return formatter.localizedString(for: start, relativeTo: today)
         }
@@ -418,6 +426,7 @@ struct CaptureView: View {
             displayedComponents: .date
         )
         .labelsHidden()
+        .environment(\.timeZone, ledgers.first?.calendar.timeZone ?? .current)
         .datePickerStyle(.graphical)
         .tint(VestryDesign.accent)
         .frame(width: 320)
@@ -532,12 +541,7 @@ struct CaptureView: View {
     }
 
     private var availableCurrencyCodes: [String] {
-        if ledgers.first?.isIndependent == true { return LocalLedgerService.currencies }
-        if let data = ledgers.first?.currenciesJSON,
-           let currencies = try? JSONDecoder().decode([ReferenceSnapshot.Currency].self, from: data) {
-            return currencies.map(\.code)
-        }
-        return ["HKD", "USD", "EUR", "GBP", "JPY", "CNY", "SGD", "AUD"]
+        Array(Set(accounts.map(\.currencyCode))).sorted()
     }
 
     private var tagOptions: [(id: String, name: String, isBusiness: Bool)] {
@@ -546,7 +550,7 @@ struct CaptureView: View {
     }
 
     private var dateOptions: [CapturePickerOption] {
-        let calendar = Calendar.current
+        let calendar = ledgers.first?.calendar ?? .current
         let now = Date.now
         let yesterday = calendar.date(byAdding: .day, value: -1, to: now) ?? now
         let weekAgo = calendar.date(byAdding: .day, value: -7, to: now) ?? now
@@ -557,21 +561,21 @@ struct CaptureView: View {
                 title: "今天",
                 systemImage: "calendar",
                 isSelected: calendar.isDate(viewModel.draft.transactionDate, inSameDayAs: now),
-                detail: now.formatted(date: .abbreviated, time: .omitted)
+                detail: dateLabel(now)
             ),
             CapturePickerOption(
                 id: "yesterday",
                 title: "昨天",
                 systemImage: "calendar",
                 isSelected: calendar.isDate(viewModel.draft.transactionDate, inSameDayAs: yesterday),
-                detail: yesterday.formatted(date: .abbreviated, time: .omitted)
+                detail: dateLabel(yesterday)
             ),
             CapturePickerOption(
                 id: "weekAgo",
                 title: "一周前",
                 systemImage: "calendar",
                 isSelected: calendar.isDate(viewModel.draft.transactionDate, inSameDayAs: weekAgo),
-                detail: weekAgo.formatted(date: .abbreviated, time: .omitted)
+                detail: dateLabel(weekAgo)
             ),
             CapturePickerOption(
                 id: "custom",
@@ -587,11 +591,21 @@ struct CaptureView: View {
         case .sourceAccount:
             if let account = accounts.first(where: { $0.id == option.id }) {
                 viewModel.selectAccount(account)
+                if let destination = selectedDestinationAccount,
+                   destination.id == account.id || destination.currencyCode != account.currencyCode {
+                    viewModel.draft.destinationAccountID = nil
+                }
             }
         case .destinationAccount:
             viewModel.draft.destinationAccountID = option.id
         case .currency:
-            viewModel.draft.currencyCode = option.id
+            if viewModel.draft.currencyCode != option.id {
+                viewModel.draft.currencyCode = option.id
+                viewModel.draft.sourceAccountID = nil
+                viewModel.draft.destinationAccountID = nil
+                let matching = accounts.filter { $0.currencyCode == option.id }
+                if matching.count == 1 { viewModel.selectAccount(matching[0]) }
+            }
         case .category:
             viewModel.draft.categoryID = option.id == CapturePickerOption.noneID ? nil : option.id
         case .businessTag:
@@ -606,7 +620,7 @@ struct CaptureView: View {
                 viewModel.draft.additionalTags.append(option.id)
             }
         case .date:
-            let calendar = Calendar.current
+            let calendar = ledgers.first?.calendar ?? .current
             switch option.id {
             case "today":
                 viewModel.draft.transactionDate = .now
@@ -635,8 +649,8 @@ struct CaptureView: View {
                 categories: categories
             )
             focusedField = nil
-            Task { @MainActor in
-                await syncCoordinator.synchronize(context: modelContext)
+            if syncCoordinator.isBound && ledgers.first?.isIndependent != true {
+                Task { await syncCoordinator.synchronize(context: modelContext) }
             }
             dismiss()
         } catch {

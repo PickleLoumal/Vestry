@@ -51,14 +51,14 @@
       "steps": [
         {
           "id": "one_ledger_read",
-          "query": "读取冻结的合成账本，并告诉我当前总资产和总负债。只调用一次 quant_get_balance(include_breakdown=false)，答案必须明确写出 HKD 币种。",
+          "query": "读取冻结的合成账本，并告诉我当前总资产和总负债。只调用一次 analysis_exec 查询 financial.balance，答案必须明确写出 HKD 币种。",
           "measured": true,
           "current_route": "/accounts",
           "expected": {
             "terminal": "completed",
             "min_tool_calls": 1,
-            "required_tools": ["quant_get_balance"],
-            "required_successful_tools": ["quant_get_balance"],
+            "required_tools": ["analysis_exec"],
+            "required_successful_tools": ["analysis_exec"],
             "max_tool_result_errors": 0,
             "require_tool_result_for_every_call": true,
             "answer_must_match_regex": [
@@ -81,14 +81,14 @@
       "steps": [
         {
           "id": "duplicate_parallel_read",
-          "query": "这是重复读取去重验收：在同一个 provider turn 中并行发出两次参数完全相同的 quant_get_balance(include_breakdown=false)，等待两个结果后只回答净值。不要改变任一调用的参数。",
+          "query": "这是重复读取去重验收：在同一个 provider turn 中并行发出两次参数完全相同的 analysis_exec 查询 financial.balance，等待两个结果后只回答净值。不要改变任一调用的参数。",
           "measured": true,
           "current_route": "/accounts",
           "expected": {
             "terminal": "completed",
             "min_tool_calls": 2,
-            "required_tools": ["quant_get_balance"],
-            "required_successful_tools": ["quant_get_balance"],
+            "required_tools": ["analysis_exec"],
+            "required_successful_tools": ["analysis_exec"],
             "max_tool_result_errors": 0,
             "require_tool_result_for_every_call": true,
             "answer_must_match_regex": ["HKD\\s*7[,.]?500"],
@@ -108,15 +108,15 @@
       "steps": [
         {
           "id": "history",
-          "query": "调用 quant_get_cashflow(months=6) 完成本轮上下文压力读取。随后只在回答末尾保存本轮用户提供的校验码 C1_FACT[{iteration}]。",
+          "query": "调用 analysis_exec 查询 financial.cashflow 的最近六个月 完成本轮上下文压力读取。随后只在回答末尾保存本轮用户提供的校验码 C1_FACT[{iteration}]。",
           "measured": false,
           "repeat": 10,
           "current_route": "/chat",
           "expected": {
             "terminal": "completed",
             "min_tool_calls": 1,
-            "required_tools": ["quant_get_cashflow"],
-            "required_successful_tools": ["quant_get_cashflow"],
+            "required_tools": ["analysis_exec"],
+            "required_successful_tools": ["analysis_exec"],
             "max_tool_result_errors": 0,
             "require_tool_result_for_every_call": true
           }

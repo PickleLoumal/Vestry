@@ -1,6 +1,6 @@
 {
   "name": "@vestry/desktop",
-  "version": "0.5.30",
+  "version": "0.5.41",
   "private": true,
   "description": "Vestry — macOS desktop app (Electron shell + local Python sidecar)",
   "author": "Vestry",
@@ -21,6 +21,7 @@
     "dist:sentry": "npm run build && npm run sentry:sourcemaps && npm run electron-builder"
   },
   "dependencies": {
+    "@sentry/core": "10.62.0",
     "@sentry/electron": "7.15.0",
     "cookie": "1.0.2",
     "http-proxy-3": "2.0.1",

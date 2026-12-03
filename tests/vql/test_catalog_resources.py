@@ -215,11 +215,10 @@ def test_regenerated_contracts_import_the_public_source_reference(tmp_path):
     from scripts.generate_vql_client import generate
 
     generate(tmp_path)
-    for filename in ("program.py", "commands.py"):
-        source = tmp_path / filename
-        namespace = {"__package__": ledger_client.__name__}
-        exec(compile(source.read_text(), str(source), "exec"), namespace)
-        assert namespace["SourceReference"] is ledger_client.SourceReference
+    source = tmp_path / "program.py"
+    namespace = {"__package__": ledger_client.__name__}
+    exec(compile(source.read_text(), str(source), "exec"), namespace)
+    assert namespace["SourceReference"] is ledger_client.SourceReference
 
 
 def test_generated_api_retains_shared_identifier_and_unit_vocabulary():
@@ -352,7 +351,10 @@ def test_index_is_complete_and_selection_retains_the_same_operation_path(catalog
     parameters = describe_catalog(
         *catalog, domain="transaction", view="classification_unresolved"
     )["relations"]["transaction.classification_unresolved"]["parameters"]
-    assert parameters["required"] == ["items_artifact"]
+    assert {tuple(option["required"]) for option in parameters["oneOf"]} == {
+        ("rows",),
+        ("items_artifact",),
+    }
     assert "$defs" not in index
 
 
@@ -467,14 +469,6 @@ def test_compact_schema_preserves_business_title_values_and_validation():
 def test_sdk_exposes_its_installed_plan_and_result_types_on_demand():
     from inspect import getsource
 
-    from vestry.vql.sdk.ledger_client import commands
-
-    assert callable(ledger_client.write)
-    assert commands.Write is ledger_client.Write
-    assert (
-        signature(ledger_client.write).parameters["command"].annotation
-        is commands.WriteRequest
-    )
     assert "where:" in getsource(ledger_client.View)
     assert "queries:" in getsource(ledger_client.Program)
     assert (
@@ -487,25 +481,24 @@ def test_sdk_exposes_its_installed_plan_and_result_types_on_demand():
 
 
 def test_describe_python_selectors_share_the_discovered_signature(monkeypatch):
+    from unittest.mock import Mock, call
+
     from vestry.vql.sdk import ledger_client
 
-    requests = []
-    monkeypatch.setattr(ledger_client, "_request", requests.append)
+    request = Mock()
+    monkeypatch.setattr(ledger_client, "_request", request)
     ledger_client.describe("account", "default")
     ledger_client.describe(domain="account", view="default")
     assert (
-        requests[0]
-        == requests[1]
-        == {
-            "operation": "vql_catalog",
-            "domain": "account",
-            "view": "default",
-            "action": None,
-        }
+        request.call_args_list
+        == [
+            call("vql_catalog", domain="account", view="default"),
+        ]
+        * 2
     )
     contract = str(signature(ledger_client.describe))
     assert contract.startswith("(domain:")
-    assert ", *, action:" in contract
+    assert tuple(signature(ledger_client.describe).parameters) == ("domain", "view")
 
 
 def test_budget_default_period_is_owned_by_observation_date():
@@ -524,12 +517,11 @@ def test_generated_native_types_are_importable_from_the_installed_sdk():
     from importlib import import_module
     from inspect import getsource
 
-    for model in (ledger_client.Program, ledger_client.Write):
-        module = import_module(model.__module__)
-        for node in ast.parse(getsource(module)).body:
-            if isinstance(node, (ast.TypeAlias, ast.ClassDef)):
-                name = node.name if isinstance(node, ast.ClassDef) else node.name.id
-                assert hasattr(ledger_client, name), name
+    module = import_module(ledger_client.Program.__module__)
+    for node in ast.parse(getsource(module)).body:
+        if isinstance(node, (ast.TypeAlias, ast.ClassDef)):
+            name = node.name if isinstance(node, ast.ClassDef) else node.name.id
+            assert hasattr(ledger_client, name), name
 
 
 @pytest.mark.parametrize("view", ["statements", "payment_options", "funding"])

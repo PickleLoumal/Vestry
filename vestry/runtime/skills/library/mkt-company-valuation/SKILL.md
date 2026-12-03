@@ -2,7 +2,7 @@
 name: mkt-company-valuation
 display_name: Company valuation
 domain: markets
-version: "5"
+version: "6"
 priority: 80
 description: "Triangulate public-company value with DCF, comparable multiples, and optional sum-of-parts analysis from cited inputs."
 when_to_use: "Use when the user asks what a public company is worth or requests DCF, comps, SOTP, implied price, or valuation sensitivity."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -29,7 +31,7 @@ peer metrics with `web_search`, preferring issuer and regulator sources. Use
 `market_macro_indicators` only when a dated macro input is required. Never use
 uncited sector defaults as if they were company facts.
 
-Use `analysis_exec` for DCF, trading-comps normalization, SOTP, enterprise-to-
-equity bridges, blended ranges, and sensitivities. Keep each method's inputs,
+Use `vql_query` for discounting explicit forecasts, comparable multiples,
+sum-of-the-parts estimates, enterprise-to-equity bridges and sensitivities. Keep each method's inputs,
 currency, period, and assumptions explicit. If a method lacks sufficient inputs,
 omit it and explain the evidence gap instead of manufacturing precision.

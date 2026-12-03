@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 
 import pytest
 
 from vestry.attribution.contracts import AnswerDocument
 from vestry.automation.memory_store import AutomationMemoryStore
 from vestry.automation.output import build_automation_run_result
-from vestry.automation.service import AutomationService
+from vestry.automation.service import AutomationConflictError, AutomationService
 from vestry.automation.session_identity import automation_attempt_session_id
 from vestry.automation.triggers import schedule_trigger
 from vestry.runtime.app_updates import AppUpdateBus
@@ -233,3 +234,29 @@ async def test_needs_approval_keeps_attempt_chat_and_does_not_write_memory(
     assert after == before
     assert runs[0].attempts[0].session_id == claimed.attempt.session_id
     assert runs[0].attempts[0].status == "needs_approval"
+
+
+@pytest.mark.asyncio
+async def test_unavailable_automation_memory_reports_and_rolls_back_creation(
+    automation_db, tmp_path, monkeypatch
+):
+    _memory, store, user_id = automation_db
+    occupied = tmp_path / "file-instead-of-directory"
+    occupied.touch()
+    service = AutomationService(
+        store=store, memory_store=AutomationMemoryStore(root=occupied)
+    )
+    log = Mock()
+    monkeypatch.setattr("vestry.automation.service.logger", log)
+    with pytest.raises(AutomationConflictError) as error:
+        await service.create_automation(
+            user_id=user_id,
+            name="Daily brief",
+            instruction="Prepare the daily brief.",
+            triggers=schedule_trigger(
+                {"kind": "cron", "expression": "0 9 * * *", "timezone": "UTC"}
+            ),
+        )
+    assert isinstance(error.value.__cause__, OSError)
+    assert await service.list_automations(user_id=user_id) == []
+    assert log.exception.call_args.args == ("automation_memory_initialization_failed",)

@@ -1,0 +1,69 @@
+name: Native analysis validation
+
+on:
+  push:
+    branches: [dev]
+    paths: &analysis_paths
+      - '.github/workflows/native-analysis-validation.yml'
+      - 'vestry/analysis_runtime/**'
+      - 'vestry/orchestrator/tools/analysis_workspace.py'
+      - 'vestry/orchestrator/tool_runtime_handlers.py'
+      - 'vestry/orchestrator/vql_runtime.py'
+      - 'vestry/vql/**'
+      - 'vestry/application/services/vql_commands.py'
+      - 'vestry/application/services/transaction_write.py'
+      - 'tests/orchestrator/test_analysis_workspace_tools.py'
+      - 'tests/support/vql_publication.py'
+      - 'tests/vql/test_transaction_batch_postgres.py'
+      - 'tests/vql/test_native_result_answer.py'
+      - 'tests/vql/test_result_missing_cells.py'
+      - 'tests/analysis_runtime/test_command_authoring.py'
+      - 'pyproject.toml'
+      - 'uv.lock'
+  pull_request:
+    branches: [dev]
+    paths: *analysis_paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-analysis-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-analysis:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: vestry_ci
+          POSTGRES_PASSWORD: test
+        ports: ['127.0.0.1:55432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      LEDGER_DB_DSN: &test_ledger 'postgresql://postgres:test@127.0.0.1:55432/vestry_ci'
+      VESTRY_TEST_POSTGRES_DSN: *test_ledger
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          python-version: '3.12'
+      - name: Install the native sandbox and locked test environment
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap
+          uv sync --locked --no-dev --group desktop-release-test
+      - name: Migrate the test ledger
+        run: .venv/bin/python -m alembic upgrade head
+      - name: Run native command, read, and write tests
+        run: |
+          .venv/bin/python -m pytest \
+            tests/vql/test_native_result_answer.py::test_code_query_retains_native_facts_without_answer_submission \
+            tests/vql/test_result_missing_cells.py::test_missing_null_zero_and_text_have_distinct_source_states \
+            tests/orchestrator/test_analysis_workspace_tools.py::test_registered_command_failure_keeps_diagnostics_and_allows_repair \
+            tests/vql/test_transaction_batch_postgres.py::test_native_set_write_receipt_survives_a_failed_followup

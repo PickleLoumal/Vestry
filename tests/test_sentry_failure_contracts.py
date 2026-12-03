@@ -43,9 +43,7 @@ def envelopes(monkeypatch, *modules):
         dsn="https://public@example.com/1",
         transport=Capture,
         default_integrations=False,
-        integrations=[
-            LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)
-        ],
+        integrations=[LoggingIntegration(sentry_logs_level=None)],
         before_send=enrich_sentry_event,
         send_client_reports=True,
         include_local_variables=False,
@@ -64,10 +62,45 @@ def events(sent):
 
 
 @pytest.mark.asyncio
+async def test_ws_request_reports_its_original_exception_once_and_returns_safe_error(
+    monkeypatch,
+):
+    from vestry.presentation.routers import agents
+    from vestry.runtime.session_actor import SessionSubscriber
+
+    failure = KeyError("original storage error")
+    monkeypatch.setattr(agents, "_execute_ws_request", AsyncMock(side_effect=failure))
+    subscriber = SessionSubscriber()
+    request = SimpleNamespace(id="request-1", method="thread/turns/list")
+    with envelopes(monkeypatch, "vestry.presentation.routers.agents") as sent:
+        await agents._process_ws_request(
+            None,
+            subscriber,
+            request,
+            actor="owner",
+            thread_id="session-1",
+            workspace_service=None,
+        )
+    (event,) = events(sent)
+    assert event["exception"]["values"][-1]["type"] == "KeyError"
+    assert event["tags"]["session_id"] == "session-1"
+    assert event["tags"]["request_id"] == "request-1"
+    assert event["contexts"]["log"]["method"] == "thread/turns/list"
+    assert subscriber.responses.get_nowait() == {
+        "id": "request-1",
+        "error": {
+            "message": "Chat request failed",
+            "code": -32603,
+            "data": {"code": "INTERNAL_ERROR"},
+        },
+    }
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "failure_type,retryable", [(ValueError, False), (ConnectionError, True)]
 )
-async def test_history_bootstrap_reports_original_failure_once(
+async def test_history_bootstrap_reports_only_the_permanent_original_failure(
     monkeypatch, failure_type, retryable
 ):
     from vestry.application.services.session_history import RuntimeSessionHistoryBackend
@@ -112,30 +145,34 @@ async def test_history_bootstrap_reports_original_failure_once(
             ready=ready,
         )
     captured = events(sent)
-    assert len(captured) == 1
-    event = captured[0]
-    assert event["exception"]["values"][-1]["type"] == failure_type.__name__
-    assert event["tags"]["session_id"] == "session-1"
-    assert event["tags"]["request_id"] == "subscribe-1"
-    assert event["contexts"]["exception_details"]["exceptions"][0]["notes"] == [
-        "interaction_id=turn-1"
-    ]
-    assert event["contexts"]["log"]["method"] == "vestry/subscribe"
+    assert len(captured) == int(not retryable)
+    if not retryable:
+        event = captured[0]
+        assert event["exception"]["values"][-1]["type"] == failure_type.__name__
+        assert event["tags"]["session_id"] == "session-1"
+        assert event["tags"]["request_id"] == "subscribe-1"
+        assert "notes" not in event["exception"]["values"][-1]
+        assert event["contexts"]["log"]["method"] == "vestry/subscribe"
     socket.send_json.assert_awaited_once_with(
         {
             "id": "subscribe-1",
             "error": {
                 "code": -32603,
                 "message": "Chat session bootstrap failed",
-                "data": {"code": "CHAT_BOOTSTRAP_FAILED", "retryable": retryable},
+                "data": {
+                    "code": "CHAT_BOOTSTRAP_FAILED",
+                    "retryable": retryable,
+                    "stage": "hydrate_sidecars",
+                    "failure_type": failure_type.__name__,
+                },
             },
         }
     )
-    socket.close.assert_awaited_once_with(code=1011)
+    socket.close.assert_awaited_once_with(code=1011 if retryable else 4400)
     assert ready.is_set()
 
 
-def test_embedded_psql_failure_retains_full_statement_stdout_and_stderr(
+def test_embedded_psql_failure_reports_sqlstate_without_copying_statement_or_output(
     monkeypatch, tmp_path
 ):
     from vestry.desktop.embedded_pg import (
@@ -145,7 +182,11 @@ def test_embedded_psql_failure_retains_full_statement_stdout_and_stderr(
     )
 
     sql = "SELECT " + "'statement evidence'," * 40 + "'FINAL_SQL_CANARY'"
-    native = SimpleNamespace(returncode=1, stdout="FULL_STDOUT", stderr="FULL_STDERR")
+    native = SimpleNamespace(
+        returncode=1,
+        stdout="FULL_STDOUT",
+        stderr="ERROR:  55006: pending trigger events\nLINE 2: FULL_STDERR",
+    )
     monkeypatch.setattr(
         "vestry.desktop.embedded_pg.subprocess.run", lambda *_a, **_k: native
     )
@@ -154,10 +195,13 @@ def test_embedded_psql_failure_retains_full_statement_stdout_and_stderr(
     runtime = PostgresRuntime("127.0.0.1", 5434, "test", "", tmp_path, tmp_path, False)
     with pytest.raises(EmbeddedPostgresError) as caught:
         postgres._run_psql(runtime, "test", sql)
-    assert caught.value.sql == sql
-    assert caught.value.stdout == native.stdout
-    assert caught.value.stderr == native.stderr
-    assert "FINAL_SQL_CANARY" in str(caught.value)
+    assert caught.value.sqlstate == "55006"
+    assert "pending trigger events" in str(caught.value)
+    assert not {"sql", "stdout", "stderr"}.intersection(vars(caught.value))
+    assert not any(
+        value in str(caught.value)
+        for value in ("FINAL_SQL_CANARY", "FULL_STDOUT", "FULL_STDERR")
+    )
 
 
 @pytest.mark.asyncio
@@ -212,18 +256,16 @@ async def test_failed_command_keeps_execution_evidence_in_one_sdk_diagnostic(
         for item in envelope.items
         if item.headers["type"] == "attachment"
     ]
-    assert len(attachments) == 1
-    diagnostic = json.loads(attachments[0].payload.get_bytes())["log"]
-    assert diagnostic["failure_details"]["command"] == command
-    assert diagnostic["failure_details"]["stderr"] == stderr
-    assert diagnostic["failure_details"]["exit_code"] == 1
-    assert diagnostic["failure_details"]["execution_id"] == "execution-failed"
-    assert diagnostic["arguments"] == {"session_id": 42}
-    assert "RESULT_ONLY_CANARY" not in json.dumps(diagnostic)
+    assert attachments == []
+    assert captured[0]["tags"]["call_id"] == "call-failed"
+    assert not any(
+        value in json.dumps(captured)
+        for value in (command, "FINAL_STDERR", "RESULT_ONLY_CANARY")
+    )
 
 
 @pytest.mark.asyncio
-async def test_snapshot_timeout_keeps_the_actual_storage_stage_deadline_and_input(
+async def test_snapshot_timeout_keeps_storage_stage_and_deadline_without_input(
     monkeypatch,
 ):
     from vestry.attribution.source_snapshot import (
@@ -257,19 +299,14 @@ async def test_snapshot_timeout_keeps_the_actual_storage_stage_deadline_and_inpu
     diagnostic = event["contexts"]["log"]
     assert diagnostic["stage"] == "snapshot_persistence"
     assert diagnostic["attempt_timeout_seconds"] == 0.01
-    assert (
-        diagnostic["snapshot"]["canonical_arguments"]["category_id"]
-        == "category-canary"
-    )
-    assert diagnostic["snapshot"]["payload_hash"] == snapshot.payload_hash
-    assert "canonical_payload" not in diagnostic["snapshot"]
+    assert "snapshot" not in diagnostic
+    assert "category-canary" not in json.dumps(event)
     assert event["tags"]["stage"] == "snapshot_persistence"
-    assert "TimeoutError" in event["logentry"]["formatted"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("status", [400, 401, 403, 429, 529, 500])
-async def test_typesafe_status_body_request_and_identity_survive_real_sdk(
+async def test_typesafe_status_and_identity_survive_without_raw_request_or_response(
     monkeypatch, status
 ):
     from vestry.infrastructure.clients.typesafe import (
@@ -314,11 +351,8 @@ async def test_typesafe_status_body_request_and_identity_survive_real_sdk(
     assert event["tags"]["provider"] == "typesafe"
     assert event["tags"]["model"] == "jev-1.13.0"
     assert event["tags"]["http_status"] == status
-    cause = event["contexts"]["exception_details"]["exceptions"][0]
-    assert cause["api_error"] == body
-    assert cause["provider_request_id"] == "jev-request"
-    assert cause["retry_after"] == "5"
-    assert "original fact" in json.dumps(cause["request_body"])
+    assert event["tags"]["provider_request_id"] == "jev-request"
+    assert "original fact" not in json.dumps(event)
     assert event["exception"]["values"][0]["stacktrace"]["frames"]
 
 
@@ -332,7 +366,7 @@ async def test_typesafe_status_body_request_and_identity_survive_real_sdk(
         ("xai", "XAIResponsesClient", "grok-4"),
     ],
 )
-async def test_other_provider_stream_failures_keep_the_full_body_after_stream_close(
+async def test_provider_stream_failures_report_identity_without_response_body(
     monkeypatch,
     provider,
     class_name,
@@ -385,14 +419,12 @@ async def test_other_provider_stream_failures_keep_the_full_body_after_stream_cl
             else:
                 pytest.fail("Expected native streamed HTTP failure")
     event = events(sent)[0]
-    detail = event["contexts"]["exception_details"]["exceptions"][0]
-    assert detail["api_error"] == body
-    assert detail["provider_request_id"] == "request-native"
+    assert event["tags"]["provider_request_id"] == "request-native"
     assert event["tags"]["provider"] == provider
-    assert event["tags"]["model"] == model
+    assert "input canary" not in json.dumps(event)
 
 
-def test_exception_group_and_large_body_are_preserved_in_sdk_attachment(monkeypatch):
+def test_exception_group_survives_without_attaching_large_body(monkeypatch):
     child = ValueError("invalid JSON at byte 28")
     child.add_note("run_id=child-run path=life stage=authoring_validation")
     child.diagnostics = {
@@ -413,23 +445,14 @@ def test_exception_group_and_large_body_are_preserved_in_sdk_attachment(monkeypa
         for item in envelope.items
         if item.headers["type"] == "attachment"
     ]
-    assert len(items) == 1
-    raw = json.loads(items[0].payload.get_bytes())
-    details = raw["exception_details"]["exceptions"]
-    assert details[0]["path"] == "exception.exceptions.0"
-    assert details[0]["notes"] == child.__notes__
-    assert "SESSION_CANARY" not in json.dumps(raw)
-    assert "SESSION_CANARY" not in json.dumps(event)
-    assert details[0]["attributes"]["diagnostics"]["request_headers"] == {
-        "Authorization": "[Filtered]"
+    assert not items
+    assert {item["type"] for item in event["exception"]["values"]} == {
+        "ExceptionGroup",
+        "ValueError",
+        "TimeoutError",
     }
-    assert details[0]["attributes"]["diagnostics"]["body"].endswith("FINAL_CANARY")
-    assert details[1]["message"] == "JEV timed out"
-    assert (
-        event["contexts"]["exception_details"]["attachment"]
-        == "vestry-diagnostics.json"
-    )
-    assert len(json.dumps(event).encode()) < 1024 * 1024
+    assert "FINAL_CANARY" not in json.dumps(event)
+    assert "SESSION_CANARY" not in json.dumps(event)
 
 
 @pytest.mark.asyncio
@@ -525,14 +548,9 @@ async def test_memory_invalid_json_retains_stream_assembly_and_durable_failure(
         )
     event = events(sent)[0]
     assert event["user"] == {"id": actor, "username": "alice", "name": "Alice Chen"}
-    diag = event["contexts"]["log"]["diagnostics"]
-    assert diag["assembled_response"] == '{"broken":INVALID}'
-    assert diag["delta_count"] == 2
-    assert diag["deltas"][1]["text"] == "INVALID}"
-    assert diag["done_messages"][0]["text"] == '{"complete":"different"}'
-    assert diag["completion"]["response_id"] == "response-123"
+    assert "diagnostics" not in event["contexts"]["log"]
+    assert "INVALID}" not in json.dumps(event)
     assert event["tags"]["model"] == "memory-model"
-    assert "Invalid JSON" in event["logentry"]["formatted"]
     with store.transaction() as db:
         row = db.execute(
             "SELECT status, last_error FROM jobs WHERE job_key = ?", ("thread",)
@@ -573,8 +591,8 @@ async def test_suggestion_failed_research_preserves_run_error_and_child_identity
         output=None,
         error=RunError(
             code="AGENT_FAILED",
-            message="Provider rejected quant_deep_scan",
-            details={"tool": "quant_deep_scan", "field": "source"},
+            message="Provider rejected financial_health",
+            details={"tool": "financial_health", "field": "source"},
         ),
     )
     monkeypatch.setattr(
@@ -585,7 +603,7 @@ async def test_suggestion_failed_research_preserves_run_error_and_child_identity
     service = ChatSuggestionService(None, SimpleNamespace())
     with (
         envelopes(monkeypatch, "vestry.application.services.chat_suggestions") as sent,
-        pytest.raises(RuntimeError, match="quant_deep_scan"),
+        pytest.raises(RuntimeError, match="financial_health"),
     ):
         await service._research_path(
             "actor",
@@ -600,13 +618,6 @@ async def test_suggestion_failed_research_preserves_run_error_and_child_identity
             "life",
         )
     event = events(sent)[0]
-    diag = event["contexts"]["exception_details"]["exceptions"][-1]["attributes"][
-        "diagnostics"
-    ]
-    assert (
-        diag["cause_diagnostics"]["run_error"]["details"]["tool"] == "quant_deep_scan"
-    )
-    assert event["tags"]["run_id"] == diag["run_id"]
-    assert event["tags"]["path"] == "life"
+    assert event["tags"]["run_id"]
     assert event["tags"]["stage"] == "research"
-    assert "Provider rejected quant_deep_scan" in event["logentry"]["formatted"]
+    assert "Provider rejected financial_health" not in json.dumps(event)

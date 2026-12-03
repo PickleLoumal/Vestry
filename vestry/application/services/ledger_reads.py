@@ -120,6 +120,10 @@ class _MerchantAccumulator:
         return self.label or fallback
 
 
+class PaymentOccurrenceRangeError(ValueError):
+    """Invalid date range supplied to the payment occurrence query."""
+
+
 class LedgerReadService:
     """Deterministic read facade for finance questions in chat and REST."""
 
@@ -1778,7 +1782,7 @@ class LedgerReadService:
             end = end_date
 
         if end < start:
-            raise ValueError("end_date must be on or after start_date")
+            raise PaymentOccurrenceRangeError("end_date must be on or after start_date")
 
         bounded_end = min(end, start + timedelta(days=max_days))
         return start, bounded_end

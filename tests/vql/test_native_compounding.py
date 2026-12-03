@@ -28,7 +28,15 @@ def assumption(name, value, unit="scalar"):
 
 
 @pytest.mark.parametrize(
-    "expression, expected", [("1 / 4", ".25"), ("exp(0)", "1"), ("0", "0")]
+    "expression, expected",
+    [
+        ("1 / 4", ".25"),
+        ("exp(0)", "1"),
+        ("0", "0"),
+        ("round(12.345, 2)", "12.34"),
+        ("round(13.5)", "14"),
+        ("round(12.345, 38)", "12.345"),
+    ],
 )
 @pytest.mark.asyncio
 async def test_closed_expression_has_its_own_proof_and_composes_with_source(
@@ -99,6 +107,34 @@ async def test_closed_expression_has_its_own_proof_and_composes_with_source(
         ),
     )
     assert "FORMULA_RESULT_MISMATCH" in {issue.code for issue in report.issues}
+
+
+@pytest.mark.parametrize("places", ["1+1", "-1", "39", "digits", "2.0"])
+@pytest.mark.asyncio
+async def test_invalid_round_places_rejected_before_sql_and_by_replay(
+    places, monkeypatch
+):
+    from vestry.vql.native_plan import NativePlan
+
+    async def unexpected_execution(*_args, **_kwargs):
+        pytest.fail("Invalid decimal places reached PostgreSQL")
+
+    monkeypatch.setattr(NativePlan, "execute", unexpected_execution)
+    native = NativeRuntime(engine()[0])
+    with pytest.raises(ValueError, match="round decimal places"):
+        await native.query(
+            {
+                "inputs": [assumption("digits", "2")],
+                "metrics": [
+                    {"name": "rounded", "expression": f"round(12.345, {places})"}
+                ],
+            }
+        )
+    replay_places = "x0" if places == "digits" else places
+    with pytest.raises(ValueError, match="round decimal places"):
+        evaluate_decimal_expression(
+            f"round(12.345, {replay_places})", (Decimal(2),), precision=38
+        )
 
 
 def test_invalid_expression_identifies_its_named_metric():

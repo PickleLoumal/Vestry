@@ -1,6 +1,8 @@
 """Knowledge and source tools on Vestry's existing invocation path."""
 
 import json
+import re
+from itertools import groupby
 
 from vestry.attribution.contracts import CanonicalLiteral, LiteralSemanticKey
 from vestry.attribution.tool_evidence import EvidenceObservation
@@ -40,46 +42,152 @@ from .wiki import (
 )
 
 
-def _read_evidence(output):
-    content = output["content"]
-    if not content.strip():
-        return []
-    return [
-        EvidenceObservation(
+def _source_session(path):
+    match = re.fullmatch(r"sessions/([^/]+)\.jsonl", path)
+    return match[1] if match else None
+
+
+def _role_message(line, role):
+    try:
+        payload = json.loads(line).get("payload")
+    except (ValueError, AttributeError):
+        return None
+    return (
+        payload if isinstance(payload, dict) and payload.get("role") == role else None
+    )
+
+
+def _passage_evidence(path, content, first, locator, references, title, role=None):
+    # Wiki source numbers are local to one version. Bind them while the exact
+    # document and its source table are available, including on partial reads.
+    source = _source_session(path)
+    sessions = (
+        {
+            index: session
+            for index, path in enumerate(references["paths"], 1)
+            if (session := _source_session(path))
+        }
+        if references
+        else {}
+    )
+    lines = []
+    for number, match in enumerate(re.finditer(r"[^\n]*(?:\n|$)", content), first):
+        if not match[0]:
+            break
+        if references and number < references["body_start"]:
+            continue
+        ids = (source,) if source else ()
+        if role and _role_message(match[0], role) is None:
+            ids = None
+        elif sessions:
+            ids = tuple(
+                dict.fromkeys(
+                    sessions[index]
+                    for marker in CITE.finditer(match[0])
+                    if (index := int(marker[1])) in sessions
+                )
+            )
+        lines.append((ids, number, match.start(), match.end()))
+    for ids, group in groupby(lines, key=lambda line: line[0]):
+        if ids is None:
+            continue
+        rows = list(group)
+        _, first_line, start, _ = rows[0]
+        _, last_line, _, end = rows[-1]
+        passage = content[start:end]
+        if not passage.strip():
+            continue
+        yield EvidenceObservation(
             source="document",
             source_authority="historical_profile",
             kind="context",
-            label=output["path"],
-            display_value=content,
-            locator="content",
+            label=title or path,
+            display_value=passage,
+            locator=locator
+            if start == 0 and end == len(content)
+            else f"{locator}[{start}:{end}]",
             literal=CanonicalLiteral(
-                lexical_value=content,
+                lexical_value=passage,
                 datatype="string",
                 semantic_key=LiteralSemanticKey(
-                    field_id="memory_excerpt", entity_id=output["path"]
+                    field_id="memory_excerpt", entity_id=path
                 ),
             ),
             metadata={
-                "path": output["path"],
-                "start_line_number": output["start_line_number"],
+                "path": path,
+                "start_line_number": first_line,
+                "end_line_number": last_line,
+                "rollout_ids": list(ids),
                 "source_kind": "memory",
                 "historical": True,
             },
         )
-    ]
+
+
+def _memory_evidence(output):
+    if "matches" in output:
+        return [
+            evidence
+            for index, match in enumerate(output["matches"])
+            for evidence in _passage_evidence(
+                match["path"],
+                match["content"],
+                match["content_start_line_number"],
+                f"matches.{index}.content",
+                match.get("wiki_references"),
+                match.get("title"),
+                output.get("role"),
+            )
+        ]
+    if "citation" in output:
+        citation = output["citation"]
+        return list(
+            _passage_evidence(
+                citation["path"],
+                output["body"],
+                citation["line_start"],
+                "body",
+                {
+                    "body_start": citation["line_start"],
+                    "paths": [row["path"] for row in output["sources"]],
+                },
+                output.get("title"),
+            )
+        )
+    return list(
+        _passage_evidence(
+            output["path"],
+            output["content"],
+            output["start_line_number"],
+            "content",
+            output.get("wiki_references"),
+            output.get("title"),
+        )
+    )
+
+
+def _model_excerpt(output):
+    result = dict(output)
+    result.pop("wiki_references", None)
+    evidence = result.pop("evidence", ())
+    if evidence:
+        result["citations"] = [
+            {
+                "path": row["item"]["metadata"]["path"],
+                "lines": [
+                    row["item"]["metadata"]["start_line_number"],
+                    row["item"]["metadata"]["end_line_number"],
+                ],
+                "citation_marker": f"[cite:{row['model_ref']}]",
+            }
+            for row in evidence
+        ]
+    return result
 
 
 def _read_for_model(output):
     """Expose citation-ready source lines; UI and stored results keep raw text."""
-    result = dict(output)
-    evidence = result.pop("evidence", ())
-    if evidence:
-        # Content/line metadata retain Memory's existing UI contract. Inline
-        # citations select the same run-owned source/proof as every other tool.
-        result["source_citation"] = {
-            "citation_marker": f"[cite:{evidence[0]['model_ref']}]",
-            "source_authority": "historical_profile",
-        }
+    result = _model_excerpt(output)
     # Use the same physical LF/CRLF lines as LocalMemories.read offsets.
     lines = [line.removesuffix("\r") for line in output["content"].split("\n")]
     if lines[-1] == "":
@@ -106,7 +214,8 @@ def _read_for_model(output):
 def _edit_for_model(output):
     # The transcript owns the published diff. Do not duplicate before/after
     # bodies and patches in the model's context on every memory edit.
-    result = {key: value for key, value in output.items() if key != "changes"}
+    result = _model_excerpt(output)
+    result.pop("changes", None)
     if "citation" in result:
         first = result["citation"]["line_start"]
         result["body"] = "\n".join(
@@ -117,6 +226,16 @@ def _edit_for_model(output):
 
 
 def _search_for_model(output):
+    output = _model_excerpt(output)
+    output["matches"] = [
+        {
+            **{key: value for key, value in match.items() if key != "wiki_references"},
+            "content": CITE.sub("", match["content"])
+            if match["path"].startswith("knowledge/")
+            else match["content"],
+        }
+        for match in output["matches"]
+    ]
     if output.get("role") is None:
         return output
     from vestry.runtime.transcript_items import model_message_text
@@ -127,11 +246,7 @@ def _search_for_model(output):
         for number, line in enumerate(
             match["content"].splitlines(), match["content_start_line_number"]
         ):
-            try:
-                payload = json.loads(line).get("payload", {})
-            except (ValueError, AttributeError):
-                continue
-            if isinstance(payload, dict) and payload.get("role") == output["role"]:
+            if (payload := _role_message(line, output["role"])) is not None:
                 lines.append(
                     f"L{number}: {model_message_text(payload.get('content', []))}"
                 )
@@ -289,13 +404,15 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                     if write
                     else ExecutionMode.READ
                 ),
-                evidence=ToolEvidenceSpec(extractors=(_read_evidence,))
-                if name == "read"
+                evidence=ToolEvidenceSpec(extractors=(_memory_evidence,))
+                if name in {"read", "save_page", "search"}
                 else ToolEvidenceSpec(),
                 results=ToolResultSpec(
                     output_schema=outputs[name].model_json_schema(),
                     validate_output=(
-                        lambda output: ReadOutput.model_validate(output).model_dump()
+                        lambda output: ReadOutput.model_validate(output).model_dump(
+                            exclude_none=True
+                        )
                     )
                     if name == "read"
                     else None,
@@ -315,10 +432,10 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                 catalog=ToolCatalogSpec(
                     namespace="memories",
                     permission_class="read",
-                    contract_version="4"
+                    contract_version="5"
                     if name == "read"
-                    else "3"
-                    if name == "save_page"
+                    else "4"
+                    if name in {"search", "save_page"}
                     else "2",
                     resource_claims=(
                         lambda _: (

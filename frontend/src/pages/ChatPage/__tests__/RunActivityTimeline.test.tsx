@@ -13,17 +13,15 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
 import { RunActivityTimeline } from '../RunActivityTimeline'
 import type { RunTimelineRenderContext } from '../RunActivityTimeline'
 import { ToolActivityRow } from '../ThinkingBlock'
-import { ThinkingTimelineRow } from '../ThinkingTimelineRow'
 import type { RunTimelineItem, WorkActivityItem } from '../types'
 
 it('does not rerender an unchanged timeline when its parent clock ticks', () => {
   const items: RunTimelineItem[] = [
     {
-      kind: 'thinking',
+      kind: 'error',
       itemId: 'reason-1',
-      text: 'Reasoning',
-      completedAtMs: null,
-    },
+      message: 'Reasoning',
+      },
   ]
   const renderItem = vi.fn(() => <span>Reasoning</span>)
   const { rerender } = render(
@@ -38,7 +36,7 @@ it('does not rerender an unchanged timeline when its parent clock ticks', () => 
   expect(renderItem).not.toHaveBeenCalled()
   rerender(
     <RunActivityTimeline
-      items={[{ ...items[0], text: 'New reasoning' } as RunTimelineItem]}
+      items={[{ ...items[0], message: 'New message' } as RunTimelineItem]}
       active
       messageScopeId="clock"
       renderItem={renderItem}
@@ -49,17 +47,16 @@ it('does not rerender an unchanged timeline when its parent clock ticks', () => 
 
 it('rerenders only the changed tail of a long active timeline', () => {
   const history: RunTimelineItem[] = Array.from({ length: 100 }, (_, index) => ({
-    kind: 'thinking',
+    kind: 'error',
     itemId: `past-${index}`,
-    text: `Past reasoning ${index}`,
-    completedAtMs: 1,
+    message: `Past message ${index}`,
   }))
   const renderItem = vi.fn((item: RunTimelineItem) => (
-    <span>{item.kind === 'thinking' ? item.text : ''}</span>
+    <span>{item.kind === 'error' ? item.message : ''}</span>
   ))
   const timeline = (text: string) => (
     <RunActivityTimeline
-      items={[...history, { kind: 'thinking', itemId: 'tail', text, completedAtMs: null }]}
+      items={[...history, { kind: 'error', itemId: 'tail', message: text }]}
       active
       messageScopeId="long"
       renderItem={renderItem}
@@ -70,10 +67,10 @@ it('rerenders only the changed tail of a long active timeline', () => {
   for (let index = 0; index < 20; index++) rerender(timeline(`Tail ${index}`))
   expect(renderItem).toHaveBeenCalledTimes(20)
   expect(
-    renderItem.mock.calls.every(([item]) => item.kind === 'thinking' && item.itemId === 'tail')
+    renderItem.mock.calls.every(([item]) => item.kind === 'error' && item.itemId === 'tail')
   ).toBe(true)
-  expect(screen.getByText('Past reasoning 0')).toBeInTheDocument()
-  expect(screen.getByText('Past reasoning 99')).toBeInTheDocument()
+  expect(screen.getByText('Past message 0')).toBeInTheDocument()
+  expect(screen.getByText('Past message 99')).toBeInTheDocument()
   expect(screen.getByText('Tail 19')).toBeInTheDocument()
 })
 
@@ -535,88 +532,16 @@ describe('RunActivityTimeline tool groups', () => {
 
 
 
-  it('keeps an unfinished thinking disclosure open while a tool owns foreground activity', () => {
-    const thinking: RunTimelineItem = {
-      kind: 'thinking',
-      itemId: 'thinking-before-tool',
-      text: 'Inspecting the relevant records',
-      completedAtMs: null,
-    }
-    const renderThinkingAndTools = (
-      item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
-      context: RunTimelineRenderContext
-    ) => {
-      if (item.kind === 'thinking') {
-        return <ThinkingTimelineRow item={item} runActive={context.timelineActive} />
-      }
-      if (item.kind === 'tool') {
-        return <div data-testid={`tool-${item.callId}`}>{item.toolName}</div>
-      }
-      return null
-    }
-
-    const { rerender } = render(
-      <RunActivityTimeline
-        active
-        messageScopeId="message-thinking-tool-handoff"
-        items={[thinking]}
-        renderItem={renderThinkingAndTools}
-      />
-    )
-
-    expect(screen.getByRole('button', { name: 'Thinking' })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
-
-    rerender(
-      <RunActivityTimeline
-        active
-        messageScopeId="message-thinking-tool-handoff"
-        items={[
-          thinking,
-          tool({
-            callId: 'foreground-tool',
-            label: 'Calling ledger',
-            collapseKind: 'read',
-            capabilityKind: 'read',
-            state: 'running',
-          }),
-        ]}
-        renderItem={renderThinkingAndTools}
-      />
-    )
-
-    expect(screen.getByRole('button', { name: 'Thinking' })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
-
-    rerender(
-      <RunActivityTimeline
-        messageScopeId="message-thinking-tool-handoff"
-        items={[
-          thinking,
-          tool({
-            callId: 'foreground-tool',
-            label: 'Read ledger',
-            collapseKind: 'read',
-            capabilityKind: 'read',
-          }),
-        ]}
-        renderItem={renderThinkingAndTools}
-      />
-    )
-
-    expect(screen.getByRole('button', { name: 'Thinking' })).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    )
+  it.each([true, false])('omits private reasoning from live and historical tool activity (%s)', active => {
+    const renderItem = vi.fn(() => <span>private model reasoning</span>)
+    render(<RunActivityTimeline active={active} messageScopeId="hidden-reasoning"
+      items={[{kind: 'thinking', itemId: 'thought', text: 'private model reasoning', completedAtMs: active ? null : 1}]}
+      renderItem={renderItem} />)
+    expect(renderItem).not.toHaveBeenCalled()
+    expect(screen.queryByText('private model reasoning')).not.toBeInTheDocument()
   })
 
-
-
-  it('moves activity past a completed parallel group to the latest streaming thought', () => {
+  it('keeps completed parallel tools inactive during private reasoning', () => {
     const activityById = new Map<string, boolean>()
     const first = tool({
       callId: 'parallel-first',
@@ -650,7 +575,7 @@ describe('RunActivityTimeline tool groups', () => {
       />
     )
 
-    expect(activityById.get('thinking-after-tools')).toBe(true)
+    expect(activityById.has('thinking-after-tools')).toBe(false)
   })
 
 
@@ -674,13 +599,27 @@ describe('RunActivityTimeline tool groups', () => {
 
 
 describe('mixed tool summaries', () => {
+  it('names native query selections, described relations and committed batch actions', () => {
+    const build = (toolName: string, args: Record<string, unknown>) => {
+      const entry = tool({ callId: toolName, toolName, state:'success', label:null, collapseKind:'default' })
+      entry.details = {status:'success', arguments: args, output: {}}
+      return entry
+    }
+    render(<RunActivityTimeline active={false} messageScopeId="native-vql" items={[
+      build('vql_query', {domain:'transaction', where: [{field:'transaction_date', value:'2026-12-02'}]}),
+      build('vql_describe', {domain:'transaction', view:'classification'}),
+      build('vql_write', {commands:[{domain:'account', action:'update'}, {domain:'transaction', action:'insert'}]}),
+    ]} renderItem={renderTimelineItem}/>)
+    expect(screen.getByRole('button', {name:/queried.*2026-12-02.*transactions.*read vql schema transactions classification.*executed vql accounts update, transactions insert/i})).toBeVisible()
+  })
+
   it('counts failed calls without reporting a successful query or a Gmail request', () => {
     const query = tool({ callId: 'query', toolName: 'analysis_exec', collapseKind: 'default', label: null, state: 'error' })
     query.details = { status: 'error', output: { status: 'failed', vql_activity: [{ operation: 'query' }] } }
     const gmail = tool({ callId: 'mail', toolName: 'gmail_search_emails', collapseKind: 'search', label: null, state: 'error' })
     render(<RunActivityTimeline active={false} messageScopeId="failed-group"
       items={[query, gmail]} renderItem={renderTimelineItem} />)
-    expect(screen.getByRole('button', { name: '2 tool calls failed' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '2 tool calls failed' })).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('keeps a completed read and a later command failure from the same tool call', () => {

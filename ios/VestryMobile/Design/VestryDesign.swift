@@ -10,14 +10,14 @@ enum VestryDesign {
     // Mirrors the canonical application tokens in frontend/src/index.css.
     static let accent = Color(red: 59 / 255, green: 74 / 255, blue: 99 / 255)
     static let primaryAction = accent
-    static let ink = Color.primary
+    static let ink = Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255)
     static let secondaryInk = Color(red: 63 / 255, green: 63 / 255, blue: 70 / 255)
     static let mutedInk = Color(red: 113 / 255, green: 113 / 255, blue: 122 / 255)
     static let border = Color(red: 228 / 255, green: 228 / 255, blue: 231 / 255)
-    static let surface = Color(.secondarySystemGroupedBackground)
+    static let surface = Color.white
     static let success = Color(red: 21 / 255, green: 128 / 255, blue: 61 / 255)
     static let warning = Color(red: 0.92, green: 0.56, blue: 0.08)
-    static let canvas = Color(.systemGroupedBackground)
+    static let canvas = Color(red: 250 / 255, green: 250 / 255, blue: 250 / 255)
 }
 
 struct VestryCanvas: View {
@@ -136,53 +136,19 @@ struct SyncStatusPill: View {
 }
 
 struct MoneyParts: View {
-    let minorUnits: Int64
+    let amount: Decimal
     let currencyCode: String
     var sign = ""
 
-    private var magnitude: Int64 {
-        max(0, minorUnits)
-    }
-
-    private var integerText: String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.locale = Locale(identifier: "en_HK")
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 0
-        formatter.usesGroupingSeparator = true
-        return formatter.string(from: NSNumber(value: magnitude / 100)) ?? String(magnitude / 100)
-    }
-
-    private var fractionText: String {
-        String(format: ".%02lld", magnitude % 100)
-    }
-
-    private var normalizedCurrency: String {
-        switch currencyCode
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .uppercased()
-            .replacingOccurrences(of: " ", with: "")
-        {
-        case "HK$", "HKD$": "HKD"
-        case "US$", "USD$", "$": "USD"
-        case "CN¥", "CNY¥", "RMB", "RMB¥", "¥": "CNY"
-        case let code: code
-        }
-    }
-
-    private var accessibilityValue: String {
-        "\(sign)\(integerText)\(fractionText) \(normalizedCurrency)"
+    private var formatted: String {
+        sign + MoneyInput.formatted(amount, currency: currencyCode)
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text("\(sign)\(integerText)")
+            Text(formatted)
                 .font(.footnote)
-            Text(fractionText)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
-            Text(" \(normalizedCurrency)")
+            Text(" \(currencyCode)")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -192,7 +158,7 @@ struct MoneyParts: View {
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityValue)
+        .accessibilityLabel("\(formatted) \(currencyCode)")
     }
 }
 

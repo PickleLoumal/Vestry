@@ -1,9 +1,10 @@
 import * as Sentry from '@sentry/react'
+import { prepareRendererMetric, productMetricDimensions } from './sentryMetrics'
+import { getApiFailureReporting } from './apiFailureReporting'
+import { makeRendererTransport, submitFeedbackEnvelope } from './sentryTransport'
 import { SentryEventPolicy } from '../../../packages/telemetry/sentry-event-policy'
 import {
-  type DiagnosticAttachment,
   type DiagnosticUser,
-  diagnosticValue,
   parseDiagnosticUser,
 } from '../../../packages/telemetry/sentry'
 
@@ -52,30 +53,9 @@ const TELEMETRY_EVENT_NAMES = [
   'update_failed',
   'telemetry_preference_changed',
 ] as const
-const SAFE_METRIC_ATTRIBUTE_KEYS = new Set([
-  'app_version',
-  'architecture',
-  'beta_cohort',
-  'build_sha',
-  'duration_bucket',
-  'error_code',
-  'feature_area',
-  'locale',
-  'platform',
-  'result',
-  'runtime_mode',
-])
-const AI_TOKEN_METRICS = [
-  ['input_tokens', 'vestry.ai.run.input_tokens'],
-  ['cached_input_tokens', 'vestry.ai.run.cached_input_tokens'],
-  ['output_tokens', 'vestry.ai.run.output_tokens'],
-  ['reasoning_tokens', 'vestry.ai.run.reasoning_tokens'],
-] as const
-
 export interface TelemetryPreferences {
   productAnalytics: boolean
   crashReports: boolean
-  includeDiagnosticsByDefault: boolean
 }
 
 export type TelemetryEventName = (typeof TELEMETRY_EVENT_NAMES)[number]
@@ -95,10 +75,6 @@ export interface TelemetryEventProperties {
   result?: string
   error_code?: string
   feature_area?: string
-  input_tokens?: number
-  cached_input_tokens?: number
-  output_tokens?: number
-  reasoning_tokens?: number
 }
 
 export interface RecentTelemetryEvent {
@@ -110,31 +86,48 @@ export interface RecentTelemetryEvent {
 
 // Initial choices in the privacy notice. Collection still requires persisted consent.
 export const DEFAULT_TELEMETRY_CHOICES: TelemetryPreferences = {
-  productAnalytics: true,
-  crashReports: true,
-  includeDiagnosticsByDefault: false,
-}
-
-const defaults: TelemetryPreferences = {
   productAnalytics: false,
   crashReports: false,
-  includeDiagnosticsByDefault: false,
 }
 
+const defaults = DEFAULT_TELEMETRY_CHOICES
+
 let preferences = readPreferences()
+const rendererTransport = makeRendererTransport(sentryEventPolicy, async action => await withReportLock(action), () => {
+  // Another window may revoke consent before its storage event reaches this one.
+  const persisted = readPreferences()
+  return {
+    crashReports: preferences.crashReports && persisted.crashReports,
+    productAnalytics: preferences.productAnalytics && persisted.productAnalytics,
+  }
+})
 let sentryInitialized = false
 let diagnosticUser: DiagnosticUser | null = null
+let feedbackCandidates = new WeakSet<Sentry.Event | Sentry.EventHint>()
+let deliveredErrorId: string | null = null
+
+function resetFeedbackAssociation(): void {
+  feedbackCandidates = new WeakSet()
+  deliveredErrorId = null
+  recentEvents.length = 0
+}
+
+async function applyRevocation(choices: Pick<TelemetryPreferences, 'crashReports' | 'productAnalytics'>) {
+  if (!choices.crashReports) {
+    resetFeedbackAssociation()
+    if (sentryInitialized) Sentry.getIsolationScope().clearBreadcrumbs()
+  }
+  // Drain SDK batches under the new consent before a later opt-in.
+  await Promise.all([rendererTransport.prune(choices), Sentry.getClient()?.flush?.(500)])
+}
 
 export function setTelemetryUser(identity: DiagnosticUser | null): void {
   const user = parseDiagnosticUser(identity)
   const changed = diagnosticUser?.id !== user?.id
   diagnosticUser = user
   if (changed) {
-    recentEvents.length = 0
-    if (sentryInitialized) {
-      Sentry.getIsolationScope().clearBreadcrumbs()
-      Sentry.getIsolationScope().setLastEventId(undefined)
-    }
+    resetFeedbackAssociation()
+    if (sentryInitialized) Sentry.getIsolationScope().clearBreadcrumbs()
   }
   if (sentryInitialized) Sentry.setUser(user ?? { id: getInstallationId() })
   void window.vestryDesktop?.setTelemetryUser?.(user).catch(() => {
@@ -165,26 +158,33 @@ function safeStorageSet(key: string, value: string): void {
   }
 }
 
-function readPreferences(): TelemetryPreferences {
-  if (!hasTelemetryConsent()) return defaults
-  const raw = safeStorageGet(PREFERENCES_KEY)
-  if (!raw) return defaults
+function parsePreferences(raw: string | null): TelemetryPreferences {
+  if (!raw) return { ...defaults }
   try {
-    const parsed = JSON.parse(raw) as Partial<TelemetryPreferences>
+    const parsed = JSON.parse(raw)
     return {
-      productAnalytics: parsed.productAnalytics ?? defaults.productAnalytics,
-      crashReports: parsed.crashReports ?? defaults.crashReports,
-      includeDiagnosticsByDefault:
-        parsed.includeDiagnosticsByDefault ?? defaults.includeDiagnosticsByDefault,
+      productAnalytics: parsed?.productAnalytics === true,
+      crashReports: parsed?.crashReports === true,
     }
-  } catch {
-    return defaults
-  }
+  } catch { return { ...defaults } }
+}
+
+function readPreferences(): TelemetryPreferences {
+  return hasTelemetryConsent() ? parsePreferences(safeStorageGet(PREFERENCES_KEY)) : { ...defaults }
 }
 
 export function hasTelemetryConsent(): boolean {
   return safeStorageGet(PRIVACY_NOTICE_KEY) === 'accepted'
 }
+
+if (typeof window !== 'undefined') window.addEventListener('storage', event => {
+  if (event.key !== null && event.key !== PREFERENCES_KEY && event.key !== PRIVACY_NOTICE_KEY) return
+  // Use the value in the event so a subsequent opt-in cannot mask a preceding revoke.
+  if (event.key === PREFERENCES_KEY && hasTelemetryConsent()) preferences = parsePreferences(event.newValue)
+  else if (event.key === PRIVACY_NOTICE_KEY && event.newValue === 'accepted') preferences = readPreferences()
+  else preferences = { ...defaults }
+  if (!preferences.crashReports || !preferences.productAnalytics) void applyRevocation(preferences)
+})
 
 export function getInstallationId(): string {
   const existing = safeStorageGet(INSTALLATION_ID_KEY)
@@ -197,7 +197,13 @@ export function getInstallationId(): string {
 export function resetInstallationId(): string {
   const next = crypto.randomUUID()
   safeStorageSet(INSTALLATION_ID_KEY, next)
-  if (sentryInitialized && !diagnosticUser) Sentry.setUser({ id: next })
+  if (!diagnosticUser) {
+    resetFeedbackAssociation()
+    if (sentryInitialized) {
+      Sentry.getIsolationScope().clearBreadcrumbs()
+      Sentry.setUser({ id: next })
+    }
+  }
   return next
 }
 
@@ -211,14 +217,17 @@ export async function setTelemetryPreferences(next: TelemetryPreferences): Promi
     crashReports: next.crashReports,
     consentGranted: true,
   })
+  const revoked = (preferences.crashReports && !next.crashReports) || (preferences.productAnalytics && !next.productAnalytics)
   preferences = { ...next }
+  if (!preferences.crashReports) resetFeedbackAssociation()
   safeStorageSet(PREFERENCES_KEY, JSON.stringify(preferences))
   safeStorageSet(PRIVACY_NOTICE_KEY, 'accepted')
+  if (revoked) await applyRevocation(next)
   if ((preferences.productAnalytics || preferences.crashReports) && !sentryInitialized) {
     initializeSentry()
   }
   captureTelemetryEvent('telemetry_preference_changed', {
-    result: `${Number(next.productAnalytics)}${Number(next.crashReports)}${Number(next.includeDiagnosticsByDefault)}`,
+    result: `${Number(next.productAnalytics)}${Number(next.crashReports)}`,
   })
 }
 
@@ -228,31 +237,12 @@ function safeMetricAttributes(
 ): Record<string, string | number | boolean> {
   const attributes: Record<string, string | number | boolean> = { event_name: name }
   for (const [key, value] of Object.entries({ ...commonProperties, ...properties })) {
-    if (!SAFE_METRIC_ATTRIBUTE_KEYS.has(key)) continue
+    if (!productMetricDimensions.has(key)) continue
     if (typeof value === 'string') attributes[key] = value.slice(0, 128)
     else if (typeof value === 'number' && Number.isFinite(value)) attributes[key] = value
     else if (typeof value === 'boolean') attributes[key] = value
   }
   return attributes
-}
-
-function captureAiUsageMetrics(
-  properties: TelemetryEventProperties,
-  attributes: Record<string, string | number | boolean>
-): void {
-  const aiAttributes = Object.fromEntries(
-    Object.entries(attributes).filter(([key]) =>
-      ['app_version', 'beta_cohort', 'event_name', 'result'].includes(key)
-    )
-  )
-  for (const [property, metricName] of AI_TOKEN_METRICS) {
-    const value = properties[property]
-    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) continue
-    Sentry.metrics.distribution(metricName, value, {
-      unit: 'none',
-      attributes: aiAttributes,
-    })
-  }
 }
 
 function initializeSentry(): void {
@@ -263,14 +253,10 @@ function initializeSentry(): void {
     environment: import.meta.env.VITE_SENTRY_ENVIRONMENT || 'beta',
     release: import.meta.env.VITE_SENTRY_RELEASE || undefined,
     sampleRate: 1,
-    transport: options => Sentry.makeBrowserOfflineTransport()({
-      ...options,
-      flushAtStartup: true,
-      shouldStore: () => preferences.crashReports,
-      shouldSend: () => preferences.crashReports,
-    }),
-    enableLogs: true,
-    beforeSendLog: (log) => (preferences.crashReports ? log : null),
+    transport: rendererTransport.transport,
+    beforeSendMetric: metric => preferences.productAnalytics ? prepareRendererMetric(metric) : null,
+    enableLogs: false,
+    beforeBreadcrumb: crumb => preferences.crashReports && crumb.category === 'vestry' ? crumb : null,
     maxBreadcrumbs: 100,
     maxValueLength: 16384,
     normalizeDepth: 8,
@@ -281,23 +267,35 @@ function initializeSentry(): void {
     sendDefaultPii: false,
     tracesSampleRate: 0,
     beforeSend: (event, hint) => {
-      if (!preferences.crashReports) return null
-      return withReportLock(() => sentryEventPolicy.beforeSend(
-        event as unknown as Record<string, unknown>,
-        hint
-      ) as unknown as typeof event | null)
+      const owner = getApiFailureReporting(hint.originalException)
+      if (!preferences.crashReports || owner === 'expected' || (owner === 'reported' && event.tags?.error_code !== 'api_request_failed')) return null
+      return withReportLock(() => {
+        const accepted = sentryEventPolicy.beforeSend(
+          event as unknown as Record<string, unknown>, hint
+        ) as unknown as typeof event | null
+        if (accepted?.user?.id && feedbackCandidates.has(hint)) {
+          const ownerId = diagnosticUser?.id ?? safeStorageGet(INSTALLATION_ID_KEY)
+          if (accepted.user.id === ownerId) feedbackCandidates.add(accepted)
+        }
+        return accepted
+      })
     },
     integrations: (integrations) =>
       // Our release-aware policy handles interleaved failures and recovery.
       // SDK Dedupe would hide a recovered recurrence before beforeSend runs.
-      integrations.filter(
-        (integration) =>
-          !['BrowserSession', 'Dedupe', 'EventFilters', 'InboundFilters'].includes(integration.name)
-      ),
+      integrations.filter((integration) => !['BrowserSession', 'Dedupe'].includes(integration.name)),
   })
   Sentry.setUser(diagnosticUser ?? { id: getInstallationId() })
-  Sentry.getClient()?.on('afterSendEvent', (event, response) => {
-    void withReportLock(() => sentryEventPolicy.afterSend(event, response))
+  const client = Sentry.getClient()
+  // Processing, the origin lock and network delivery can span identity or consent changes.
+  client?.on('preprocessEvent', (event, hint) => {
+    if (hint && preferences.crashReports && event.type === undefined) feedbackCandidates.add(hint)
+  })
+  client?.on('afterSendEvent', (event, response) => {
+    const status = response.statusCode
+    if (feedbackCandidates.has(event) && event.event_id && status && status >= 200 && status < 300) {
+      deliveredErrorId = event.event_id
+    }
   })
   Sentry.setTags(
     Object.fromEntries(
@@ -330,6 +328,8 @@ export async function initializeTelemetry(): Promise<void> {
       preferences = { ...defaults }
     }
   }
+  if (!preferences.crashReports) resetFeedbackAssociation()
+  await rendererTransport.prune(preferences)
   if (preferences.productAnalytics || preferences.crashReports) initializeSentry()
   if (window.vestryDesktop) {
     try {
@@ -359,34 +359,29 @@ export function captureTelemetryEvent(
   name: TelemetryEventName,
   properties: TelemetryEventProperties = {}
 ): void {
-  recentEvents.push({
-    name,
-    result: properties.result,
-    error_code: properties.error_code,
-    occurred_at: new Date().toISOString(),
-  })
-  if (recentEvents.length > MAX_RECENT_EVENTS) recentEvents.shift()
-  if (sentryInitialized) {
-    Sentry.addBreadcrumb({ category: 'vestry', message: name, data: properties, level: 'info' })
-    if (preferences.crashReports && name.startsWith('chat_run_')) {
-      Sentry.logger.info(name, { ...properties })
-    }
+  if (preferences.crashReports) {
+    recentEvents.push({
+      name,
+      result: properties.result,
+      error_code: properties.error_code,
+      occurred_at: new Date().toISOString(),
+    })
+    if (recentEvents.length > MAX_RECENT_EVENTS) recentEvents.shift()
+    if (sentryInitialized) Sentry.addBreadcrumb({ category: 'vestry', message: name, data: properties, level: 'info' })
   }
   if (!preferences.productAnalytics) return
   if (!sentryInitialized) initializeSentry()
   if (!sentryInitialized) return
   const attributes = safeMetricAttributes(name, properties)
   Sentry.metrics.count('vestry.product.event', 1, { attributes })
-  if (name.startsWith('chat_run_')) captureAiUsageMetrics(properties, attributes)
 }
 
 export function captureTelemetryError(
   error: unknown,
   errorCode: string,
-  context: Record<string, unknown> = {},
-  attachments: DiagnosticAttachment[] = []
+  context: Record<string, unknown> = {}
 ): string | null {
-  if (!sentryInitialized) return null
+  if (!sentryInitialized || !preferences.crashReports) return null
   const tags: Record<string, string> = { error_code: errorCode }
   for (const key of [
     'run_id',
@@ -395,7 +390,7 @@ export function captureTelemetryError(
     'call_id',
     'tool_name',
     'stage',
-    'endpoint',
+    'api_route',
     'method',
     'backend_state',
   ]) {
@@ -404,7 +399,6 @@ export function captureTelemetryError(
   }
   const eventId = Sentry.captureException(error, {
     captureContext: { tags, contexts: { operation: context } },
-    ...(attachments.length ? { attachments } : {}),
   })
   return eventId
 }
@@ -420,7 +414,7 @@ export class FeedbackDeliveryError extends Error {
 
   get retryable(): boolean {
     return (
-      this.status === undefined || this.status === 408 || this.status === 429 || this.status >= 500
+      this.status === undefined || this.status === 408 || this.status >= 500
     )
   }
 }
@@ -477,7 +471,7 @@ export async function sendTelemetryFeedback(reference: FeedbackPayload): Promise
       },
       submission: { reasons: reference.reasons },
       ...(reference.diagnostics
-        ? { diagnostics: diagnosticValue(diagnostics) as Record<string, unknown> }
+        ? { diagnostics: Object.fromEntries(['schema_version', 'app_version', 'architecture', 'locale', 'sidecar_state', 'recent_events', 'error_codes'].filter(key => key in diagnostics).map(key => [key, diagnostics[key]])) }
         : {}),
     },
   }
@@ -485,10 +479,10 @@ export async function sendTelemetryFeedback(reference: FeedbackPayload): Promise
   try {
     const response = await Promise.race([
       Promise.resolve(
-        client.sendEnvelope([
+        client.sendEnvelope(submitFeedbackEnvelope([
           { event_id: eventId, sent_at: new Date().toISOString() },
           [[{ type: 'feedback' }, event]],
-        ])
+        ]))
       ),
       new Promise<never>((_, reject) => {
         timeout = setTimeout(() => reject(new FeedbackDeliveryError()), 15_000)
@@ -508,6 +502,5 @@ export function getRecentTelemetryEvents(): RecentTelemetryEvent[] {
 }
 
 export function getLastSentryEventId(): string | null {
-  if (!preferences.crashReports || !sentryInitialized) return null
-  return Sentry.lastEventId() || null
+  return preferences.crashReports ? deliveredErrorId : null
 }

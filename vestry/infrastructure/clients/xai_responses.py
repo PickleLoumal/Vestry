@@ -771,6 +771,7 @@ class XAIResponsesClient:
                     ),
                     continuation_state=continuation,
                     cost_usd_ticks=cost_usd_ticks,
+                    provider_output=tuple(response.get("output") or ()),
                 )
             )
 

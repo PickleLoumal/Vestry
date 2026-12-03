@@ -40,6 +40,15 @@ struct MoneyInput: Equatable {
         return NSDecimalNumber(decimal: minorUnits).int64Value
     }
 
+    /// Exact signed account/budget input; transaction amounts use the positive-only parser.
+    static func signedCents(from text: String, currency: String) -> Int64? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let magnitude = value.hasPrefix("-") ? String(value.dropFirst()) : value
+        if magnitude.range(of: "^0+(?:[.]0{1,2})?$", options: .regularExpression) != nil { return 0 }
+        guard let cents = minorUnits(from: magnitude), currency != "JPY" || cents % 100 == 0 else { return nil }
+        return value.hasPrefix("-") ? -cents : cents
+    }
+
     static func text(from minorUnits: Int64) -> String {
         let decimal = Decimal(minorUnits) / 100
         return NSDecimalNumber(decimal: decimal).stringValue
@@ -49,13 +58,8 @@ struct MoneyInput: Equatable {
         groupedEditingText(text(from: minorUnits))
     }
 
-    static func formatted(minorUnits: Int64, currencyCode: String) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.currencyCode = currencyCode
-        formatter.minimumFractionDigits = 2
-        formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSDecimalNumber(decimal: Decimal(minorUnits) / 100))
-            ?? "\(currencyCode) \(text(from: minorUnits))"
+    static func formatted(_ amount: Decimal, currency: String) -> String {
+        amount.formatted(.number.locale(Locale(identifier: "en_HK"))
+            .precision(.fractionLength((currency == "JPY" ? 0 : 2)...38)))
     }
 }

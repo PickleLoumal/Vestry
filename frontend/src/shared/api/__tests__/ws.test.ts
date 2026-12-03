@@ -11,6 +11,7 @@ vi.mock('../runtime', () => ({
   isLocalAppMode: () => false,
 }))
 
+import { enrichSentryEvent } from '../../../../../packages/telemetry/sentry'
 import { ChatWsClient } from '../ws'
 import { recoverTelemetryFailure } from '@/lib/telemetry'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
@@ -59,6 +60,83 @@ const drive = async (client: ChatWsClient): Promise<MockSocket> => {
 }
 
 describe('ChatWsClient canonical notifications', () => {
+  it.each(['access_token', 'connect', 'replay'])('bounds an unresponsive %s stage and reports only exhaustion', async stage => {
+    vi.useFakeTimers()
+    const client = new ChatWsClient({ onBootstrapError: vi.fn() })
+    if (stage === 'access_token') vi.mocked(getSupabaseAccessToken).mockImplementation(() => new Promise(() => {}))
+    try {
+      const opening = client.connect('thread-1')
+      if (stage !== 'access_token') await opening
+      for (const delay of [500, 1000, 2000, 4000, 8000, 15000, 15000, 15000, 0]) {
+        const socket = MockSocket.instances.at(-1)
+        if (stage === 'replay' && socket?.readyState === MockSocket.CONNECTING) socket.open()
+        await vi.advanceTimersByTimeAsync(60_000)
+        if (delay) {
+          expect(captureError).not.toHaveBeenCalled()
+          await vi.advanceTimersByTimeAsync(delay)
+        }
+      }
+      expect(client.getStatus()).toBe('closed')
+      expect(captureError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ code: 'CHAT_BOOTSTRAP_TIMEOUT' }), 'chat_ws_connect_failed',
+        expect.objectContaining({ stage, failure_type: 'TimeoutError', retry_count: 8 })
+      )
+      const [, , context] = captureError.mock.calls[0]
+      expect(enrichSentryEvent({ contexts: { operation: context } })).toMatchObject({
+        contexts: { operation: { retry_count: 8 } },
+      })
+      await opening
+      expect(MockSocket.instances).toHaveLength(stage === 'access_token' ? 0 : 9)
+    } finally {
+      client.close()
+      vi.mocked(getSupabaseAccessToken).mockResolvedValue('tok')
+      vi.useRealTimers()
+    }
+  })
+
+  it('continues a slow replay while it makes progress and permits idle subscribed connections', async () => {
+    vi.useFakeTimers()
+    const client = new ChatWsClient()
+    try {
+      const socket = await drive(client)
+      await vi.advanceTimersByTimeAsync(59_000)
+      socket.emit({ method: 'vestry/session/state', params: { sessionId: 'thread-1' } })
+      await vi.advanceTimersByTimeAsync(59_000)
+      socket.emit({ id: (socket.sent[0] as { id: string }).id, result: {} })
+      await vi.advanceTimersByTimeAsync(600_000)
+      expect(client.getStatus()).toBe('open')
+      expect(MockSocket.instances).toHaveLength(1)
+      expect(captureError).not.toHaveBeenCalled()
+    } finally { client.close(); vi.useRealTimers() }
+  })
+
+  it.each([
+    { ack: true, progressing: true, recovers: true },
+    { ack: true, progressing: false, recovers: false },
+    { ack: false, progressing: true, recovers: false },
+  ])('bounds local replay publication (ACK: $ack, progress: $progressing)', async ({ ack, progressing, recovers }) => {
+    vi.useFakeTimers()
+    vi.mocked(recoverTelemetryFailure).mockClear()
+    const client = new ChatWsClient({
+      onReplayComplete: async (_seq, _history, reportProgress) => {
+        for (let batch = 0; batch < 13; batch++) {
+          await new Promise(resolve => setTimeout(resolve, 5000))
+          if (progressing) reportProgress?.()
+        }
+      },
+    })
+    try {
+      const socket = await drive(client)
+      socket.emit({ method: 'vestry/replay/completed', params: { seq: 0 } })
+      if (ack) socket.emit({ id: (socket.sent[0] as { id: string }).id, result: {} })
+      await vi.advanceTimersByTimeAsync(64_999)
+      expect(recoverTelemetryFailure).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(MockSocket.instances).toHaveLength(recovers ? 1 : 2)
+      expect(recoverTelemetryFailure).toHaveBeenCalledTimes(recovers ? 1 : 0)
+    } finally { client.close(); vi.useRealTimers() }
+  })
+
   it('never queues first-paint telemetry on a closing socket', async () => {
     const client = new ChatWsClient()
     try {
@@ -116,7 +194,7 @@ describe('ChatWsClient canonical notifications', () => {
     expect(MockSocket.instances).toHaveLength(1)
   })
 
-  it.each([1008, 4400, 4401, 4403])('stops automatic retries for rejection close %s', async (code) => {
+  it.each([1008, 4400, 4401, 4403, 4500])('stops automatic retries for rejection close %s', async (code) => {
     vi.useFakeTimers()
     const onBootstrapError = vi.fn()
     const client = new ChatWsClient({ onBootstrapError })
@@ -127,22 +205,10 @@ describe('ChatWsClient canonical notifications', () => {
       expect(MockSocket.instances).toHaveLength(1)
       expect(onBootstrapError).toHaveBeenCalledTimes(1)
       expect(onBootstrapError).toHaveBeenCalledWith(
-        expect.objectContaining({ code: 'CHAT_SUBSCRIPTION_REJECTED' }), false
+        expect.objectContaining({ code: 'CHAT_SUBSCRIPTION_REJECTED' })
       )
       expect(client.getStatus()).toBe('closed')
     } finally { client.close(); vi.useRealTimers() }
-  })
-
-  it('reports independent outages after a session switch', async () => {
-    const client = new ChatWsClient()
-    const first = await drive(client)
-    first.onclose?.({ code: 1006 })
-    await client.connect('thread-2')
-    const second = MockSocket.instances.at(-1)
-    if (!second) throw new Error('missing second socket')
-    second.onclose?.({ code: 1006 })
-    expect(captureError.mock.calls.filter((call) => call[1] === 'chat_ws_disconnected')).toHaveLength(2)
-    client.close()
   })
 
   it('keeps one outage and its backoff until the replacement socket publishes replay', async () => {
@@ -169,7 +235,7 @@ describe('ChatWsClient canonical notifications', () => {
       publish()
       await vi.advanceTimersByTimeAsync(999)
       expect(MockSocket.instances).toHaveLength(2)
-      expect(captureError).toHaveBeenCalledTimes(1)
+      expect(captureError).not.toHaveBeenCalled()
       expect(recoverTelemetryFailure).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1)
       const third = MockSocket.instances[2]
@@ -177,11 +243,56 @@ describe('ChatWsClient canonical notifications', () => {
       replayAndAck(third)
       publish()
       await vi.advanceTimersByTimeAsync(0)
-      expect(recoverTelemetryFailure).toHaveBeenCalledExactlyOnceWith('chat_ws_disconnected', 'thread-1')
+      expect(recoverTelemetryFailure).toHaveBeenCalledWith('chat_ws_connect_failed', 'thread-1')
       third.onclose?.({ code: 1006 })
-      expect(captureError).toHaveBeenCalledTimes(2)
+      expect(captureError).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(500)
       expect(MockSocket.instances).toHaveLength(4)
+    } finally { client.close(); vi.useRealTimers() }
+  })
+
+  it('stops persistent subscription retries, settles queued work and permits a fresh manual retry', async () => {
+    vi.useFakeTimers()
+    const onBootstrapError = vi.fn()
+    const client = new ChatWsClient({ onBootstrapError })
+    try {
+      let socket = await drive(client)
+      const rejectSubscription = async () => {
+        socket.emit({
+          id: (socket.sent[0] as { id: string }).id,
+          error: { message: 'Chat session bootstrap failed', data: { code: 'CHAT_BOOTSTRAP_FAILED', retryable: true, stage: 'hydrate_sidecars', failure_type: 'TimeoutError' } },
+        })
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      for (const delay of [500, 1000, 2000, 4000, 8000, 15000, 15000, 15000]) {
+        await rejectSubscription()
+        await client.connect('thread-1') // A concurrent caller cannot extend the budget.
+        await vi.advanceTimersByTimeAsync(delay)
+        socket = MockSocket.instances.at(-1)!
+        socket.open()
+      }
+      socket.readyState = MockSocket.CLOSING
+      const pending = client.request({
+        id: 'pending', method: 'turn/interrupt', params: { threadId: 'thread-1', turnId: 'turn' },
+      })
+      const settled = expect(pending).rejects.toMatchObject({ code: 'TRANSPORT_CLOSED' })
+      await rejectSubscription()
+      await settled
+      expect(onBootstrapError).toHaveBeenLastCalledWith(
+        expect.objectContaining({ code: 'CHAT_RECONNECT_EXHAUSTED' })
+      )
+      await vi.advanceTimersByTimeAsync(60000)
+      expect(MockSocket.instances).toHaveLength(9)
+      expect(captureError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }), 'chat_ws_connect_failed',
+        expect.objectContaining({ stage: 'hydrate_sidecars', failure_type: 'TimeoutError', retry_count: 8 })
+      )
+
+      await client.connect('thread-1')
+      const fresh = MockSocket.instances.at(-1)!
+      fresh.onclose?.({ code: 1006 })
+      await vi.advanceTimersByTimeAsync(500)
+      expect(MockSocket.instances).toHaveLength(11)
     } finally { client.close(); vi.useRealTimers() }
   })
 
@@ -322,29 +433,85 @@ describe('ChatWsClient canonical notifications', () => {
     client.close()
   })
 
-  it('reports unexpected closure once while deliberate closure stays quiet', async () => {
+  it.each([
+    { code: 'NO_ACTIVE_TURN', reports: 0 },
+    { code: 'EXPECTED_TURN_MISMATCH', reports: 1 },
+    { code: 'FAILED', reports: 1 },
+  ])('captures $reports events when a steer receives $code', async ({ code, reports }) => {
+    const client = new ChatWsClient()
+    try {
+      const socket = await drive(client)
+      const result = client.request({
+        id: 'steer', method: 'turn/steer',
+        params: { threadId: 'thread-1', expectedTurnId: 'turn-1', input: [] },
+      })
+      const failed = expect(result).rejects.toMatchObject({ code })
+      socket.emit({ id: 'steer', error: { code: -32600, message: 'turn changed', data: { code } } })
+      await failed
+      expect(captureError).toHaveBeenCalledTimes(reports)
+    } finally { client.close() }
+  })
+
+  it('propagates a server-owned request exception without capturing the generic wire message', async () => {
+    const client = new ChatWsClient()
+    try {
+      const socket = await drive(client)
+      const failed = expect(client.request({
+        id: 'page', method: 'thread/turns/list', params: { threadId: 'thread-1' },
+      })).rejects.toMatchObject({ code: 'INTERNAL_ERROR' })
+      socket.emit({ id: 'page', error: {
+        code: -32603, message: 'Chat request failed', data: { code: 'INTERNAL_ERROR' },
+      } })
+      await failed
+      expect(captureError).not.toHaveBeenCalled()
+    } finally { client.close() }
+  })
+
+  it.each([
+    { method: 'vestry/session/state', params: { sessionId: 'other', interactions: ['private'] } },
+    { method: 'item/agentMessage/delta', seq: 12, params: { threadId: 'other', turnId: 'run', itemId: 'i', delta: 'private' } },
+  ])('rejects a $method frame for a different conversation before displaying or reporting its contents', async frame => {
+    const onBootstrapError = vi.fn(), onSessionState = vi.fn(), onCanonicalNotification = vi.fn()
+    const client = new ChatWsClient({ onBootstrapError, onSessionState, onCanonicalNotification })
+    const socket = await drive(client)
+    socket.emit(frame)
+    expect(client.getStatus()).toBe('closed')
+    expect(client.getLastSeq()).toBe(0)
+    expect(onBootstrapError).toHaveBeenCalledOnce()
+    expect(onSessionState).not.toHaveBeenCalled()
+    expect(onCanonicalNotification).not.toHaveBeenCalled()
+    expect(captureError).toHaveBeenCalledOnce()
+    expect(JSON.stringify(captureError.mock.calls)).not.toContain('private')
+    expect(() => ChatWsClient.parseHistoryNotifications([frame], 'thread-1')).toThrow('different conversation')
+  })
+
+  it('reports a disconnect that interrupts an outstanding mutation and ignores routine reads', async () => {
     const client = new ChatWsClient()
     const socket = await drive(client)
-    socket.onclose?.({
-      code: 1006,
-      reason: 'backend stopped',
-      wasClean: false,
+    const pending = client.request({
+      id: 'interrupt', method: 'turn/interrupt', params: { threadId: 'thread-1', turnId: 'turn' },
     })
-    expect(captureError).toHaveBeenCalledOnce()
-    expect(captureError).toHaveBeenLastCalledWith(
-      expect.any(Error),
-      'chat_ws_disconnected',
-      expect.objectContaining({
-        close_code: 1006,
-        close_reason: 'backend stopped',
-      })
+    const settled = expect(pending).rejects.toMatchObject({ code: 'TRANSPORT_DISCONNECTED' })
+    socket.onclose?.({ code: 1006 })
+    await settled
+    expect(captureError).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Error), 'chat_ws_send_failed',
+      expect.objectContaining({ close_code: 1006, interrupted_operations: [{ id: 'interrupt', method: 'turn/interrupt' }] })
     )
     client.close()
-    const other = new ChatWsClient()
-    const intentional = await drive(other)
-    other.close()
-    intentional.onclose?.({ code: 1000, wasClean: true })
-    expect(captureError).toHaveBeenCalledOnce()
+  })
+
+  it('settles a session authorization rejection without opening a Sentry issue', async () => {
+    const onBootstrapError = vi.fn()
+    const client = new ChatWsClient({ onBootstrapError })
+    const socket = await drive(client)
+    socket.emit({
+      id: (socket.sent[0] as { id: string }).id,
+      error: { code: -32600, message: 'Unauthorized', data: { code: 'CHAT_AUTH_REQUIRED' } },
+    })
+    await vi.waitFor(() => expect(onBootstrapError).toHaveBeenCalledOnce())
+    expect(client.getStatus()).toBe('closed')
+    expect(captureError).not.toHaveBeenCalled()
   })
 
   it.each([false, true])('does not recapture backend bootstrap errors or their closure (retryable=%s)', async (retryable) => {
@@ -363,9 +530,8 @@ describe('ChatWsClient canonical notifications', () => {
     await Promise.resolve()
     await Promise.resolve()
     socket.onclose?.({ code: 1011, wasClean: true })
-    expect(onBootstrapError).toHaveBeenCalledWith(
-      expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }), retryable
-    )
+    if (retryable) expect(onBootstrapError).not.toHaveBeenCalled()
+    else expect(onBootstrapError).toHaveBeenCalledWith(expect.objectContaining({ code: 'CHAT_BOOTSTRAP_FAILED' }))
     expect(captureError).not.toHaveBeenCalled()
     client.close()
   })
@@ -385,7 +551,7 @@ describe('ChatWsClient canonical notifications', () => {
     expect(captureError).toHaveBeenCalledExactlyOnceWith(error, 'chat_history_projection_failed', {
       session_id: 'thread-1', request_id: expect.any(String), last_seq: 10, method: 'vestry/replay/completed', seq: undefined,
     })
-    expect(onBootstrapError).toHaveBeenCalledWith(error, false)
+    expect(onBootstrapError).toHaveBeenCalledWith(error)
     expect(client.getLastSeq()).toBe(0)
     expect(client.getStatus()).toBe('closed')
   })
@@ -407,11 +573,11 @@ describe('ChatWsClient canonical notifications', () => {
       if (path === 'request')
         await expect(client.request(request)).rejects.toBe(error)
       else expect(() => client.send(request)).toThrow(error)
-      expect(captureError).toHaveBeenCalledExactlyOnceWith(error, 'chat_ws_send_failed', {
+      expect(captureError).toHaveBeenCalledExactlyOnceWith(error, 'chat_ws_send_failed', expect.objectContaining({
         session_id: 'thread-1',
         request_id: 'send-failed',
         method: 'turn/interrupt',
-      })
+      }))
       client.close()
     }
   )
@@ -808,7 +974,7 @@ describe('ChatWsClient asynchronous lifecycle regression', () => {
     expect(MockSocket.instances).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(1000)
     expect(MockSocket.instances).toHaveLength(1)
-    expect(captureError).toHaveBeenCalledWith(failure, 'chat_ws_connect_failed', expect.any(Object))
+    expect(captureError).not.toHaveBeenCalled()
     client.close()
   })
 

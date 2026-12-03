@@ -1,9 +1,8 @@
 """Native Python client for the execution-owned ledger connection.
 
 Use ``read`` for one relation, ``query`` for a graph and ``describe`` for discovery.
-Select one contract with ``describe("transaction", "default")`` or
-``describe("subscription", action="change")``.
-The host captures committed results; callers never construct evidence bindings.
+Select one relation with ``describe("transaction", "default")``.
+Each result carries host-owned source references.
 """
 
 import json
@@ -14,9 +13,6 @@ from collections import ChainMap
 from datetime import date, datetime
 from decimal import Decimal
 
-from .commands import MutationProgram as MutationProgram
-from .commands import Write as Write
-from .commands import WriteRequest
 from .data import RuntimeCatalog as RuntimeCatalog
 from .data import RuntimeMissingCell as RuntimeMissingCell
 from .data import RuntimeOperation as RuntimeOperation
@@ -91,8 +87,7 @@ def scalar(table: RuntimeTable, name: str) -> RuntimeValueCell:
     """Select a scalar field from a single-row result, retaining its identity.
 
     Filter or reduce relations in VQL. A returned cell already has its
-    own immutable reference; reference(cell) retains that exact cell identity. Scalar
-    identities also serve Program.inputs and Write.bindings.
+    own immutable reference for reuse in subsequent inputs.
     """
     (row,) = table["rows"]
     return row[name]
@@ -101,28 +96,14 @@ def scalar(table: RuntimeTable, name: str) -> RuntimeValueCell:
 def describe(
     domain: str | None = None,
     view: str | None = None,
-    *,
-    action: str | None = None,
 ) -> RuntimeCatalog:
     """Return metadata as plain nested dictionaries without executing a query.
 
     Use describe('transaction', 'default')['relations']['transaction.default']
     for its parameters, columns and selection (the JSON Schema for read() operators).
-    With no view or action, entries contain names and meanings. Selecting a
-    view or action adds its executable parameters and result contract.
-    Relations describe reads. Commands with execution='proposal' are submitted
-    through the vql_propose tool; execution='direct_write' describes write().
-    Use documented queries directly. For unfamiliar operations, select a known
-    domain/view to inspect its parameters and columns, or list names to discover it.
+    Omit view for names and meanings, or select a view for its executable contract.
     """
-    return _request(
-        {
-            "operation": "vql_catalog",
-            "domain": domain,
-            "view": view,
-            "action": action,
-        }
-    )
+    return _request("vql_catalog", domain=domain, view=view)
 
 
 def query(program: Program) -> RuntimeResult:
@@ -143,7 +124,7 @@ def query(program: Program) -> RuntimeResult:
     the desired rows and columns for a new table. Filtering a
     Python list selects cells locally; the original result_id retains its scope.
     """
-    return _decode_result(_request({"operation": "vql", "program": program}))
+    return _request("vql", program=program)
 
 
 def read(
@@ -159,6 +140,13 @@ def read(
     Omit limit for all matching rows, set limit for a preview, or explicitly
     request all_rows=True to export an entire detail source.
     """
+    return _request(
+        "vql", program=read_program(domain, view, parameters, all_rows, selection)
+    )["items"]["selected"]
+
+
+def read_program(domain, view, parameters, all_rows, selection) -> Program:
+    """Lower one relation selection into the same graph for all query transports."""
     source = "source" if selection else "selected"
     program: Program = {
         "queries": [
@@ -173,16 +161,7 @@ def read(
     }
     if selection:
         program["views"] = [View(name="selected", source=source, **selection)]
-    return query(program)["items"]["selected"]
-
-
-def write(command: WriteRequest) -> RuntimeResult:
-    """Execute a VQL command graph atomically; return its committed result fields.
-
-    Use describe('account', action='insert')['commands']['account.insert']
-    to inspect the selected command's parameters.
-    """
-    return _decode_result(_request({"operation": "vql_write", "program": command}))
+    return program
 
 
 def _decode_result(result):
@@ -234,8 +213,10 @@ def _quantity_coordinates(item, index, field):
     }
 
 
-def _request(request):
-    payload = json.dumps(request, default=_source_json).encode()
+def _request(operation, **arguments):
+    payload = json.dumps(
+        {"operation": operation, **arguments}, default=_source_json
+    ).encode()
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
         conn.connect(os.environ["VESTRY_LEDGER_SOCKET"])
         conn.sendall(struct.pack("!Q", len(payload)) + payload)
@@ -244,7 +225,7 @@ def _request(request):
         result = json.loads(stream.read(size))
     if isinstance(result, dict) and "error" in result:
         raise VQLError(result["error"])
-    return result
+    return result if operation == "vql_catalog" else _decode_result(result)
 
 
 def _source_json(value):

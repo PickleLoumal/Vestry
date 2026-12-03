@@ -27,7 +27,7 @@ async def test_journal_business_time_and_recorded_time_survive_revision_and_void
 ):
     case = card_case
     created = await case["transactions"].create(
-        payload(case, amount="10", notes="Original note", tags=["original"])
+        payload(case, amount="10", notes="Original note", tags=["Daily Expenses", "original"])
     )
     transaction_id = created["transaction"]["id"]
 
@@ -48,11 +48,12 @@ async def test_journal_business_time_and_recorded_time_survive_revision_and_void
             "amount": "25",
             "date": "2026-09-22",
             "notes": "Revised note",
-            "tags": ["revised"],
+            "tags": ["Daily Expenses", "revised"],
         },
     )
     assert changed["success"]
-    updated = (await revisions())[-1]
+    predecessor, updated = await revisions()
+    assert predecessor.status_changed_at == updated.created_at
     service = build_domain_engine(case["transactions"]._market_data_provider)
 
     async def query(known_at, day, view="default"):
@@ -85,6 +86,10 @@ async def test_journal_business_time_and_recorded_time_survive_revision_and_void
     assert (
         await query(original.created_at - timedelta(microseconds=1), "2026-09-22") == []
     )
+    immediately_before = await query(
+        updated.created_at - timedelta(microseconds=1), "2026-09-22"
+    )
+    assert [Decimal(row["amount"]) for row in immediately_before] == [10]
     historical = await query(original.created_at, "2026-09-21")
     assert len(historical) == 1 and Decimal(historical[0]["amount"]) == 10
     assert historical[0]["notes"] == "Original note"

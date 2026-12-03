@@ -6,7 +6,6 @@ import pytest
 
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
     construction_only_proposal_service,
 )
 from vestry.market.models import FxRateSnapshot
@@ -131,7 +130,6 @@ async def test_fx_rates_use_explicit_pair_and_typed_scope() -> None:
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=_FxMarketDataEngine(),
         )
     )
@@ -184,7 +182,6 @@ async def test_fx_failure_keeps_attempt_evidence_through_registered_tool() -> No
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=UnavailableProvider(),
         )
     )
@@ -213,7 +210,6 @@ async def test_quote_provider_unavailable_is_a_typed_read_result() -> None:
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=_UnavailableQuoteMarketDataEngine(),
         )
     )
@@ -255,7 +251,6 @@ async def test_macro_indicators_preserve_provider_and_typed_availability(
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=_MarketDataEngine(),
         )
     )
@@ -313,7 +308,6 @@ async def test_macro_provider_failure_is_typed_unavailable_without_fake_rates(
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=_UnavailableMarketDataEngine(),
         )
     )
@@ -346,7 +340,6 @@ async def test_macro_indicators_reject_a_historical_scope_the_provider_cannot_se
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=_MarketDataEngine(),
         )
     )

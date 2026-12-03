@@ -1,4 +1,4 @@
-// Shared renderer/Electron diagnostics. Preserve content and the SDK exception graph.
+// Shared technical metadata for renderer and Electron error reports.
 type RecordValue = Record<string, unknown>
 
 export interface DiagnosticUser {
@@ -31,71 +31,20 @@ export interface SentryHint {
   captureContext?: unknown
 }
 
-export interface DiagnosticAttachment {
-  filename: string
-  data: Uint8Array
-  contentType: string
-}
-
 export function annotateFailure(
   error: unknown,
   operation: string,
-  identity: RecordValue,
-  inputs: RecordValue
+  identity: RecordValue
 ): void {
   if (!(error instanceof Error)) return
   if (!('vestryFailure' in error)) {
-    Object.assign(error, { vestryFailure: { operation, identity, inputs } })
+    Object.assign(error, { vestryFailure: { operation, identity } })
   } else {
     const existing = record(record(error.vestryFailure).identity)
     for (const [key, value] of Object.entries(identity)) {
       if (value !== undefined && value !== null) existing[key] = value
     }
   }
-}
-
-// Materialize uploaded input after an API failure, using SDK attachments.
-export async function requestBodyDiagnostics(body: unknown): Promise<{
-  body: unknown
-  attachments: DiagnosticAttachment[]
-}> {
-  const attachments: DiagnosticAttachment[] = []
-  let remainingBytes = DIAGNOSTIC_MAX_BYTES
-  async function value(input: unknown) {
-    if (typeof Blob !== 'undefined' && input instanceof Blob) {
-      const name = 'name' in input ? String(input.name) : 'request-body'
-      const filename = `request-${attachments.length}-${name}`
-      if (input.size > remainingBytes) {
-        return { filename: name, content_type: input.type, bytes: input.size, diagnostic_truncated: true }
-      }
-      remainingBytes -= input.size
-      const attachment = {
-        filename,
-        data: new Uint8Array(await input.arrayBuffer()),
-        contentType: input.type,
-      }
-      attachments.push(attachment)
-      return { filename: name, content_type: input.type, bytes: input.size, attachment: filename }
-    }
-    return input
-  }
-  if (typeof FormData !== 'undefined' && body instanceof FormData) {
-    const entries = []
-    for (const [key, input] of body.entries()) {
-      if (entries.length >= DIAGNOSTIC_MAX_ENTRIES) { entries.push(['diagnostic_truncated', true]); break }
-      entries.push([key, await value(input)])
-    }
-    return { body: diagnosticValue(entries), attachments }
-  }
-  if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
-    const entries = []
-    for (const entry of body.entries()) {
-      if (entries.length >= DIAGNOSTIC_MAX_ENTRIES) { entries.push(['diagnostic_truncated', 'true']); break }
-      entries.push(entry)
-    }
-    return { body: diagnosticValue(entries), attachments }
-  }
-  return { body: diagnosticValue(await value(body)), attachments }
 }
 
 const httpCodes: Record<number, string> = {
@@ -155,7 +104,7 @@ function diagnose(value: unknown): RecordValue {
   if (name === 'ValidationError' || name === 'ZodError') return { error_code: 'validation_error' }
   const message = error.message ?? error.value
   if (typeof message === 'string') {
-    // Add a stable category without replacing the original exception text.
+    // Classify known failures before discarding their free-form text.
     if (/^Cannot (read|set) propert(?:y|ies) of (undefined|null)/.test(message))
       return { error_code: 'null_property_access' }
     if (
@@ -171,214 +120,165 @@ function diagnose(value: unknown): RecordValue {
   return {}
 }
 
-// Budgets apply before serialization/encoding, including shared subgraphs.
-export const DIAGNOSTIC_MAX_BYTES = 256 * 1024
-const DIAGNOSTIC_MAX_NODES = 2048
-const DIAGNOSTIC_MAX_CHARS = 64 * 1024
-const DIAGNOSTIC_MAX_STRING = 16 * 1024
-const DIAGNOSTIC_MAX_ENTRIES = 128
-const TRUNCATED = '[Diagnostic truncated]'
-const CREDENTIAL_FIELDS = new Set([
-  'authorization', 'proxyauthorization', 'cookie', 'setcookie',
-  'apikey', 'accesstoken', 'refreshtoken', 'password', 'clientsecret',
-])
-const isCredentialField = (key: string) => CREDENTIAL_FIELDS.has(key.toLowerCase().replace(/[-_]/g, ''))
+declare const __VESTRY_API_ROUTES__: string[]
+const routes = new Set(typeof __VESTRY_API_ROUTES__ === 'undefined' ? [] : __VESTRY_API_ROUTES__)
+const parameterized = [...routes].filter(route => route.includes('{')).map(route => {
+  const template = route.replace(/\{([^}]+)\}/g, ':$1')
+  return { template, segments: template.split('/') }
+})
 
-export function diagnosticValue(value: unknown, seen = new WeakSet<object>()): unknown {
-  let nodes = DIAGNOSTIC_MAX_NODES
-  let chars = DIAGNOSTIC_MAX_CHARS
-  const text = (value: string) => {
-    const limit = Math.min(chars, DIAGNOSTIC_MAX_STRING)
-    const result = value.slice(0, limit)
-    chars -= result.length
-    return result.length === value.length ? result : result + TRUNCATED
+const routeTemplates = new Set([...routes, ...parameterized.map(route => route.template), '/updates/ws', '/unknown'])
+
+export function diagnosticApiRoute(url: string): string {
+  const path = url.split(/[?#]/, 1)[0].replace(/^https?:\/\/[^/]+/i, '').replace(/\/+$/, '') || '/'
+  if (routes.has(path)) return path
+  const segments = path.split('/')
+  for (const route of parameterized) {
+    if (route.segments.length === segments.length && route.segments.every((part, i) =>
+      part === segments[i] || (part.startsWith(':') && Boolean(segments[i])))) return route.template
   }
-  const visit = (value: unknown, depth: number): unknown => {
-    if (--nodes < 0 || depth > 16 || chars <= 0) return TRUNCATED
-    if (typeof value === 'string') return text(value)
-    if (typeof value === 'bigint') return text(String(value))
-    if (value === null || typeof value !== 'object') return value
-    if (seen.has(value)) return '[Circular]'
-    seen.add(value)
-    try {
-      if (value instanceof Date) return Number.isNaN(value.getTime()) ? '[Invalid Date]' : value.toISOString()
-      // Headers and form fields can also arrive as [name, value] entries.
-      if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && isCredentialField(value[0])) {
-        return [value[0], '[Filtered]']
-      }
-      if (Array.isArray(value) || value instanceof Map || value instanceof Set) {
-        const result: unknown[] = []
-        const values = value instanceof Map ? value.entries() : value.values()
-        for (const entry of values) {
-          if (result.length >= DIAGNOSTIC_MAX_ENTRIES || nodes <= 0 || chars <= 0) {
-            result.push(TRUNCATED)
-            break
-          }
-          result.push(visit(entry, depth + 1))
-        }
-        return result
-      }
-      const result: RecordValue = {}
-      let count = 0
-      const copy = (key: string) => {
-        const descriptor = Object.getOwnPropertyDescriptor(value, key)
-        if (!descriptor) return
-        const name = text(key)
-        Object.defineProperty(result, name, { enumerable: true, configurable: true, writable: true,
-          value: isCredentialField(key) ? '[Filtered]' : 'value' in descriptor ? visit(descriptor.value, depth + 1) : '[Accessor]' })
-        count += 1
-      }
-      // Error identity/cause survives even if its payload consumes the budget.
-      if (value instanceof Error) {
-        for (const key of ['name', 'message', 'stack', 'status', 'code', 'provider', 'model', 'cause', 'errors']) copy(key)
-        result.name ??= value instanceof AggregateError ? 'AggregateError' : 'Error'
-      }
-      for (const key in value) {
-        if (!Object.prototype.hasOwnProperty.call(value, key) || Object.prototype.hasOwnProperty.call(result, key)) continue
-        if (count >= DIAGNOSTIC_MAX_ENTRIES || nodes <= 0 || chars <= 0) {
-          result.__diagnostic_truncated__ = true
-          break
-        }
-        copy(key)
-      }
-      return result
-    } catch {
-      // A hostile accessor/proxy must not cause another global reporting error.
-      return '[Diagnostic unreadable]'
-    } finally {
-      seen.delete(value)
-    }
-  }
-  return visit(value, 0)
+  return '/unknown'
 }
+
+// Only fields whose producers describe an operation may cross the reporting boundary.
+const technicalKeys = new Set([
+  'operation', 'stage', 'state', 'previous_state', 'backend_state', 'method',
+  'request_id', 'session_id', 'run_id', 'call_id', 'job_id', 'user_id',
+  'schema_version', 'seq', 'failed_seq', 'last_seq', 'record_seq', 'record_kind',
+  'error_code', 'cause_error_code', 'failure_operation', 'failure_signature',
+  'http_status', 'close_code', 'failure_type', 'duration_ms', 'attempt', 'retry_count',
+  'renderer_online', 'renderer_visibility', 'tool_name', 'provider', 'model', 'result',
+  'app_version', 'build_sha', 'business_source_sha', 'platform', 'architecture',
+  'beta_cohort', 'runtime_mode', 'feature_area', 'trace_id', 'span_id', 'parent_span_id',
+  'api_route', 'op', 'status', 'event', 'runtime', 'mechanism', 'code', 'errno', 'syscall',
+])
+
+export function technicalFields(value: unknown): RecordValue {
+  const result: RecordValue = {}
+  for (const key of technicalKeys) {
+    const descriptor = Object.getOwnPropertyDescriptor(record(value), key)
+    const item = descriptor?.value
+    if (key === 'api_route' && !routeTemplates.has(item)) continue
+    if (typeof item === 'boolean' || (typeof item === 'number' && Number.isFinite(item)) ||
+        (typeof item === 'string' && /^[a-zA-Z0-9_./:@-]{1,160}$/.test(item))) result[key] = item
+  }
+  return result
+}
+
+function pick(value: unknown, keys: string[]): RecordValue {
+  const input = record(value)
+  return Object.fromEntries(keys.filter(key => input[key] !== undefined).map(key => [key, input[key]]))
+}
+
+// Preserve source-map lookup for application code while excluding document URLs,
+// query strings, user info and data/blob URLs from stack or debug metadata.
+function codeLocation(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 4096 || /^(?:blob|data):/i.test(value)) return
+  const path = value.split(/[?#]/, 1)[0]
+  if (path.startsWith('node:')) return path
+  if (!/\.(?:[cm]?[jt]sx?|wasm|node)$/i.test(path)) return
+  const local = path.replaceAll('\\', '/')
+  if (/^(?:file:|[a-z]:\/|\/(?:Users|home|private|tmp|var|Volumes)\/)/i.test(local)) {
+    // Bundled source maps use the package path. Local parent directories can
+    // include an account name or a downloaded document's name.
+    const packaged = /\/(?:app\.asar|app\.asar\.unpacked)\/(.+)$/.exec(local)
+    return 'app:///' + (packaged?.[1] ?? local.split('/').at(-1))
+  }
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      const url = new URL(path)
+      url.username = ''
+      url.password = ''
+      return url.href
+    } catch { return }
+  }
+  return path
+}
+
+function stacktrace(value: unknown) {
+  const frames = record(value).frames
+  if (!Array.isArray(frames)) return undefined
+  return { frames: frames.map(frame => {
+    const result = pick(frame, ['function', 'module', 'lineno', 'colno', 'in_app'])
+    for (const key of ['filename', 'abs_path']) {
+      const path = codeLocation(frame[key])
+      if (path) result[key] = path
+    }
+    return result
+  }) }
+}
+
+const prepared = new WeakSet<object>()
 
 export function enrichSentryEvent(event: RecordValue, hint: SentryHint = {}): RecordValue {
-  try {
-    return enrichBoundedSentryEvent(event, hint)
-  } catch {
-    event.contexts = { diagnostic_failure: { reason: 'diagnostic_enrichment_failed' } }
-    return event
+  hint.attachments = []
+  const original = record(hint.originalException)
+  const failure = record(original.vestryFailure)
+  const diagnosis = diagnose(original)
+  const contexts = record(event.contexts)
+  const tags = technicalFields({ ...record(event.tags), ...record(failure.identity) })
+  Object.assign(tags, technicalFields({ failure_operation: failure.operation }))
+  if (diagnosis.error_code) {
+    tags.error_code ??= diagnosis.error_code
+    tags.cause_error_code = diagnosis.error_code
+    Object.assign(tags, technicalFields(pick(diagnosis, ['provider', 'http_status'])))
   }
+  const clean = pick(event, ['event_id', 'timestamp', 'platform', 'level', 'environment',
+    'release', 'dist', 'sdk'])
+  const images = record(event.debug_meta).images
+  if (Array.isArray(images)) {
+    clean.debug_meta = { images: images.filter(image => image.type === 'sourcemap' && codeLocation(image.code_file))
+      .map(image => ({ type: 'sourcemap', code_file: codeLocation(image.code_file), debug_id: image.debug_id })) }
+  }
+  clean.tags = tags
+  clean.user = pick(event.user, ['id', 'username', 'name'])
+  clean.contexts = Object.fromEntries(['operation', 'backend', 'updater', 'trace', 'run', 'failure'].filter(key =>
+    contexts[key]).map(key => [key, technicalFields(contexts[key])]))
+  // Different API operations throw from the same fetcher. Keep Sentry's stack
+  // grouping and add the stable request semantics, shared across releases.
+  const operation = record(record(clean.contexts).operation)
+  if (tags.error_code === 'api_request_failed' && operation.api_route) {
+    clean.fingerprint = ['{{ default }}', operation.api_route, operation.method,
+      operation.stage, operation.http_status].filter(value => value !== undefined).map(String)
+  }
+  if (failure.operation) record(clean.contexts).failure = technicalFields({
+    operation: failure.operation, ...record(failure.identity),
+  })
+  const issues = Object.getOwnPropertyDescriptor(original, 'issues')?.value ?? record(original.zodError).issues
+  if (Array.isArray(issues)) {
+    const codes = issues.slice(0, 32).map(issue => record(issue).code)
+      .filter((code): code is string => typeof code === 'string' && /^[a-z_]{1,40}$/.test(code))
+    if (codes.length) record(clean.contexts).validation = { codes: [...new Set(codes)], count: issues.length }
+  }
+  // Exception messages, console breadcrumbs and SDK extras can contain entire
+  // server responses. The SDK's exception types, causal links and code coordinates remain.
+  const errors = record(event.exception).values
+  if (Array.isArray(errors) && errors.length) {
+    clean.exception = { values: errors.map(error => ({
+      ...pick(error, ['type', 'module', 'thread_id']),
+      value: tags.cause_error_code ?? tags.error_code ?? error.type ?? 'Application error',
+      mechanism: pick(error.mechanism, ['type', 'handled', 'exception_id', 'parent_id', 'is_exception_group']),
+      stacktrace: stacktrace(error.stacktrace),
+    })) }
+  } else {
+    clean.message = tags.error_code ?? 'Application error'
+  }
+  if (Array.isArray(event.breadcrumbs)) clean.breadcrumbs = event.breadcrumbs
+    .filter(crumb => crumb.category === 'vestry' && /^[a-z][a-z0-9_.]{0,79}$/.test(crumb.message))
+    .map(crumb => ({ ...pick(crumb, ['category', 'message', 'timestamp', 'level']), data: technicalFields(crumb.data) }))
+  prepared.add(clean)
+  return clean
 }
 
-function enrichBoundedSentryEvent(event: RecordValue, hint: SentryHint = {}): RecordValue {
-  const failure = record(record(hint.originalException).vestryFailure)
-  for (const key of ['request', 'extra', 'breadcrumbs']) {
-    if (event[key] !== undefined) event[key] = diagnosticValue(event[key])
-  }
-  // Restore per-capture data before SDK depth/breadth normalization loses it.
-  event.contexts = {
-    ...record(diagnosticValue(event.contexts)),
-    ...record(diagnosticValue(record(hint.captureContext).contexts)),
-  }
-  const exceptions: RecordValue[] = []
-  const seen = new Set<unknown>()
-  function visit(value: unknown, path: string) {
-    if (value === undefined || value === null || seen.has(value) || seen.size >= 32) return
-    seen.add(value)
-    if (typeof value !== 'object') {
-      exceptions.push({ path, type: typeof value, message: String(value) })
-      return
-    }
-    const error = record(value)
-    if (error.cause !== undefined) visit(error.cause, `${path}.cause`)
-    if (Array.isArray(error.errors)) {
-      error.errors.forEach((child, index) => visit(child, `${path}.errors.${index}`))
-    }
-    const properties = Object.fromEntries(
-      Object.getOwnPropertyNames(value)
-        .filter((key) => key !== 'cause' && key !== 'errors' && key !== 'vestryFailure')
-        .map((key) => [key, error[key]])
-    )
-    exceptions.push({
-      ...record(diagnosticValue(properties)),
-      path,
-      type: typeof error.name === 'string' ? error.name : value.constructor?.name,
-      api_error: diagnosticValue(error.body),
-      validation_issues: diagnosticValue(record(error.zodError).issues),
-      ...diagnose(error),
-    })
-  }
-  visit(diagnosticValue(hint.originalException), 'exception')
-  const diagnosis = exceptions.find((entry) => entry.error_code)
-  const tags = { ...record(event.tags) }
-  if (diagnosis) {
-    tags.cause_error_code = diagnosis.error_code
-    tags.error_code ??= diagnosis.error_code
-    for (const key of ['http_status', 'provider', 'model']) {
-      if (diagnosis[key] !== undefined) tags[key] = diagnosis[key]
+// Direct SDK sendEnvelope calls bypass beforeSend. Apply the same policy to
+// these, without reprocessing an event already prepared by the SDK hook.
+export function prepareAutomaticItems(items: Array<[{ type: string }, unknown]>): void {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const [header, body] = items[index]
+    if (header.type === 'attachment') items.splice(index, 1)
+    else if (header.type === 'event' && !prepared.has(body as object)) {
+      try { items[index][1] = enrichSentryEvent(record(body)) }
+      catch { items.splice(index, 1) }
     }
   }
-  for (const key of ['provider', 'model']) {
-    const identity = exceptions.find((entry) => typeof entry[key] === 'string')
-    if (identity) tags[key] = identity[key]
-  }
-  event.tags = tags
-  if (exceptions.length) {
-    event.contexts = {
-      ...record(event.contexts),
-      exception_details: { exceptions },
-    }
-  }
-  event.contexts = diagnosticValue(event.contexts)
-  if (event.type !== 'transaction') {
-    let data = JSON.stringify(event.contexts)
-    let bytes = new TextEncoder().encode(data).length
-    if (bytes > DIAGNOSTIC_MAX_BYTES) {
-      // Encoding is already bounded by node/character limits; never attach an
-      // oversized diagnostic just because it was removed from event.contexts.
-      event.contexts = { diagnostic_truncation: { reason: 'byte_budget', bytes } }
-      data = JSON.stringify(event.contexts)
-      bytes = data.length
-    }
-    if (bytes > 16384) {
-      const filename = 'vestry-diagnostics.json'
-      hint.attachments = [
-        ...(hint.attachments ?? []),
-        { filename, data, contentType: 'application/json' },
-      ]
-      const contexts = record(event.contexts)
-      contexts.diagnostic_attachment = { filename, bytes }
-      for (const key of Object.keys(contexts)) {
-        if (!['trace', 'run', 'diagnostic_attachment'].includes(key)) {
-          contexts[key] = { attachment: filename }
-        }
-      }
-    }
-  }
-  if (failure.operation) {
-    const exception = record(hint.originalException)
-    const identity = { ...record(failure.identity) }
-    identity.user_id ??= record(event.user).id
-    for (const key of ['request_id', 'session_id', 'run_id']) identity[key] ??= record(event.tags)[key]
-    let redacted = false
-    // Reproduction inputs are JSON owned by the wire/store boundary. Keep
-    // their full content in an attachment, outside SDK context truncation.
-    const content = JSON.stringify({
-      version: 1, ...failure, identity, release: event.release,
-      build_sha: record(event.tags).build_sha,
-      expected_exception: { type: exception.name, message: exception.message },
-    }, (key, value) => {
-      if (isCredentialField(key)) { redacted = true; return '[Filtered]' }
-      if (Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && isCredentialField(value[0])) {
-        redacted = true
-        return [value[0], '[Filtered]']
-      }
-      return value
-    })
-    const data = JSON.stringify({ ...JSON.parse(content), credentials_redacted: redacted })
-    const filename = 'vestry-reproduction.json'
-    hint.attachments = [...(hint.attachments ?? []), {
-      filename, data: new TextEncoder().encode(data), contentType: 'application/json',
-    }]
-    event.contexts = { ...record(event.contexts), failure: {
-      operation: failure.operation, ...diagnosticValue(identity) as RecordValue,
-      reproduction: { filename, bytes: new TextEncoder().encode(data).length, credentials_redacted: redacted },
-    } }
-    event.tags = { ...record(event.tags), failure_operation: failure.operation }
-    for (const [key, value] of Object.entries(identity)) {
-      if (typeof value === 'string' || typeof value === 'number') record(event.tags)[key] ??= String(value)
-    }
-  }
-  return event
 }

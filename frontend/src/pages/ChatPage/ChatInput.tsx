@@ -22,7 +22,6 @@ import { ChatAttachmentIcon, CsvPreviewButton, useWorkspaceUploads } from './Cha
 import type {
   ChatFileAttachment,
   ChatImageAttachment,
-  ChatQueueingPreference,
   ChatTurnQueueSnapshot,
   ChatTurnSendPayload,
 } from '@/components/chat/chatTurnQueue'
@@ -56,9 +55,7 @@ const ATTACHMENT_REMOVE_BUTTON_CLASS_NAME =
   'pointer-events-none absolute z-10 flex size-4 items-center justify-center rounded-full bg-zinc-950 text-white opacity-0 shadow-sm ring-2 ring-background transition-opacity group-hover/attachment:pointer-events-auto group-hover/attachment:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-ring'
 const NOOP_SET_MENTIONS = (_mentions: ChatMention[]) => {}
 const NOOP_QUEUE_ITEM = (_clientUserMessageId: string) => {}
-const NOOP_QUEUEING_PREFERENCE = (_preference: ChatQueueingPreference) => {}
 const NOOP_QUEUE_ORDER = (_orderedIds: readonly string[]) => {}
-const NOOP_QUEUE_RESUME = () => {}
 const CHAT_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 const readImageFile = (file: File): Promise<string> =>
@@ -168,9 +165,7 @@ interface ChatInputProps {
   onDeleteQueuedTurn?: (clientUserMessageId: string) => void
   onEditQueuedTurn?: (clientUserMessageId: string) => void
   onOpenQueuedTurnInSideChat?: (clientUserMessageId: string) => void
-  onResumeQueuedTurns?: () => void
   onReorderQueuedTurns?: (orderedIds: readonly string[]) => void
-  onQueueingPreferenceChange?: (preference: ChatQueueingPreference) => void
   isEditingMessage?: boolean
   onCancelEdit?: () => void
   focusKey?: number
@@ -213,9 +208,7 @@ export const ChatInput = memo(function ChatInput({
   onDeleteQueuedTurn = NOOP_QUEUE_ITEM,
   onEditQueuedTurn = NOOP_QUEUE_ITEM,
   onOpenQueuedTurnInSideChat = NOOP_QUEUE_ITEM,
-  onResumeQueuedTurns = NOOP_QUEUE_RESUME,
   onReorderQueuedTurns = NOOP_QUEUE_ORDER,
-  onQueueingPreferenceChange = NOOP_QUEUEING_PREFERENCE,
   isEditingMessage = false,
   onCancelEdit,
   focusKey = 0,
@@ -254,6 +247,10 @@ export const ChatInput = memo(function ChatInput({
   const canSubmit = !sendDisabled && !isUploading && hasDraftContent
   const submitCurrentPayload = useCallback(() => {
     if (canSubmit) handleSend(payloadRef.current)
+  }, [handleSend, canSubmit])
+
+  const queueCurrentPayload = useCallback(() => {
+    if (canSubmit) handleSend({ ...payloadRef.current, queue: true })
   }, [handleSend, canSubmit])
 
   const handlePayloadChange = useCallback(
@@ -461,9 +458,7 @@ export const ChatInput = memo(function ChatInput({
                 onDelete={onDeleteQueuedTurn}
                 onEdit={onEditQueuedTurn}
                 onOpenInSideChat={onOpenQueuedTurnInSideChat}
-                onResume={onResumeQueuedTurns}
                 onReorder={onReorderQueuedTurns}
-                onQueueingPreferenceChange={onQueueingPreferenceChange}
               />
             </div>
           </div>
@@ -641,6 +636,7 @@ export const ChatInput = memo(function ChatInput({
                 onPayloadChange={handlePayloadChange}
                 onAddFiles={handleAddFiles}
                 onEnableMission={onMissionArmedChange ? handleEnableMission : undefined}
+                onQueue={isProcessing ? queueCurrentPayload : undefined}
                 onSend={submitCurrentPayload}
               />
             </div>
@@ -709,7 +705,6 @@ export const ChatInput = memo(function ChatInput({
                   hasDraft={hasDraftContent || isUploading}
                   canSend={canSubmit}
                   interruptPending={turnQueue?.interruptPending ?? false}
-                  queueingPreference={turnQueue?.queueingPreference ?? 'queue'}
                   onSend={submitCurrentPayload}
                   onStop={onStopGeneration}
                 />

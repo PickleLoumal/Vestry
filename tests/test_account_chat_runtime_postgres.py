@@ -18,7 +18,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
 )
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER as PROVIDER,
@@ -125,7 +124,7 @@ async def chat_case(monkeypatch):
                         proposal_service=service,
                         analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
                         market_data_provider=PROVIDER,
-                        web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+
                     )
                     # This fixture tests account proposals, not sandbox/web
                     # execution. Publish exactly the capabilities it owns.

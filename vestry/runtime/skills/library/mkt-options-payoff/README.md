@@ -16,16 +16,14 @@ premiums and position details remain current-turn user evidence.
 
 ## Structured analysis
 
-Use `analysis_exec` for:
+Use `vql_query` metrics for per-leg and aggregate expiry payoff at an explicit spot. Use `analysis_exec` for:
 
-- per-leg and aggregate expiry payoff;
 - break-even points and bounded or unbounded maximum outcomes;
 - covered calls, protective puts, verticals, straddles, strangles, butterflies,
   iron condors, collars, and arbitrary explicit leg sets;
 - Black-Scholes-compatible values and Greeks where assumptions fit; and
 - scenario grids or a registered payoff artifact.
 
-Use the `analysis_exec` tool contract for inputs, calculations, results, and citations.
 
 - `references/strategies.md` defines expiry-payoff structures.
 - `references/bs_code.md` defines the language-neutral theoretical model.

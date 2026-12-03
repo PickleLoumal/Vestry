@@ -35,7 +35,7 @@ enum TransactionSyncState: String, Codable, CaseIterable {
 
     var title: String {
         switch self {
-        case .local: "已保存"
+        case .local: "仅在本机"
         case .queued: "等待电脑"
         case .syncing: "正在同步"
         case .posted: "已入账"
@@ -193,11 +193,11 @@ final class AccountSnapshot {
     var cardLast4: String?
     var isArchived: Bool
     var sortOrder: Int
+    var openingBalanceCents: Int64?
+    var openingBalanceDate: Date?
     var accountType: String = "asset"
     var cardNetwork: String = "generic"
     var detailsJSON: Data?
-    var openingBalanceText: String = "0"
-    var openingBalanceAsOf: Date?
 
     init(
         id: String,
@@ -296,8 +296,7 @@ final class LedgerSnapshot {
     var timezone: String
     var revision: Int64
     var transactionRevision: Int64?
-    var originRaw: String = "computer"
-    var isIndependent: Bool { originRaw == "local" }
+    var isIndependent: Bool = false
     var currenciesJSON: Data
     var userProfileJSON: Data?
     var avatarImageURL: String?
@@ -315,5 +314,55 @@ final class LedgerSnapshot {
         self.timezone = timezone
         self.revision = revision
         self.currenciesJSON = currenciesJSON
+    }
+}
+
+
+/// Signed movements in a phone-owned account. Cents use the same exact storage
+/// convention as CapturedTransaction, including whole-unit currencies.
+@Model
+final class LocalPosting {
+    var transactionID: UUID
+    var accountID: String
+    var date: Date
+    var amountCents: Int64
+
+    init(transactionID: UUID, accountID: String, date: Date, amountCents: Int64) {
+        self.transactionID = transactionID
+        self.accountID = accountID
+        self.date = date
+        self.amountCents = amountCents
+    }
+}
+
+@Model
+final class MonthlyBudget {
+    @Attribute(.unique) var budgetKey: String
+    var month: String
+    var categoryID: String?
+    var limitCents: Int64
+
+    init(month: String, categoryID: String?, limitCents: Int64) {
+        self.month = month
+        self.categoryID = categoryID
+        self.limitCents = limitCents
+        self.budgetKey = Self.key(month: month, categoryID: categoryID)
+    }
+
+    static func key(month: String, categoryID: String?) -> String {
+        month + "/" + (categoryID ?? "")
+    }
+}
+
+extension LedgerSnapshot {
+    var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: timezone) ?? .current
+        return calendar
+    }
+
+    func monthKey(_ date: Date) -> String {
+        let components = calendar.dateComponents([.year, .month], from: date)
+        return String(format: "%04d-%02d", components.year!, components.month!)
     }
 }

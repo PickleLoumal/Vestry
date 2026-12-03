@@ -21,6 +21,7 @@ from vestry.orchestrator.tool_contract import ToolEvidenceSpec
 from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 from vestry.vql.catalog import Catalog
 from vestry.vql.contracts import Program, validate_bundle
+from vestry.vql.observation_storage import observation_records
 from vestry.vql.results import result_observations
 
 
@@ -172,6 +173,16 @@ async def test_null_provenance_survives_filter_join_aggregate_and_reuse():
         {name: Decimal(value) for name, value in row.items()}
         for row in values["total"]["rows"]
     ] == [{"sum": Decimal(0), "values": Decimal(1), "rows": Decimal(4)}]
+    total = bundle["items"]["total"]
+    assert total["coverage"] == "complete"
+    amount = next(
+        o
+        for o in observation_records(bundle)
+        if o["locator"] == total["rows"][0]["cells"]["sum"]
+    )
+    assert amount["metadata"]["member_count"] == 4
+    assert amount["metadata"]["contributing_count"] == 1
+    assert "period_is_partial" not in amount["metadata"]
     assert len(values["empty_amounts"]["rows"]) == 3
     copied = await service.execute_prepared(
         service.prepare(

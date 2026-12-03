@@ -41,7 +41,7 @@ test('navigation state only enables adjacent entries that belong to the app', ()
     activeIndex: 1,
     urls: [
       'data:text/html,<p>Starting Vestry</p>',
-      'http://127.0.0.1:49152/quant',
+      'http://127.0.0.1:49152/overview',
       'http://127.0.0.1:49152/accounts',
     ],
   })
@@ -57,13 +57,13 @@ test('back and forward refuse to cross the trusted renderer boundary', () => {
     activeIndex: 1,
     urls: [
       'data:text/html,<p>Starting Vestry</p>',
-      'http://127.0.0.1:49152/quant',
+      'http://127.0.0.1:49152/overview',
     ],
   })
   const allowedForward = createHistory({
     activeIndex: 0,
     urls: [
-      'http://127.0.0.1:49152/quant',
+      'http://127.0.0.1:49152/overview',
       'http://127.0.0.1:49152/accounts',
     ],
   })

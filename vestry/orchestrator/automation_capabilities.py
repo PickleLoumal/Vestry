@@ -78,7 +78,6 @@ def _automation_capability_candidates(
     for tool_def in tool_defs:
         if (
             tool_def.name in _INTERNAL_AUTOMATION_TOOL_NAMES
-            or tool_def.is_native
             or tool_def.catalog.exposure == "internal"
         ):
             continue
@@ -86,7 +85,11 @@ def _automation_capability_candidates(
         is_read_only = tool_def.is_read_only
         try:
             predicate = tool_def.semantics.is_enabled
-            is_enabled = predicate is None or bool(predicate(request))
+            is_enabled = (
+                (tool_def.is_native and request.provider is None)
+                or predicate is None
+                or bool(predicate(request))
+            )
         except Exception:
             is_enabled = False
         candidates.append(
@@ -95,7 +98,7 @@ def _automation_capability_candidates(
                 aliases=tuple(dict.fromkeys(tool_def.semantics.aliases)),
                 is_read_only=is_read_only,
                 is_executable=(
-                    tool_def.custom_handler is not None
+                    (tool_def.custom_handler is not None or tool_def.is_native)
                     and is_enabled
                     and tool_def.catalog.readiness == "ready"
                 ),
@@ -123,9 +126,7 @@ def project_automation_capabilities(
         tool_def = candidate.tool_def
         capability_kind = tool_def.display.capability_kind
         if capability_kind is None:
-            raise ValueError(
-                f"tool {tool_def.name!r} is missing capability metadata"
-            )
+            raise ValueError(f"tool {tool_def.name!r} is missing capability metadata")
         items.append(
             AutomationCapabilityProjection(
                 name=tool_def.name,

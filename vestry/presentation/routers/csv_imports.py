@@ -1082,13 +1082,13 @@ async def update_csv_import_row(
                 transaction_type=request.transaction_type,
             )
             version = session.version
-        if request.description is not None:
-            session = await service.update_row_description(
+        if request.description is not None or request.tags is not None:
+            session = await service.update_row_details(
                 owner_user_id=current_user.actor,
                 session_id=session_id,
                 version=version,
                 row_id=row_id,
-                description=request.description,
+                details=request.model_dump(include={"description", "tags"}, exclude_none=True),
             )
     except (
         CsvImportNotFoundError,

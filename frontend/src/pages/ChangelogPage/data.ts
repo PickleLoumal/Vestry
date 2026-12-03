@@ -7583,4 +7583,38 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.40',
+    'December 3, 2026',
+    ['Bookkeeping', 'Chat', 'Gmail', 'Financial reports'],
+    'Match payments, review spending and steer an active chat',
+    'Chat can read the relevant ledger rows for a spending question, match a batch of payment notices to existing entries and show the evidence for each match.',
+    [
+      group('Highlights', [
+        item('Book several purchases together', 'Expense entries require a spending category and a budget tag. Chat can suggest them from past purchases, and you can edit them before approving the entries.'),
+        item('Trace payments back to an email', 'Open a Gmail source to read the message. When several notices could refer to the same payment, Chat can show the possible matches for review.'),
+        item('Guide or stop running work', 'Send a follow-up while Chat is working, or stop a running command. The conversation and its queue track which messages were accepted.'),
+      ]),
+      group('Fixed', [
+        item('Resume a CSV review', 'Reopening a draft keeps the choices and errors already recorded. Transfers keep the selected source and destination accounts.'),
+        item('Check financial comparisons', 'Cash-flow comparisons use distinct periods and preserve ledger precision. Historical currency conversions retain their quote dates.'),
+        item('Inspect answer sources', 'Memory citations open the passage used in the answer. Approval cards keep their identity when you reopen the conversation.'),
+      ]),
+    ]
+  ),
+  release(
+    '0.5.41',
+    'December 3, 2026',
+    ['Chat', 'Bookkeeping'],
+    'Get ledger answers and review expenses in Chat',
+    'Chat can read your ledger when you ask for your net worth or prepare an expense. The conversation keeps tool activity and approvals visible without repeating a thinking row between calls.',
+    [
+      group('Highlights', [
+        item('Read balances and prepare an expense', 'Chat can use successful account and transaction lookups to answer a question or prepare a bookkeeping proposal. The lookup keeps its original evidence for inspection.'),
+      ]),
+      group('Changed', [
+        item('Inspect tool failures on demand', 'Groups of failed calls start collapsed. Expand a group to inspect the individual errors, including when you reopen the conversation.'),
+      ]),
+    ]
+  ),
 ]

@@ -31,6 +31,7 @@ def program(count=1):
                             "type": "expense",
                             "source_account_id": "pending",
                             "category_id": "pending",
+                            "tags": ["Daily Expenses"],
                             "date": "2026-09-21",
                             "amount": "1.23",
                             "currency": "HKD",
@@ -248,6 +249,7 @@ async def test_cash_income_receipts_and_posted_rows_use_identical_fields(card_ca
     rows = [
         {
             "transaction_type": "income",
+        "category_id": card_case["income_category"],
             "transaction_date": "2026-10-03",
             "source_account_id": "pending",
             "amount": amount,

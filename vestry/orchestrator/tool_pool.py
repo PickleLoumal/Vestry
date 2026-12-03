@@ -240,7 +240,7 @@ class ToolRegistry:
                 tool.name
                 for tool in self.tool_defs
                 if tool.custom_handler is not None
-                and tool.results.snapshot_policy.value == "required"
+                and tool.results.requires_proof_store
             ),
         )
         revision = _catalog_revision(self.tool_defs)

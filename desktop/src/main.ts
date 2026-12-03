@@ -29,6 +29,8 @@ import {
 } from 'electron'
 import { parseDiagnosticUser } from '../../packages/telemetry/sentry'
 import { SentryEventPolicy } from '../../packages/telemetry/sentry-event-policy'
+import { desktopSentryIntegrations } from './sentry-integrations'
+import { desktopSentryDelivery } from './sentry-delivery'
 import { buildDesktopCsp } from './csp'
 import {
   type DesktopPreferences,
@@ -61,7 +63,7 @@ import {
   isTrustedRendererUrl,
   originOf,
 } from './security'
-import { SidecarManager, readSidecarLog, resolvePackagedApiPort, type SidecarStatus } from './sidecar'
+import { SidecarManager, resolvePackagedApiPort, type SidecarStatus } from './sidecar'
 import type { DesktopUpdateState, DesktopUpdateStatus } from './update-status'
 import type { DesktopUpdaterController } from './updater'
 
@@ -185,23 +187,11 @@ function writeDesktopPreferences(preferences: DesktopPreferences): void {
   })
 }
 
-let sentryInitialized = false
-const DISALLOWED_SENTRY_INTEGRATIONS = new Set([
-  'Dedupe',
-  'EventFilters',
-  'InboundFilters',
-  'ChildProcess',
-  'ElectronMinidump',
-  'LocalVariables',
-  'MainProcessSession',
-  'PreloadInjection',
-  'RendererEventLoopBlock',
-  'Screenshots',
-  'SentryMinidump',
-])
+let desktopSentryPolicy: SentryEventPolicy | undefined
+let desktopDelivery: ReturnType<typeof desktopSentryDelivery> | undefined
 
 function initializeDesktopSentry(): void {
-  if (!Sentry || sentryInitialized || !appConfig.sentry?.enabled || !appConfig.sentry.desktopDsn) {
+  if (!Sentry || desktopSentryPolicy || !appConfig.sentry?.enabled || !appConfig.sentry.desktopDsn) {
     return
   }
   const reportFile = path.join(app.getPath('userData'), 'sentry-reported.json')
@@ -213,6 +203,9 @@ function initializeDesktopSentry(): void {
       fs.renameSync(reportFile + '.tmp', reportFile)
     },
   })
+  const delivery = desktopSentryDelivery(path.join(app.getPath('userData'), 'sentry', 'queue'),
+    () => readTelemetryPreferences().crashReports, reportPolicy)
+  desktopDelivery = delivery
   Sentry.init({
     dsn: appConfig.sentry.desktopDsn,
     environment: appConfig.sentry.environment ?? 'beta',
@@ -228,14 +221,14 @@ function initializeDesktopSentry(): void {
     tracesSampleRate: 0,
     attachScreenshot: false,
     skipOpenTelemetrySetup: true,
-    transport: Sentry.makeElectronOfflineTransport(),
+    transport: Sentry.makeElectronOfflineTransport(delivery.observe(Sentry.makeElectronTransport)),
     transportOptions: {
       flushAtStartup: true,
-      shouldSend: () => readTelemetryPreferences().crashReports,
-      shouldStore: () => readTelemetryPreferences().crashReports,
+      createStore: () => delivery.store,
+      shouldSend: delivery.allowed,
+      shouldStore: delivery.allowed,
     },
-    integrations: (integrations) =>
-      integrations.filter((integration) => !DISALLOWED_SENTRY_INTEGRATIONS.has(integration.name)),
+    integrations: desktopSentryIntegrations,
     beforeSend: (event, hint) => {
       if (!readTelemetryPreferences().crashReports) return null
       return reportPolicy.beforeSend(
@@ -243,8 +236,11 @@ function initializeDesktopSentry(): void {
       ) as unknown as typeof event
     },
   })
-  sentryInitialized = true
-  Sentry.getClient()?.on('afterSendEvent', reportPolicy.afterSend)
+  desktopSentryPolicy = reportPolicy
+  if (!readTelemetryPreferences().crashReports) {
+    void delivery.revoke().catch(error => console.warn('Could not clear the Sentry queue', error))
+  }
+  delivery.onResume(() => { void Sentry.getClient()?.getTransport()?.flush() })
 }
 
 let mainWindow: BrowserWindow | null = null
@@ -253,6 +249,7 @@ let menuBarSnapshot: MenuBarSnapshot = EMPTY_MENU_BAR_SNAPSHOT
 let sidecar: SidecarManager | null = null
 let chatgptWrappingKey = ''
 let applicationWrappingKey = ''
+let backendFailureOwned = false
 let backendAdmission: Promise<SidecarStatus> | undefined
 let rendererServer: Awaited<ReturnType<typeof startRendererServer>> | undefined
 let pendingNavigationPath: string | null = null
@@ -283,17 +280,13 @@ const MACOS_TRAFFIC_LIGHT_POSITION = { x: 18, y: 13 }
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  // Only the lock owner may open the disk queue. Sentry must register its
+  // custom Electron protocol synchronously, before the app's ready event.
+  initializeDesktopSentry()
   app.on('second-instance', () => {
     focusOrCreateMainWindow()
   })
 }
-
-// @sentry/electron must initialize before the app 'ready' event fires — it
-// registers a custom protocol that Electron only accepts pre-ready. Calling
-// it from boot() (which runs on whenReady) throws, and that throw used to
-// land before boot's try/catch: no window, no dialog, no sidecar — a silent
-// zombie process that release CI could only kill by job timeout (VES-602).
-initializeDesktopSentry()
 
 // ---------------------------------------------------------------------------
 // Window
@@ -306,6 +299,7 @@ const launchStartedAt = performance.now()
 let updaterStartup: Promise<void> | null = null
 let updaterStartupRetry: ReturnType<typeof setTimeout> | undefined
 let updaterStartupFailures = 0
+const MAX_UPDATER_STARTUP_ATTEMPTS = 5
 
 function saveWorkspace(): void {
   if (workspaceSaveTimer) clearTimeout(workspaceSaveTimer)
@@ -319,9 +313,10 @@ function scheduleWorkspaceSave(): void {
   workspaceSaveTimer = setTimeout(saveWorkspace, 400)
 }
 
-async function startUpdaterAfterBootstrap(): Promise<void> {
+async function startUpdaterAfterBootstrap(manual = false): Promise<void> {
   if (updaterController) return
   if (updaterStartup) return updaterStartup
+  if (!manual && (updaterStartupRetry || updaterStartupFailures >= MAX_UPDATER_STARTUP_ATTEMPTS)) return
   const win = getLiveMainWindow()
   if (runtimeIsStopping() || !win) return
   const updateConfig = appConfig.updates
@@ -338,7 +333,10 @@ async function startUpdaterAfterBootstrap(): Promise<void> {
         native,
         preferences: currentUpdatePreferences(),
         logFile: path.join(app.getPath('logs'), 'vestry-updates.log'),
-        onFailure: error => Sentry?.captureException(error, { tags: { stage: 'desktop_update' } }),
+        onFailure: (error, code) => Sentry?.captureException(error, {
+          tags: { stage: 'desktop_update', error_code: 'desktop_update', cause_error_code: code },
+        }),
+        onRecovered: () => desktopSentryPolicy?.recovered('desktop_update'),
         onStatusChange: publishDesktopUpdateStatus,
         onPreferencesChange: preferences => {
           writeUpdatePreferences(updatePreferencesFile(), preferences)
@@ -348,17 +346,22 @@ async function startUpdaterAfterBootstrap(): Promise<void> {
       })
       if (runtimeIsStopping() || win.isDestroyed()) { controller.dispose(); return }
       updaterController = controller
+      desktopSentryPolicy?.recovered('desktop_update_setup')
       updaterStartupFailures = 0
       publishDesktopUpdateStatus({ phase: 'idle' })
     } catch (error) {
       publishDesktopUpdateStatus({ phase: 'failed' })
       console.error('[vestry] desktop updater initialization failed', error)
-      Sentry?.captureException(error, { tags: { stage: 'desktop_update_setup' } })
+      Sentry?.captureException(error, { tags: { stage: 'desktop_update_setup', error_code: 'desktop_update_setup' } })
       // A failed import/configuration is not permanent lack of update support.
       // Manual checks bypass this backoff and share the same in-flight attempt.
-      if (!runtimeIsStopping()) {
-        const delay = Math.min(300_000, 30_000 * 2 ** Math.min(updaterStartupFailures++, 4))
-        updaterStartupRetry = setTimeout(() => { void startUpdaterAfterBootstrap() }, delay)
+      updaterStartupFailures++
+      if (!runtimeIsStopping() && updaterStartupFailures < MAX_UPDATER_STARTUP_ATTEMPTS) {
+        const delay = 30_000 * 2 ** (updaterStartupFailures - 1)
+        updaterStartupRetry = setTimeout(() => {
+          updaterStartupRetry = undefined
+          void startUpdaterAfterBootstrap()
+        }, delay)
         updaterStartupRetry.unref()
       }
     }
@@ -371,7 +374,7 @@ async function startUpdaterAfterBootstrap(): Promise<void> {
 
 async function checkForApplicationUpdates(): Promise<void> {
   if (runtimeIsStopping()) throw new Error('Vestry is shutting down. Try again after reopening it.')
-  await startUpdaterAfterBootstrap()
+  await startUpdaterAfterBootstrap(true)
   if (!updaterController) throw new Error('The update service could not start. Please try again.')
   updaterController.checkForUpdates()
 }
@@ -488,7 +491,7 @@ function createWindow(): BrowserWindow {
       },
       unavailable: () => {
         if (win.isDestroyed() || runtimeIsStopping()) return
-        const url = getAppUrl(sidecar?.preferredApiPort() ?? null, workspaceState.route ?? '/quant')
+        const url = getAppUrl(sidecar?.preferredApiPort() ?? null, workspaceState.route ?? '/overview')
         if (!url) return
         const href = url.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
         const background = workspaceState.backgroundColor ?? '#fcfcfc'
@@ -562,7 +565,7 @@ function focusOrCreateMainWindow(navigationPath?: string): void {
   mainWindow = win
   const status = sidecar.getStatus()
   if (status.state === 'ready' && status.apiPort) {
-    const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? workspaceState.route ?? '/quant')
+    const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? workspaceState.route ?? '/overview')
     pendingNavigationPath = null
     if (appUrl) void win.loadURL(appUrl).catch(error => console.error('[vestry] renderer load failed', error))
   }
@@ -605,7 +608,7 @@ function getDevRendererUrl(): string | null {
   }
 }
 
-function getAppUrl(apiPort: number | null, navigationPath = '/quant'): string | null {
+function getAppUrl(apiPort: number | null, navigationPath = '/overview'): string | null {
   const devRendererUrl = getDevRendererUrl()
   const baseUrl = devRendererUrl ?? (apiPort ? `http://127.0.0.1:${apiPort}/` : null)
   if (!baseUrl) return null
@@ -741,7 +744,10 @@ function registerIpc(): void {
     if (process.platform !== 'darwin') throw new Error('Messages requires macOS.')
     await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts')
   })
-  registerTrustedIpcHandler('backend:status', () => sidecar?.getStatus() ?? null)
+  registerTrustedIpcHandler('backend:status', () => {
+    const status = sidecar?.getStatus()
+    return status?.state === 'failed' ? { ...status, failureReportingOwned: backendFailureOwned } : status ?? null
+  })
   registerTrustedIpcHandler('backend:wait-ready', () => waitForBackendAdmission().then(() => undefined))
   registerTrustedIpcHandler('data-backup:status:get', () => desktopBackupStatus)
   registerTrustedIpcHandler('data-backup:status:ack', (_event, operationId: unknown) => {
@@ -905,7 +911,7 @@ function registerIpc(): void {
     Sentry?.setUser(identity)
   })
   registerTrustedIpcHandler('telemetry:preferences:get', () => readTelemetryPreferences())
-  registerTrustedIpcHandler('telemetry:preferences:set', (_event, value: unknown) => {
+  registerTrustedIpcHandler('telemetry:preferences:set', async (_event, value: unknown) => {
     if (
       typeof value !== 'object' ||
       value === null ||
@@ -924,6 +930,7 @@ function registerIpc(): void {
       consentGranted: value.consentGranted,
     })
     writeTelemetryPreferences(nextPreferences)
+    if (!nextPreferences.crashReports) await desktopDelivery?.revoke()
   })
 
   registerTrustedIpcHandler('menu-bar:preferences:get', () => currentMenuBarPreferences())
@@ -1139,7 +1146,7 @@ function buildMenuBarMenu(): Menu {
     },
     { label: 'Open Vestry', click: () => focusOrCreateMainWindow() },
     { type: 'separator' },
-    { label: 'Overview', click: () => focusOrCreateMainWindow('/quant') },
+    { label: 'Overview', click: () => focusOrCreateMainWindow('/overview') },
     { type: 'separator' },
     {
       label: 'Settings…',
@@ -1290,12 +1297,18 @@ async function boot(): Promise<void> {
     { ...runtimePaths },
     dataHome,
     {
-      onStateChange: (status) => {
+      onStateChange: (status, failureReported) => {
         if (status.state !== previousBackendState && status.state !== 'ready') backendAdmission = undefined
         if (process.env.VESTRY_STARTUP_TRACE === '1' && status.state === 'starting' && status.pid) console.info('VESTRY_STARTUP_TRACE ' + JSON.stringify({ phase: 'backend_process_started', pid: status.pid, main_ms: performance.now() - launchStartedAt }))
-        if (status.state === 'failed' && previousBackendState !== 'failed' && !runtimeIsStopping()) {
-          captureSidecarFailure(new Error(status.lastError ?? 'Backend failed'), 'desktop_backend', previousBackendState)
+        if (status.state !== 'failed') backendFailureOwned = false
+        else if (previousBackendState !== 'failed' && !runtimeIsStopping()) {
+          backendFailureOwned = failureReported
+          if (!failureReported && Sentry && readTelemetryPreferences().crashReports) {
+            captureSidecarFailure(new Error(status.lastError ?? 'Backend failed'), 'desktop_backend', previousBackendState)
+            backendFailureOwned = true
+          }
         }
+        if (status.state === 'ready' && previousBackendState !== 'ready') desktopSentryPolicy?.recovered('backend_failed')
         previousBackendState = status.state
         const win = getLiveMainWindow()
         if (win) {
@@ -1358,6 +1371,11 @@ async function boot(): Promise<void> {
   if (process.platform !== 'win32') rendererServer = await startRendererServer({
     port: sidecar.preferredApiPort(), socketPath: path.join(dataHome, 'backend.sock'),
     staticRoot: runtimePaths.staticDir, startupToken: desktopStartupToken,
+    reportUnavailable: error => {
+      if (!Sentry || !readTelemetryPreferences().crashReports || sidecar?.getStatus().state !== 'ready' || runtimeIsStopping()) return
+      captureSidecarFailure(error, 'desktop_backend_proxy')
+    },
+    onAvailable: () => desktopSentryPolicy?.recovered('desktop_backend_proxy'),
   })
   startup.signal.throwIfAborted()
   if (process.env.VESTRY_STARTUP_TRACE === '1') {
@@ -1396,7 +1414,7 @@ async function boot(): Promise<void> {
   const admitted = waitForBackendAdmission()
   const loadRenderer = async () => {
     const apiPort = sidecar!.preferredApiPort()
-    const appUrl = getAppUrl(apiPort, pendingNavigationPath ?? workspaceState.route ?? '/quant')
+    const appUrl = getAppUrl(apiPort, pendingNavigationPath ?? workspaceState.route ?? '/overview')
     pendingNavigationPath = null
     if (!appUrl) throw new Error('No renderer URL is available')
     const devRendererOrigin = originOf(getDevRendererUrl() ?? '')
@@ -1408,6 +1426,7 @@ async function boot(): Promise<void> {
   // Parse frontend modules while the backend prepares. The renderer's trusted
   // readiness call still gates the business tree on the complete HTTP check.
   await Promise.all([admitted, rendererServer || getDevRendererUrl() ? loadRenderer() : admitted.then(loadRenderer)])
+  desktopSentryPolicy?.recovered('desktop_boot')
   const updateLog = path.join(app.getPath('logs'), 'vestry-updates.log')
   if (app.isPackaged && confirmUpdateBoot(`${updateLog}.pending`, app.getVersion())) {
     try {
@@ -1418,13 +1437,11 @@ async function boot(): Promise<void> {
 }
 
 function captureSidecarFailure(error: unknown, stage: string, previousState?: string): void {
-  const log = readSidecarLog(path.join(app.getPath('logs'), 'vestry-backend.log'))
   Sentry?.captureException(error, {
     captureContext: {
-      tags: { stage, ...(stage === 'desktop_backend' ? { error_code: 'backend_failed' } : {}) },
-      contexts: { backend: { ...sidecar?.getStatus(), previous_state: previousState } },
+      tags: { stage, error_code: stage === 'desktop_backend' ? 'backend_failed' : stage },
+      contexts: { backend: { state: sidecar?.getStatus().state, previous_state: previousState } },
     },
-    attachments: log ? [{ filename: 'vestry-backend.log', data: log, contentType: 'text/plain' }] : [],
   })
 }
 

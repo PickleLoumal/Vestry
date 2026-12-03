@@ -315,7 +315,10 @@ def test_transactions_business_tags_endpoint_returns_counts(monkeypatch):
     class _Repo:
         async def list_business_tag_counts(self):
             return {
-                "tags": [{"tag": "日常", "count": 2}, {"tag": "固定", "count": 1}],
+                "tags": [
+                    {"tag": "Daily Expenses", "count": 2},
+                    {"tag": "Fixed Expenses", "count": 1},
+                ],
                 "total_transactions_with_business_tag": 3,
             }
 
@@ -329,7 +332,10 @@ def test_transactions_business_tags_endpoint_returns_counts(monkeypatch):
 
     assert response.status_code == 200
     assert response.json() == {
-        "tags": [{"tag": "日常", "count": 2}, {"tag": "固定", "count": 1}],
+        "tags": [
+            {"tag": "Daily Expenses", "count": 2},
+            {"tag": "Fixed Expenses", "count": 1},
+        ],
         "total_transactions_with_business_tag": 3,
     }
 

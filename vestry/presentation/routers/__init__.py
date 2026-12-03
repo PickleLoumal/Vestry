@@ -33,7 +33,7 @@ __all__ = [
     "ledgers",
     "market",
     "onboarding",
-    "quant",
+    "financial",
     "subscriptions",
     "transactions",
 ]

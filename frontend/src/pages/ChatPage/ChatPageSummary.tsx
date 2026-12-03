@@ -2,7 +2,7 @@ import { getLocalDateKey, getLocalMonthKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import {
-  useQuantDeepscan,
+  useFinancialReport,
   useTransactionCategoryBreakdown,
   useTransactionSummary,
 } from '@/components/transactions/api'
@@ -11,6 +11,9 @@ import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from '@/components/transacti
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { cn, formatCurrency } from '@/lib/utils'
+import { monthlyExpenseChange } from '@/shared/monthlyExpenseChange'
+import type { CashFlowItem } from '@/shared/api/generated/model/cashFlowItem'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import type { TransactionCategoryBreakdownItem } from '@/shared/api/generated/model/transactionCategoryBreakdownItem'
 import {
@@ -30,15 +33,15 @@ function ProseSpan({ children, className }: { children: React.ReactNode; classNa
 type ChatPageSummaryInputs = {
   todaySpent: number | null
   todayCategoryItems: TransactionCategoryBreakdownItem[] | null
-  currentMtdExpense: number | null
-  priorMtdExpense: number | null
+  currentMtdExpense: CashFlowItem['expense'] | null
+  priorMtdExpense: CashFlowItem['expense'] | null
   budgetUtilizationPct: number | null
   budgetRemaining: number | null
   budgetTotal: number | null
   runwayMonths: number | null
   runwayState?: string | null
-  netWorth: number | null
-  liabilities: number | null
+  netWorth: number | string | null
+  liabilities: number | string | null
   currency: string
 }
 
@@ -56,20 +59,13 @@ function isFiniteNumber(value: number | null | undefined): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function formatMoney(amount: number, currency: string): string {
-  return formatCurrency(amount, currency, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
+function formatMoney(amount: number | string, currency: string): string {
+  return formatCurrency(amount, currency, currencyMoneyOptions(currency))
 }
 
 function formatMonths(months: number): string {
   const rounded = months.toFixed(1)
   return `${rounded} ${Math.abs(months - 1) < 0.05 ? 'month' : 'months'}`
-}
-
-function formatPct(pct: number): string {
-  return `${Math.abs(pct).toFixed(1)}%`
 }
 
 const TODAY_CATEGORY_AVATAR_CAP = 8
@@ -254,34 +250,6 @@ function TodaySpentBreakdownAnchor({
   )
 }
 
-type MtdComparison =
-  | { kind: 'trend'; direction: 'up' | 'down'; pct: number }
-  | { kind: 'flat' }
-  | null
-
-function getMtdComparison(
-  currentMtdExpense: number | null,
-  priorMtdExpense: number | null
-): MtdComparison {
-  if (!isFiniteNumber(currentMtdExpense) || !isFiniteNumber(priorMtdExpense)) {
-    return null
-  }
-  if (Math.abs(priorMtdExpense) < 1e-9) {
-    return null
-  }
-
-  const pct = ((currentMtdExpense - priorMtdExpense) / Math.abs(priorMtdExpense)) * 100
-  if (Math.abs(pct) < 0.05) {
-    return { kind: 'flat' }
-  }
-
-  return {
-    kind: 'trend',
-    direction: pct >= 0 ? 'up' : 'down',
-    pct,
-  }
-}
-
 /** Donut ring matching `utilization` 0–100%+; over 100% fills ring in semantic rose. */
 function BudgetUtilRing({ utilizationPct }: { utilizationPct: number }) {
   const size = 14
@@ -378,17 +346,17 @@ export function buildChatPageSummary({
 }: ChatPageSummaryInputs): React.ReactNode | null {
   if (
     !isFiniteNumber(todaySpent) ||
-    !isFiniteNumber(currentMtdExpense) ||
+    currentMtdExpense == null ||
     (!isFiniteNumber(runwayMonths) &&
       runwayState !== 'not_depleting' &&
       runwayState !== 'beyond_horizon') ||
-    !isFiniteNumber(netWorth) ||
-    !isFiniteNumber(liabilities)
+    netWorth == null ||
+    liabilities == null
   ) {
     return null
   }
 
-  const comparison = getMtdComparison(currentMtdExpense, priorMtdExpense)
+  const comparison = monthlyExpenseChange(currentMtdExpense, priorMtdExpense, 1)
   const runwayDisplay =
     runwayState === 'not_depleting'
       ? 'not depleting'
@@ -403,7 +371,7 @@ export function buildChatPageSummary({
     </MetricSpan>,
   ]
 
-  if (comparison?.kind === 'trend') {
+  if (comparison && !comparison.flat) {
     const trendIsUp = comparison.direction === 'up'
     const trendColor = trendIsUp ? 'text-rose-ink' : 'text-emerald-ink'
     mtdSentenceParts.push(
@@ -414,11 +382,11 @@ export function buildChatPageSummary({
         className={trendColor}
         iconClassName={trendColor}
       >
-        {formatPct(comparison.pct)}
+        {comparison.pct}%
       </MetricSpan>,
       <ProseSpan key="mtd-3"> versus the same point last month</ProseSpan>
     )
-  } else if (comparison?.kind === 'flat') {
+  } else if (comparison?.flat) {
     mtdSentenceParts.push(
       <ProseSpan key="mtd-flat">, flat versus the same point last month</ProseSpan>
     )
@@ -485,8 +453,8 @@ export function ChatPageSummary() {
   const today = getLocalIsoDate(new Date(), profileTimezone)
   const budgetMonth = getLocalMonthKey(new Date(), profileTimezone)
 
-  const quantQuery = useQuantDeepscan()
-  const { data: quantReport } = quantQuery
+  const financialQuery = useFinancialReport()
+  const { data: financialReport } = financialQuery
   const todaySummaryQuery = useTransactionSummary({
     startDate: today,
     endDate: today,
@@ -502,9 +470,9 @@ export function ChatPageSummary() {
 
   const content = useMemo(() => {
     if (!reportingCurrency) return null
-    const netWorth = quantReport?.metrics?.net_worth
-    const expenseMtdMonth = quantReport?.metrics?.expense_mtd_month
-    const runway = quantReport?.metrics?.survival_runway
+    const netWorth = financialReport?.metrics?.net_worth
+    const expenseMtdMonth = financialReport?.metrics?.expense_mtd_month
+    const runway = financialReport?.metrics?.survival_runway
     const currency = reportingCurrency
 
     return buildChatPageSummary({
@@ -521,7 +489,7 @@ export function ChatPageSummary() {
       liabilities: netWorth?.total_liabilities ?? null,
       currency,
     })
-  }, [availableBudgetPlan, quantReport, reportingCurrency, todayCategoryBreakdown, todaySummary])
+  }, [availableBudgetPlan, financialReport, reportingCurrency, todayCategoryBreakdown, todaySummary])
 
   if (!content) return null
 

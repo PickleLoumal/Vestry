@@ -23,7 +23,7 @@ def _write_skill(root: Path, skill_id: str, *, extra: str = "") -> Path:
     return path
 
 
-@pytest.mark.parametrize("extra", ["enabled_by_default: true\n", "paths: ['/quant']\n"])
+@pytest.mark.parametrize("extra", ["enabled_by_default: true\n", "paths: ['/overview']\n"])
 def test_invalid_builtin_cannot_be_silently_omitted(tmp_path, monkeypatch, extra):
     _write_skill(tmp_path, "valid")
     invalid = _write_skill(tmp_path, "invalid", extra=extra)

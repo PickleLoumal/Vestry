@@ -11,7 +11,7 @@ from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.temporal_types import Timestamp
 from vestry.vql.catalog import Relation
 from vestry.vql.native_plan import NativeSource
-from vestry.vql.parameters import Observation
+from vestry.vql.parameters import RecordedObservation
 
 
 class FxObservation(BaseModel):
@@ -59,10 +59,13 @@ def fx_observations(payload):
 def fx_relation(provider, columns):
     async def read(args):
         service = LedgerFxService(market_data_provider=provider)
-        statement, context = await service.rate_observation_relation(as_of=args.as_of)
+        statement, context = await service.rate_observation_relation(
+            as_of=args.as_of, known_at=args.known_at
+        )
         scope = {
             **context,
             "as_of": args.as_of.isoformat(),
+            "known_at": args.known_at.isoformat() if args.known_at else None,
             "rate_policy": "latest_stored_within_7_days_on_or_before_as_of",
         }
         return NativeSource(
@@ -83,7 +86,7 @@ def fx_relation(provider, columns):
         producer="ledger.fx",
         execution="relation",
         temporal_basis="latest_stored_rate_at_observation_date",
-        parameters=Observation,
+        parameters=RecordedObservation,
         execute=read,
         extractors=(fx_observations,),
         rows="rates",
@@ -98,11 +101,13 @@ def fx_relation(provider, columns):
         ),
         meaning=(
             "Canonical dated ledger FX snapshot: latest stored observation per pair "
-            "within seven days on or before as_of. "
+            "within seven days on or before as_of. known_at restricts "
+            "observations to ledger publications through that instant. The frozen "
+            "pre-upgrade observations retain their original recorded dates. "
             "Rate is quote currency per one base currency; multiply a base amount "
             "by its bound rate to convert, or divide for the inverse direction. "
-            "observed_at is the actual observation timestamp, not the requested "
-            "date. These are stored observations, not fresh market quotes. "
+            "observed_at dates the selected observation. Daily market closes use "
+            "UTC day-end. Only dated observations qualify. "
             "Missing pairs remain absent."
         ),
     )

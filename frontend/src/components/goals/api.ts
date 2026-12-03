@@ -271,7 +271,7 @@ function useInvalidateGoalQueries() {
       queryClient.invalidateQueries({ queryKey: ['accounts'] }),
       queryClient.invalidateQueries({ queryKey: ['/accounts/'] }),
       queryClient.invalidateQueries({ queryKey: ['transactions'] }),
-      queryClient.invalidateQueries({ queryKey: ['quant'] }),
+      queryClient.invalidateQueries({ queryKey: ['financial'] }),
     ])
   }
 }

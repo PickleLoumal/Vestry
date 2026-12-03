@@ -22,9 +22,9 @@ vi.mock('@/shared/api', () => ({
   customFetch: vi.fn(),
 }))
 vi.mock('@/components/transactions/api', () => ({
-  QUANT_OVERVIEW_CASH_FLOW_MONTHS: 12,
-  useQuantDeepscan: () => ({}),
-  useQuantOverviewPeriod: () => ({}),
+  OVERVIEW_CASH_FLOW_MONTHS: 12,
+  useFinancialReport: () => ({}),
+  useOverviewPeriod: () => ({}),
   useCategoryMatrix: () => ({}),
   invalidateLedgerDerivedQueries: vi.fn(),
 }))

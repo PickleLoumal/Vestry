@@ -65,6 +65,7 @@ from vestry.ledger.currencies import (
     is_supported_currency,
     supported_currency_codes,
 )
+from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS
 
 _HEADER_SYNONYMS: dict[str, frozenset[str]] = {
     "date": frozenset(
@@ -239,7 +240,7 @@ _HEADER_SYNONYMS: dict[str, frozenset[str]] = {
         {"counterparty", "payee", "payer", "交易对方", "交易對方", "对方", "對方"}
     ),
     "source_label": frozenset({"source", "origin", "来源", "來源"}),
-    "tags_source": frozenset({"tags", "tag", "标签", "標籤"}),
+    "tags_source": frozenset({"tags", "tag", "budgettag", "标签", "標籤", "预算标签", "預算標籤", "账本标签", "帳本標籤"}),
 }
 
 _SOURCE_DIRECTION_ALIASES = {
@@ -3672,6 +3673,8 @@ def _analyze_rows(
                 "transaction_type": direction_value,
                 "external_id": draft.external_id,
             }
+            if draft.budget_tag in CANONICAL_LEDGER_TAGS:
+                normalized_data["tags"] = [draft.budget_tag]
             if draft.counterparty:
                 normalized_data["counterparty"] = draft.counterparty
             if draft.settled_amount is not None:

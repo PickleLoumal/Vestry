@@ -1330,16 +1330,12 @@ def test_posthoc_replays_income_share_from_stored_decimal_formula() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("change_category_key", [False, True])
 async def test_posthoc_replays_quant_expense_category_with_canonical_range(
     monkeypatch: pytest.MonkeyPatch,
+    change_category_key: bool,
 ) -> None:
     """The manual replay path must retain category grain, range, and identity."""
-
-    from types import SimpleNamespace
-
-    from vestry.application.services.vql_financial import financial_relations
-    from vestry.data_contract import columns_for_model
-    from vestry.vql.parameters import Expenses
 
     category_id = "11111111-1111-1111-1111-111111111111"
     raw_result = {
@@ -1392,8 +1388,8 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
         "summary_text": "Expense breakdown retrieved from the ledger.",
     }
 
-    async def fake_expenses_impl(*, agent, **arguments):
-        del agent, arguments
+    async def fake_expenses_impl(*, repo, **arguments):
+        del repo, arguments
         return raw_result
 
     class Repo:
@@ -1415,22 +1411,22 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
         "top_n": 0,
     }
     monkeypatch.setattr(
-        "vestry.application.services.vql_financial.QuantAgent",
-        lambda **_: SimpleNamespace(sql_repo=Repo()),
+        "vestry.application.services.vql_financial.LedgerAnalyticsRepository",
+        lambda **_: Repo(),
     )
-    relation = next(
-        r
-        for r in financial_relations(None, columns_for_model)
-        if r.domain == "financial" and r.view == "expenses"
-    )
+    relation = build_catalog(None).resolve("financial", "expense_categories")
     arguments["as_of"] = "2026-07-22"
-    payload = await relation.execute(Expenses.model_validate(arguments))
-    payload = _attach_domain_evidence("financial", payload, "expenses")
+    payload = await relation.execute(relation.parameters.model_validate(arguments))
+    payload = materialize_tool_evidence(
+        "vql", payload, ToolEvidenceSpec(extractors=relation.extractors)
+    ).payload
 
     query_scope = payload["query_scope"]
     assert query_scope["parameters"]["categories"] == ["Shopping"]
     assert query_scope["parameters"]["category_match"] == "root"
     assert query_scope["parameters"]["category_view"] == "root"
+    assert query_scope["start_date"] == "2026-07-01"
+    assert query_scope["end_date"] == "2026-07-22"
     assert query_scope["respect_ei_exclusion"] is True
     assert "exclude_from_ei" not in query_scope
 
@@ -1448,6 +1444,16 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
     assert category_draft.metadata["raw_fields_binding"] == "source_record"
     assert category_draft.metadata["respect_ei_exclusion"] is True
     assert "exclude_from_ei" not in category_draft.metadata
+
+    if change_category_key:
+        category_draft = category_draft.model_copy(
+            update={
+                "metadata": {
+                    **category_draft.metadata,
+                    "source_record_key": "different-category",
+                }
+            }
+        )
 
     run = AttributionRun.open(
         run_id="run-quant-range",
@@ -1480,6 +1486,11 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
         interaction_id="run-quant-range",
         source_snapshots=(snapshot,),
     )
+
+    if change_category_key:
+        assert result.status == "failed"
+        assert "SOURCE_RECORD_KEY_MISMATCH" in result.evidence[0].reason_codes
+        return
 
     assert result.status == "passed"
     assert result.evidence[0].verified_confidence == 1.0

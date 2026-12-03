@@ -428,6 +428,10 @@ jobs:
             tests/test_account_liquidity_migration.py \
             tests/test_desktop_migration_upgrade.py \
             tests/test_desktop_release_contract.py \
+            tests/test_sentry_record_privacy.py \
+            tests/test_sentry_diagnostics.py \
+            tests/test_sentry_runtime_telemetry.py \
+            tests/test_sentry_event_policy.py \
             tests/test_telemetry_consent.py
 
       - name: Finalize deterministic desktop runtime

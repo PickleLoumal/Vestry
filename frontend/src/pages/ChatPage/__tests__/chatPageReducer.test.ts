@@ -370,10 +370,8 @@ describe('chatPageReducer', () => {
     }
     let state = [buildStrategistMessage()]
     state = chatPageReducer(state, chatPageActions.appendThinkingChunks(2, [chunk]))
-    state = chatPageReducer(state, chatPageActions.appendReasoningText(2, 'A'))
-    state = chatPageReducer(state, chatPageActions.appendReasoningText(2, 'B'))
 
-    expect(state[0]).toMatchObject({ thinkingSteps: [chunk], reasoningText: 'AB' })
+    expect(state[0]).toMatchObject({ thinkingSteps: [chunk] })
   })
 
   it('merges session feedback only onto the answer row and respects an optimistic pending vote', () => {

@@ -19,7 +19,7 @@ const financialEvidence = (
   dimension: 'currency',
   canonicalUnit: 'HKD',
   currency: 'HKD',
-  source: 'quant',
+  source: 'ledger',
   toolName: 'get_net_worth',
   locator,
   temporalScope: 'as_at_2026-06-08',

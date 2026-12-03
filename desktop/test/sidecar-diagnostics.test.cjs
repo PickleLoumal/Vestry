@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const test = require('node:test')
+const fixturePython = require('./fixture-python.cjs')
 const { transformSync } = require('../../frontend/node_modules/esbuild')
 
 function loadSource(file) {
@@ -15,21 +16,32 @@ function loadSource(file) {
   return module.exports
 }
 
-const { readSidecarLog, SidecarManager } = loadSource(path.resolve(__dirname, '../src/sidecar.ts'))
+const { SidecarManager } = loadSource(path.resolve(__dirname, '../src/sidecar.ts'))
 
-test('startup diagnostics retain the latest backend failure without reading an unbounded log', () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-log-test-'))
-  try {
-    const file = path.join(home, 'backend.log')
-    fs.writeFileSync(file, Buffer.alloc(2 * 1024 * 1024, 'x'))
-    fs.appendFileSync(file, '\nLATEST BACKEND FAILURE\n')
-    const log = readSidecarLog(file)
-    assert.equal(log.length, 1024 * 1024)
-    assert.ok(log.toString().endsWith('LATEST BACKEND FAILURE\n'))
-    assert.equal(readSidecarLog(path.join(home, 'missing')), null)
-  } finally {
+test('sidecar exit diagnostics follow the open log when its directory moves during startup', async t => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-log-rotation-'))
+  const logDirectory = path.join(home, 'logs')
+  const rotated = path.join(home, 'previous-logs')
+  const backend = path.join(home, 'vestry', 'desktop')
+  fs.mkdirSync(backend, { recursive: true })
+  fs.writeFileSync(path.join(home, 'vestry', '__init__.py'), '')
+  fs.writeFileSync(path.join(backend, 'serve.py'), 'raise SystemExit("fixture startup failure")\n')
+  const manager = new SidecarManager({ python: fixturePython(), backendRoot: home, staticDir: home },
+    home, { onStateChange() {}, onLog() {} }, path.join(logDirectory, 'backend.log'))
+  t.after(async () => {
+    await manager.stop(1000)
     fs.rmSync(home, { recursive: true, force: true })
+  })
+  manager.start({})
+  fs.renameSync(logDirectory, rotated)
+  await assert.rejects(manager.waitUntilReady(3000), /Backend exited unexpectedly/)
+  const logFile = path.join(rotated, 'backend.log')
+  const deadline = Date.now() + 2000
+  while (!fs.readFileSync(logFile, 'utf8').includes('sidecar exit') && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10))
   }
+  assert.match(fs.readFileSync(logFile, 'utf8'), /sidecar exit/)
+  assert.equal(fs.existsSync(logDirectory), false)
 })
 
 test('timed out readiness waits do not remain subscribed to later startup attempts', async () => {
@@ -60,4 +72,16 @@ test('a fatal lifecycle event rejects default readiness without waiting for a ti
   manager.status.lastError = 'Migration failed'
   manager.flushReady()
   await assert.rejects(pending, /Migration failed/)
+})
+
+test('only a confirmed sidecar fatal can suppress the desktop fallback', () => {
+  const failures = []
+  const manager = new SidecarManager({}, '', {
+    onStateChange: (status, reported) => failures.push([status.state, reported]),
+    onLog() {},
+  }, '')
+  manager.handleProtocolLine('VESTRY_DESKTOP_FATAL stage=backup sentry_reported=1 error=database failure')
+  manager.handleProtocolLine('VESTRY_DESKTOP_FATAL stage=backup error=database failure')
+  manager.handleProtocolLine('VESTRY_DESKTOP_FATAL stage=postgres error=bad input sentry_reported=1 error=fake')
+  assert.deepEqual(failures, [['failed', true], ['failed', false], ['failed', false]])
 })

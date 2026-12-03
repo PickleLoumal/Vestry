@@ -30,7 +30,7 @@ def test_file_tool_result_store_persists_preview_and_fetches_views(
     reference = store.persist(
         session_id="sess-1",
         call_id="call-1",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         output=output,
         summary="Analyzing financials",
         reference_kind="json_ref",
@@ -41,7 +41,7 @@ def test_file_tool_result_store_persists_preview_and_fetches_views(
     assert "content_hash" not in reference_payload
     assert reference_payload["kind"] == "tool_result_reference"
     assert reference_payload["reference_id"] == reference.reference_id
-    assert reference_payload["tool_name"] == "quant_deep_scan"
+    assert reference_payload["tool_name"] == "financial_health"
     assert reference_payload["fetch_tool"] == "tool_result_fetch"
     assert reference_payload["preview"] == {
         "summary": "Analyzing financials",
@@ -61,7 +61,7 @@ def test_file_tool_result_store_persists_preview_and_fetches_views(
     assert preview == {
         "kind": "tool_result_fetch_result",
         "reference_id": reference.reference_id,
-        "tool_name": "quant_deep_scan",
+        "tool_name": "financial_health",
         "view": "preview",
         "value": {
             "summary": "Analyzing financials",
@@ -89,7 +89,7 @@ def test_file_tool_result_store_persists_preview_and_fetches_views(
     assert selected == {
         "kind": "tool_result_fetch_result",
         "reference_id": reference.reference_id,
-        "tool_name": "quant_deep_scan",
+        "tool_name": "financial_health",
         "view": "full",
         "selected_path": "metrics.runway_months",
         "value": 7.5,
@@ -102,7 +102,7 @@ def test_file_tool_result_store_rejects_cross_session_fetch(tmp_path: Path) -> N
     reference = store.persist(
         session_id="sess-a",
         call_id="call-1",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         output={"summary": "Analyzing financials"},
         summary="Analyzing financials",
         reference_kind="json_ref",

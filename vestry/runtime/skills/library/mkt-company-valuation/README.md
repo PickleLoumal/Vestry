@@ -11,10 +11,9 @@ assumptions and omits methods whose required inputs are unavailable.
 - Use `market_quote_history` for current and historical market prices.
 - Use `market_macro_indicators` only for explicit current macro context that
   the valuation actually requires.
-- Use structured `analysis_exec` for normalization, DCF, comparable multiples,
+- Use `vql_query` metrics for normalization, DCF, comparable multiples,
   enterprise-to-equity bridges, SOTP, sensitivities, and blended ranges.
 
-Use the `analysis_exec` tool contract for inputs, calculations, results, and citations.
 
 ## Method references
 

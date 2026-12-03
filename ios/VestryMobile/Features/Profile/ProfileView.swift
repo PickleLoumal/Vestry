@@ -13,10 +13,12 @@ struct ProfileView: View {
 
     @AppStorage("vestry.faceIDEnabled") private var faceIDEnabled = false
     @State private var showingBinding = false
+    @State private var showingCreation = false
+    @Environment(\.dismiss) private var dismiss
 
     private var ledger: LedgerSnapshot? { ledgers.first }
     private var profile: UserProfileSnapshot? { ledger?.userProfile }
-    private var displayName: String { profile?.name ?? "Vestry" }
+    private var displayName: String { profile?.name ?? ledger?.name ?? "Vestry" }
 
     private var pendingCount: Int {
         allTransactions.filter { !$0.isTombstoned && $0.syncState != .posted }.count
@@ -32,12 +34,11 @@ struct ProfileView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 28) {
                             identityCard
-                            if syncCoordinator.isBound {
-                                syncSection
-                            } else {
-                                Button("绑定电脑", systemImage: "macbook") { showingBinding = true }
-                                    .buttonStyle(.bordered)
+                            if ledger == nil && !syncCoordinator.isBound {
+                                Button("创建本机账本") { showingCreation = true }
+                                    .buttonStyle(.borderedProminent)
                             }
+                            syncSection
                             securitySection
                         }
                         .padding(.horizontal, 20)
@@ -49,6 +50,7 @@ struct ProfileView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
         }
+        .sheet(isPresented: $showingCreation) { CreateIndependentLedgerView() }
         .sheet(isPresented: $showingBinding) {
             AccountBindingView()
         }
@@ -56,8 +58,8 @@ struct ProfileView: View {
     }
 
     private var profileHeader: some View {
-        VestryPageHeader("我的") {
-            EmptyView()
+        VestryPageHeader("设置") {
+            Button("完成") { dismiss() }
         }
     }
 
@@ -82,7 +84,7 @@ struct ProfileView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(displayName).font(.headline)
-                Text(profile?.username ?? ledger?.name ?? "Vestry")
+                Text(ledger?.isIndependent == true ? "本机独立账本" : (profile?.username ?? syncCoordinator.accountEmail))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -119,19 +121,21 @@ struct ProfileView: View {
                 }
                 .padding(18)
 
-                Divider().padding(.leading, 76)
+                if syncCoordinator.isBound {
+                    Divider().padding(.leading, 76)
 
-                HStack {
-                    Label("\(pendingCount) 笔待同步", systemImage: "tray.full")
-                    Spacer()
-                    Button(syncCoordinator.activity == .syncing ? "同步中…" : "立即同步") {
-                        Task { await syncCoordinator.synchronize(context: modelContext) }
+                    HStack {
+                        Label("\(pendingCount) 笔待同步", systemImage: "tray.full")
+                        Spacer()
+                        Button(syncCoordinator.activity == .syncing ? "同步中…" : "立即同步") {
+                            Task { await syncCoordinator.synchronize(context: modelContext) }
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(!syncCoordinator.isBound || syncCoordinator.activity == .syncing)
                     }
-                    .buttonStyle(.glass)
-                    .disabled(!syncCoordinator.isBound || syncCoordinator.activity == .syncing)
+                    .font(.subheadline)
+                    .padding(18)
                 }
-                .font(.subheadline)
-                .padding(18)
             }
             .background(.background.opacity(0.76), in: .rect(cornerRadius: 24))
 
@@ -174,6 +178,7 @@ struct ProfileView: View {
     }
 
     private var lastSyncText: String {
+        if ledger?.isIndependent == true { return "此账本保存在本机" }
         if case let .failed(message) = syncCoordinator.activity { return message }
         if let date = syncCoordinator.lastSuccessfulSync {
             return "上次同步 \(date.formatted(.relative(presentation: .named)))"
@@ -319,6 +324,56 @@ private struct AccountBindingView: View {
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+}
+
+struct LedgerSettingsButton: View {
+    @State private var showingSettings = false
+
+    var body: some View {
+        Button {
+            showingSettings = true
+        } label: {
+            Label("设置", systemImage: "gearshape")
+        }
+        .labelStyle(.iconOnly)
+        .sheet(isPresented: $showingSettings) { ProfileView() }
+    }
+}
+
+struct CreateIndependentLedgerView: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = "我的账本"
+    @State private var currency = "HKD"
+    @State private var timezone = TimeZone.current.identifier
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("账本名称", text: $name)
+                Picker("记账币种", selection: $currency) {
+                    ForEach(IndependentLedger.currencies, id: \.self) { Text($0) }
+                }
+                Picker("账本时区", selection: $timezone) {
+                    ForEach(Array(Set(TimeZone.knownTimeZoneIdentifiers + [timezone])).sorted(), id: \.self) { Text($0) }
+                }
+                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
+            }
+            .navigationTitle("创建本机账本")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("创建") {
+                        do {
+                            try IndependentLedger.create(name: name, currency: currency, timezone: timezone, context: context)
+                            dismiss()
+                        } catch { errorMessage = error.localizedDescription }
+                    }.disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
         }
     }
 }

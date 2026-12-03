@@ -21,7 +21,6 @@ vi.mock('@/lib/telemetry', () => ({
   getTelemetryPreferences: () => ({
     productAnalytics: false,
     crashReports: false,
-    includeDiagnosticsByDefault: false,
   }),
   resetInstallationId: vi.fn(),
   setTelemetryPreferences,
@@ -82,7 +81,6 @@ describe('PrivacyDiagnosticsPage', () => {
     expect(setTelemetryPreferences).toHaveBeenCalledWith({
       productAnalytics: true,
       crashReports: false,
-      includeDiagnosticsByDefault: false,
     })
   })
 

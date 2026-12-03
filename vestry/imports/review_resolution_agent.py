@@ -12,7 +12,7 @@ from vestry.imports.review_actions import CsvReviewAction, ReviewRequiredInput
 from vestry.imports.review_capabilities import ReviewToolFamily
 from vestry.infrastructure.clients.typesafe import TypeSafeClient
 
-CSV_RESOLUTION_AGENT_PROMPT_VERSION = "csv-resolution-jev-2026-09-24-v2"
+CSV_RESOLUTION_AGENT_PROMPT_VERSION = "csv-resolution-jev-2026-12-03"
 CSV_RESOLUTION_AGENT_TOOL_CONTRACT_VERSION = "csv-review-proposal-tools-v3"
 _MAX_EVIDENCE_CHARS = 240
 _ATOMIC_TOOL_FAMILIES = frozenset(

@@ -82,6 +82,7 @@ export type CsvImportCanonicalField =
   | 'currency'
   | 'account'
   | 'category'
+  | 'tags_source'
   | 'merchant'
   | 'transaction_id'
   | 'balance'
@@ -316,6 +317,7 @@ export interface CsvImportRow {
   account?: CsvImportRowEntity | null
   counter_account?: CsvImportRowEntity | null
   category?: CsvImportRowEntity | null
+  tags?: string[]
   transaction_type?: string | null
   semantic?: CsvImportRowSemantic | null
   recurring?: CsvImportRecurringCandidate | null
@@ -387,6 +389,7 @@ export interface CsvImportRowDecisionsUpdate {
 export type CsvImportRowTransactionType = 'expense' | 'income' | 'transfer'
 
 export interface CsvImportRowUpdate {
+  tags?: string[]
   version: number
   description?: string
   transaction_type?: CsvImportRowTransactionType

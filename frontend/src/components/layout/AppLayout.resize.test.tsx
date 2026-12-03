@@ -234,10 +234,10 @@ describe('AppLayout sidebar resize', () => {
   it('makes the Electron titlebar draggable outside exact interactive controls', () => {
     runtimeState.localAppMode = true
     const { container } = render(
-      <MemoryRouter initialEntries={['/quant']}>
+      <MemoryRouter initialEntries={['/overview']}>
         <Routes>
           <Route element={<AppLayout />}>
-            <Route path="/quant" element={<LocationProbe />} />
+            <Route path="/overview" element={<LocationProbe />} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -289,10 +289,10 @@ describe('AppLayout sidebar resize', () => {
 
   it('keeps new chat tabs distinct, switchable, and closable', async () => {
     const { container } = render(
-      <MemoryRouter initialEntries={['/quant']}>
+      <MemoryRouter initialEntries={['/overview']}>
         <Routes>
           <Route element={<AppLayout />}>
-            <Route path="/quant" element={<LocationProbe />} />
+            <Route path="/overview" element={<LocationProbe />} />
             <Route path="/accounts" element={<LocationProbe />} />
             <Route path="/chat" element={<LocationProbe />} />
           </Route>
@@ -330,7 +330,7 @@ describe('AppLayout sidebar resize', () => {
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/accounts')
 
     fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
-    expect(screen.getByTestId('location-probe')).toHaveTextContent('/quant')
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/overview')
     expect(screen.getAllByRole('tab')).toHaveLength(1)
     expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
     await waitFor(() => expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(1))

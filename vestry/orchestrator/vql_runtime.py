@@ -137,14 +137,23 @@ async def publish_vql_result(arguments, bundle, context):
 
 async def restore_vql_results(output, context):
     """Restore completed native results from their proofs; never repeat execution."""
+    await restore_vql_proofs(
+        (
+            ref
+            for result in output.get("ledger_results", ())
+            for ref in result["proof_refs"]
+        ),
+        context,
+    )
+
+
+async def restore_vql_proofs(proof_refs, context):
     from vestry.attribution.source_snapshot import ToolResultProofRef
     from vestry.vql.results import result_observations
 
     references = tuple(
         dict.fromkeys(
-            ToolResultProofRef.model_validate(reference)
-            for result in output.get("ledger_results", ())
-            for reference in result["proof_refs"]
+            ToolResultProofRef.model_validate(reference) for reference in proof_refs
         )
     )
     snapshots = {}
@@ -273,7 +282,7 @@ def _misplaced_plan_node(arguments):
     group, node = candidates[0]
     message = f"A {node.__name__} belongs inside Program.{group}[]."
     if node is Query:
-        message += " Use read(domain, where=[...]) for a filtered relation."
+        message += " Pass domain and where for a single filtered relation."
     return {"type": "misplaced_plan_node", "loc": (), "msg": message}
 
 
@@ -303,7 +312,7 @@ def _validation_error(error, *, arguments=None, plan=None, catalog=None):
                 and path[-1] in Selection.model_fields
             ):
                 item["msg"] += (
-                    f"; pass {path[-1]} to read() for one relation, or put it "
+                    f"; pass {path[-1]} on the single relation, or put it "
                     "on the consuming views[] entry in a graph"
                 )
             elif fields:
@@ -331,7 +340,12 @@ def _validation_error(error, *, arguments=None, plan=None, catalog=None):
 
 
 async def prepare_vql(arguments, context, *, engine):
-    """Reuse the existing authenticated snapshot resolver, never a mutable cache."""
+    """Bind the graph to the run's selected sources and authenticated proofs."""
+    from vestry.orchestrator.runtime_context import get_suggestion_sources
+
+    sources = get_suggestion_sources()
+    if sources is not None and "ledger" not in sources:
+        raise PermissionError("Ledger is not selected for this suggestion run")
     try:
         plan = Program.model_validate(arguments)
     except ValidationError as exc:
@@ -385,10 +399,9 @@ async def prepare_vql(arguments, context, *, engine):
             )
             raise ValueError(
                 f"Unbounded detail in outputs {outputs} from queries {sources}. "
-                "For all matches use read(domain, where=[...]) with your filters. "
-                "describe(domain, view) provides columns and the selection schema. "
-                "Use read(domain, limit=2) for a preview or "
-                "read(domain, all_rows=True) for a full export."
+                "Set where on the selected relation to return all matches. "
+                "The relation catalog provides columns and the selection schema. "
+                "Use aggregates for totals or limit for a preview."
             )
     except ValidationError as exc:
         raise _validation_error(exc, plan=plan, catalog=engine.catalog) from exc
@@ -399,6 +412,13 @@ async def prepare_vql(arguments, context, *, engine):
         snapshot_arguments=arguments,
         input_proof_refs=tuple(s.snapshot_id for s in proofs.values()),
     )
+
+
+async def execute_vql(program, context, *, engine):
+    """Run and publish a read inside the active owner's scoped query session."""
+    prepared = await prepare_vql(program, context, engine=engine)
+    bundle = await engine.execute_prepared(prepared.handler_arguments["query"])
+    return await publish_vql_result(program, bundle, context)
 
 
 def write_reference_value(reference, context):

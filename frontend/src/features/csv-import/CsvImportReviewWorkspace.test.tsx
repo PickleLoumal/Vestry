@@ -74,6 +74,7 @@ vi.mock('@/hooks/useProfileTimezone', () => ({
 
 vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
   getListAccountsAccountsGetQueryKey: () => ['/accounts'],
+  getReadAccountArchiveStateAccountsArchiveStateGetQueryKey: () => ['/accounts/archive-state'],
   useListAccountsAccountsGet: accountsQueryMocks.useListAccountsAccountsGet,
 }))
 
@@ -3374,6 +3375,18 @@ describe('CsvImportReviewWorkspace', () => {
         name: 'Change category for row 1',
       })
     ).toHaveTextContent('Dinner out')
+  })
+
+  it('assigns a budget tag without dropping the imported labels', async () => {
+    const session = makeSession()
+    vi.mocked(getCsvImportRows).mockResolvedValue(page([makeRow({ tags: ['client-trip'] })]))
+    vi.mocked(updateCsvImportRow).mockResolvedValue(makeSession({ version: 5 }))
+    render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Review row 1: Coffee' }))
+    fireEvent.change(await screen.findByLabelText('Budget tag'), { target: { value: 'Daily Expenses' } })
+    await waitFor(() => expect(updateCsvImportRow).toHaveBeenCalledWith(session.id, 'row-1', {
+      version: 4, tags: expect.arrayContaining(['Daily Expenses', 'client-trip']),
+    }))
   })
 
   it('edits a row description inline and synchronizes the detail panel', async () => {

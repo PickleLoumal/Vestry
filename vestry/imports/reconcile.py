@@ -79,9 +79,6 @@ _RECOMPUTED_ISSUE_CODES = frozenset(
         "settled_currency_mismatch",
         "missing_category",
         "category_type_mismatch",
-        # Persisted imports created under the former leaf-only contract may
-        # still carry this issue. It is now always stale and is never re-added.
-        "source_parent_category_requires_leaf",
         "unresolved_account",
         "unapproved_account",
         "unapproved_counter_account",
@@ -98,28 +95,6 @@ FACTUAL_ISSUE_CODES = frozenset(
         "incomplete_schema_plan",
     }
 )
-
-# A commit-time ledger rejection is evidence about the *previous* row data.
-# Reconcile only runs after a mutation, so the snapshot is stale by
-# definition: clear it and let the next approve re-validate at the ledger.
-_CLEARED_ON_EDIT_ISSUE_CODES = frozenset({LEDGER_REJECTED_CODE})
-
-_OBSOLETE_LEAF_REJECTION_PHRASES = (
-    "transactions must be assigned to a leaf category",
-    "choose a leaf category",
-)
-
-
-def _is_obsolete_leaf_rejection(issue: Mapping[str, object]) -> bool:
-    """Recognize persisted failures emitted by the retired leaf-only contract."""
-
-    if str(issue.get("code") or "") != LEDGER_REJECTED_CODE:
-        return False
-    if str(issue.get("reason_code") or "") == "category_not_leaf":
-        return True
-    message = " ".join(str(issue.get("message") or "").casefold().split())
-    return any(phrase in message for phrase in _OBSOLETE_LEAF_REJECTION_PHRASES)
-
 
 _UNRESOLVED_ACCOUNT_ISSUE = {
     "code": "unresolved_account",
@@ -553,16 +528,11 @@ def reconcile_row_issues(
     *,
     account_matches: tuple[dict[str, Any], ...] | list[dict[str, Any]] = (),
     accounts: tuple[ExistingAccount, ...] = (),
-    edited: bool = True,
 ) -> CsvImportRow:
     """Re-derive the derivable issues from ``normalized_data``.
 
     Pure and idempotent; safe to call after every row or session mutation.
     Factual issues and unknown codes pass through untouched, preserving order.
-
-    ``edited=False`` is the read-time (presentation) mode: a commit-rejection
-    snapshot (``ledger_rejected``) is only stale after a mutation, so reads
-    must keep it — it is what returns a failed row to "to review".
     """
 
     if row.transaction_id is not None:
@@ -588,12 +558,10 @@ def reconcile_row_issues(
         if not isinstance(issue, dict):
             kept.append(issue)
             continue
-        if _is_obsolete_leaf_rejection(issue):
-            continue
         code = str(issue.get("code") or "")
         if code in _RECOMPUTED_ISSUE_CODES:
             continue  # re-added fresh below when still applicable
-        if edited and code in _CLEARED_ON_EDIT_ISSUE_CODES:
+        if code == LEDGER_REJECTED_CODE:
             continue  # stale after this edit; the next commit re-checks
         satisfied = _derivable_issue_satisfied(
             issue,

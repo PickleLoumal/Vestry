@@ -8,7 +8,6 @@ import pytest
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
     construction_only_proposal_service,
 )
 from vestry.orchestrator.tool_contract import ToolDef, ToolResultSpec
@@ -366,7 +365,6 @@ def test_project_model_output_interaction_ref_keeps_typed_block_not_rich_card() 
     assert project_model_output(output, "interaction_ref") == {
         "summary": "Prepared transaction proposal",
         "proposal_state": {"group_id": "pg-1"},
-        "answer_token": "[proposal:pg-1]",
     }
 
 
@@ -478,13 +476,12 @@ def test_financial_runtime_tools_do_not_persist_results() -> None:
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
     tool_defs = {tool_def.name: tool_def for tool_def in registry.tool_defs}
 
-    assert {"vql", "vql_write"}.isdisjoint(tool_defs)
+    assert {"vql_query", "vql_write", "vql_propose"} <= tool_defs.keys()
     for name in ("analysis_exec", "analysis_write"):
         assert tool_defs[name].results.never_persist is True
         assert tool_defs[name].results.model_projector is not None
@@ -500,7 +497,6 @@ def test_custom_model_projector_preserves_typed_tool_failure_envelope() -> None:
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -552,7 +548,6 @@ def test_market_tools_opt_into_evidence_only() -> None:
         create_tool_registry(
             proposal_service=construction_only_proposal_service(),
             analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
     )
@@ -705,7 +700,7 @@ def test_payment_proposal_amounts_are_revision_scoped_and_model_visible():
         assert item["quantity"]["measure"].startswith("proposed_")
     projected = project_model_output(output, "interaction_ref")
     assert "proposal_group" not in projected
-    assert projected["answer_token"] == "[proposal:pg-1]"
+    assert "answer_token" not in projected
     assert len(projected["evidence"]) == 2
     assert {entry["ref"] for entry in projected["evidence"]} == {"v1", "v2"}
     for cell in projected["evidence"]:

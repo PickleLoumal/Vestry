@@ -257,7 +257,6 @@ export const messageLayoutSignature = (message: unknown): string => {
     m.isLoading === true ? 'loading' : 'idle',
     m.streamComplete === false ? 'streaming' : 'complete',
     stringValue(m.content),
-    stringValue(m.reasoningText),
     arrayLength(m.thinkingSteps),
     runTimelineLayoutSignature(m.runTimeline),
     objectString(m.document, 'digest'),

@@ -40,7 +40,6 @@ class _FrameBudget:
 
     def feed(self, chunk: bytes) -> None:
         if not chunk:
-            # Decompression may emit nothing between the two halves of CRLF.
             return
         if not self.events:
             self.size += len(chunk)

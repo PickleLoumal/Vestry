@@ -653,6 +653,11 @@ export const FormulaRecordSchema = z.discriminatedUnion('kind', [
   DateBucketFormulaRecordSchema,
   z.object({
     ...FormulaBaseShape,
+    kind: z.literal('distinct_value'),
+    input_evidence_ids: z.array(Id).min(2),
+  }).strict(),
+  z.object({
+    ...FormulaBaseShape,
     kind: z.literal('period_equivalent'),
     input_evidence_ids: z.tuple([Id]),
     per_unit: z.enum(['year', 'quarter', 'month', 'week', 'day']),

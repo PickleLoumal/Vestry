@@ -155,7 +155,10 @@ class AutomationEventRelay:
                 outcomes.append((item, None))
             except Exception as exc:
                 outcomes.append((item, exc))
-                logger.warning(
+                # This outbox retries indefinitely. A repeated failure needs
+                # an operator even though the event remains durably queued.
+                log = logger.exception if item.attempt_count > 1 else logger.warning
+                log(
                     "automation_event_delivery_failed",
                     event_id=str(item.event.id),
                     event_type=item.event.event_type,

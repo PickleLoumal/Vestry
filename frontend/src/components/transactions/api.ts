@@ -3,7 +3,7 @@
  *
  * Orval owns transport and response types. This module owns stable cache keys,
  * normalized screen parameters, cross-surface invalidation, and read-style
- * caching for POST endpoints such as Quant deepscan.
+ * caching for POST endpoints such as financial report.
  */
 
 import { installmentKeys } from '@/components/installments/queryKeys'
@@ -14,14 +14,15 @@ import {
   getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey,
 } from '@/shared/api/generated/endpoints/ledgers/ledgers'
 import {
-  quantDeepscanQuantDeepscanPost,
-  quantOverviewPeriodQuantOverviewPeriodGet,
-} from '@/shared/api/generated/endpoints/quant/quant'
+  financialCategoryMatrixFinancialCategoryMatrixGet,
+  financialReportFinancialReportPost,
+  overviewPeriodFinancialOverviewPeriodGet,
+} from '@/shared/api/generated/endpoints/financial/financial'
 import {
   getTransactionTransactionsTransactionIdGet,
   suggestTransactionDefaultsTransactionsSuggestDefaultsPost,
 } from '@/shared/api/generated/endpoints/transactions/transactions'
-import type { AllAccountsResponse, QuantDeepScanRequest } from '@/shared/api/generated/model'
+import type { AllAccountsResponse, FinancialReportRequest } from '@/shared/api/generated/model'
 import type { TransactionSummaryResponse } from '@/shared/api/generated/model/transactionSummaryResponse'
 import {
   type QueryClient,
@@ -36,7 +37,6 @@ import {
 import { toast } from 'sonner'
 import { showTransactionDeletedToast } from './transactionDeletedToast'
 import type {
-  CategoryMatrixResponse,
   TransactionCategoryBreakdownResponse,
   TransactionCreateRequest,
   TransactionCreateResponse,
@@ -120,7 +120,7 @@ export const transactionKeys = {
 
 /**
  * Chat sidebar calendar (`useTransactionsList`) + `AppLayoutSpendToolbar`
- * (summary, quant deepscan, budget plan, budget comparison) all refresh when these keys invalidate.
+ * (summary, financial report, budget plan, budget comparison) all refresh when these keys invalidate.
  *
  * Also invalidates all account-balance-derived queries (`/accounts/...` and
  * `/transactions/accounts/...`) so the Accounts overview and Account Detail pages
@@ -139,7 +139,7 @@ export async function invalidateLedgerDerivedQueries(
     refresh({ queryKey: subscriptionKeys.all }),
     refresh({ queryKey: installmentKeys.all }),
     refresh({ queryKey: ['/categories'] }),
-    refresh({ queryKey: ['quant'] }),
+    refresh({ queryKey: ['financial'] }),
     refresh({ queryKey: ['goals'] }),
     refresh({
       queryKey: getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey(),
@@ -164,41 +164,24 @@ export async function invalidateLedgerDerivedQueries(
   ])
 }
 
-export const quantKeys = {
-  deepscan: (params: {
-    cashFlowMonths: QuantCashFlowMonths
-    accountId?: string | null
-    accountActivityDays?: number
-    tag?: string | null
-    overviewAnchorDate?: string | null
-    overviewRangeStart?: string | null
-  }) =>
-    [
-      'quant',
-      'deepscan',
-      params.cashFlowMonths,
-      params.accountId ?? null,
-      params.accountActivityDays ?? null,
-      params.tag ?? null,
-      params.overviewAnchorDate ?? null,
-      params.overviewRangeStart ?? null,
-    ] as const,
+export const financialKeys = {
+  report: (months: FinancialCashFlowMonths) => ['financial', 'report', months] as const,
   categoryMatrix: (params: { months: number; tag?: string | null }) =>
-    ['quant', 'category-matrix', params.months, params.tag ?? null] as const,
+    ['financial', 'category-matrix', params.months, params.tag ?? null] as const,
   overviewPeriod: (startDate: string | null, endDate: string | null) =>
-    ['quant', 'overview-period', startDate, endDate] as const,
+    ['financial', 'overview-period', startDate, endDate] as const,
 }
 
-export type QuantCashFlowMonths = NonNullable<QuantDeepScanRequest['cash_flow_months']>
+export type FinancialCashFlowMonths = NonNullable<FinancialReportRequest['cash_flow_months']>
 
-/** Longest canonical metrics window supported by Quant deepscan. */
-export const QUANT_OVERVIEW_CASH_FLOW_MONTHS: QuantCashFlowMonths = 12
+/** Longest canonical metrics window supported by financial report. */
+export const OVERVIEW_CASH_FLOW_MONTHS: FinancialCashFlowMonths = 12
 
 export function overviewPeriodQueryOptions(startDate: string, endDate: string) {
   return {
-    queryKey: quantKeys.overviewPeriod(startDate, endDate),
+    queryKey: financialKeys.overviewPeriod(startDate, endDate),
     queryFn: ({ signal }: { signal: AbortSignal }) =>
-      quantOverviewPeriodQuantOverviewPeriodGet(
+      overviewPeriodFinancialOverviewPeriodGet(
         { start_date: startDate, end_date: endDate },
         { signal }
       ),
@@ -207,7 +190,7 @@ export function overviewPeriodQueryOptions(startDate: string, endDate: string) {
 }
 
 /** Canonical Overview read: actual positions, exact flows, and their comparisons. */
-export function useQuantOverviewPeriod(
+export function useOverviewPeriod(
   startDate: string | undefined,
   endDate: string | undefined,
   enabled = true
@@ -216,7 +199,7 @@ export function useQuantOverviewPeriod(
     ...(startDate && endDate
       ? overviewPeriodQueryOptions(startDate, endDate)
       : {
-          queryKey: quantKeys.overviewPeriod(null, null),
+          queryKey: financialKeys.overviewPeriod(null, null),
           queryFn: () => Promise.reject(new Error('Overview period requires both date bounds')),
         }),
     enabled: enabled && Boolean(startDate && endDate),
@@ -350,9 +333,6 @@ export function useTransactionsInfiniteList(
 
 /**
  * Fetch the category x month matrix for the Accounts overview.
- *
- * Hand-written until Orval regenerates `/quant/category-matrix`. Returns per-
- * category income/expense rollups plus aligned `cash_series` / `net_series`.
  */
 export function categoryMatrixQueryOptions(
   params: { months?: number; tag?: string | null; enabled?: boolean } = {}
@@ -361,16 +341,10 @@ export function categoryMatrixQueryOptions(
   const tagNorm = tag != null && String(tag).trim() !== '' ? String(tag).trim() : undefined
 
   return {
-    queryKey: quantKeys.categoryMatrix({ months, tag: tagNorm ?? null }),
+    queryKey: financialKeys.categoryMatrix({ months, tag: tagNorm ?? null }),
     enabled,
-    queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const searchParams = new URLSearchParams({ months: String(months) })
-      if (tagNorm) searchParams.set('tag', tagNorm)
-      return customFetch<CategoryMatrixResponse>(
-        `/quant/category-matrix?${searchParams.toString()}`,
-        { method: 'GET', signal }
-      )
-    },
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      financialCategoryMatrixFinancialCategoryMatrixGet({ months, tag: tagNorm }, { signal }),
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
   }
@@ -491,101 +465,12 @@ export async function prefetchOverviewRangeData(
   await queryClient.prefetchQuery(overviewPeriodQueryOptions(startDate, endDate))
 }
 
-export type UseQuantDeepscanOptions = {
-  cashFlowMonths?: QuantCashFlowMonths
-  accountId?: string | null
-  accountActivityDays?: number
-  /** Business tag filter forwarded to `/quant/deepscan` (ledger SQL). */
-  tag?: string | null
-  /** YYYY-MM-DD end date for overview daily windows. */
-  overviewAnchorDate?: string | null
-  /** YYYY-MM-DD start date; with overviewAnchorDate requests an inclusive daily span. */
-  overviewRangeStart?: string | null
-  enabled?: boolean
-}
-
-function normalizeQuantDeepscanArgs(
-  cashFlowMonthsOrOptions: QuantCashFlowMonths | UseQuantDeepscanOptions | undefined
-): Required<Pick<UseQuantDeepscanOptions, 'cashFlowMonths' | 'accountActivityDays' | 'enabled'>> &
-  Pick<UseQuantDeepscanOptions, 'accountId' | 'tag' | 'overviewAnchorDate' | 'overviewRangeStart'> {
-  if (typeof cashFlowMonthsOrOptions === 'number') {
-    return {
-      cashFlowMonths: cashFlowMonthsOrOptions,
-      accountId: undefined,
-      accountActivityDays: 30,
-      enabled: true,
-      tag: undefined,
-      overviewAnchorDate: undefined,
-      overviewRangeStart: undefined,
-    }
-  }
-  const o = cashFlowMonthsOrOptions ?? {}
-  return {
-    cashFlowMonths: o.cashFlowMonths ?? 3,
-    accountId: o.accountId,
-    accountActivityDays: o.accountActivityDays ?? 30,
-    enabled: o.enabled ?? true,
-    tag: o.tag,
-    overviewAnchorDate: o.overviewAnchorDate,
-    overviewRangeStart: o.overviewRangeStart,
-  }
-}
-
-/**
- * Fetch Quant deepscan data (SSOT for summary stats).
- * Pass `accountId` (+ optional `accountActivityDays`) to include `metrics.account_activity`.
- */
-export function useQuantDeepscan(
-  cashFlowMonthsOrOptions: QuantCashFlowMonths | UseQuantDeepscanOptions = 3
+export function useFinancialReport(
+  { cashFlowMonths = 3, enabled = true }: { cashFlowMonths?: FinancialCashFlowMonths; enabled?: boolean } = {}
 ) {
-  const {
-    cashFlowMonths,
-    accountId,
-    accountActivityDays,
-    enabled,
-    tag,
-    overviewAnchorDate,
-    overviewRangeStart,
-  } = normalizeQuantDeepscanArgs(cashFlowMonthsOrOptions)
-  const tagNorm = tag != null && String(tag).trim() !== '' ? String(tag).trim() : undefined
-  const overviewAnchorDateNorm =
-    overviewAnchorDate != null && String(overviewAnchorDate).trim() !== ''
-      ? String(overviewAnchorDate).trim()
-      : undefined
-  const overviewRangeStartNorm =
-    overviewRangeStart != null && String(overviewRangeStart).trim() !== ''
-      ? String(overviewRangeStart).trim()
-      : undefined
-
   return useQuery({
-    queryKey: quantKeys.deepscan({
-      cashFlowMonths,
-      accountId,
-      accountActivityDays,
-      tag: tagNorm ?? null,
-      overviewAnchorDate: overviewAnchorDateNorm ?? null,
-      overviewRangeStart: overviewRangeStartNorm ?? null,
-    }),
-    queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const body: QuantDeepScanRequest = {
-        cash_flow_months: cashFlowMonths,
-        account_activity_days: accountActivityDays,
-      }
-      if (accountId) {
-        body.account_id = accountId
-        body.account_activity_days = accountActivityDays
-      }
-      if (tagNorm) {
-        body.tag = tagNorm
-      }
-      if (overviewAnchorDateNorm) {
-        body.overview_anchor_date = overviewAnchorDateNorm
-      }
-      if (overviewRangeStartNorm) {
-        body.overview_range_start = overviewRangeStartNorm
-      }
-      return quantDeepscanQuantDeepscanPost(body, { signal })
-    },
+    queryKey: financialKeys.report(cashFlowMonths),
+    queryFn: ({ signal }) => financialReportFinancialReportPost({ cash_flow_months: cashFlowMonths }, { signal }),
     enabled,
     staleTime: 5 * 60_000,
   })

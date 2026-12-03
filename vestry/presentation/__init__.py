@@ -12,7 +12,7 @@ Submodules:
     routers/:
         FastAPI route handlers grouped by domain.
         - `agents`: Chat analysis, streaming endpoints
-        - `quant`: Canonical ledger-backed financial metrics
+        - `financial`: Canonical ledger-backed financial metrics
         - `market`: Stock prices, market data
         - `health`: Health checks, readiness probes
 

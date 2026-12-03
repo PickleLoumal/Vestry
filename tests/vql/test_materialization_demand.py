@@ -239,3 +239,40 @@ async def test_edges_are_returned_only_for_consumers_and_keep_aggregate_proof(
     assert Decimal(scalar_datasets(bundle)["total"]["rows"][0]["amount"]) == 10
     assert_proof(bundle, "rows")
     assert_proof(bundle, "total")
+
+
+@pytest.mark.asyncio
+async def test_captured_projection_slices_source_rows_and_keeps_proof_without_sql():
+    service, _ = engine(n=12)
+
+    def unexpected_sql():
+        pytest.fail("Projection of captured rows opened a SQL session")
+
+    service.session_scope = unexpected_sql
+    bundle = await service.execute(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "views": [
+                {
+                    "name": "page",
+                    "source": "tx",
+                    "columns": ["transaction_id", "amount"],
+                    "limit": 11,
+                },
+                {"name": "shown", "source": "page", "columns": ["amount"], "limit": 2},
+                {"name": "empty", "source": "page", "limit": 0},
+            ],
+            "outputs": ["page", "shown", "empty"],
+        }
+    )
+    page, shown, empty = (bundle["items"][name] for name in bundle["outputs"])
+    assert len(page["rows"]) == 11
+    assert shown["rows"] == [
+        {**row, "cells": {"amount": row["cells"]["amount"]}} for row in page["rows"][:2]
+    ]
+    assert empty["rows"] == []
+    assert [op["limit"] for op in shown["scope"]["operators"]] == [11, 2]
+    assert page["result_id"] != shown["result_id"]
+    assert empty["scope"]["operators"][-1]["limit"] == 0
+    assert_proof(bundle, "page")
+    assert_proof(bundle, "shown")

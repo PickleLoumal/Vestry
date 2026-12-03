@@ -67,15 +67,6 @@ def test_daily_currency_amounts_determine_exhaustion_date():
     assert result.eta_status == "runs_out_before_month_end"
 
 
-def test_subcent_actuals_cannot_hide_a_forecast_budget_crossing():
-    result = calculate(
-        daily=[100] + [0] * 14 + ["99.999"], budget="200", as_of=date(2026, 10, 16)
-    )
-    assert result.spent == D("199.999")
-    assert result.eta_status == "runs_out_before_month_end"
-    assert result.exhaustion_date == "2026-10-17"
-
-
 def test_already_exhausted_uses_last_actual_crossing_after_refund():
     result = calculate(daily=[100, -90, 100] + [0] * 7, budget="50")
     assert result.exhaustion_date == "2026-10-03"

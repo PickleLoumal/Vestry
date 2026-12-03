@@ -2,7 +2,7 @@
 name: inv-options-analysis
 display_name: Options analysis
 domain: investing
-version: "5"
+version: "6"
 priority: 58
 description: "Analyze options payoff, Greeks, volatility, structures, and risk from explicit contract observations and reproducible Python calculations."
 when_to_use: "Use for options payoff, break-even, max gain/loss, Greeks, implied-volatility scenarios, earnings structures, hedges, or strategy comparisons."
@@ -10,6 +10,8 @@ allowed_tools:
   - market_quote_history
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -41,10 +43,10 @@ claim that depends on it.
 
 ## Analysis workflow
 
+Use `vql_query` for per-leg and aggregate expiry payoff at stated spots, using dated strikes, premiums and multipliers.
 Use `analysis_exec` for:
 
-- per-leg and aggregate expiry payoff, break-evens, bounded or unbounded maximum
-  outcomes, capital at risk, return on risk, and scenario grids;
+- piecewise break-even searches, bounded or unbounded extrema, and large scenario grids;
 - Black-Scholes-style theoretical values where assumptions fit, with delta,
   gamma, theta, vega, rho, and finite-difference checks;
 - realized volatility, IV versus realized-volatility comparisons, IV rank or

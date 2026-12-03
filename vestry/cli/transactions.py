@@ -9,6 +9,9 @@ from decimal import Decimal
 
 import typer
 
+from vestry.application.services.transaction_semantics import (
+    require_bookkeeping_classification,
+)
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.cli._runner import (
     DATE_TYPE,
@@ -20,6 +23,10 @@ from vestry.cli._runner import (
 )
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.ledger.tag_query import (
+    CANONICAL_LEDGER_TAGS,
+    normalize_transaction_tags_for_write,
+)
 from vestry.market.engine import MarketDataEngine
 from vestry.market.tools import MarketDataProvider
 
@@ -116,8 +123,14 @@ def create_transaction(
         click_type=DATE_TYPE,
         help="Transaction date (YYYY-MM-DD). Defaults to today.",
     ),
-    category_id: str | None = typer.Option(None, "--category-id", help="Category ID."),
-    tag: list[str] | None = typer.Option(None, "--tag", help="Repeatable tag."),
+    category_id: str | None = typer.Option(
+        None, "--category-id", help="Required for expenses and income."
+    ),
+    tag: list[str] | None = typer.Option(
+        None,
+        "--tag",
+        help=f"Expenses require one of {', '.join(CANONICAL_LEDGER_TAGS)}. Repeat for additional labels.",
+    ),
     notes: str | None = typer.Option(None, "--notes", help="Optional notes."),
     ledger_id: str | None = typer.Option(
         None, "--ledger-id", help="Optional ledger ID."
@@ -140,23 +153,21 @@ def create_transaction(
 
     try:
         tx_date = transaction_date or ledger_business_date()
+        payload = {
+            "type": mapped_type,
+            "amount": amount_decimal,
+            "description": description or notes or "",
+            "date": tx_date.isoformat(),
+            "source_account_id": source_account_id,
+            "destination_account_id": destination_account_id,
+            "category_id": category_id,
+            "tags": normalize_transaction_tags_for_write(tag or []),
+        }
+        require_bookkeeping_classification(payload)
         created = run(
             LedgerTransactionModule(
-                ledger_id,
-                market_data_provider=MarketDataEngine(),
-            ).create(
-                {
-                    "type": mapped_type,
-                    "amount": amount_decimal,
-                    "description": description or notes or "",
-                    "date": tx_date.isoformat(),
-                    "transaction_date": tx_date.isoformat(),
-                    "source_account_id": source_account_id,
-                    "destination_account_id": destination_account_id,
-                    "category_id": category_id,
-                    "tags": tag or [],
-                }
-            )
+                ledger_id, market_data_provider=MarketDataEngine()
+            ).create(payload)
         )
         if not created.get("success") or created.get("transaction") is None:
             fail("Transaction could not be created. Validate account/category inputs.")

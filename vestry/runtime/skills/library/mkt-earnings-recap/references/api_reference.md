@@ -30,7 +30,7 @@ before open, during session, or after close.
 
 ## Structured calculations
 
-Use `analysis_exec` with source-preserving VQL inputs for these calculations:
+Use `vql_query` metrics with typed source references for these calculations:
 
 ```text
 year_over_year_growth = (reported - prior_comparable) / abs(prior_comparable)
@@ -41,4 +41,4 @@ guidance_midpoint = (guidance_low + guidance_high) / 2
 event_return = post_event_price / last_unaffected_price - 1
 ```
 
-For zero or sign-changing denominators, emit an absolute difference or mark the percentage unavailable. Use `analysis_exec` under its tool contract, preserving fact periods and comparison scope.
+For zero or sign-changing denominators, emit an absolute difference or mark the percentage unavailable. Preserve fact periods and comparison scope.

@@ -14,7 +14,7 @@ Architecture:
     - **application/**: Use cases and orchestration services
     - **infrastructure/**: External system adapters (DB, APIs, LLM clients)
     - **presentation/**: FastAPI routes, Pydantic schemas, and DI setup
-    - **agents/**: Specialist implementations for Quant, Guardian, Ledger, and Dream
+    - **agents/**: Specialist implementations for Guardian, Ledger, and Dream
     - **orchestrator/**: Tool contracts, policy, scheduling, and runtime prompts
     - **prompts/**: Atomic prompt management system
 

@@ -12,6 +12,7 @@ from typing import Any, Literal
 import sentry_sdk
 from sentry_sdk.tracing import Span
 
+from vestry.domain.fx import MissingFxRatesError
 from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
@@ -28,7 +29,9 @@ from vestry.orchestrator.tool_outcome import (
     ToolDependencyUnavailableError,
     ToolOutcome,
     ToolOutcomeKind,
+    ToolResponseAction,
     ToolRuntimeFatalError,
+    ToolSideEffectState,
     function_call_output,
     permission_payload,
     serialize_model_output,
@@ -48,15 +51,29 @@ from vestry.runtime.durable_intent import stable_payload_sha256
 
 logger = get_logger(__name__)
 
-_NON_ERROR_OUTCOMES = frozenset(
-    {
+
+def _reportable_failure(outcome: ToolOutcome) -> bool:
+    if outcome.kind in {
         ToolOutcomeKind.SUCCEEDED,
         ToolOutcomeKind.INPUT_REJECTED,
         ToolOutcomeKind.BLOCKED,
         ToolOutcomeKind.DEFERRED,
         ToolOutcomeKind.CANCELLED,
-    }
-)
+    }:
+        return False
+    if (
+        outcome.kind is ToolOutcomeKind.HANDLER_FAILED
+        and outcome.side_effect_state is ToolSideEffectState.NONE
+    ):
+        # The caller already has the repair instruction. A failed or uncertain
+        # write, an invalid output contract, and unexpected exceptions stay visible.
+        return not (
+            outcome.response_action is ToolResponseAction.REPAIR_CALL
+            or outcome.error_code
+            in {"gmail_not_connected", "reauth_required", "attachment_not_found"}
+            or isinstance(outcome.diagnostic_exception, MissingFxRatesError)
+        )
+    return True
 
 
 def _tool_code_location(handler: ToolHandler) -> dict[str, str | int]:
@@ -702,36 +719,8 @@ class ToolSchedulerV2:
         # One diagnostic per invocation, including handled failures that let the
         # model continue. Keep live exceptions here, outside durable tool data.
         public_output = copy.deepcopy(raw_result.public_output)
-        canonical_output = public_output if outcome.has_canonical_output else None
-        failure_details = {}
-        if outcome.kind is not ToolOutcomeKind.SUCCEEDED and isinstance(
-            canonical_output, Mapping
-        ):
-            # Diagnostic fields from tools which return errors instead of
-            # raising. Never copy the full result/arguments into an error event.
-            failure_details = {
-                key: canonical_output[key]
-                for key in (
-                    "error_message",
-                    "exit_code",
-                    "status",
-                    "execution_id",
-                    "stderr",
-                    "message",
-                    "command",
-                    "shell",
-                    "workdir",
-                    "stdout",
-                    "ledger_errors",
-                    "workspace_id",
-                    "session_id",
-                    "started_at",
-                    "finished_at",
-                    "duration_ms",
-                )
-                if key in canonical_output
-            }
-        log = logger.info if outcome.kind in _NON_ERROR_OUTCOMES else logger.error
+        report = _reportable_failure(outcome)
+        log = logger.error if report else logger.info
         exc = raw_result.exception or outcome.diagnostic_exception
         with sentry_sdk.new_scope() as scope:
             if raw_result.diagnostic_span is not None:
@@ -751,17 +740,6 @@ class ToolSchedulerV2:
                     else "tool_execution"
                 ),
                 action=raw_result.call.arguments.get("action"),
-                summary=outcome.summary[:1000],
-                # Full payloads belong to the canonical result/proof stores.
-                # Logging them duplicates multi-megabyte financial evidence.
-                argument_keys=sorted(raw_result.call.arguments),
-                result_keys=sorted(canonical_output)
-                if isinstance(canonical_output, Mapping)
-                else [],
-                failure_details={**failure_details, **outcome.details},
-                arguments=raw_result.call.arguments
-                if outcome.kind not in _NON_ERROR_OUTCOMES
-                else None,
                 **_tool_code_location(raw_result.call.handler),
                 exc_info=(type(exc), exc, exc.__traceback__) if exc else None,
             )
@@ -968,9 +946,7 @@ class ToolSchedulerV2:
                     span.set_data("error_code", raw.outcome.error_code)
                     span.set_data("error.type", raw.outcome.error_code)
                 span.set_status(
-                    "ok"
-                    if raw.outcome.kind in _NON_ERROR_OUTCOMES
-                    else "internal_error"
+                    "internal_error" if _reportable_failure(raw.outcome) else "ok"
                 )
                 return replace(raw, diagnostic_span=span)
         finally:

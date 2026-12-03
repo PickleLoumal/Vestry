@@ -120,12 +120,12 @@ async def month_summary(
         ]
 
     analytics = LedgerAnalyticsRepository(market_data_provider=market_data_provider)
-    quant_summary = await analytics.get_transaction_summary(
+    reporting_summary = await analytics.get_transaction_summary(
         start_date=start,
         end_date=end - timedelta(days=1),
     )
-    quant_income = float(quant_summary["income"])
-    quant_expense = float(quant_summary["expense"])
+    reporting_income = float(reporting_summary["income"])
+    reporting_expense = float(reporting_summary["expense"])
 
     return {
         "year": year,
@@ -135,10 +135,10 @@ async def month_summary(
         "net": income_total - expense_total,
         "per_ledger": per_ledger,
         "per_currency": per_currency,
-        "quant_ssot": {
-            "reporting_currency": str(quant_summary["currency"]),
-            "income": quant_income,
-            "expense": quant_expense,
-            "net": quant_income - quant_expense,
+        "reporting_totals": {
+            "reporting_currency": str(reporting_summary["currency"]),
+            "income": reporting_income,
+            "expense": reporting_expense,
+            "net": reporting_income - reporting_expense,
         },
     }

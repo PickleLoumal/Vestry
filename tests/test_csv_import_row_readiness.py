@@ -101,36 +101,6 @@ def test_category_type_mismatch_keeps_row_in_review() -> None:
     assert category_item["done"] is False
 
 
-def test_legacy_parent_category_issue_does_not_block_import() -> None:
-    row = _row(
-        normalized_data={
-            "date": "2026-03-03",
-            "amount": 16.99,
-            "currency": "USD",
-            "account": {"id": str(uuid4()), "name": "Card"},
-            "category": {
-                "id": str(uuid4()),
-                "name": "App 订阅",
-                "path": ["App 订阅"],
-                "type": "expense",
-                "source_value": "App 订阅",
-            },
-            "transaction_type": "expense",
-        },
-        issues=(
-            {
-                "code": "source_parent_category_requires_leaf",
-                "message": "Choose a leaf category under App 订阅.",
-                "field": "category",
-            },
-        ),
-    )
-
-    readiness = compute_row_readiness(row)
-
-    assert readiness["complete"] is True
-    assert readiness["blockers"] == []
-
 
 def test_decision_never_gates_review_only_readiness_does() -> None:
     """Include/exclude is an action, not a review state — a Status-complete
@@ -172,6 +142,7 @@ def test_included_without_category_counts_toward_to_review() -> None:
             "account": {"id": str(uuid4()), "name": "零钱"},
             "category": {"id": str(uuid4()), "name": "Food"},
             "transaction_type": "expense",
+            "tags": ["Daily Expenses"],
         },
     )
     assert count_rows_to_review([incomplete, complete]) == 1

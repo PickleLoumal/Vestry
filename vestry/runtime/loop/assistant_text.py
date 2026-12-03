@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import unicodedata
 
-from vestry.memories.citations import MemoryCitation, parse_citations
-
 CONTROL_PREFIXES = (
     "<|dsml|",
     "<||dsml||",
@@ -140,23 +138,20 @@ class CitationTextDecoder:
 
     def __init__(self) -> None:
         self.pending = ""
-        self.hidden: list[str] | None = None
-        self.blocks: list[str] = []
+        self.hidden = False
 
     def push(self, text: str, *, final: bool = False) -> str:
         pending = self.pending + text
         visible: list[str] = []
         while pending:
-            delimiter = self.closer if self.hidden is not None else self.opener
+            delimiter = self.closer if self.hidden else self.opener
             index = pending.find(delimiter)
             if index >= 0:
-                if self.hidden is None:
+                if not self.hidden:
                     visible.append(pending[:index])
-                    self.hidden = []
+                    self.hidden = True
                 else:
-                    self.hidden.append(pending[:index])
-                    self.blocks.append("".join(self.hidden))
-                    self.hidden = None
+                    self.hidden = False
                 pending = pending[index + len(delimiter) :]
                 continue
             keep = 0
@@ -166,10 +161,8 @@ class CitationTextDecoder:
                         keep = length
                         break
             consumed = pending[:-keep] if keep else pending
-            if self.hidden is None:
+            if not self.hidden:
                 visible.append(consumed)
-            else:
-                self.hidden.append(consumed)
             pending = pending[-keep:] if keep else ""
             break
         self.pending = pending
@@ -253,7 +246,3 @@ class AssistantTextProjection:
         if self._visible is None:
             self._visible = "".join(self.visible_parts)
         return self._visible
-
-    @property
-    def memory_citation(self) -> MemoryCitation | None:
-        return parse_citations(self.citations.blocks)

@@ -93,13 +93,11 @@ export type RunTimelineItem =
       itemId: string
       targetTurnId: string
       clientUserMessageId?: string
-      serverUserMessageId?: string
       content: string
       mentions?: ChatMention[]
       images?: ChatImageAttachment[]
       files?: ChatFileAttachment[]
       timestamp?: string
-      status: 'pending' | 'accepted'
     }
   | {
       kind: 'work_update'
@@ -123,7 +121,7 @@ export type RunTimelineItem =
       step: LogChunk
     }
   | {
-      /** Raw model reasoning window, collapsible, peer of tool rows. */
+      /** Historical transcript item, excluded from chat rendering. */
       kind: 'thinking'
       itemId: string
       text: string
@@ -240,8 +238,6 @@ export interface ChatMessage {
   thinkingSteps?: ThinkingTimelineEvent[]
   /** Timestamp when work started (for the "Worked for Xs" display). */
   thinkingStartTime?: number
-  /** Streaming reasoning summary text from the model's thinking phase */
-  reasoningText?: string
   /** Commentary and tool activity in the exact order first observed on the runtime stream. */
   runTimeline?: RunTimelineItem[]
   /** Canonical final-answer document. This is the sole answer rendering contract. */

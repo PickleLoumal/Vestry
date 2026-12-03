@@ -2,7 +2,6 @@ import json
 
 import pytest
 
-from vestry.memories.citations import split_citation, visible_stream_text
 from vestry.runtime.loop.assistant_text import AssistantTextProjection
 
 
@@ -25,12 +24,11 @@ def test_incremental_text_preserves_unicode_escapes_and_citations(width, structu
     projection = AssistantTextProjection(structured=structured, control_integrity=True)
     emitted = [projection.append(raw[i : i + width]) for i in range(0, len(raw), width)]
     emitted.append(projection.append("", final=True))
-    expected, citation = split_citation(text)
+    expected = text.split("<oai-mem-citation>", 1)[0] + "\nDone"
     assert "".join(emitted) == expected
     assert projection.text == expected
     assert projection.authored_text == text
     assert projection.raw_text == raw
-    assert projection.memory_citation == citation
 
 
 @pytest.mark.parametrize(
@@ -46,11 +44,12 @@ def test_plain_fallback_and_incomplete_citation_match_existing_contract(text):
     projection = AssistantTextProjection(structured=True, control_integrity=False)
     emitted = "".join(projection.append(c) for c in text)
     emitted += projection.append("", final=True)
-    assert emitted == visible_stream_text(text, completed=True)
+    assert emitted == text.partition("<oai-mem-citation>")[0]
 
 
 @pytest.mark.parametrize(
-    "marker", ["<|dsml|tool_call>", "<commit_begin>", "＜｜ＤＳＭＬ｜tool"]  # noqa: RUF001
+    "marker",
+    ["<|dsml|tool_call>", "<commit_begin>", "＜｜ＤＳＭＬ｜tool"],  # noqa: RUF001
 )
 def test_control_marker_split_across_every_character_is_rejected(marker):
     projection = AssistantTextProjection(structured=False, control_integrity=True)

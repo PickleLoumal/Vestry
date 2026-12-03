@@ -9,7 +9,6 @@ from pydantic import ValidationError
 from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
 )
 from vestry.application.services.ledger_commands.approval_catalog import (
     PROPOSAL_COMMANDS,
@@ -186,7 +185,6 @@ def test_invalid_goal_intent_is_rejected_before_preparation(action, parameters):
 def test_goal_reads_and_writes_use_one_native_registry():
     registry = create_tool_registry(
         analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
-        web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         proposal_service=ProposalService(store=InMemoryProposalStore(), executors={}),
     )

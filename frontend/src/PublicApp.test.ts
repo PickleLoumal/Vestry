@@ -30,7 +30,7 @@ describe('Vercel public site deployment boundary', () => {
     expect(rewrites.map((rewrite) => rewrite.source)).toEqual([...PUBLIC_SITE_ROUTE_PATHS])
     expect(rewrites.every((rewrite) => rewrite.destination === '/index.html')).toBe(true)
     expect(rewrites.map((rewrite) => rewrite.source)).not.toEqual(
-      expect.arrayContaining(['/chat', '/quant', '/budgeting', '/transactions'])
+      expect.arrayContaining(['/chat', '/overview', '/budgeting', '/transactions'])
     )
   })
 })

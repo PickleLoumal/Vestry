@@ -199,9 +199,7 @@ read-back logs must be empty.
 
 - Model costs are tariff estimates, not reconciled provider invoices or user
   charges. No subscription, quota reservation, or billing ledger was added.
-- DeepSeek Search/Fetch are tracked by user and operation but are per-request
-  products, not token-priced inference; AI Gateway's token-cost total does not
-  include their standalone request fees.
+- Native web tools travel in the selected model request and use the credentials of that route.
 - TypeSafe is still inactive (no platform key); it is not included in this
   verified analytics coverage.
 - Old zero-token logs cannot be repaired by changing the route. The repair

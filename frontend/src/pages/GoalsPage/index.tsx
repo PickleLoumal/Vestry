@@ -1,3 +1,4 @@
+import { compareDecimals } from '@/lib/decimal'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { GoalFundingArchiveDialog } from '@/components/goals/GoalFundingArchiveDialog'
 import {
@@ -49,7 +50,6 @@ import {
 } from '@/components/goals/api'
 import { createGoalCommandIdempotencyKey, goalExpectedState } from '@/components/goals/goalCommand'
 import {
-  compareGoalDecimals,
   formatGoalDecimalInput,
   goalDecimalToNumber,
   normalizeGoalDecimalPrecision,
@@ -484,8 +484,8 @@ function factorDraftsMatchGoal(drafts: GoalFactorDraft[], factors: GoalFactorRul
       draft.presentationRole === factor.presentation_role &&
       draft.healthEffect === factor.health_effect &&
       draft.direction === factor.direction &&
-      compareGoalDecimals(draft.healthyBoundary, factor.healthy_boundary) === 0 &&
-      compareGoalDecimals(draft.criticalBoundary, factor.critical_boundary) === 0
+      compareDecimals(draft.healthyBoundary, factor.healthy_boundary) === 0 &&
+      compareDecimals(draft.criticalBoundary, factor.critical_boundary) === 0
     )
   })
 }
@@ -511,7 +511,7 @@ function normalizeFactorDrafts(
       fieldErrors[`${draft.key}.critical`] = `Enter a valid critical boundary for ${item.label}.`
     }
     const boundaryOrder =
-      healthy !== null && critical !== null ? compareGoalDecimals(critical, healthy) : null
+      healthy !== null && critical !== null ? compareDecimals(critical, healthy) : null
     if (
       (item.direction === 'at_least' && boundaryOrder !== null && boundaryOrder >= 0) ||
       (item.direction === 'at_most' && boundaryOrder !== null && boundaryOrder <= 0)
@@ -732,7 +732,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
   if (creating && includeFunding) {
     if (
       fundingTarget.trim() &&
-      (normalizedFundingTarget === null || compareGoalDecimals(normalizedFundingTarget, '0') !== 1)
+      (normalizedFundingTarget === null || compareDecimals(normalizedFundingTarget, '0') !== 1)
     ) {
       validationErrors.fundingTarget = 'Funding target must be greater than zero'
     }
@@ -1462,7 +1462,7 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
   if (!plan) return null
 
   const virtualFundsNeedRelease =
-    funding?.funding_mode === 'virtual' && compareGoalDecimals(funding.current_amount, '0') === 1
+    funding?.funding_mode === 'virtual' && compareDecimals(funding.current_amount, '0') === 1
   const currentAmount = goalDecimalToNumber(funding?.current_amount)
   const targetAmount = goalDecimalToNumber(plan.target_amount)
   const fundingRatio =

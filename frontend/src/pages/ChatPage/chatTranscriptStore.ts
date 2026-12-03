@@ -12,6 +12,7 @@
  * {@link ChatTranscriptStore.subscribe} / {@link ChatTranscriptStore.getSnapshot}.
  */
 
+import { committedVqlReceipts } from './vqlActivity'
 import { LIVE_EVIDENCE_MARKER } from '@/components/widgets/answerMarkdown'
 import { createLiveEvidenceIndex } from '@/components/widgets/liveEvidenceReferences'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
@@ -82,7 +83,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 9
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 11
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -129,15 +130,6 @@ export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
   latestAttentionGlobalSeq: 0,
 }
 
-type DeferredThinking = {
-  kind: 'deferred_thinking'
-  itemId: string
-  summary: string[]
-  content: string[]
-  completedAtMs: number | null
-}
-type PendingTimelineItem = RunTimelineItem | DeferredThinking
-
 interface ActiveTurn {
   /** Bound on `run_started`; null while a locally-sent turn awaits its first event. */
   runId: string | null
@@ -161,7 +153,7 @@ interface ActiveTurn {
     flush: () => void
   }
   timelineThrottle: {
-    add: (item: PendingTimelineItem) => void
+    add: (item: RunTimelineItem) => void
     flush: () => void
   }
   answerThrottle: { add: (action: ChatPageAction) => void; flush: () => void }
@@ -216,6 +208,7 @@ export interface ChatTranscriptReplica {
   runtime: {
     nextMessageId: number
     seenFrameKeys: TranscriptSequenceRanges
+    appliedLedgerReceipts: Set<string>
     seenThreadItemIds: Set<string>
     protocolFailedRunIds: Set<string>
     sessionState: ChatSessionStateMessage | null
@@ -247,6 +240,7 @@ interface SessionRuntime {
   replayFrames: ChatTranscriptFrame[]
   replayFrameKeys: Set<string>
   seenFrameKeys: TranscriptSequences
+  appliedLedgerReceipts: Set<string>
   replaySeq: number
   sessionState: ChatSessionStateMessage | null
   seenThreadItemIds: Set<string>
@@ -344,24 +338,22 @@ const canonicalToolDetailStatus = (
  * Tool/permission updates can carry complementary fields and must all survive.
  */
 const replacesPendingTimeline = (
-  previous: PendingTimelineItem,
-  next: PendingTimelineItem
+  previous: RunTimelineItem,
+  next: RunTimelineItem
 ): boolean =>
-  (previous.kind === 'thinking' ||
-    previous.kind === 'deferred_thinking' ||
-    previous.kind === 'commentary') &&
+  previous.kind === 'commentary' &&
   previous.kind === next.kind &&
   previous.itemId === next.itemId
 
 export interface ChatReplayEffects {
-  onDataChanged: (scope?: 'all') => void
+  onDataChanged: () => void
   onFinancialMissionUpdated: (
     sessionId: string,
     mission: FinancialMissionUpdatedEvent['mission'],
     globalSeq: number,
     runId: string
   ) => void
-  prepare: (isCurrent: () => boolean) => Promise<() => boolean>
+  prepare: (isCurrent: () => boolean, reportProgress?: () => void) => Promise<() => boolean>
 }
 
 export class ChatTranscriptStore {
@@ -400,7 +392,7 @@ export class ChatTranscriptStore {
   private lru: string[] = []
   private protectedSessionId: string | null = null
   private readonly createReplayEffects?: () => ChatReplayEffects
-  private readonly onDataChanged?: (scope?: 'all') => void
+  private readonly onDataChanged?: () => void
   private readonly maxSessions: number
   private readonly onEvict?: (sessionId: string) => void
   private readonly onFinancialMissionUpdated?: (
@@ -422,7 +414,7 @@ export class ChatTranscriptStore {
     options: {
       resolveEvidence?: ChatTranscriptStore['resolveEvidence']
       createReplayEffects?: () => ChatReplayEffects
-      onDataChanged?: (scope?: 'all') => void
+      onDataChanged?: () => void
       maxSessions?: number
       onEvict?: (sessionId: string) => void
       onFinancialMissionUpdated?: (
@@ -715,14 +707,8 @@ export class ChatTranscriptStore {
         )
         this.hydrateEvidence(sessionId, messageId)
       })
-      .catch((error) => {
+      .catch(() => {
         state.running = false
-        annotateFailure(
-          error,
-          'chat.evidence.resolve',
-          { session_id: sessionId, run_id: frontier.runId },
-          { references }
-        )
         if (this.runtimes.get(sessionId) !== runtime) return
         if (state.retryEpoch === retryEpoch) state.failedVersion = frontier.version
         this.hydrateEvidence(sessionId, messageId)
@@ -744,6 +730,7 @@ export class ChatTranscriptStore {
         replayFrames: [],
         replayFrameKeys: new Set(),
         seenFrameKeys: new TranscriptSequences(),
+        appliedLedgerReceipts: new Set(),
         replaySeq: 0,
         sessionState: null,
         seenThreadItemIds: new Set(),
@@ -821,6 +808,10 @@ export class ChatTranscriptStore {
 
   /** Apply a reducer action to a session's transcript (structural-sharing aware). */
   dispatch(sessionId: string, action: ChatPageAction): void {
+    if (action.type === 'upsert_proposal_group') {
+      const approved = action.group.items.filter(item => item.status === 'approved')
+      this.applyLedgerReceipts(this.ensure(sessionId), approved.map(item => item.item_id))
+    }
     if (this.reduce(sessionId, action)) this.emit()
   }
 
@@ -861,38 +852,14 @@ export class ChatTranscriptStore {
   }
 
   private makeTimelineThrottle(sessionId: string, loadingMessageId: number) {
-    const throttle = createBatchedThrottle<PendingTimelineItem>(
-      (pending) => {
-        const items: RunTimelineItem[] = pending.map((item) =>
-          item.kind === 'deferred_thinking'
-            ? {
-                kind: 'thinking',
-                itemId: item.itemId,
-                text: [...item.summary, ...item.content].filter(Boolean).join('\n\n'),
-                completedAtMs: item.completedAtMs,
-              }
-            : item
-        )
-        // Publish the legacy reasoning field with the timeline, not per token.
-        // Otherwise useSyncExternalStore observes a new message for every delta
-        // even though the visible timeline is nominally coalesced.
-        const latestThinking = items.reduce<
-          Extract<RunTimelineItem, { kind: 'thinking' }> | undefined
-        >((latest, item) => (item.kind === 'thinking' ? item : latest), undefined)
-        if (latestThinking?.kind === 'thinking') {
-          this.dispatchSilent(
-            sessionId,
-            chatPageActions.setReasoningText(loadingMessageId, latestThinking.text)
-          )
-        }
-        this.dispatch(sessionId, chatPageActions.upsertRunTimelineItems(loadingMessageId, items))
-      },
+    const throttle = createBatchedThrottle<RunTimelineItem>(
+      (items) => this.dispatch(sessionId, chatPageActions.upsertRunTimelineItems(loadingMessageId, items)),
       RUN_TIMELINE_THROTTLE_MS,
       replacesPendingTimeline
     )
     return {
       flush: throttle.flush,
-      add: (item: PendingTimelineItem) => {
+      add: (item: RunTimelineItem) => {
         const runtime = this.runtimes.get(sessionId)
         const run =
           runtime?.activeRun?.loadingMessageId === loadingMessageId
@@ -984,83 +951,6 @@ export class ChatTranscriptStore {
     this.patch(sessionId, { isProcessing: true, lastRunOutcome: null })
     this.emit()
     return { loadingMessageId, userMessageId }
-  }
-
-  /**
-   * Append a distinct steering item to the active turn before transport. The
-   * canonical user item later accepts this exact item by client identity rather
-   * than becoming another top-level transcript message.
-   */
-  stageLocalSteer(sessionId: string, input: StartLocalTurnInput, targetTurnId: string): number {
-    const runtime = this.ensure(sessionId)
-    const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
-    const existingOwner = current.messages.find((message) =>
-      message.runTimeline?.some(
-        (item) =>
-          item.kind === 'steering_user_message' &&
-          (item.clientUserMessageId ?? item.itemId) === input.requestId
-      )
-    )
-    if (existingOwner) return existingOwner.id
-
-    let owner: ChatMessage | undefined
-    for (let index = current.messages.length - 1; index >= 0; index -= 1) {
-      const candidate = current.messages[index]
-      if (
-        candidate?.role === 'strategist' &&
-        (candidate.interactionId === targetTurnId ||
-          (candidate.isLoading && candidate.id === runtime.activeRun?.loadingMessageId))
-      ) {
-        owner = candidate
-        break
-      }
-    }
-    if (!owner) return -1
-
-    this.dispatchSilent(
-      sessionId,
-      chatPageActions.upsertRunTimelineItem(owner.id, {
-        kind: 'steering_user_message',
-        itemId: input.requestId,
-        targetTurnId,
-        clientUserMessageId: input.requestId,
-        content: input.query,
-        mentions: input.mentions,
-        images: input.images,
-        files: input.files,
-        timestamp: new Date().toISOString(),
-        status: 'pending',
-      })
-    )
-    this.emit()
-    return owner.id
-  }
-
-  /** Remove only an unaccepted optimistic steering item after request failure. */
-  rejectLocalSteer(sessionId: string, clientUserMessageId: string): void {
-    const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
-    let changed = false
-    const messages = current.messages
-      .filter((message) => {
-        const keep = message.clientUserMessageId !== clientUserMessageId
-        changed ||= !keep
-        return keep
-      })
-      .map((message) => {
-        const runTimeline = message.runTimeline?.filter((item) => {
-          const keep =
-            item.kind !== 'steering_user_message' ||
-            (item.clientUserMessageId ?? item.itemId) !== clientUserMessageId
-          changed ||= !keep
-          return keep
-        })
-        return runTimeline?.length === message.runTimeline?.length
-          ? message
-          : { ...message, runTimeline }
-      })
-    if (!changed) return
-    this.patch(sessionId, { messages })
-    this.emit()
   }
 
   /**
@@ -1159,52 +1049,6 @@ export class ChatTranscriptStore {
     const activeRun = runtime.activeRun
     const canonicalContent =
       text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' ')
-    let steeringMatch:
-      | {
-          owner: ChatMessage
-          item: Extract<RunTimelineItem, { kind: 'steering_user_message' }>
-        }
-      | undefined
-    for (const candidate of activeRun
-      ? [getChatHistoryMessage(current.messages, activeRun.loadingMessageId)]
-      : []) {
-      if (candidate?.role !== 'strategist') continue
-      for (
-        let itemIndex = (candidate.runTimeline?.length ?? 0) - 1;
-        itemIndex >= 0;
-        itemIndex -= 1
-      ) {
-        const item = candidate.runTimeline?.[itemIndex]
-        if (item?.kind !== 'steering_user_message' || item.status !== 'pending') continue
-        const clientIdentityMatches =
-          message.item.clientId != null && item.clientUserMessageId === message.item.clientId
-        const contentMatches = item.content.trim() === canonicalContent.trim()
-        if (clientIdentityMatches || contentMatches) {
-          steeringMatch = { owner: candidate, item }
-          break
-        }
-      }
-    }
-    if (steeringMatch) {
-      this.dispatchSilent(
-        sessionId,
-        chatPageActions.upsertRunTimelineItem(steeringMatch.owner.id, {
-          kind: 'steering_user_message',
-          itemId: steeringMatch.item.itemId,
-          targetTurnId: message.turnId,
-          clientUserMessageId:
-            steeringMatch.item.clientUserMessageId ?? message.item.clientId ?? undefined,
-          serverUserMessageId: message.item.id,
-          content: canonicalContent,
-          mentions: mentions.length > 0 ? mentions : undefined,
-          images: images.length > 0 ? images : undefined,
-          files: files.length > 0 ? files : undefined,
-          timestamp,
-          status: 'accepted',
-        })
-      )
-      return true
-    }
     const clientId = message.item.clientId
     const localMessage = clientId
       ? getChatHistoryClientMessage(current.messages, clientId)
@@ -1230,16 +1074,14 @@ export class ChatTranscriptStore {
         sessionId,
         chatPageActions.upsertRunTimelineItem(activeRun.loadingMessageId, {
           kind: 'steering_user_message',
-          itemId: message.item.clientId ?? message.item.id,
+          itemId: message.item.id,
           targetTurnId: message.turnId,
           clientUserMessageId: message.item.clientId ?? undefined,
-          serverUserMessageId: message.item.id,
           content: text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
           mentions: mentions.length > 0 ? mentions : undefined,
           images: images.length > 0 ? images : undefined,
           files: files.length > 0 ? files : undefined,
           timestamp,
-          status: 'accepted',
         })
       )
       return true
@@ -1307,32 +1149,12 @@ export class ChatTranscriptStore {
     }
   }
 
-  /** Offline restoration of inputs recorded at the failed replay boundary. */
-  static async replayDiagnostic(failure: {
-    identity: { session_id: string; seq: number }
-    inputs: { frames: ChatTranscriptFrame[]; snapshot: ChatSessionSnapshot;
-      pendingSessionState: PendingSessionState | null; sessionState: ChatSessionStateMessage | null }
-  }): Promise<void> {
-    const store = new ChatTranscriptStore()
-    const { session_id: sessionId, seq } = failure.identity
-    Object.assign(store.ensure(sessionId), {
-      replaying: true, replayFrames: failure.inputs.frames,
-      pendingSessionState: failure.inputs.pendingSessionState,
-      sessionState: failure.inputs.sessionState,
-    })
-    store.snapshots.set(sessionId, failure.inputs.snapshot)
-    try {
-      await store.completeReplayAsync(sessionId, seq)
-    } finally {
-      store.clearAll()
-    }
-  }
-
   /** Build off-store so task yields cannot expose a partially reconstructed turn. */
   async completeReplayAsync(
     sessionId: string,
     seq: number,
-    isCurrent: () => boolean = () => true
+    isCurrent: () => boolean = () => true,
+    reportProgress?: () => void
   ): Promise<boolean> {
     const source = this.ensure(sessionId)
     if (!source.replaying) {
@@ -1350,7 +1172,7 @@ export class ChatTranscriptStore {
     const staging = new ChatTranscriptStore({
       onDataChanged:
         preparedEffects?.onDataChanged ??
-        ((scope) => effects.push(() => this.onDataChanged?.(scope))),
+        (() => effects.push(() => this.onDataChanged?.())),
       onFinancialMissionUpdated:
         preparedEffects?.onFinancialMissionUpdated ??
         ((...args) => effects.push(() => this.onFinancialMissionUpdated?.(...args))),
@@ -1360,6 +1182,7 @@ export class ChatTranscriptStore {
     Object.assign(staged, {
       replaying: true,
       replayFrames: [...frames],
+      appliedLedgerReceipts: new Set(source.appliedLedgerReceipts),
       pendingSessionState: source.pendingSessionState,
       sessionState: source.sessionState,
     })
@@ -1373,20 +1196,18 @@ export class ChatTranscriptStore {
         // A task boundary, rather than a microtask, allows input and painting.
         await new Promise<void>((resolve) => setTimeout(resolve, 0))
         if (!valid()) return false
+        reportProgress?.()
         count = 0
         deadline = performance.now() + 8
       }
     } catch (error) {
-      annotateFailure(error, 'chat.transcript.replay', { session_id: sessionId, seq, failed_seq: staged.currentSequence }, {
-        frames, snapshot: this.getInternalSnapshot(sessionId),
-        pendingSessionState: source.pendingSessionState, sessionState: source.sessionState,
-      })
+      annotateFailure(error, 'chat.transcript.replay', { session_id: sessionId, seq, failed_seq: staged.currentSequence })
       throw error
     }
     if (!valid()) return false
     if (preparedEffects) {
       while (true) {
-        const commitEffects = await preparedEffects.prepare(valid)
+        const commitEffects = await preparedEffects.prepare(valid, reportProgress)
         if (!valid()) return false
         if (commitEffects()) break
       }
@@ -1744,6 +1565,7 @@ export class ChatTranscriptStore {
         turnRows: runtime.turnRows,
         detachedTurns,
         seenFrameKeys: runtime.seenFrameKeys.ranges,
+        appliedLedgerReceipts: runtime.appliedLedgerReceipts,
         seenThreadItemIds: runtime.seenThreadItemIds,
         protocolFailedRunIds: runtime.protocolFailedRunIds,
         sessionState: runtime.sessionState,
@@ -1852,7 +1674,9 @@ export class ChatTranscriptStore {
       checkpoint.snapshot.historyPagination = snapshot.historyPagination
     }
     checkpoint.snapshot.historyPagination ??= EMPTY_SESSION_SNAPSHOT.historyPagination
+    this.applyLedgerReceipts(runtime, checkpoint.runtime.appliedLedgerReceipts)
     Object.assign(runtime, checkpoint.runtime, {
+      appliedLedgerReceipts: runtime.appliedLedgerReceipts,
       seenFrameKeys: new TranscriptSequences(checkpoint.runtime.seenFrameKeys),
       replaying: false,
       replayFrames: [],
@@ -2190,37 +2014,6 @@ export class ChatTranscriptStore {
       this.dispatchSilent(sessionId, { type: 'provider_retry', messageId: run.loadingMessageId, retrying: false })
     }
     switch (item.type) {
-      case 'reasoning': {
-        const empty = !item.summary.some(Boolean) && !item.content.some(Boolean)
-        if (empty && completedAtMs === null) {
-          // Keep the empty row without consuming the leading text publication.
-          run.timelineThrottle.flush()
-          this.dispatchSilent(sessionId, chatPageActions.setReasoningText(run.loadingMessageId, ''))
-          this.dispatchSilent(
-            sessionId,
-            chatPageActions.upsertRunTimelineItems(run.loadingMessageId, [
-              {
-                kind: 'thinking',
-                itemId: item.id,
-                text: '',
-                completedAtMs,
-              },
-            ])
-          )
-        } else {
-          // Canonical arrays are mutable; capture this event's parts, but defer
-          // joining the growing text until the unchanged throttle boundary.
-          run.timelineThrottle.add({
-            kind: 'deferred_thinking',
-            itemId: item.id,
-            summary: item.summary.slice(),
-            content: item.content.slice(),
-            completedAtMs,
-          })
-          if (completedAtMs !== null) run.timelineThrottle.flush()
-        }
-        return
-      }
       case 'contextCompaction':
         run.timelineThrottle.add({
           kind: 'context_compaction',
@@ -2375,7 +2168,7 @@ export class ChatTranscriptStore {
           }
         )
         if (item.status !== 'inProgress' && item.output !== undefined) {
-          this.applyToolResultEffects(sessionId, run, item.tool, item.output, item.success === true)
+          this.applyToolResultEffects(sessionId, run, item.callId ?? item.id, item.output, item.success === true)
         }
     }
   }
@@ -2428,26 +2221,6 @@ export class ChatTranscriptStore {
         if (previous.type !== 'agentMessage') return
         previous.text = appendTextAtOffset(
           previous.text,
-          notification.delta ?? '',
-          notification.textOffset
-        )
-        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
-        return
-      case 'item/reasoning/summaryPartAdded':
-        if (previous.type !== 'reasoning') return
-        previous.summary[notification.summaryIndex ?? previous.summary.length] ??= ''
-        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
-        return
-      case 'item/reasoning/summaryTextDelta':
-        if (previous.type !== 'reasoning') return
-        previous.summary[notification.summaryIndex ?? 0] =
-          (previous.summary[notification.summaryIndex ?? 0] ?? '') + (notification.delta ?? '')
-        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
-        return
-      case 'item/reasoning/textDelta':
-        if (previous.type !== 'reasoning') return
-        previous.content[notification.contentIndex ?? 0] = appendTextAtOffset(
-          previous.content[notification.contentIndex ?? 0] ?? '',
           notification.delta ?? '',
           notification.textOffset
         )
@@ -2643,24 +2416,21 @@ export class ChatTranscriptStore {
     }
   }
 
+  private applyLedgerReceipts(runtime: SessionRuntime, receipts: Iterable<string>): void {
+    const before = runtime.appliedLedgerReceipts.size
+    for (const id of receipts) runtime.appliedLedgerReceipts.add(id)
+    if (runtime.appliedLedgerReceipts.size > before) this.onDataChanged?.()
+  }
+
   private applyToolResultEffects(
     sessionId: string,
     run: ActiveTurn,
-    toolName: string,
+    callId: string,
     output: unknown,
     success: boolean
   ): void {
-    // A command can commit before exiting or yielding, including on failure.
-    if (
-      (toolName === 'analysis_exec' || toolName === 'analysis_write') &&
-      typeof output === 'object' &&
-      output !== null &&
-      !Array.isArray(output) &&
-      'unlimited' in output &&
-      output.unlimited === true
-    ) {
-      this.onDataChanged?.('all')
-    }
+    const proposalGroup = success ? proposalGroupFromToolOutput(output) : null
+    this.applyLedgerReceipts(this.ensure(sessionId), committedVqlReceipts(output, callId))
     const liveEvidence = materializedEvidenceFromToolOutput(output)
     if (liveEvidence.length > 0) {
       this.dispatch(
@@ -2668,15 +2438,8 @@ export class ChatTranscriptStore {
         chatPageActions.upsertLiveEvidence(run.loadingMessageId, liveEvidence)
       )
     }
-    if (success) {
-      const proposalGroup = proposalGroupFromToolOutput(output)
-      if (proposalGroup) {
-        if (proposalGroup.status === 'approved') this.onDataChanged?.()
-        this.dispatch(
-          sessionId,
-          chatPageActions.upsertProposalGroup(run.loadingMessageId, proposalGroup)
-        )
-      }
+    if (proposalGroup) {
+      this.dispatch(sessionId, chatPageActions.upsertProposalGroup(run.loadingMessageId, proposalGroup))
     }
   }
 
@@ -2735,7 +2498,7 @@ export class ChatTranscriptStore {
         this.applyToolResultEffects(
           sessionId,
           run,
-          event.tool_name,
+          event.call_id,
           event.output,
           event.status === 'success'
         )

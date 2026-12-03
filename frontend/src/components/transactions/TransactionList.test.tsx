@@ -17,10 +17,6 @@ vi.mock('@/shared/api/generated/endpoints/transactions/transactions', async (imp
   readSubscriptionChargeCountsTransactionsSubscriptionChargeCountsGet: chargeCountsApiMocks.read,
 }))
 
-const businessTagsMocks = vi.hoisted(() => ({
-  useTransactionBusinessTags: vi.fn(),
-}))
-
 const accountsApiMocks = vi.hoisted(() => ({
   useListAccountsAccountsGet: vi.fn(),
 }))
@@ -39,14 +35,6 @@ vi.mock('./api', async () => {
     ...actual,
     useTransactionsList: transactionApiMocks.useTransactionsList,
     useTransactionSummary: transactionApiMocks.useTransactionSummary,
-  }
-})
-
-vi.mock('./useTransactionBusinessTags', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./useTransactionBusinessTags')>()
-  return {
-    ...actual,
-    useTransactionBusinessTags: businessTagsMocks.useTransactionBusinessTags,
   }
 })
 
@@ -157,7 +145,6 @@ describe('TransactionList — date range and business tag filters', () => {
   })
 
   it('updates both timeline category marks from the shared category record', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({ data: BUSINESS_TAGS_PAYLOAD, isLoading: false })
     saveIconAppearance({ defaults: { ...DEFAULT_ICON_APPEARANCE, mode: 'monochrome' }, overrides: {} })
     try {
       const categoryResult = (color: string) => ({
@@ -197,10 +184,6 @@ describe('TransactionList — date range and business tag filters', () => {
   })
 
   it('uses linked budget dates for both the journal and current summary and can leave that range', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: BUSINESS_TAGS_PAYLOAD,
-      isLoading: false,
-    })
     const { TransactionList } = await import('./TransactionList')
     const onDateRangeChange = vi.fn()
     renderWithClient(
@@ -230,10 +213,6 @@ describe('TransactionList — date range and business tag filters', () => {
   })
 
   it('filters the list and both summary periods by account and clears with All', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: BUSINESS_TAGS_PAYLOAD,
-      isLoading: false,
-    })
     accountsApiMocks.useListAccountsAccountsGet.mockReturnValue({
       data: { data: [{ id: 'acc-visa', name: 'Visa Gold' }] },
     })
@@ -256,10 +235,6 @@ describe('TransactionList — date range and business tag filters', () => {
   })
 
   it('uses one shared trend timeline across all summary cards', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: BUSINESS_TAGS_PAYLOAD,
-      isLoading: false,
-    })
     transactionApiMocks.useTransactionSummary.mockReturnValue({
       data: {
         income: 80,
@@ -299,11 +274,6 @@ describe('TransactionList — date range and business tag filters', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-07-20T01:00:00Z'))
     profileTimezoneMocks.useProfileTimezone.mockReturnValue('America/New_York')
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: BUSINESS_TAGS_PAYLOAD,
-      isLoading: false,
-    })
-
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
 
@@ -316,11 +286,6 @@ describe('TransactionList — date range and business tag filters', () => {
   })
 
   it('renders simplified date presets and a Tag · Category cascade filter', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: BUSINESS_TAGS_PAYLOAD,
-      isLoading: false,
-    })
-
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
@@ -368,11 +333,6 @@ describe('TransactionList — date range and business tag filters', () => {
   })
 
   it('does not render __untagged__ as a visible dropdown label', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: BUSINESS_TAGS_PAYLOAD,
-      isLoading: false,
-    })
-
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
@@ -382,12 +342,7 @@ describe('TransactionList — date range and business tag filters', () => {
     expect(screen.queryByText('__untagged__')).not.toBeInTheDocument()
   })
 
-  it('falls back to BUSINESS_TAG_FALLBACK options when API returns empty', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: { tags: [], total_transactions_with_business_tag: 0 },
-      isLoading: false,
-    })
-
+  it('offers every budget tag on an empty ledger', async () => {
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
@@ -400,27 +355,7 @@ describe('TransactionList — date range and business tag filters', () => {
     expect(screen.getByRole('button', { name: 'Unexpected Expenses' })).toBeInTheDocument()
   })
 
-  it('shows All and untagged options while API is loading', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: undefined,
-      isLoading: true,
-    })
-
-    const { TransactionList } = await import('./TransactionList')
-    renderWithClient(<TransactionList />)
-    const user = userEvent.setup()
-
-    expect(screen.getByRole('button', { name: /^Filter$/ })).toHaveAttribute('aria-label', 'Filter')
-    await user.click(screen.getByRole('button', { name: /^Filter$/ }))
-    await user.click(screen.getByRole('button', { name: /^Tag/ }))
-    expect(screen.getByRole('button', { name: '未分类' })).toBeInTheDocument()
-  })
-
   it('toggles a parent and multiple child categories without closing the cascade', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: BUSINESS_TAGS_PAYLOAD,
-      isLoading: false,
-    })
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
@@ -441,11 +376,6 @@ describe('TransactionList — date range and business tag filters', () => {
   })
 
   it('toggles multiple tags with OR filter params and keeps the popover open', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: BUSINESS_TAGS_PAYLOAD,
-      isLoading: false,
-    })
-
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
@@ -469,11 +399,6 @@ describe('TransactionList — date range and business tag filters', () => {
   })
 
   it('shows the filtered empty state when filters match no rows', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: BUSINESS_TAGS_PAYLOAD,
-      isLoading: false,
-    })
-
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(
       <TransactionList activeTags={['Fixed Expenses']} categoryIds={['cat-coffee']} />
@@ -503,10 +428,6 @@ describe('TransactionList — date range and business tag filters', () => {
       },
       isLoading: false,
     })
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: BUSINESS_TAGS_PAYLOAD,
-      isLoading: false,
-    })
     const onCategoryIdsChange = vi.fn()
 
     const { TransactionList } = await import('./TransactionList')
@@ -522,11 +443,6 @@ describe('TransactionList — date range and business tag filters', () => {
   })
 
   it('opens the shared two-month date picker from the custom calendar tab', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: BUSINESS_TAGS_PAYLOAD,
-      isLoading: false,
-    })
-
     const { TransactionList } = await import('./TransactionList')
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
@@ -561,10 +477,6 @@ describe('TransactionList — date range and business tag filters', () => {
   })
 
   it('uses shared MoneyParts and account pill displays across the journal', async () => {
-    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
-      data: { tags: [], total_transactions_with_business_tag: 0 },
-      isLoading: false,
-    })
     accountsApiMocks.useListAccountsAccountsGet.mockReturnValue({
       data: {
         data: [
@@ -765,8 +677,8 @@ describe('TransactionCard — reporting currency display', () => {
       />
     )
 
-    expect(screen.getByText('#Daily Expenses')).toBeInTheDocument()
-    expect(screen.getByText('#Daily Expenses').closest('[data-transaction-meta]')).toHaveClass(
+    expect(screen.getByTitle('Daily Expenses')).toBeInTheDocument()
+    expect(screen.getByTitle('Daily Expenses').closest('[data-transaction-meta]')).toHaveClass(
       'vestry-type-small'
     )
   })

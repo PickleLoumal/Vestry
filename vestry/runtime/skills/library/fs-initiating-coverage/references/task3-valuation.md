@@ -6,7 +6,7 @@ Triangulate methods only when their inputs are supportable.
 
 Build unlevered free cash flow, WACC components, terminal value, present values,
 net debt and other claims, diluted shares, and implied value per share in
-`analysis_exec`. Source every external rate or company input. Show
+`vql_query` metrics on the identified source values. Source every external rate or company input. Show
 bear/base/bull and WACC/terminal-growth sensitivities.
 
 ## Comparable companies
@@ -14,7 +14,7 @@ bear/base/bull and WACC/terminal-growth sensitivities.
 Explain peer inclusion and exclusion. Reconcile enterprise value, LTM/NTM
 periods, reported versus adjusted metrics, leases, minority interests, currency,
 growth, and margins. Calculate peer statistics and implied ranges in
-`analysis_exec`.
+`vql_query` metrics on the identified source values.
 
 ## Other methods
 

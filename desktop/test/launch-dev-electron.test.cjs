@@ -8,12 +8,12 @@ const desktop = path.resolve(__dirname, '..')
 test('macOS launches the app bundle with its renderer configuration, without parent credentials', () => {
   const args = launchArguments({
     VESTRY_DESKTOP_DEV: '1',
-    VESTRY_DESKTOP_RENDERER_URL: 'http://localhost:5173/quant',
+    VESTRY_DESKTOP_RENDERER_URL: 'http://localhost:5173/overview',
     VESTRY_GMAIL_OAUTH_CLIENT_SECRET: 'private',
     __CFBundleIdentifier: 'com.apple.Terminal',
   }, '--vestry-dev-launch=test')
   assert.deepEqual(args.slice(0, 4), ['-n', '-W', '-a', path.resolve(executable, '../../..')])
-  assert.ok(args.includes('VESTRY_DESKTOP_RENDERER_URL=http://localhost:5173/quant'))
+  assert.ok(args.includes('VESTRY_DESKTOP_RENDERER_URL=http://localhost:5173/overview'))
   assert.ok(!args.some(value => value.includes('private') || value.includes('com.apple.Terminal')))
   assert.deepEqual(args.slice(-3), ['--args', desktop, '--vestry-dev-launch=test'])
 })

@@ -10,6 +10,7 @@ from datetime import date
 from typing import Any, Literal
 from uuid import UUID
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from vestry.application.services.ledger_commands.context import CommandRequestContext
@@ -22,7 +23,10 @@ from vestry.application.services.ledger_history_action import (
     read_ledger_history,
 )
 from vestry.application.services.ledger_history_repair import LedgerRepairConflict
-from vestry.application.services.ledger_reads import LedgerReadService
+from vestry.application.services.ledger_reads import (
+    LedgerReadService,
+    PaymentOccurrenceRangeError,
+)
 from vestry.application.services.proposal_models import GroupedProposalToolResult
 from vestry.application.services.proposals import ProposalService
 from vestry.domain.fx import MissingFxRatesError
@@ -32,7 +36,6 @@ from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
-from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
@@ -50,8 +53,8 @@ from vestry.presentation.schemas.ledgers import (
     LedgerUpdateRequest,
 )
 
+logger = structlog.get_logger(__name__)
 router = APIRouter()
-logger = get_logger(__name__)
 
 
 @router.post("/history/preview", response_model=LedgerHistoryReadResult)
@@ -94,6 +97,7 @@ async def propose_ledger_history_repair(
             prepared,
             proposal_service=proposal_service,
             context=CommandRequestContext(str(session_id), current_user.actor),
+            approval_grant_id=None,
         )
         return GroupedProposalToolResult.model_validate(result)
     except PermissionError as exc:
@@ -159,12 +163,12 @@ async def read_payment_occurrences(
                 end_date=end_date,
                 as_of=as_of,
             )
-    except ValueError as exc:
+    except PaymentOccurrenceRangeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("payment_occurrences_read_failed")
         raise HTTPException(
-            status_code=502, detail="Unable to read payment occurrences"
+            status_code=502, detail="Unable to load payment occurrences."
         ) from exc
     return LedgerPaymentOccurrencesReadResponse.model_validate(payload)
 

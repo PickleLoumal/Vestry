@@ -10,6 +10,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.models import AutomationRunTrigger
 from vestry.automation.service import AutomationService
@@ -102,12 +104,14 @@ class AutomationScheduler:
         now = self._clock().astimezone(UTC)
         if relay_events and self._event_relay is not None:
             await self._event_relay()
+        online = self._online_user_ids() if self._online_user_ids is not None else None
+        if online is not None and not online:
+            return None
         if self._user_id is not None:
             owners = [self._user_id]
         else:
             owners = await self._service.list_runnable_user_ids(now=now)
-        if self._online_user_ids is not None:
-            online = self._online_user_ids()
+        if online is not None:
             owners = [owner for owner in owners if owner in online]
 
         claimed = None
@@ -211,7 +215,9 @@ class AutomationScheduler:
 
     async def run_forever(self, *, stop: asyncio.Event) -> None:
         from vestry.desktop.lifecycle import admission
+        from vestry.infrastructure.sentry_event_policy import recovered
 
+        retry_delay = 0.0
         while not stop.is_set():
             self._wake_event.clear()
             dispatched = 0
@@ -232,14 +238,33 @@ class AutomationScheduler:
                     dispatched += 1
                     if stop.is_set():
                         break
-            except asyncio.CancelledError:
-                raise
             except Exception as exc:
-                logger.exception(
+                # A single failed pool checkout can recover on the next tick.
+                # Preserve the first persistent failure and unexpected exceptions.
+                transient = isinstance(
+                    exc, (PoolTimeout, TimeoutError, ConnectionError)
+                )
+                log = (
+                    logger.warning
+                    if transient and not retry_delay
+                    else logger.exception
+                )
+                log(
                     "automation_scheduler_tick_failed",
                     worker_id=self._worker_id,
                     error=str(exc),
                 )
+                retry_delay = max(
+                    self._poll_interval_seconds, min(60.0, retry_delay * 2)
+                )
+                # Fresh work cannot make an exhausted pool healthy. Only shutdown
+                # interrupts this delay; the next tick checks all queued work.
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), timeout=retry_delay)
+                continue
+            if retry_delay and admitted:
+                recovered("automation_scheduler_tick_failed")
+                retry_delay = 0.0
             if stop.is_set():
                 break
             if dispatched == self._max_dispatches_per_cycle:
@@ -254,18 +279,18 @@ class AutomationScheduler:
                 continue
             stop_task = asyncio.create_task(stop.wait())
             wake_task = asyncio.create_task(self._wake_event.wait())
+            waiters = (stop_task, wake_task)
             try:
-                done, _ = await asyncio.wait(
-                    {stop_task, wake_task},
+                await asyncio.wait(
+                    waiters,
                     timeout=self._poll_interval_seconds,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
             finally:
-                for task in (stop_task, wake_task):
-                    if not task.done():
-                        task.cancel()
-                await asyncio.gather(stop_task, wake_task, return_exceptions=True)
-            if stop_task in done and stop_task.result():
+                for task in waiters:
+                    task.cancel()
+                await asyncio.gather(*waiters, return_exceptions=True)
+            if stop.is_set():
                 break
 
 

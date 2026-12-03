@@ -28,7 +28,6 @@ from vestry.imports.contracts import (
     CsvReviewResolutionRun,
     CsvReviewResolutionUpdate,
 )
-from vestry.imports.reconcile import reconcile_row_issues
 from vestry.imports.recurring import (
     pending_recurring_review_count,
     recurring_candidate_entries,
@@ -62,6 +61,7 @@ from vestry.imports.review_signal_contracts import (
     CsvReviewIssueCode,
 )
 from vestry.imports.row_readiness import compute_row_readiness, duplicate_decision
+from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 
 
 class CsvImportProgressResponse(BaseModel):
@@ -628,6 +628,7 @@ class CsvImportRowResponse(BaseModel):
     account: CsvImportRowEntityResponse | None
     counter_account: CsvImportRowEntityResponse | None
     category: CsvImportRowEntityResponse | None
+    tags: list[str] = Field(default_factory=list)
     transaction_type: str | None
     semantic: CsvImportRowSemanticResponse | None
     recurring: CsvImportRecurringCandidateResponse | None = None
@@ -688,14 +689,6 @@ class CsvImportRowPageResponse(BaseModel):
         }
         items = []
         for row in result.items:
-            # Reconcile on read so derivable issues (missing_category, …) stay
-            # authoritative for Review/Status even on sessions analyzed before
-            # the issue was introduced — without requiring a reanalyze write.
-            row = reconcile_row_issues(
-                row,
-                account_matches=account_matches,
-                edited=False,
-            )
             normalized = row.normalized_data
             raw = {
                 str(key): _string_or_none(value) for key, value in row.raw_data.items()
@@ -775,6 +768,7 @@ class CsvImportRowPageResponse(BaseModel):
                     "account": _row_entity(normalized.get("account")),
                     "counter_account": _row_entity(normalized.get("counter_account")),
                     "category": _row_entity(normalized.get("category")),
+                    "tags": normalized.get("tags") or [],
                     "transaction_type": normalized.get("transaction_type"),
                     "semantic": (
                         dict(row.relationship) if row.relationship is not None else None
@@ -848,10 +842,23 @@ class CsvImportRowUpdateRequest(BaseModel):
     description: str | None = Field(default=None, min_length=1, max_length=500)
     transaction_type: Literal["expense", "income", "transfer"] | None = None
 
+    tags: list[str] | None = None
+
+    @field_validator("tags")
+    @classmethod
+    def canonical_tags(cls, value):
+        if value is None:
+            return None
+        return normalize_transaction_tags_for_write(value)
+
     @model_validator(mode="after")
     def _require_an_edit(self) -> CsvImportRowUpdateRequest:
-        if self.description is None and self.transaction_type is None:
-            raise ValueError("Provide a description or a transaction_type to update")
+        if (
+            self.description is None
+            and self.transaction_type is None
+            and self.tags is None
+        ):
+            raise ValueError("Provide description, transaction_type or tags to update")
         return self
 
 
@@ -960,6 +967,7 @@ class CsvImportMappingUpdateRequest(BaseModel):
             "currency",
             "account",
             "category",
+            "tags_source",
             "external_id",
             "balance",
         )
@@ -1621,6 +1629,7 @@ def _public_mapping(mapping: dict[str, Any]) -> dict[str, Any] | None:
         "currency",
         "account",
         "category",
+        "tags_source",
         "external_id",
         "balance",
     }

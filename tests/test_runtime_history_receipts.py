@@ -5,11 +5,13 @@ from unittest.mock import AsyncMock
 import pytest
 
 from tests.test_session_actor_rollout_items import (
+    _FakeContinuationIntentStore,
     _FakeCoordinator,
     _FakeStore,
     _run_admitted_turn,
 )
 from vestry.runtime.contracts import RunCompletedEvent
+from vestry.runtime.durable_intent import DurableIntentState
 from vestry.runtime.session_actor import SessionActor, TurnStartOp
 
 
@@ -62,5 +64,48 @@ async def test_actor_only_confirms_history_when_completion_write_is_unknown(
             actor._ensure_completed_interaction_persisted.assert_awaited_once_with(
                 "receipt-turn"
             )
+    finally:
+        await actor.close()
+
+
+@pytest.mark.asyncio
+async def test_pending_history_repair_keeps_checkpoint_and_delays_next_replay(
+    monkeypatch,
+):
+    intents = _FakeContinuationIntentStore()
+    intents.list_states = AsyncMock(
+        return_value=(
+            DurableIntentState(
+                run_id="run",
+                status="active",
+                recoverable=True,
+                retry_after_seconds=None,
+            ),
+        )
+    )
+    actor = SessionActor(
+        "session",
+        owner_user_id="dev-token",
+        coordinator=_FakeCoordinator(),
+        event_store=_FakeStore(),
+        intent_checkpoint_store=intents,
+    )
+    delays = []
+    monkeypatch.setattr(
+        actor, "_terminal_event_name", AsyncMock(return_value="run_completed")
+    )
+    monkeypatch.setattr(
+        actor,
+        "_ensure_completed_interaction_persisted",
+        AsyncMock(side_effect=[False, True]),
+    )
+    monkeypatch.setattr(actor, "_schedule_continuation_recovery", delays.append)
+    try:
+        await actor._reconcile_running_turns()
+        assert delays == [30.0]
+        assert not intents.completed
+        await actor._reconcile_running_turns()
+        assert intents.completed == [("run", None)]
+        assert delays == [30.0]
     finally:
         await actor.close()

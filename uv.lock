@@ -5899,11 +5899,12 @@ wheels = [
 
 [[package]]
 name = "vestry"
-version = "0.5.30"
+version = "0.5.41"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
+    { name = "beautifulsoup4" },
     { name = "celery", extra = ["redis"] },
     { name = "clevercsv" },
     { name = "cryptography" },
@@ -5959,7 +5960,6 @@ dependencies = [
     { name = "structlog" },
     { name = "uvicorn" },
     { name = "websockets" },
-    { name = "xai-sdk" },
     { name = "xlsxwriter" },
     { name = "yfinance" },
 ]
@@ -5970,6 +5970,9 @@ demo-datasets = [
 ]
 desktop = [
     { name = "pgembed" },
+]
+xai-probe = [
+    { name = "xai-sdk" },
 ]
 
 [package.dev-dependencies]
@@ -6008,6 +6011,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.13.0" },
     { name = "asyncpg", specifier = ">=0.29.0" },
+    { name = "beautifulsoup4", specifier = ">=4.12" },
     { name = "celery", extras = ["redis"], specifier = ">=5.5.0,<6.0.0" },
     { name = "clevercsv", specifier = "==0.8.5" },
     { name = "cryptography", specifier = ">=42.0.0" },
@@ -6063,11 +6067,11 @@ requires-dist = [
     { name = "structlog", specifier = ">=24.1.0" },
     { name = "uvicorn", specifier = ">=0.30.6" },
     { name = "websockets", specifier = ">=15.0.0" },
-    { name = "xai-sdk", specifier = ">=1.5.0" },
+    { name = "xai-sdk", marker = "extra == 'xai-probe'", specifier = ">=1.5.0" },
     { name = "xlsxwriter", specifier = ">=3.2.0" },
     { name = "yfinance", specifier = ">=0.2.44" },
 ]
-provides-extras = ["demo-datasets", "desktop"]
+provides-extras = ["xai-probe", "demo-datasets", "desktop"]
 
 [package.metadata.requires-dev]
 benchmark = [{ name = "fastmcp", specifier = ">=2.14.3,<3.0.0" }]

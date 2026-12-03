@@ -13,6 +13,7 @@ from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -22,6 +23,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from vestry.config import settings
+from vestry.ledger.fx_publication import advance_publication, take_pending_ledgers
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
 
@@ -241,6 +243,24 @@ async def session_scope(
         yield session
 
 
+async def _commit_and_publish_fx(session):
+    await session.commit()
+    ledgers = take_pending_ledgers(session)
+    if ledgers:
+        # A subsequent reader also advances an outstanding frontier if the
+        # process exits between the settlement commit and publication.
+        try:
+            await _apply_session_context(session)
+            for ledger_id in ledgers:
+                await advance_publication(session, ledger_id)
+            await session.commit()
+        except SQLAlchemyError:
+            # The business write is already committed. A historical read will
+            # retry publication against the committed observation frontier.
+            await session.rollback()
+            logger.warning("fx_publication_deferred", exc_info=True)
+
+
 @asynccontextmanager
 async def independent_session_scope(
     *,
@@ -260,7 +280,7 @@ async def independent_session_scope(
         try:
             await _apply_session_context(session)
             yield session
-            await session.commit()
+            await _commit_and_publish_fx(session)
         except Exception:
             await session.rollback()
             raise
@@ -294,7 +314,7 @@ async def ledger_read_snapshot_scope(
             with ledger_unit_of_work_scope(session):
                 yield session
             if not readonly:
-                await session.commit()
+                await _commit_and_publish_fx(session)
         finally:
             await session.rollback()
 

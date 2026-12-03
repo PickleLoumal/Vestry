@@ -5,9 +5,12 @@ from __future__ import annotations
 from calendar import monthrange
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import Decimal
 from enum import StrEnum
+from typing import Any
 
 from vestry.ledger.business_date import ledger_business_date
+from vestry.temporal_types import PeriodComparisonMode
 
 
 class CashFlowWindowMode(StrEnum):
@@ -23,9 +26,19 @@ class CalendarMonthPeriodState(StrEnum):
     COMPLETE = "complete"
 
 
-def _shift_month(month_start: date, offset: int) -> date:
-    month_index = month_start.year * 12 + (month_start.month - 1) + offset
-    return date(month_index // 12, month_index % 12 + 1, 1)
+def shift_calendar_month(day: date, offset: int) -> date:
+    """Keep the calendar day, clamped to the target month's last day."""
+    year, month_index = divmod(day.year * 12 + day.month - 1 + offset, 12)
+    month = month_index + 1
+    return date(year, month, min(day.day, monthrange(year, month)[1]))
+
+
+def mtd_comparison_periods(as_of: date) -> dict[str, tuple[date, date]]:
+    prior = shift_calendar_month(as_of, -1)
+    return {
+        "current": (as_of.replace(day=1), as_of),
+        "prior": (prior.replace(day=1), prior),
+    }
 
 
 def _month_end(month_start: date) -> date:
@@ -93,18 +106,18 @@ class CashFlowWindow:
                 raise ValueError("cash-flow window months must be at least 1")
             current_month = date(as_of.year, as_of.month, 1)
             anchor_month = (
-                _shift_month(current_month, -1)
+                shift_calendar_month(current_month, -1)
                 if normalized_mode is CashFlowWindowMode.COMPLETE_MONTHS
                 else current_month
             )
-            start_date = _shift_month(anchor_month, -(months_safe - 1))
+            start_date = shift_calendar_month(anchor_month, -(months_safe - 1))
             end_date = (
                 _month_end(anchor_month)
                 if normalized_mode is CashFlowWindowMode.COMPLETE_MONTHS
                 else as_of
             )
         month_starts = tuple(
-            _shift_month(anchor_month, -offset) for offset in range(months_safe)
+            shift_calendar_month(anchor_month, -offset) for offset in range(months_safe)
         )
         periods = tuple(f"{item.year}-{item.month:02d}" for item in month_starts)
         partial_periods = tuple(
@@ -137,23 +150,51 @@ class CashFlowWindow:
         }
 
 
-@dataclass(frozen=True, slots=True)
-class CalendarMonthComparisonWindow:
-    """Aligned calendar-month observations for one current-period comparison."""
+def amount_change(
+    current: Decimal, previous: Decimal
+) -> tuple[Decimal, Decimal | None]:
+    delta = current - previous
+    return delta, delta / previous * 100 if previous > 0 else None
 
+
+def _prior_year(day: date) -> date:
+    year = day.year - 1
+    return day.replace(year=year, day=min(day.day, monthrange(year, day.month)[1]))
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodComparisonWindow:
+    """Current period and each distinct historical window used for comparison."""
+
+    compare_to: PeriodComparisonMode
     current_start_date: date
     current_end_date: date
-    period_state: CalendarMonthPeriodState
     trailing_periods: tuple[tuple[date, date], ...]
+    period_state: CalendarMonthPeriodState | None = None
 
     @classmethod
     def resolve(
         cls,
         *,
-        current_start_date: date,
-        current_end_date: date,
-        trailing_months: int,
-    ) -> CalendarMonthComparisonWindow:
+        compare_to: PeriodComparisonMode,
+        current_start_date: date | None,
+        current_end_date: date | None,
+        trailing_months: int = 1,
+    ) -> PeriodComparisonWindow:
+        if current_start_date is None or current_end_date is None:
+            raise ValueError(
+                "start_date and end_date are both required for period comparison"
+            )
+        if compare_to == "prev_period":
+            span = current_end_date - current_start_date + timedelta(days=1)
+            previous = current_start_date - span, current_start_date - timedelta(days=1)
+            return cls(compare_to, current_start_date, current_end_date, (previous,))
+        if compare_to == "yoy":
+            previous = _prior_year(current_start_date), _prior_year(current_end_date)
+            return cls(compare_to, current_start_date, current_end_date, (previous,))
+        if compare_to != "calendar_month":
+            raise ValueError(f"Unknown period comparison: {compare_to!r}")
+
         month_count = int(trailing_months)
         if not 1 <= month_count <= 12:
             raise ValueError("trailing_months must be between 1 and 12")
@@ -179,34 +220,48 @@ class CalendarMonthComparisonWindow:
         )
         periods: list[tuple[date, date]] = []
         for offset in range(1, month_count + 1):
-            period_start = _shift_month(current_start_date, -offset)
+            period_start = shift_calendar_month(current_start_date, -offset)
             period_end = (
                 _month_end(period_start)
                 if period_state is CalendarMonthPeriodState.COMPLETE
-                else date(
-                    period_start.year,
-                    period_start.month,
-                    min(
-                        current_end_date.day,
-                        monthrange(period_start.year, period_start.month)[1],
-                    ),
-                )
+                else shift_calendar_month(current_end_date, -offset)
             )
             periods.append((period_start, period_end))
         return cls(
             current_start_date=current_start_date,
             current_end_date=current_end_date,
+            compare_to=compare_to,
             period_state=period_state,
             trailing_periods=tuple(periods),
         )
 
     @property
-    def alignment(self) -> str:
+    def alignment(self) -> str | None:
+        if self.period_state is None:
+            return None
         return (
             "calendar_month"
             if self.period_state is CalendarMonthPeriodState.COMPLETE
             else "calendar_month_to_date"
         )
+
+    def comparison(self, current: Decimal, previous: Decimal) -> dict[str, Any]:
+        start, end = self.trailing_periods[0]
+        change, percentage = amount_change(current, previous)
+        return {
+            "compare_to": self.compare_to,
+            "current_start_date": self.current_start_date.isoformat(),
+            "current_end_date": self.current_end_date.isoformat(),
+            "previous_start_date": start.isoformat(),
+            "previous_end_date": end.isoformat(),
+            "prev_total": previous,
+            "change_amount": change,
+            "change_pct": percentage,
+            "percentage_state": "unavailable" if percentage is None else "available",
+            "percentage_unavailable_reason": "zero_baseline"
+            if percentage is None
+            else None,
+        }
 
 
 def resolve_period_bounds(

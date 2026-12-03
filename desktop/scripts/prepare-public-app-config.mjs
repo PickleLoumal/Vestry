@@ -51,6 +51,9 @@ function requireDeSentryDsn(value, label) {
   if (!parsed.hostname.endsWith('.ingest.de.sentry.io')) {
     throw new Error(`${label} must use Sentry's DE ingestion region`)
   }
+  if (!parsed.username || parsed.password || parsed.search || parsed.hash || !/^\/\d+\/?$/.test(parsed.pathname)) {
+    throw new Error(`${label} requires a public key and numeric project ID`)
+  }
   return parsed
 }
 
@@ -82,13 +85,16 @@ export function buildPublicAppConfig(environment) {
   }
 
   requireHttpsUrl(supabaseUrl, 'Desktop Supabase URL')
-  const sentryHosts = [
-    requireDeSentryDsn(rendererDsn, 'Renderer Sentry DSN').hostname,
-    requireDeSentryDsn(desktopDsn, 'Desktop Sentry DSN').hostname,
-    requireDeSentryDsn(sidecarDsn, 'Sidecar Sentry DSN').hostname,
+  const sentryDsns = [
+    requireDeSentryDsn(rendererDsn, 'Renderer Sentry DSN'),
+    requireDeSentryDsn(desktopDsn, 'Desktop Sentry DSN'),
+    requireDeSentryDsn(sidecarDsn, 'Sidecar Sentry DSN'),
   ]
-  if (new Set(sentryHosts).size !== 1) {
+  if (new Set(sentryDsns.map(dsn => dsn.hostname)).size !== 1) {
     throw new Error('Sentry DSNs must share one DE ingestion host')
+  }
+  if (new Set(sentryDsns.map(dsn => BigInt(dsn.pathname.split('/')[1]))).size !== sentryDsns.length) {
+    throw new Error('Renderer, desktop and sidecar require distinct Sentry project IDs')
   }
 
   return {

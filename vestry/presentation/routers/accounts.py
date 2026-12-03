@@ -20,6 +20,7 @@ from vestry.application.services.reconciliation import (
     ReconciliationIdempotencyConflictError,
     ReconciliationStaleBalanceError,
 )
+from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.repositories.account import _UNSET, LedgerAccountRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
@@ -181,7 +182,9 @@ async def reconcile_account_target_balance(
             status_code=409,
             detail={
                 "error": "stale_balance",
-                "current_balance": float(exc.current_balance),
+                "current_balance": format(
+                    quantize_currency_amount(exc.current_balance, request.currency), "f"
+                ),
             },
         ) from exc
     except ReconciliationIdempotencyConflictError as exc:

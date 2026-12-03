@@ -32,7 +32,7 @@ describe('DeepSeek model preference migration', () => {
     const result = migrate(legacy)
     expect(result.migrated).toBe(canonical)
     expect(result.storage.get('model')).toBe(canonical)
-    expect(result.storage.get('model:deepseek-reasoning-schema')).toBe('3')
+    expect(result.writes).toEqual([['model', canonical]])
   })
 
   it('leaves canonical and unrelated values unchanged', () => {
@@ -42,13 +42,12 @@ describe('DeepSeek model preference migration', () => {
     expect(migrate(null).migrated).toBeNull()
   })
 
-  it('canonicalizes a restored legacy value before reaffirming the audit marker', () => {
+  it('canonicalizes a restored legacy value regardless of its former marker', () => {
     const result = migrate('deepseek-v4-pro-effort-medium', '1')
 
     expect(result.migrated).toBe('deepseek-v4-pro-effort-high')
     expect(result.writes).toEqual([
       ['model', 'deepseek-v4-pro-effort-high'],
-      ['model:deepseek-reasoning-schema', '3'],
     ])
   })
 

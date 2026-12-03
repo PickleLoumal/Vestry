@@ -638,7 +638,7 @@ describe('ChatPage (event-sourced)', () => {
       status = 'pending'
     ) => {
       const group: ProposalGroupView = {
-        ...buildProposalGroup(['固定支出']),
+        ...buildProposalGroup(['Fixed Expenses']),
         group_id: groupId,
         kind,
         version,

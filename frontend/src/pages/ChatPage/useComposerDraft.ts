@@ -1,6 +1,7 @@
-import type { ChatFileAttachment, ChatImageAttachment } from '@/components/chat/chatTurnQueue'
+import { CHAT_DRAFT_STORAGE_PREFIX } from '@/shared/userStorage'
+import type { ChatFileAttachment, ChatImageAttachment, ChatTurnSubmission } from '@/components/chat/chatTurnQueue'
 import { type SetStateAction, useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { getStorageItem, setStorageItem } from './chatStreamUtils'
+import { getStorageItem, scopedChatStorageKey, setStorageItem } from './chatStreamUtils'
 import { type ChatMention, chatMentionsEqual } from './mentions/types'
 
 type ComposerDraft = {
@@ -32,29 +33,36 @@ function encodeDraft(draft: ComposerDraft) {
   })
 }
 
+export function draftStorageKey(sessionId: string, userId: string | null | undefined) {
+  return scopedChatStorageKey(`${CHAT_DRAFT_STORAGE_PREFIX}${sessionId}`, userId)
+}
+
+export function restoreInterruptedDraft(threadId: string, actorId: string | null, inputs: ChatTurnSubmission[]) {
+  const key = draftStorageKey(threadId, actorId)
+  const draft = readComposerDraft(getStorageItem(key))
+  const merged = encodeDraft({
+    input: [...inputs.map(input => input.query), draft.input].filter(Boolean).join('\n\n'),
+    mentions: [...inputs.flatMap(input => input.mentions), ...draft.mentions],
+    images: [...inputs.flatMap(input => input.images ?? []), ...draft.images],
+    files: [...inputs.flatMap(input => input.files ?? []), ...draft.files],
+  })
+  localStorage.setItem(key, merged)
+  window.dispatchEvent(new StorageEvent('storage', { key, newValue: merged }))
+}
+
 export function useComposerDraft(key: string, onChange: () => void) {
   const [draft, setDraft] = useState(() => readComposerDraft(null))
   const owner = useRef({
     key,
     draft,
     raw: null as string | null,
-    timer: undefined as number | undefined,
   })
-
-  const flush = useCallback(() => {
-    const state = owner.current
-    if (state.timer === undefined) return
-    window.clearTimeout(state.timer)
-    state.timer = undefined
-    state.raw = encodeDraft(state.draft)
-    setStorageItem(state.key, state.raw)
-  }, [])
 
   useLayoutEffect(() => {
     const restore = () => {
       const raw = getStorageItem(key)
       const draft = readComposerDraft(raw)
-      owner.current = { key, raw, draft, timer: undefined }
+      owner.current = { key, raw, draft }
       setDraft(draft)
       onChange()
     }
@@ -62,17 +70,13 @@ export function useComposerDraft(key: string, onChange: () => void) {
     const onStorage = (event: StorageEvent) => {
       if (
         (event.key === key || event.key === null) &&
-        owner.current.timer === undefined &&
         owner.current.raw !== getStorageItem(key)
       )
         restore()
     }
     window.addEventListener('storage', onStorage)
-    return () => {
-      window.removeEventListener('storage', onStorage)
-      flush()
-    }
-  }, [key, flush, onChange])
+    return () => window.removeEventListener('storage', onStorage)
+  }, [key, onChange])
 
   const edit = useCallback(
     <K extends keyof ComposerDraft>(field: K, action: SetStateAction<ComposerDraft[K]>) => {
@@ -81,18 +85,16 @@ export function useComposerDraft(key: string, onChange: () => void) {
       const value = typeof action === 'function' ? action(prior) : action
       if (prior === value) return
       state.draft = { ...state.draft, [field]: value }
+      state.raw = encodeDraft(state.draft)
+      setStorageItem(state.key, state.raw)
       onChange()
       setDraft(state.draft)
-      window.clearTimeout(state.timer)
-      state.timer = window.setTimeout(flush, 250)
     },
-    [flush, onChange]
+    [onChange]
   )
 
   const consumeDraft = useCallback(() => {
     const state = owner.current
-    window.clearTimeout(state.timer)
-    state.timer = undefined
     const raw = getStorageItem(state.key)
     if (raw === state.raw) {
       state.draft = readComposerDraft(null)

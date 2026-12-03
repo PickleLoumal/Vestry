@@ -27,3 +27,11 @@ def result_column(schema):
         for key, value in schema.items()
         if key not in constraints
     }
+
+
+def literal_column(datatype):
+    """The result-column schema of a canonical evidence literal."""
+    shape = {"type": datatype if datatype in {"boolean", "null"} else "string"}
+    if datatype in {"date", "datetime"}:
+        shape["format"] = "date" if datatype == "date" else "date-time"
+    return shape

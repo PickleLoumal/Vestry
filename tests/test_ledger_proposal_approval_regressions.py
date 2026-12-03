@@ -109,6 +109,7 @@ def _transaction(**changes):
         "description": "Foreign purchase",
         "date": "2026-09-21",
         "source_account_id": ACCOUNT_ID,
+        "category_id": CATEGORY_ID,
         "tags": ["Daily Expenses"],
         **changes,
     }
@@ -147,8 +148,7 @@ async def test_transaction_rows_preserve_edit_and_decision(
     if transaction_type == "transfer":
         transaction["destination_account_id"] = INSTALLMENT_ACCOUNT_ID
         transaction.pop("tags")
-    else:
-        transaction["category_id"] = CATEGORY_ID
+        transaction.pop("category_id")
     rows = [transaction, {**transaction, "description": "Second booking"}]
     arguments = {"rows": rows[:row_count]}
     group = await _propose(handlers, "transaction.insert", arguments)

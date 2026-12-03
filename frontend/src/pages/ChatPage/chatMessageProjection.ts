@@ -45,7 +45,6 @@ export function projectPageMessage(message: ChatMessage, previous?: ChatMessage)
   const next: ChatMessage = {
     ...message,
     content: message.role === 'user' || message.streamComplete !== false ? message.content : '',
-    reasoningText: undefined,
     thinkingSteps: undefined,
     runTimeline: stableTimeline,
     progress: undefined,

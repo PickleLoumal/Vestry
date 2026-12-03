@@ -31,7 +31,8 @@ async def test_native_fx_uses_invoking_owner_and_preserves_dated_directional_pro
 ):
     owners = []
 
-    async def read(service, *, as_of):
+    async def read(service, *, as_of, known_at):
+        assert known_at is None
         owners.append(service._owner_user_id)
         assert as_of == date(2026, 10, 15)
         relation = (
@@ -209,7 +210,7 @@ async def test_batch_fx_selection_matches_point_read_with_temporal_and_identity_
             )
         )
         await session.execute(
-            insert(FxRateModel),
+            insert(FxRateModel).values(date_basis="observation"),
             [
                 {
                     "id": UUID(int=i),
@@ -238,7 +239,11 @@ async def test_batch_fx_selection_matches_point_read_with_temporal_and_identity_
         )
         service = LedgerFxService(market_data_provider=None)
         days = {date(2026, 9, d) for d in (1, 2, 9, 10)}
-        batch = await service._load_dated_snapshots(session, ledger_id, days)
+        batch = await service._load_dated_observations(session, ledger_id, days)
+        batch = {
+            day: {pair: observation.rate for pair, observation in rows.items()}
+            for day, rows in batch.items()
+        }
         assert batch[date(2026, 9, 1)] == {}
         assert batch[date(2026, 9, 2)] == {
             ("USD", "HKD"): Decimal("7.8"),
@@ -247,9 +252,10 @@ async def test_batch_fx_selection_matches_point_read_with_temporal_and_identity_
         assert batch[date(2026, 9, 9)] == {("EUR", "HKD"): Decimal(9)}
         assert batch[date(2026, 9, 10)] == {("USD", "HKD"): Decimal("8.3")}
         for day in days:
-            rows = await service._stored_rate_rows(
-                session=session, ledger_id=ledger_id, as_of=day, max_age_days=7
+            statement = service._stored_rate_statement(
+                ledger_id, datetime.combine(day, time.max, UTC), max_age_days=7
             )
+            rows = (await session.scalars(statement)).all()
             assert batch[day] == {
                 (r.base_currency.upper(), r.quote_currency.upper()): r.rate
                 for r in rows
@@ -275,7 +281,7 @@ async def test_two_thousand_fx_dates_select_latest_rows_in_one_database_request(
             )
         )
         await session.execute(
-            insert(FxRateModel),
+            insert(FxRateModel).values(date_basis="observation"),
             [
                 {
                     "id": uuid4(),
@@ -298,7 +304,11 @@ async def test_two_thousand_fx_dates_select_latest_rows_in_one_database_request(
         connection = await session.connection()
         event.listen(connection.sync_connection, "before_cursor_execute", capture)
         service = LedgerFxService(market_data_provider=None)
-        snapshots = await service._load_dated_snapshots(session, ledger_id, days)
+        snapshots = await service._load_dated_observations(session, ledger_id, days)
+        snapshots = {
+            day: {pair: observation.rate for pair, observation in rows.items()}
+            for day, rows in snapshots.items()
+        }
         assert len(statements) == 1
         assert "LATERAL" in statements[0] and "DISTINCT ON" in statements[0]
         assert snapshots == {day: {("USD", "HKD"): Decimal("7.87")} for day in days}

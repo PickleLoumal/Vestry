@@ -137,7 +137,7 @@ async def test_snapshot_checks_real_scope_and_revision(monkeypatch, scenario):
     monkeypatch.setattr(module, '_resolve_ledger_id', AsyncMock(return_value='ledger'))
     monkeypatch.setattr(module, '_load_current_transaction', AsyncMock(return_value=None if scenario == 'missing' else row))
     monkeypatch.setattr(module, '_assert_not_installment_contract_source', AsyncMock())
-    monkeypatch.setattr(module, '_assert_transaction_user_revisable', lambda *_a: None)
+    monkeypatch.setattr(module, '_assert_transaction_user_revisable', AsyncMock(return_value=None))
     load = AsyncMock(return_value={'description': 'Lunch'})
     monkeypatch.setattr(module, '_payload_from_existing_row', load)
     if scenario == 'valid':

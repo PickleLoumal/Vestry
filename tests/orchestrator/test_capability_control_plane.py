@@ -163,7 +163,7 @@ async def test_bm25_search_returns_full_schema_and_namespace_browse() -> None:
         input_schema={"type": "object", "properties": {}},
         handler=_handler,
         description_builder="Read the current account balance.",
-        catalog=ToolCatalogSpec(namespace="quant", exposure="searchable"),
+        catalog=ToolCatalogSpec(namespace="financial", exposure="searchable"),
     )
     registry = ToolRegistry((market, balance))
     search = build_tool_search_handler(registry)
@@ -190,7 +190,7 @@ async def test_bm25_search_returns_full_schema_and_namespace_browse() -> None:
         }
     ]
 
-    browse = await search({"query": "", "namespace": "quant"})
+    browse = await search({"query": "", "namespace": "financial"})
     assert [item["tool_ref"] for item in browse["results"]] == [balance.tool_ref]
     assert browse["confidence"] == "browse"
 

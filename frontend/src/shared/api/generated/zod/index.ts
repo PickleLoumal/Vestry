@@ -1472,6 +1472,15 @@ export const NotificationMemorySourceNotificationsNotificationIdMemorySourceGetR
     title: zod.union([zod.string(), zod.null()]).optional(),
     start_line_number: zod.number(),
     content: zod.string(),
+    wiki_references: zod
+      .union([
+        zod.object({
+          body_start: zod.number(),
+          paths: zod.array(zod.string()),
+        }),
+        zod.null(),
+      ])
+      .optional(),
     truncated: zod.boolean(),
   })
 
@@ -2606,6 +2615,15 @@ export const ReadMemoryFileMemoryFileGetResponse = zod.object({
   title: zod.union([zod.string(), zod.null()]).optional(),
   start_line_number: zod.number(),
   content: zod.string(),
+  wiki_references: zod
+    .union([
+      zod.object({
+        body_start: zod.number(),
+        paths: zod.array(zod.string()),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   truncated: zod.boolean(),
   source: zod
     .union([
@@ -3198,7 +3216,7 @@ export const AdminDiagMonthAdminDiagMonthGetResponse = zod
     net: zod.number(),
     per_ledger: zod.array(zod.record(zod.string(), zod.unknown())),
     per_currency: zod.array(zod.record(zod.string(), zod.unknown())),
-    quant_ssot: zod.record(zod.string(), zod.unknown()),
+    reporting_totals: zod.record(zod.string(), zod.unknown()),
   })
   .describe('Response for diagnostic month summary.')
 
@@ -3755,7 +3773,7 @@ export const ListBusinessTagsTransactionsBusinessTagsGetResponse = zod
     tags: zod.array(
       zod
         .object({
-          tag: zod.string(),
+          tag: zod.enum(['Fixed Expenses', 'Daily Expenses', 'Unexpected Expenses']),
           count: zod.number(),
         })
         .describe('Single business tag with transaction count.')
@@ -4318,7 +4336,8 @@ export const SuggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
               ),
             zod.null(),
           ])
-          .optional(),
+          .optional()
+          .describe('Share of matched vote weight for history-based account rankings.'),
       })
     ),
     top_categories: zod.array(
@@ -4343,7 +4362,10 @@ export const SuggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
               ),
             zod.null(),
           ])
-          .optional(),
+          .optional()
+          .describe(
+            'Share of matched vote weight, or lexical similarity for a category profile. Model choices carry the selected category probability.'
+          ),
       })
     ),
     suggested_tags: zod.array(zod.string()),
@@ -4951,8 +4973,11 @@ export const CreateTransactionTransactionsPostBody = zod
     category_id: zod
       .union([zod.string(), zod.null()])
       .optional()
-      .describe('Category ID (optional; parent or child)'),
-    tags: zod.array(zod.string()).optional().describe('Optional tags'),
+      .describe('Income and expenses require a parent or child category to post.'),
+    tags: zod
+      .array(zod.string())
+      .optional()
+      .describe('An expense requires one budget tag. Additional labels are optional.'),
     exclude_from_budget: zod
       .boolean()
       .default(createTransactionTransactionsPostBodyExcludeFromBudgetDefault)
@@ -9328,14 +9353,8 @@ export const ProposeLedgerHistoryRepairLedgersHistoryProposalsPostResponse = zod
         )
         .min(1),
     }),
-    answer_part: zod.object({
-      type: zod.literal('proposal_ref'),
-      group_id: zod.string().min(1),
-    }),
-    answer_token: zod.string().min(1),
-    render_contract: zod.string().min(1),
   })
-  .describe('Exact server-owned proposal interaction returned to the tool runtime.')
+  .describe('A single server-owned group is the receipt and the card identity.')
 
 /**
  * @summary List Ledgers
@@ -21323,17 +21342,17 @@ export const PayInstallmentInstallmentsInstallmentIdPayPostResponse = zod.object
 
 /**
  * Return stock KPIs at an explicit date boundary for period-aware dashboards.
- * @summary Quant Position
+ * @summary Financial Position
  */
-export const QuantPositionQuantPositionGetQueryParams = zod.object({
+export const FinancialPositionFinancialPositionGetQueryParams = zod.object({
   as_of: zod.iso.date().describe('Inclusive business date for the balance position'),
 })
 
-export const QuantPositionQuantPositionGetHeader = zod.object({
+export const FinancialPositionFinancialPositionGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const QuantPositionQuantPositionGetResponse = zod
+export const FinancialPositionFinancialPositionGetResponse = zod
   .object({
     as_of: zod.iso.date(),
     net_worth: zod.union([zod.number(), zod.null()]),
@@ -21344,18 +21363,18 @@ export const QuantPositionQuantPositionGetResponse = zod
 
 /**
  * Return the canonical position, flow, and comparison read for Overview.
- * @summary Quant Overview Period
+ * @summary Overview Period
  */
-export const QuantOverviewPeriodQuantOverviewPeriodGetQueryParams = zod.object({
+export const OverviewPeriodFinancialOverviewPeriodGetQueryParams = zod.object({
   start_date: zod.iso.date().describe('Inclusive Overview range start'),
   end_date: zod.iso.date().describe('Inclusive Overview range end'),
 })
 
-export const QuantOverviewPeriodQuantOverviewPeriodGetHeader = zod.object({
+export const OverviewPeriodFinancialOverviewPeriodGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const QuantOverviewPeriodQuantOverviewPeriodGetResponse = zod
+export const OverviewPeriodFinancialOverviewPeriodGetResponse = zod
   .object({
     start_date: zod.iso.date(),
     end_date: zod.iso.date(),
@@ -21447,36 +21466,66 @@ export const QuantOverviewPeriodQuantOverviewPeriodGetResponse = zod
   .describe('Canonical period read consumed by every date-aware Overview surface.')
 
 /**
- * Read the canonical flow facts without constructing a full deep scan.
- * @summary Quant Flow Summary
+ * Read the canonical flow facts without constructing a full financial report.
+ * @summary Financial Flow Summary
  */
-export const QuantFlowSummaryQuantFlowSummaryPostHeader = zod.object({
+export const FinancialFlowSummaryFinancialFlowSummaryPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const quantFlowSummaryQuantFlowSummaryPostBodyCashFlowMonthsDefault = 3
+export const financialFlowSummaryFinancialFlowSummaryPostBodyCashFlowMonthsDefault = 3
 
-export const QuantFlowSummaryQuantFlowSummaryPostBody = zod
+export const FinancialFlowSummaryFinancialFlowSummaryPostBody = zod
   .object({
     cash_flow_months: zod
       .union([zod.literal(3), zod.literal(6), zod.literal(12)])
-      .default(quantFlowSummaryQuantFlowSummaryPostBodyCashFlowMonthsDefault)
+      .default(financialFlowSummaryFinancialFlowSummaryPostBodyCashFlowMonthsDefault)
       .describe('Complete cash-flow look-back: 3, 6, or 12 months.'),
   })
   .describe("Complete-month flow read at the authenticated actor's business date.")
 
-export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemTransactionCountMin = 0
-
-export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsAvgMonthlyExpenseThreeRegExp =
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemPeriodRegExp =
+  new RegExp('^\\d{4}-\\d{2}$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemIncomeThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsAvgMonthlyExpenseFourRegExp =
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemIncomeFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault = 0
-export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault = 0
-export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault = 0
-export const quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault = 0
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemNetThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemNetFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemTransactionCountMin = 0
 
-export const QuantFlowSummaryQuantFlowSummaryPostResponse = zod.object({
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsAvgMonthlyExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsAvgMonthlyExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault = 0
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault = 0
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault = 0
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault = 0
+
+export const FinancialFlowSummaryFinancialFlowSummaryPostResponse = zod.object({
   reporting_currency: zod.string(),
   as_of: zod.string(),
   cash_flow_months: zod.union([zod.literal(3), zod.literal(6), zod.literal(12)]),
@@ -21485,17 +21534,67 @@ export const QuantFlowSummaryQuantFlowSummaryPostResponse = zod.object({
       cash_flow: zod.array(
         zod
           .object({
-            period: zod.string().describe('Period identifier (YYYY-MM)'),
-            income: zod.number().describe('Total income for the period'),
-            expense: zod.number().describe('Total expenses for the period'),
-            net: zod.number().describe('Net cash flow (income - expense)'),
+            period: zod
+              .string()
+              .regex(
+                financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemPeriodRegExp
+              )
+              .describe('Period identifier (YYYY-MM)'),
+            income: zod
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemIncomeThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemIncomeFourRegExp
+                  ),
+              ])
+              .describe('Total income for the period'),
+            expense: zod
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemExpenseThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemExpenseFourRegExp
+                  ),
+              ])
+              .describe('Total expenses for the period'),
+            net: zod
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemNetThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemNetFourRegExp
+                  ),
+              ])
+              .describe('Net cash flow (income - expense)'),
             is_partial: zod
               .boolean()
               .describe('True when the calendar month is incomplete at the analysis as-of date'),
             transaction_count: zod
               .number()
               .min(
-                quantFlowSummaryQuantFlowSummaryPostResponseMetricsCashFlowItemTransactionCountMin
+                financialFlowSummaryFinancialFlowSummaryPostResponseMetricsCashFlowItemTransactionCountMin
               )
               .describe('Posted income/expense transaction count in this period'),
           })
@@ -21506,10 +21605,14 @@ export const QuantFlowSummaryQuantFlowSummaryPostResponse = zod.object({
         zod.number(),
         zod
           .string()
-          .regex(quantFlowSummaryQuantFlowSummaryPostResponseMetricsAvgMonthlyExpenseThreeRegExp),
+          .regex(
+            financialFlowSummaryFinancialFlowSummaryPostResponseMetricsAvgMonthlyExpenseThreeRegExp
+          ),
         zod
           .string()
-          .regex(quantFlowSummaryQuantFlowSummaryPostResponseMetricsAvgMonthlyExpenseFourRegExp),
+          .regex(
+            financialFlowSummaryFinancialFlowSummaryPostResponseMetricsAvgMonthlyExpenseFourRegExp
+          ),
       ]),
       expense_mtd_month: zod.union([
         zod
@@ -21527,15 +21630,41 @@ export const QuantFlowSummaryQuantFlowSummaryPostResponse = zod.object({
               })
               .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
             current_mtd_expense: zod
-              .number()
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseFourRegExp
+                  ),
+              ])
               .default(
-                quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault
+                financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault
               )
               .describe('Sum of expenses from month-start through today in reporting currency'),
             prior_mtd_expense: zod
-              .number()
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseFourRegExp
+                  ),
+              ])
               .default(
-                quantFlowSummaryQuantFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault
+                financialFlowSummaryFinancialFlowSummaryPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault
               )
               .describe(
                 "Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)"
@@ -21560,15 +21689,41 @@ export const QuantFlowSummaryQuantFlowSummaryPostResponse = zod.object({
               })
               .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
             current_mtd_income: zod
-              .number()
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeFourRegExp
+                  ),
+              ])
               .default(
-                quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault
+                financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault
               )
               .describe('Sum of income from month-start through today (reporting currency)'),
             prior_mtd_income: zod
-              .number()
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeFourRegExp
+                  ),
+              ])
               .default(
-                quantFlowSummaryQuantFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault
+                financialFlowSummaryFinancialFlowSummaryPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault
               )
               .describe(
                 "Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)"
@@ -21584,33 +21739,23 @@ export const QuantFlowSummaryQuantFlowSummaryPostResponse = zod.object({
 })
 
 /**
- * Run Quant deep scan analysis directly.
- *
- * This endpoint bypasses the full agent pipeline and returns
- * raw Quant metrics for faster dashboard rendering.
- *
- * Args:
- *     agent: QuantAgent injected via DI (singleton).
- *     body: Canonical snapshot parameters.
- *
- * Returns:
- *     QuantReport: Strongly-typed Quant analysis results.
- * @summary Quant Deepscan
+ * Read the selected dashboard window in the authenticated ledger.
+ * @summary Financial Report
  */
-export const QuantDeepscanQuantDeepscanPostHeader = zod.object({
+export const FinancialReportFinancialReportPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const quantDeepscanQuantDeepscanPostBodyCashFlowMonthsDefault = 3
-export const quantDeepscanQuantDeepscanPostBodyAccountActivityDaysDefault = 30
-export const quantDeepscanQuantDeepscanPostBodyAccountActivityDaysMin = 7
-export const quantDeepscanQuantDeepscanPostBodyAccountActivityDaysMax = 365
+export const financialReportFinancialReportPostBodyCashFlowMonthsDefault = 3
+export const financialReportFinancialReportPostBodyAccountActivityDaysDefault = 30
+export const financialReportFinancialReportPostBodyAccountActivityDaysMin = 7
+export const financialReportFinancialReportPostBodyAccountActivityDaysMax = 365
 
-export const QuantDeepscanQuantDeepscanPostBody = zod
+export const FinancialReportFinancialReportPostBody = zod
   .object({
     cash_flow_months: zod
       .union([zod.literal(3), zod.literal(6), zod.literal(12)])
-      .default(quantDeepscanQuantDeepscanPostBodyCashFlowMonthsDefault)
+      .default(financialReportFinancialReportPostBodyCashFlowMonthsDefault)
       .describe('Complete cash-flow look-back: 3, 6, or 12 months.'),
     account_id: zod
       .union([zod.string(), zod.null()])
@@ -21618,9 +21763,9 @@ export const QuantDeepscanQuantDeepscanPostBody = zod
       .describe('Optional account whose daily activity should be included.'),
     account_activity_days: zod
       .number()
-      .min(quantDeepscanQuantDeepscanPostBodyAccountActivityDaysMin)
-      .max(quantDeepscanQuantDeepscanPostBodyAccountActivityDaysMax)
-      .default(quantDeepscanQuantDeepscanPostBodyAccountActivityDaysDefault)
+      .min(financialReportFinancialReportPostBodyAccountActivityDaysMin)
+      .max(financialReportFinancialReportPostBodyAccountActivityDaysMax)
+      .default(financialReportFinancialReportPostBodyAccountActivityDaysDefault)
       .describe('Calendar days of activity to include for account_id.'),
     tag: zod
       .union([zod.string(), zod.null()])
@@ -21635,1018 +21780,1166 @@ export const QuantDeepscanQuantDeepscanPostBody = zod
       .optional()
       .describe('Optional ISO start date for a custom overview range.'),
   })
-  .describe('Scope for the canonical Quant metrics snapshot.')
+  .describe('Scope for the financial metrics snapshot.')
 
-export const quantDeepscanQuantDeepscanPostResponseFocusDefault = `Financial Health`
-export const quantDeepscanQuantDeepscanPostResponseMetricsSurvivalRunwayMonthlyNetBurnOneRegExp =
+export const financialReportFinancialReportPostResponseFocusDefault = `Financial Health`
+export const financialReportFinancialReportPostResponseMetricsSurvivalRunwayMonthlyNetBurnOneRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemTransactionCountMin = 0
+export const financialReportFinancialReportPostResponseMetricsCashFlowItemPeriodRegExp = new RegExp(
+  '^\\d{4}-\\d{2}$'
+)
+export const financialReportFinancialReportPostResponseMetricsCashFlowItemIncomeThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialReportFinancialReportPostResponseMetricsCashFlowItemIncomeFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialReportFinancialReportPostResponseMetricsCashFlowItemExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialReportFinancialReportPostResponseMetricsCashFlowItemExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialReportFinancialReportPostResponseMetricsCashFlowItemNetThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialReportFinancialReportPostResponseMetricsCashFlowItemNetFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialReportFinancialReportPostResponseMetricsCashFlowItemTransactionCountMin = 0
 
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemIsLiquidDefault = false
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemValueThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneTotalAssetsThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemValueFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneTotalAssetsFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneTotalLiabilitiesThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneTotalLiabilitiesFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemSourceContributionThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneNetWorthThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemSourceContributionFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneNetWorthFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemAssetAmountThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneAssetsBreakdownItemIsLiquidDefault = false
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneAssetsBreakdownItemValueThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemAssetAmountFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneAssetsBreakdownItemValueFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemLiabilityAmountThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemLiabilityAmountFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemNetWorthContributionThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemSourceContributionThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemNetWorthContributionFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemSourceContributionFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsOneThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemAssetAmountThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsOneFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemAssetAmountFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsOneThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemLiabilityAmountThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsOneFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemLiabilityAmountFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseOneThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemNetWorthContributionThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseOneFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemNetWorthContributionFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtOneThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsOneThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtOneFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsOneFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtOneThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsOneThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtOneFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsOneFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseOneThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseOneFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsOneThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtOneThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsOneFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtOneFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyIncomeOneThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtOneThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyIncomeOneFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtOneFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyExpenseOneThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyExpenseOneFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyNetFlowOneThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsDefault = 0
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsOneThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyNetFlowOneFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsOneFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsResilienceFloorOneHorizonDaysDefault = 30
-export const quantDeepscanQuantDeepscanPostResponseMetricsSavingsRateRatioOneThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsAvgMonthlyIncomeOneThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsSavingsRateRatioOneFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsAvgMonthlyIncomeOneFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsSavingsRatePercentOneThreeRegExp =
+export const financialReportFinancialReportPostResponseMetricsAvgMonthlyExpenseOneThreeRegExp =
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsSavingsRatePercentOneFourRegExp =
+export const financialReportFinancialReportPostResponseMetricsAvgMonthlyExpenseOneFourRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
-export const quantDeepscanQuantDeepscanPostResponseMetricsAccountActivityOneDaysItemTransactionCountMin = 0
+export const financialReportFinancialReportPostResponseMetricsAvgMonthlyNetFlowOneThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialReportFinancialReportPostResponseMetricsAvgMonthlyNetFlowOneFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialReportFinancialReportPostResponseMetricsResilienceFloorOneHorizonDaysDefault = 30
+export const financialReportFinancialReportPostResponseMetricsSavingsRateRatioOneThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialReportFinancialReportPostResponseMetricsSavingsRateRatioOneFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialReportFinancialReportPostResponseMetricsSavingsRatePercentOneThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialReportFinancialReportPostResponseMetricsSavingsRatePercentOneFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialReportFinancialReportPostResponseMetricsAccountActivityOneDaysItemTransactionCountMin = 0
 
-export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mOneDailyAverageExpenseDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mOneCurrentWindowTotalExpenseDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mOnePriorWindowTotalExpenseDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mOneDailyAverageIncomeDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mOneCurrentWindowTotalIncomeDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mOnePriorWindowTotalIncomeDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault = 0
+export const financialReportFinancialReportPostResponseMetricsExpenseOverview1mOneDailyAverageExpenseDefault = 0
+export const financialReportFinancialReportPostResponseMetricsExpenseOverview1mOneCurrentWindowTotalExpenseDefault = 0
+export const financialReportFinancialReportPostResponseMetricsExpenseOverview1mOnePriorWindowTotalExpenseDefault = 0
+export const financialReportFinancialReportPostResponseMetricsIncomeOverview1mOneDailyAverageIncomeDefault = 0
+export const financialReportFinancialReportPostResponseMetricsIncomeOverview1mOneCurrentWindowTotalIncomeDefault = 0
+export const financialReportFinancialReportPostResponseMetricsIncomeOverview1mOnePriorWindowTotalIncomeDefault = 0
+export const financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault = 0
+export const financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault = 0
+export const financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault = 0
+export const financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault = 0
 
-export const QuantDeepscanQuantDeepscanPostResponse = zod
+export const FinancialReportFinancialReportPostResponse = zod
   .object({
-    focus: zod.string().default(quantDeepscanQuantDeepscanPostResponseFocusDefault),
-    metrics: zod
-      .object({
-        burn_rate: zod
+    focus: zod.string().default(financialReportFinancialReportPostResponseFocusDefault),
+    metrics: zod.object({
+      burn_rate: zod
+        .object({
+          mean: zod.number().describe('Mean of monthly max(expense - income, 0)'),
+          median: zod.number().describe('Median of monthly max(expense - income, 0)'),
+          std: zod
+            .number()
+            .describe('Sample standard deviation of monthly max(expense - income, 0)'),
+          mad: zod.number().describe('Median Absolute Deviation - robust outlier metric'),
+        })
+        .describe('Statistics of monthly max(expense - income, 0); surplus months are zero.'),
+      survival_runway: zod
+        .object({
+          months: zod
+            .union([zod.number(), zod.null()])
+            .describe('Finite depletion time; null when assets are not depleting.'),
+          state: zod
+            .enum(['finite', 'not_depleting', 'depleted', 'unavailable'])
+            .describe('Why a survival-runway month value is present or absent.'),
+          monthly_net_burn: zod.union([
+            zod
+              .string()
+              .regex(
+                financialReportFinancialReportPostResponseMetricsSurvivalRunwayMonthlyNetBurnOneRegExp
+              ),
+            zod.null(),
+          ]),
+        })
+        .describe('Canonical income-stable survival runway from one cash-flow baseline.'),
+      cash_flow: zod.array(
+        zod
           .object({
-            mean: zod.number().describe('Mean of monthly max(expense - income, 0)'),
-            median: zod.number().describe('Median of monthly max(expense - income, 0)'),
-            std: zod
+            period: zod
+              .string()
+              .regex(financialReportFinancialReportPostResponseMetricsCashFlowItemPeriodRegExp)
+              .describe('Period identifier (YYYY-MM)'),
+            income: zod
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    financialReportFinancialReportPostResponseMetricsCashFlowItemIncomeThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    financialReportFinancialReportPostResponseMetricsCashFlowItemIncomeFourRegExp
+                  ),
+              ])
+              .describe('Total income for the period'),
+            expense: zod
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    financialReportFinancialReportPostResponseMetricsCashFlowItemExpenseThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    financialReportFinancialReportPostResponseMetricsCashFlowItemExpenseFourRegExp
+                  ),
+              ])
+              .describe('Total expenses for the period'),
+            net: zod
+              .union([
+                zod.number(),
+                zod.number(),
+                zod
+                  .string()
+                  .regex(
+                    financialReportFinancialReportPostResponseMetricsCashFlowItemNetThreeRegExp
+                  ),
+                zod
+                  .string()
+                  .regex(
+                    financialReportFinancialReportPostResponseMetricsCashFlowItemNetFourRegExp
+                  ),
+              ])
+              .describe('Net cash flow (income - expense)'),
+            is_partial: zod
+              .boolean()
+              .describe('True when the calendar month is incomplete at the analysis as-of date'),
+            transaction_count: zod
               .number()
-              .describe('Sample standard deviation of monthly max(expense - income, 0)'),
-            mad: zod.number().describe('Median Absolute Deviation - robust outlier metric'),
+              .min(financialReportFinancialReportPostResponseMetricsCashFlowItemTransactionCountMin)
+              .describe('Posted income/expense transaction count in this period'),
           })
-          .describe('Statistics of monthly max(expense - income, 0); surplus months are zero.'),
-        survival_runway: zod
-          .object({
-            months: zod
-              .union([zod.number(), zod.null()])
-              .describe('Finite depletion time; null when assets are not depleting.'),
-            state: zod
-              .enum(['finite', 'not_depleting', 'depleted', 'unavailable'])
-              .describe('Why a survival-runway month value is present or absent.'),
-            monthly_net_burn: zod.union([
+          .describe('Single month cash flow entry.')
+      ),
+      net_worth: zod
+        .union([
+          zod.object({
+            total_assets: zod.union([
+              zod.number(),
+              zod.number(),
               zod
                 .string()
                 .regex(
-                  quantDeepscanQuantDeepscanPostResponseMetricsSurvivalRunwayMonthlyNetBurnOneRegExp
+                  financialReportFinancialReportPostResponseMetricsNetWorthOneTotalAssetsThreeRegExp
                 ),
-              zod.null(),
+              zod
+                .string()
+                .regex(
+                  financialReportFinancialReportPostResponseMetricsNetWorthOneTotalAssetsFourRegExp
+                ),
             ]),
-          })
-          .describe('Canonical income-stable survival runway from one cash-flow baseline.'),
-        cash_flow: zod.array(
-          zod
-            .object({
-              period: zod.string().describe('Period identifier (YYYY-MM)'),
-              income: zod.number().describe('Total income for the period'),
-              expense: zod.number().describe('Total expenses for the period'),
-              net: zod.number().describe('Net cash flow (income - expense)'),
-              is_partial: zod
-                .boolean()
-                .describe('True when the calendar month is incomplete at the analysis as-of date'),
-              transaction_count: zod
-                .number()
-                .min(quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemTransactionCountMin)
-                .describe('Posted income/expense transaction count in this period'),
-            })
-            .describe('Single month cash flow entry.')
-        ),
-        top_expenses: zod.array(
-          zod
-            .object({
-              category_id: zod.union([zod.string(), zod.null()]).optional(),
-              root_category_id: zod.union([zod.string(), zod.null()]).optional(),
-              name: zod.string(),
-              path: zod.string(),
-              amount: zod.number(),
-              currency: zod.string(),
-              category_view: zod.enum(['root', 'leaf', 'full_path']),
-            })
-            .describe('One explicitly scoped category aggregation row.')
-        ),
-        income_summary: zod.array(
-          zod
-            .object({
-              category_id: zod.union([zod.string(), zod.null()]).optional(),
-              root_category_id: zod.union([zod.string(), zod.null()]).optional(),
-              name: zod.string(),
-              path: zod.string(),
-              amount: zod.number(),
-              currency: zod.string(),
-              category_view: zod.enum(['root', 'leaf', 'full_path']),
-            })
-            .describe('One explicitly scoped category aggregation row.')
-        ),
-        net_worth: zod
-          .union([
-            zod.object({
-              total_assets: zod.number(),
-              total_liabilities: zod.number(),
-              net_worth: zod.number(),
-              reporting_currency: zod.string(),
-              assets_breakdown: zod.array(
-                zod.object({
-                  account_id: zod.union([zod.string(), zod.null()]).optional(),
-                  account_type: zod
-                    .union([
-                      zod
-                        .enum(['asset', 'liability', 'credit_card'])
-                        .describe(
-                          'Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card.'
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  account_currency: zod.union([zod.string(), zod.null()]).optional(),
-                  is_liquid: zod
-                    .boolean()
-                    .default(
-                      quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemIsLiquidDefault
+            total_liabilities: zod.union([
+              zod.number(),
+              zod.number(),
+              zod
+                .string()
+                .regex(
+                  financialReportFinancialReportPostResponseMetricsNetWorthOneTotalLiabilitiesThreeRegExp
+                ),
+              zod
+                .string()
+                .regex(
+                  financialReportFinancialReportPostResponseMetricsNetWorthOneTotalLiabilitiesFourRegExp
+                ),
+            ]),
+            net_worth: zod.union([
+              zod.number(),
+              zod.number(),
+              zod
+                .string()
+                .regex(
+                  financialReportFinancialReportPostResponseMetricsNetWorthOneNetWorthThreeRegExp
+                ),
+              zod
+                .string()
+                .regex(
+                  financialReportFinancialReportPostResponseMetricsNetWorthOneNetWorthFourRegExp
+                ),
+            ]),
+            reporting_currency: zod.string(),
+            assets_breakdown: zod.array(
+              zod.object({
+                account_id: zod.union([zod.string(), zod.null()]).optional(),
+                account_type: zod
+                  .union([
+                    zod
+                      .enum(['asset', 'liability', 'credit_card'])
+                      .describe(
+                        'Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card.'
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                account_currency: zod.union([zod.string(), zod.null()]).optional(),
+                is_liquid: zod
+                  .boolean()
+                  .default(
+                    financialReportFinancialReportPostResponseMetricsNetWorthOneAssetsBreakdownItemIsLiquidDefault
+                  ),
+                debt_class: zod
+                  .union([zod.enum(['mortgage', 'other', 'unclassified']), zod.null()])
+                  .optional(),
+                name: zod.string(),
+                value: zod.union([
+                  zod.number(),
+                  zod.number(),
+                  zod
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsNetWorthOneAssetsBreakdownItemValueThreeRegExp
                     ),
-                  debt_class: zod
-                    .union([zod.enum(['mortgage', 'other', 'unclassified']), zod.null()])
-                    .optional(),
-                  name: zod.string(),
-                  value: zod.union([
-                    zod.number(),
-                    zod.number(),
-                    zod
-                      .string()
-                      .regex(
-                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemValueThreeRegExp
-                      ),
-                    zod
-                      .string()
-                      .regex(
-                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemValueFourRegExp
-                      ),
-                  ]),
-                  allocation: zod.union([
-                    zod.number(),
-                    zod.number(),
-                    zod
-                      .string()
-                      .regex(
-                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationThreeRegExp
-                      ),
-                    zod
-                      .string()
-                      .regex(
-                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationFourRegExp
-                      ),
-                  ]),
-                })
-              ),
-              positions: zod
-                .array(
                   zod
-                    .object({
-                      position_id: zod.string(),
-                      position_kind: zod
-                        .enum([
-                          'asset_balance',
-                          'overdraft_liability',
-                          'credit_balance_asset',
-                          'card_debt',
-                          'liability_balance',
-                          'zero_balance',
-                          'installment_commitment',
-                        ])
-                        .describe(
-                          'Posted balance-sheet role: asset_balance, overdraft_liability, credit_balance_asset, card_debt, liability_balance or zero_balance. credit_balance_asset is a positive journal balance on a card or liability account; it is independent of historical statement dues and does not establish withdrawal access, interest or credit limit. installment_commitment is the separate remaining contractual liability, excluded from the posted account position.'
-                        ),
-                      account_id: zod.string(),
-                      installment_id: zod.union([zod.string(), zod.null()]),
-                      name: zod.string(),
-                      account_type: zod
-                        .enum(['asset', 'liability', 'credit_card'])
-                        .describe(
-                          'Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card.'
-                        ),
-                      source_currency: zod.string(),
-                      source_contribution: zod
-                        .union([
-                          zod.number(),
-                          zod.number(),
-                          zod
-                            .string()
-                            .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemSourceContributionThreeRegExp
-                            ),
-                          zod
-                            .string()
-                            .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemSourceContributionFourRegExp
-                            ),
-                        ])
-                        .describe('Signed net-worth contribution in the source currency.'),
-                      currency: zod.string(),
-                      asset_amount: zod
-                        .union([
-                          zod.number(),
-                          zod.number(),
-                          zod
-                            .string()
-                            .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemAssetAmountThreeRegExp
-                            ),
-                          zod
-                            .string()
-                            .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemAssetAmountFourRegExp
-                            ),
-                        ])
-                        .describe(
-                          "This position's gross asset contribution in reporting currency."
-                        ),
-                      liability_amount: zod
-                        .union([
-                          zod.number(),
-                          zod.number(),
-                          zod
-                            .string()
-                            .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemLiabilityAmountThreeRegExp
-                            ),
-                          zod
-                            .string()
-                            .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemLiabilityAmountFourRegExp
-                            ),
-                        ])
-                        .describe(
-                          "This position's gross liability contribution in reporting currency."
-                        ),
-                      net_worth_contribution: zod
-                        .union([
-                          zod.number(),
-                          zod.number(),
-                          zod
-                            .string()
-                            .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemNetWorthContributionThreeRegExp
-                            ),
-                          zod
-                            .string()
-                            .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOnePositionsItemNetWorthContributionFourRegExp
-                            ),
-                        ])
-                        .describe(
-                          "asset_amount minus liability_amount for this position only. A credit card's displayed current balance also includes its separate installment positions."
-                        ),
-                      is_liquid: zod.boolean(),
-                      debt_class: zod.union([
-                        zod.enum(['mortgage', 'other', 'unclassified']),
-                        zod.null(),
-                      ]),
-                      included_in_liquid_assets: zod.boolean(),
-                    })
-                    .describe('One included balance-sheet contribution, before aggregation.')
-                )
-                .optional(),
-              financial_structure: zod
-                .union([
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsNetWorthOneAssetsBreakdownItemValueFourRegExp
+                    ),
+                ]),
+                allocation: zod.union([
+                  zod.number(),
+                  zod.number(),
                   zod
-                    .object({
-                      liquidity_coverage: zod
-                        .union([
-                          zod
-                            .object({
-                              state: zod.enum(['available', 'unavailable', 'not_applicable']),
-                              months: zod.union([
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationThreeRegExp
+                    ),
+                  zod
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationFourRegExp
+                    ),
+                ]),
+              })
+            ),
+            positions: zod
+              .array(
+                zod
+                  .object({
+                    position_id: zod.string(),
+                    position_kind: zod
+                      .enum([
+                        'asset_balance',
+                        'overdraft_liability',
+                        'credit_balance_asset',
+                        'card_debt',
+                        'liability_balance',
+                        'zero_balance',
+                        'installment_commitment',
+                      ])
+                      .describe(
+                        'Posted balance-sheet role: asset_balance, overdraft_liability, credit_balance_asset, card_debt, liability_balance or zero_balance. credit_balance_asset is a positive journal balance on a card or liability account; it is independent of historical statement dues and does not establish withdrawal access, interest or credit limit. installment_commitment is the separate remaining contractual liability, excluded from the posted account position.'
+                      ),
+                    account_id: zod.string(),
+                    installment_id: zod.union([zod.string(), zod.null()]),
+                    name: zod.string(),
+                    account_type: zod
+                      .enum(['asset', 'liability', 'credit_card'])
+                      .describe(
+                        'Stored account classification, independent of the account name and balance sign. A credit card with a positive balance remains credit_card.'
+                      ),
+                    source_currency: zod.string(),
+                    source_contribution: zod
+                      .union([
+                        zod.number(),
+                        zod.number(),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemSourceContributionThreeRegExp
+                          ),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemSourceContributionFourRegExp
+                          ),
+                      ])
+                      .describe('Signed net-worth contribution in the source currency.'),
+                    currency: zod.string(),
+                    asset_amount: zod
+                      .union([
+                        zod.number(),
+                        zod.number(),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemAssetAmountThreeRegExp
+                          ),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemAssetAmountFourRegExp
+                          ),
+                      ])
+                      .describe("This position's gross asset contribution in reporting currency."),
+                    liability_amount: zod
+                      .union([
+                        zod.number(),
+                        zod.number(),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemLiabilityAmountThreeRegExp
+                          ),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemLiabilityAmountFourRegExp
+                          ),
+                      ])
+                      .describe(
+                        "This position's gross liability contribution in reporting currency."
+                      ),
+                    net_worth_contribution: zod
+                      .union([
+                        zod.number(),
+                        zod.number(),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemNetWorthContributionThreeRegExp
+                          ),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOnePositionsItemNetWorthContributionFourRegExp
+                          ),
+                      ])
+                      .describe(
+                        "asset_amount minus liability_amount for this position only. A credit card's displayed current balance also includes its separate installment positions."
+                      ),
+                    is_liquid: zod.boolean(),
+                    debt_class: zod.union([
+                      zod.enum(['mortgage', 'other', 'unclassified']),
+                      zod.null(),
+                    ]),
+                    included_in_liquid_assets: zod.boolean(),
+                  })
+                  .describe('One included balance-sheet contribution, before aggregation.')
+              )
+              .optional(),
+            financial_structure: zod
+              .union([
+                zod
+                  .object({
+                    liquidity_coverage: zod
+                      .union([
+                        zod
+                          .object({
+                            state: zod.enum(['available', 'unavailable', 'not_applicable']),
+                            months: zod.union([
+                              zod.union([
+                                zod.number(),
+                                zod.number(),
+                                zod
+                                  .string()
+                                  .regex(
+                                    financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsOneThreeRegExp
+                                  ),
+                                zod
+                                  .string()
+                                  .regex(
+                                    financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsOneFourRegExp
+                                  ),
+                              ]),
+                              zod.null(),
+                            ]),
+                            liquid_assets: zod
+                              .union([
                                 zod.union([
                                   zod.number(),
                                   zod.number(),
                                   zod
                                     .string()
                                     .regex(
-                                      quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsOneThreeRegExp
+                                      financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsOneThreeRegExp
                                     ),
                                   zod
                                     .string()
                                     .regex(
-                                      quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsOneFourRegExp
+                                      financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsOneFourRegExp
                                     ),
                                 ]),
                                 zod.null(),
-                              ]),
-                              liquid_assets: zod
-                                .union([
-                                  zod.union([
-                                    zod.number(),
-                                    zod.number(),
-                                    zod
-                                      .string()
-                                      .regex(
-                                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsOneThreeRegExp
-                                      ),
-                                    zod
-                                      .string()
-                                      .regex(
-                                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsOneFourRegExp
-                                      ),
-                                  ]),
-                                  zod.null(),
-                                ])
-                                .optional(),
-                              average_monthly_expense: zod
-                                .union([
-                                  zod.union([
-                                    zod.number(),
-                                    zod.number(),
-                                    zod
-                                      .string()
-                                      .regex(
-                                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseOneThreeRegExp
-                                      ),
-                                    zod
-                                      .string()
-                                      .regex(
-                                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseOneFourRegExp
-                                      ),
-                                  ]),
-                                  zod.null(),
-                                ])
-                                .optional(),
-                              reason: zod.union([zod.string(), zod.null()]).optional(),
-                            })
-                            .describe('Availability-aware zero-income expense coverage.'),
-                          zod.null(),
-                        ])
-                        .optional(),
-                      mortgage_debt: zod
-                        .union([
-                          zod.union([
-                            zod.number(),
-                            zod.number(),
-                            zod
-                              .string()
-                              .regex(
-                                quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtOneThreeRegExp
-                              ),
-                            zod
-                              .string()
-                              .regex(
-                                quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtOneFourRegExp
-                              ),
-                          ]),
-                          zod.null(),
-                        ])
-                        .optional(),
-                      other_debt: zod
-                        .union([
-                          zod.union([
-                            zod.number(),
-                            zod.number(),
-                            zod
-                              .string()
-                              .regex(
-                                quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtOneThreeRegExp
-                              ),
-                            zod
-                              .string()
-                              .regex(
-                                quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtOneFourRegExp
-                              ),
-                          ]),
-                          zod.null(),
-                        ])
-                        .optional()
-                        .describe(
-                          'Total non-mortgage liabilities: posted account liabilities, including negative asset balances, plus remaining installment commitments. This is a cross-account total, not a bank-card balance or amount due.'
-                        ),
-                      installment_commitments: zod
-                        .union([
-                          zod.number(),
-                          zod.number(),
-                          zod
-                            .string()
-                            .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsThreeRegExp
-                            ),
-                          zod
-                            .string()
-                            .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsFourRegExp
-                            ),
-                        ])
-                        .default(
-                          quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsDefault
-                        )
-                        .describe(
-                          'Contractual remaining installment obligations, included in total liabilities as separate positions from posted account balances'
-                        ),
-                      liquid_assets: zod.union([
+                              ])
+                              .optional(),
+                            average_monthly_expense: zod
+                              .union([
+                                zod.union([
+                                  zod.number(),
+                                  zod.number(),
+                                  zod
+                                    .string()
+                                    .regex(
+                                      financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseOneThreeRegExp
+                                    ),
+                                  zod
+                                    .string()
+                                    .regex(
+                                      financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseOneFourRegExp
+                                    ),
+                                ]),
+                                zod.null(),
+                              ])
+                              .optional(),
+                            reason: zod.union([zod.string(), zod.null()]).optional(),
+                          })
+                          .describe('Availability-aware zero-income expense coverage.'),
+                        zod.null(),
+                      ])
+                      .optional(),
+                    mortgage_debt: zod
+                      .union([
                         zod.union([
                           zod.number(),
                           zod.number(),
                           zod
                             .string()
                             .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsOneThreeRegExp
+                              financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtOneThreeRegExp
                             ),
                           zod
                             .string()
                             .regex(
-                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsOneFourRegExp
+                              financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtOneFourRegExp
                             ),
                         ]),
                         zod.null(),
+                      ])
+                      .optional(),
+                    other_debt: zod
+                      .union([
+                        zod.union([
+                          zod.number(),
+                          zod.number(),
+                          zod
+                            .string()
+                            .regex(
+                              financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtOneThreeRegExp
+                            ),
+                          zod
+                            .string()
+                            .regex(
+                              financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtOneFourRegExp
+                            ),
+                        ]),
+                        zod.null(),
+                      ])
+                      .optional()
+                      .describe(
+                        'Total non-mortgage liabilities: posted account liabilities, including negative asset balances, plus remaining installment commitments. This is a cross-account total, not a bank-card balance or amount due.'
+                      ),
+                    installment_commitments: zod
+                      .union([
+                        zod.number(),
+                        zod.number(),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsThreeRegExp
+                          ),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsFourRegExp
+                          ),
+                      ])
+                      .default(
+                        financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsDefault
+                      )
+                      .describe(
+                        'Contractual remaining installment obligations, included in total liabilities as separate positions from posted account balances'
+                      ),
+                    liquid_assets: zod.union([
+                      zod.union([
+                        zod.number(),
+                        zod.number(),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsOneThreeRegExp
+                          ),
+                        zod
+                          .string()
+                          .regex(
+                            financialReportFinancialReportPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsOneFourRegExp
+                          ),
                       ]),
-                    })
-                    .describe('Financial structure analysis from ledger-derived metrics.'),
-                  zod.null(),
-                ])
-                .optional(),
-            }),
-            zod.null(),
-          ])
-          .optional(),
-        avg_monthly_income: zod
-          .union([
-            zod.union([
-              zod.number(),
-              zod.number(),
-              zod
-                .string()
-                .regex(quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyIncomeOneThreeRegExp),
-              zod
-                .string()
-                .regex(quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyIncomeOneFourRegExp),
-            ]),
-            zod.null(),
-          ])
-          .optional(),
-        avg_monthly_expense: zod
-          .union([
-            zod.union([
-              zod.number(),
-              zod.number(),
-              zod
-                .string()
-                .regex(
-                  quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyExpenseOneThreeRegExp
-                ),
-              zod
-                .string()
-                .regex(quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyExpenseOneFourRegExp),
-            ]),
-            zod.null(),
-          ])
-          .optional(),
-        avg_monthly_net_flow: zod
-          .union([
-            zod.union([
-              zod.number(),
-              zod.number(),
-              zod
-                .string()
-                .regex(
-                  quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyNetFlowOneThreeRegExp
-                ),
-              zod
-                .string()
-                .regex(quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyNetFlowOneFourRegExp),
-            ]),
-            zod.null(),
-          ])
-          .optional(),
-        resilience_floor: zod
-          .union([
+                      zod.null(),
+                    ]),
+                  })
+                  .describe('Financial structure analysis from ledger-derived metrics.'),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+      avg_monthly_income: zod
+        .union([
+          zod.union([
+            zod.number(),
+            zod.number(),
             zod
-              .object({
-                value: zod.number().describe('Safety floor value in reporting currency'),
-                currency: zod.string().describe('Ledger reporting currency'),
-                necessary_monthly_expense: zod
-                  .number()
-                  .describe('Average monthly necessary expense in reporting currency'),
-                target_months: zod.number().describe('Target number of months to keep covered'),
-                upcoming_deterministic_payments_30d: zod
-                  .number()
-                  .describe('Known subscription payments due in the next 30 days'),
-                minimum_debt_service_30d: zod
-                  .number()
-                  .describe('Minimum credit-card and installment service due in the next 30 days'),
-                horizon_days: zod
-                  .number()
-                  .default(
-                    quantDeepscanQuantDeepscanPostResponseMetricsResilienceFloorOneHorizonDaysDefault
-                  )
-                  .describe('Forward-looking obligation window'),
-                as_of: zod.string().describe('ISO date used as the floor calculation anchor'),
-                method: zod.string().describe('Human-readable calculation method'),
-              })
-              .describe('Liquidity floor derived from necessary expenses and known obligations.'),
-            zod.null(),
-          ])
-          .optional(),
-        savings_rate_ratio: zod
-          .union([
-            zod.union([
-              zod.number(),
-              zod.number(),
-              zod
-                .string()
-                .regex(quantDeepscanQuantDeepscanPostResponseMetricsSavingsRateRatioOneThreeRegExp),
-              zod
-                .string()
-                .regex(quantDeepscanQuantDeepscanPostResponseMetricsSavingsRateRatioOneFourRegExp),
-            ]),
-            zod.null(),
-          ])
-          .optional()
-          .describe('Savings divided by income as a ratio (0.2 means 20%).'),
-        savings_rate_percent: zod
-          .union([
-            zod.union([
-              zod.number(),
-              zod.number(),
-              zod
-                .string()
-                .regex(
-                  quantDeepscanQuantDeepscanPostResponseMetricsSavingsRatePercentOneThreeRegExp
-                ),
-              zod
-                .string()
-                .regex(
-                  quantDeepscanQuantDeepscanPostResponseMetricsSavingsRatePercentOneFourRegExp
-                ),
-            ]),
-            zod.null(),
-          ])
-          .optional()
-          .describe('Savings divided by income as a percentage (20 means 20%).'),
-        account_activity: zod
-          .union([
+              .string()
+              .regex(
+                financialReportFinancialReportPostResponseMetricsAvgMonthlyIncomeOneThreeRegExp
+              ),
             zod
-              .object({
-                reporting_currency: zod.string(),
-                account_id: zod.string(),
-                days: zod.array(
+              .string()
+              .regex(
+                financialReportFinancialReportPostResponseMetricsAvgMonthlyIncomeOneFourRegExp
+              ),
+          ]),
+          zod.null(),
+        ])
+        .optional(),
+      avg_monthly_expense: zod
+        .union([
+          zod.union([
+            zod.number(),
+            zod.number(),
+            zod
+              .string()
+              .regex(
+                financialReportFinancialReportPostResponseMetricsAvgMonthlyExpenseOneThreeRegExp
+              ),
+            zod
+              .string()
+              .regex(
+                financialReportFinancialReportPostResponseMetricsAvgMonthlyExpenseOneFourRegExp
+              ),
+          ]),
+          zod.null(),
+        ])
+        .optional(),
+      avg_monthly_net_flow: zod
+        .union([
+          zod.union([
+            zod.number(),
+            zod.number(),
+            zod
+              .string()
+              .regex(
+                financialReportFinancialReportPostResponseMetricsAvgMonthlyNetFlowOneThreeRegExp
+              ),
+            zod
+              .string()
+              .regex(
+                financialReportFinancialReportPostResponseMetricsAvgMonthlyNetFlowOneFourRegExp
+              ),
+          ]),
+          zod.null(),
+        ])
+        .optional(),
+      resilience_floor: zod
+        .union([
+          zod
+            .object({
+              value: zod.number().describe('Safety floor value in reporting currency'),
+              currency: zod.string().describe('Ledger reporting currency'),
+              necessary_monthly_expense: zod
+                .number()
+                .describe('Average monthly necessary expense in reporting currency'),
+              target_months: zod.number().describe('Target number of months to keep covered'),
+              upcoming_deterministic_payments_30d: zod
+                .number()
+                .describe('Known subscription payments due in the next 30 days'),
+              minimum_debt_service_30d: zod
+                .number()
+                .describe('Minimum credit-card and installment service due in the next 30 days'),
+              horizon_days: zod
+                .number()
+                .default(
+                  financialReportFinancialReportPostResponseMetricsResilienceFloorOneHorizonDaysDefault
+                )
+                .describe('Forward-looking obligation window'),
+              as_of: zod.string().describe('ISO date used as the floor calculation anchor'),
+              method: zod.string().describe('Human-readable calculation method'),
+            })
+            .describe('Liquidity floor derived from necessary expenses and known obligations.'),
+          zod.null(),
+        ])
+        .optional(),
+      savings_rate_ratio: zod
+        .union([
+          zod.union([
+            zod.number(),
+            zod.number(),
+            zod
+              .string()
+              .regex(
+                financialReportFinancialReportPostResponseMetricsSavingsRateRatioOneThreeRegExp
+              ),
+            zod
+              .string()
+              .regex(
+                financialReportFinancialReportPostResponseMetricsSavingsRateRatioOneFourRegExp
+              ),
+          ]),
+          zod.null(),
+        ])
+        .optional()
+        .describe('Savings divided by income as a ratio (0.2 means 20%).'),
+      savings_rate_percent: zod
+        .union([
+          zod.union([
+            zod.number(),
+            zod.number(),
+            zod
+              .string()
+              .regex(
+                financialReportFinancialReportPostResponseMetricsSavingsRatePercentOneThreeRegExp
+              ),
+            zod
+              .string()
+              .regex(
+                financialReportFinancialReportPostResponseMetricsSavingsRatePercentOneFourRegExp
+              ),
+          ]),
+          zod.null(),
+        ])
+        .optional()
+        .describe('Savings divided by income as a percentage (20 means 20%).'),
+      top_expenses: zod.array(
+        zod
+          .object({
+            category_id: zod.union([zod.string(), zod.null()]).optional(),
+            root_category_id: zod.union([zod.string(), zod.null()]).optional(),
+            name: zod.string(),
+            path: zod.string(),
+            amount: zod.number(),
+            currency: zod.string(),
+            category_view: zod.enum(['root', 'leaf', 'full_path']),
+          })
+          .describe('One explicitly scoped category aggregation row.')
+      ),
+      income_summary: zod.array(
+        zod
+          .object({
+            category_id: zod.union([zod.string(), zod.null()]).optional(),
+            root_category_id: zod.union([zod.string(), zod.null()]).optional(),
+            name: zod.string(),
+            path: zod.string(),
+            amount: zod.number(),
+            currency: zod.string(),
+            category_view: zod.enum(['root', 'leaf', 'full_path']),
+          })
+          .describe('One explicitly scoped category aggregation row.')
+      ),
+      account_activity: zod
+        .union([
+          zod
+            .object({
+              reporting_currency: zod.string(),
+              account_id: zod.string(),
+              days: zod.array(
+                zod
+                  .object({
+                    date: zod.string().describe('ISO date YYYY-MM-DD'),
+                    gross_flow_base: zod
+                      .number()
+                      .describe(
+                        'Total gross activity through the account that day in reporting currency'
+                      ),
+                    transaction_count: zod
+                      .number()
+                      .min(
+                        financialReportFinancialReportPostResponseMetricsAccountActivityOneDaysItemTransactionCountMin
+                      )
+                      .describe('Distinct source transactions counted that day'),
+                  })
+                  .describe('One calendar day of account gross flow in reporting currency.')
+              ),
+              period_total_gross: zod.number(),
+              today_vs_yesterday_delta: zod.number(),
+              half_over_half_trend_pct: zod.union([zod.number(), zod.null()]).optional(),
+            })
+            .describe('Ledger-computed daily activity series for one account.'),
+          zod.null(),
+        ])
+        .optional(),
+      expense_overview_1m: zod
+        .union([
+          zod
+            .object({
+              current_period: zod
+                .object({
+                  start_date: zod.iso.date(),
+                  end_date: zod.iso.date(),
+                })
+                .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
+              prior_period: zod
+                .object({
+                  start_date: zod.iso.date(),
+                  end_date: zod.iso.date(),
+                })
+                .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
+              days: zod
+                .array(
                   zod
                     .object({
                       date: zod.string().describe('ISO date YYYY-MM-DD'),
-                      gross_flow_base: zod
+                      expense: zod.number().describe('Expense on this calendar day'),
+                      prior_period_expense: zod
                         .number()
                         .describe(
-                          'Total gross activity through the account that day in reporting currency'
+                          'Expense on the same day-of-month in the prior month, clamped to its end'
                         ),
-                      transaction_count: zod
-                        .number()
-                        .min(
-                          quantDeepscanQuantDeepscanPostResponseMetricsAccountActivityOneDaysItemTransactionCountMin
+                      by_category: zod
+                        .array(
+                          zod
+                            .object({
+                              category_path: zod
+                                .string()
+                                .describe(
+                                  'Ledger category path; used client-side for icon / label'
+                                ),
+                              amount: zod
+                                .number()
+                                .describe('Amount in reporting currency that day'),
+                              category_id: zod
+                                .union([zod.string(), zod.null()])
+                                .optional()
+                                .describe(
+                                  'Ledger category UUID when known; aligns breakdown with transaction rows'
+                                ),
+                              icon_key: zod
+                                .union([zod.string(), zod.null()])
+                                .optional()
+                                .describe('Persisted category icon key; matches transaction list'),
+                            })
+                            .describe('Per-category expense for a single day (overview breakdown).')
                         )
-                        .describe('Distinct source transactions counted that day'),
+                        .optional()
+                        .describe('Breakdown by category for this day, largest amounts first'),
+                      prior_by_category: zod
+                        .array(
+                          zod
+                            .object({
+                              category_path: zod
+                                .string()
+                                .describe(
+                                  'Ledger category path; used client-side for icon / label'
+                                ),
+                              amount: zod
+                                .number()
+                                .describe('Amount in reporting currency that day'),
+                              category_id: zod
+                                .union([zod.string(), zod.null()])
+                                .optional()
+                                .describe(
+                                  'Ledger category UUID when known; aligns breakdown with transaction rows'
+                                ),
+                              icon_key: zod
+                                .union([zod.string(), zod.null()])
+                                .optional()
+                                .describe('Persisted category icon key; matches transaction list'),
+                            })
+                            .describe('Per-category expense for a single day (overview breakdown).')
+                        )
+                        .optional()
+                        .describe("Category breakdown for the prior month's aligned calendar day"),
                     })
-                    .describe('One calendar day of account gross flow in reporting currency.')
+                    .describe("One expense day with the prior month's calendar-aligned comparison.")
+                )
+                .optional(),
+              daily_average_expense: zod
+                .number()
+                .default(
+                  financialReportFinancialReportPostResponseMetricsExpenseOverview1mOneDailyAverageExpenseDefault
+                )
+                .describe('Current-period expense divided by its calendar-day count'),
+              current_window_total_expense: zod
+                .number()
+                .default(
+                  financialReportFinancialReportPostResponseMetricsExpenseOverview1mOneCurrentWindowTotalExpenseDefault
+                )
+                .describe("Recorded expense in current_period's inclusive date bounds"),
+              prior_window_total_expense: zod
+                .number()
+                .default(
+                  financialReportFinancialReportPostResponseMetricsExpenseOverview1mOnePriorWindowTotalExpenseDefault
+                )
+                .describe("Recorded expense in prior_period's inclusive date bounds"),
+            })
+            .describe('Daily expense series for the overview 1M tab.'),
+          zod.null(),
+        ])
+        .optional(),
+      income_overview_1m: zod
+        .union([
+          zod
+            .object({
+              current_period: zod
+                .object({
+                  start_date: zod.iso.date(),
+                  end_date: zod.iso.date(),
+                })
+                .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
+              prior_period: zod
+                .object({
+                  start_date: zod.iso.date(),
+                  end_date: zod.iso.date(),
+                })
+                .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
+              days: zod
+                .array(
+                  zod
+                    .object({
+                      date: zod.string().describe('ISO date YYYY-MM-DD'),
+                      income: zod.number().describe('Income on this calendar day'),
+                      prior_period_income: zod
+                        .number()
+                        .describe(
+                          'Income on the same day-of-month in the prior month, clamped to its end'
+                        ),
+                      by_category: zod
+                        .array(
+                          zod
+                            .object({
+                              category_path: zod
+                                .string()
+                                .describe(
+                                  'Ledger category path; used client-side for icon / label'
+                                ),
+                              amount: zod
+                                .number()
+                                .describe('Amount in reporting currency that day'),
+                              category_id: zod
+                                .union([zod.string(), zod.null()])
+                                .optional()
+                                .describe(
+                                  'Ledger category UUID when known; aligns breakdown with transaction rows'
+                                ),
+                              icon_key: zod
+                                .union([zod.string(), zod.null()])
+                                .optional()
+                                .describe('Persisted category icon key; matches transaction list'),
+                            })
+                            .describe('Per-category expense for a single day (overview breakdown).')
+                        )
+                        .optional()
+                        .describe('Breakdown by category for this day, largest amounts first'),
+                      prior_by_category: zod
+                        .array(
+                          zod
+                            .object({
+                              category_path: zod
+                                .string()
+                                .describe(
+                                  'Ledger category path; used client-side for icon / label'
+                                ),
+                              amount: zod
+                                .number()
+                                .describe('Amount in reporting currency that day'),
+                              category_id: zod
+                                .union([zod.string(), zod.null()])
+                                .optional()
+                                .describe(
+                                  'Ledger category UUID when known; aligns breakdown with transaction rows'
+                                ),
+                              icon_key: zod
+                                .union([zod.string(), zod.null()])
+                                .optional()
+                                .describe('Persisted category icon key; matches transaction list'),
+                            })
+                            .describe('Per-category expense for a single day (overview breakdown).')
+                        )
+                        .optional()
+                        .describe("Category breakdown for the prior month's aligned calendar day"),
+                    })
+                    .describe("One income day with the prior month's calendar-aligned comparison.")
+                )
+                .optional(),
+              daily_average_income: zod
+                .number()
+                .default(
+                  financialReportFinancialReportPostResponseMetricsIncomeOverview1mOneDailyAverageIncomeDefault
+                )
+                .describe('Current-period income divided by its calendar-day count'),
+              current_window_total_income: zod
+                .number()
+                .default(
+                  financialReportFinancialReportPostResponseMetricsIncomeOverview1mOneCurrentWindowTotalIncomeDefault
+                )
+                .describe("Recorded income in current_period's inclusive date bounds"),
+              prior_window_total_income: zod
+                .number()
+                .default(
+                  financialReportFinancialReportPostResponseMetricsIncomeOverview1mOnePriorWindowTotalIncomeDefault
+                )
+                .describe("Recorded income in prior_period's inclusive date bounds"),
+            })
+            .describe('Daily income series for the overview 1M tab (mirror of expense overview).'),
+          zod.null(),
+        ])
+        .optional(),
+      expense_chart_averages: zod
+        .union([
+          zod
+            .object({
+              one_month_daily: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe('Mean of the current daily expense series; null without a series'),
+              three_month: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Mean monthly expense over the last 3 cash-flow months; null when fewer than 3 months are available'
                 ),
-                period_total_gross: zod.number(),
-                today_vs_yesterday_delta: zod.number(),
-                half_over_half_trend_pct: zod.union([zod.number(), zod.null()]).optional(),
-              })
-              .describe('Ledger-computed daily activity series for one account.'),
-            zod.null(),
-          ])
-          .optional(),
-        expense_overview_1m: zod
-          .union([
-            zod
-              .object({
-                current_period: zod
-                  .object({
-                    start_date: zod.iso.date(),
-                    end_date: zod.iso.date(),
-                  })
-                  .describe(
-                    'Inclusive transaction-date bounds owned by the financial calculation.'
-                  ),
-                prior_period: zod
-                  .object({
-                    start_date: zod.iso.date(),
-                    end_date: zod.iso.date(),
-                  })
-                  .describe(
-                    'Inclusive transaction-date bounds owned by the financial calculation.'
-                  ),
-                days: zod
-                  .array(
-                    zod
-                      .object({
-                        date: zod.string().describe('ISO date YYYY-MM-DD'),
-                        expense: zod.number().describe('Expense on this calendar day'),
-                        prior_period_expense: zod
-                          .number()
-                          .describe(
-                            'Expense on the same day-of-month in the prior month, clamped to its end'
-                          ),
-                        by_category: zod
-                          .array(
-                            zod
-                              .object({
-                                category_path: zod
-                                  .string()
-                                  .describe(
-                                    'Ledger category path; used client-side for icon / label'
-                                  ),
-                                amount: zod
-                                  .number()
-                                  .describe('Amount in reporting currency that day'),
-                                category_id: zod
-                                  .union([zod.string(), zod.null()])
-                                  .optional()
-                                  .describe(
-                                    'Ledger category UUID when known; aligns breakdown with transaction rows'
-                                  ),
-                                icon_key: zod
-                                  .union([zod.string(), zod.null()])
-                                  .optional()
-                                  .describe(
-                                    'Persisted category icon key; matches transaction list'
-                                  ),
-                              })
-                              .describe(
-                                'Per-category expense for a single day (overview breakdown).'
-                              )
-                          )
-                          .optional()
-                          .describe('Breakdown by category for this day, largest amounts first'),
-                        prior_by_category: zod
-                          .array(
-                            zod
-                              .object({
-                                category_path: zod
-                                  .string()
-                                  .describe(
-                                    'Ledger category path; used client-side for icon / label'
-                                  ),
-                                amount: zod
-                                  .number()
-                                  .describe('Amount in reporting currency that day'),
-                                category_id: zod
-                                  .union([zod.string(), zod.null()])
-                                  .optional()
-                                  .describe(
-                                    'Ledger category UUID when known; aligns breakdown with transaction rows'
-                                  ),
-                                icon_key: zod
-                                  .union([zod.string(), zod.null()])
-                                  .optional()
-                                  .describe(
-                                    'Persisted category icon key; matches transaction list'
-                                  ),
-                              })
-                              .describe(
-                                'Per-category expense for a single day (overview breakdown).'
-                              )
-                          )
-                          .optional()
-                          .describe(
-                            "Category breakdown for the prior month's aligned calendar day"
-                          ),
-                      })
-                      .describe(
-                        "One expense day with the prior month's calendar-aligned comparison."
-                      )
-                  )
-                  .optional(),
-                daily_average_expense: zod
-                  .number()
-                  .default(
-                    quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mOneDailyAverageExpenseDefault
-                  )
-                  .describe('Current-period expense divided by its calendar-day count'),
-                current_window_total_expense: zod
-                  .number()
-                  .default(
-                    quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mOneCurrentWindowTotalExpenseDefault
-                  )
-                  .describe("Recorded expense in current_period's inclusive date bounds"),
-                prior_window_total_expense: zod
-                  .number()
-                  .default(
-                    quantDeepscanQuantDeepscanPostResponseMetricsExpenseOverview1mOnePriorWindowTotalExpenseDefault
-                  )
-                  .describe("Recorded expense in prior_period's inclusive date bounds"),
-              })
-              .describe('Daily expense series for the overview 1M tab.'),
-            zod.null(),
-          ])
-          .optional(),
-        income_overview_1m: zod
-          .union([
-            zod
-              .object({
-                current_period: zod
-                  .object({
-                    start_date: zod.iso.date(),
-                    end_date: zod.iso.date(),
-                  })
-                  .describe(
-                    'Inclusive transaction-date bounds owned by the financial calculation.'
-                  ),
-                prior_period: zod
-                  .object({
-                    start_date: zod.iso.date(),
-                    end_date: zod.iso.date(),
-                  })
-                  .describe(
-                    'Inclusive transaction-date bounds owned by the financial calculation.'
-                  ),
-                days: zod
-                  .array(
-                    zod
-                      .object({
-                        date: zod.string().describe('ISO date YYYY-MM-DD'),
-                        income: zod.number().describe('Income on this calendar day'),
-                        prior_period_income: zod
-                          .number()
-                          .describe(
-                            'Income on the same day-of-month in the prior month, clamped to its end'
-                          ),
-                        by_category: zod
-                          .array(
-                            zod
-                              .object({
-                                category_path: zod
-                                  .string()
-                                  .describe(
-                                    'Ledger category path; used client-side for icon / label'
-                                  ),
-                                amount: zod
-                                  .number()
-                                  .describe('Amount in reporting currency that day'),
-                                category_id: zod
-                                  .union([zod.string(), zod.null()])
-                                  .optional()
-                                  .describe(
-                                    'Ledger category UUID when known; aligns breakdown with transaction rows'
-                                  ),
-                                icon_key: zod
-                                  .union([zod.string(), zod.null()])
-                                  .optional()
-                                  .describe(
-                                    'Persisted category icon key; matches transaction list'
-                                  ),
-                              })
-                              .describe(
-                                'Per-category expense for a single day (overview breakdown).'
-                              )
-                          )
-                          .optional()
-                          .describe('Breakdown by category for this day, largest amounts first'),
-                        prior_by_category: zod
-                          .array(
-                            zod
-                              .object({
-                                category_path: zod
-                                  .string()
-                                  .describe(
-                                    'Ledger category path; used client-side for icon / label'
-                                  ),
-                                amount: zod
-                                  .number()
-                                  .describe('Amount in reporting currency that day'),
-                                category_id: zod
-                                  .union([zod.string(), zod.null()])
-                                  .optional()
-                                  .describe(
-                                    'Ledger category UUID when known; aligns breakdown with transaction rows'
-                                  ),
-                                icon_key: zod
-                                  .union([zod.string(), zod.null()])
-                                  .optional()
-                                  .describe(
-                                    'Persisted category icon key; matches transaction list'
-                                  ),
-                              })
-                              .describe(
-                                'Per-category expense for a single day (overview breakdown).'
-                              )
-                          )
-                          .optional()
-                          .describe(
-                            "Category breakdown for the prior month's aligned calendar day"
-                          ),
-                      })
-                      .describe(
-                        "One income day with the prior month's calendar-aligned comparison."
-                      )
-                  )
-                  .optional(),
-                daily_average_income: zod
-                  .number()
-                  .default(
-                    quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mOneDailyAverageIncomeDefault
-                  )
-                  .describe('Current-period income divided by its calendar-day count'),
-                current_window_total_income: zod
-                  .number()
-                  .default(
-                    quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mOneCurrentWindowTotalIncomeDefault
-                  )
-                  .describe("Recorded income in current_period's inclusive date bounds"),
-                prior_window_total_income: zod
-                  .number()
-                  .default(
-                    quantDeepscanQuantDeepscanPostResponseMetricsIncomeOverview1mOnePriorWindowTotalIncomeDefault
-                  )
-                  .describe("Recorded income in prior_period's inclusive date bounds"),
-              })
-              .describe(
-                'Daily income series for the overview 1M tab (mirror of expense overview).'
-              ),
-            zod.null(),
-          ])
-          .optional(),
-        expense_chart_averages: zod
-          .union([
-            zod
-              .object({
-                one_month_daily: zod
-                  .union([zod.number(), zod.null()])
-                  .optional()
-                  .describe('Mean of the current daily expense series; null without a series'),
-                three_month: zod
-                  .union([zod.number(), zod.null()])
-                  .optional()
-                  .describe(
-                    'Mean monthly expense over the last 3 cash-flow months; null when fewer than 3 months are available'
-                  ),
-                six_month: zod
-                  .union([zod.number(), zod.null()])
-                  .optional()
-                  .describe(
-                    'Mean monthly expense over the last 6 cash-flow months; null when fewer than 6 months are available'
-                  ),
-                one_year: zod
-                  .union([zod.number(), zod.null()])
-                  .optional()
-                  .describe(
-                    'Mean monthly expense over the last 12 cash-flow months; null when fewer than 12 months are available'
-                  ),
-                all_months: zod
-                  .union([zod.number(), zod.null()])
-                  .optional()
-                  .describe(
-                    'Mean monthly expense across all months in the cash-flow series; null when the series is empty'
-                  ),
-              })
-              .describe('Pre-computed mean expense for each overview chart tab.'),
-            zod.null(),
-          ])
-          .optional(),
-        expense_mtd_month: zod
-          .union([
-            zod
-              .object({
-                current_period: zod
-                  .object({
-                    start_date: zod.iso.date(),
-                    end_date: zod.iso.date(),
-                  })
-                  .describe(
-                    'Inclusive transaction-date bounds owned by the financial calculation.'
-                  ),
-                prior_period: zod
-                  .object({
-                    start_date: zod.iso.date(),
-                    end_date: zod.iso.date(),
-                  })
-                  .describe(
-                    'Inclusive transaction-date bounds owned by the financial calculation.'
-                  ),
-                current_mtd_expense: zod
-                  .number()
-                  .default(
-                    quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault
-                  )
-                  .describe('Sum of expenses from month-start through today in reporting currency'),
-                prior_mtd_expense: zod
-                  .number()
-                  .default(
-                    quantDeepscanQuantDeepscanPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault
-                  )
-                  .describe(
-                    "Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)"
-                  ),
-              })
-              .describe("Current month-to-date expense versus the prior month's same day range."),
-            zod.null(),
-          ])
-          .optional(),
-        income_mtd_month: zod
-          .union([
-            zod
-              .object({
-                current_period: zod
-                  .object({
-                    start_date: zod.iso.date(),
-                    end_date: zod.iso.date(),
-                  })
-                  .describe(
-                    'Inclusive transaction-date bounds owned by the financial calculation.'
-                  ),
-                prior_period: zod
-                  .object({
-                    start_date: zod.iso.date(),
-                    end_date: zod.iso.date(),
-                  })
-                  .describe(
-                    'Inclusive transaction-date bounds owned by the financial calculation.'
-                  ),
-                current_mtd_income: zod
-                  .number()
-                  .default(
-                    quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault
-                  )
-                  .describe('Sum of income from month-start through today (reporting currency)'),
-                prior_mtd_income: zod
-                  .number()
-                  .default(
-                    quantDeepscanQuantDeepscanPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault
-                  )
-                  .describe(
-                    "Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)"
-                  ),
-              })
-              .describe(
-                'Current calendar month-to-date income vs same day-range in the previous month.'
-              ),
-            zod.null(),
-          ])
-          .optional(),
-      })
-      .describe('Canonical financial metrics returned by the deep-scan read.'),
+              six_month: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Mean monthly expense over the last 6 cash-flow months; null when fewer than 6 months are available'
+                ),
+              one_year: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Mean monthly expense over the last 12 cash-flow months; null when fewer than 12 months are available'
+                ),
+              all_months: zod
+                .union([zod.number(), zod.null()])
+                .optional()
+                .describe(
+                  'Mean monthly expense across all months in the cash-flow series; null when the series is empty'
+                ),
+            })
+            .describe('Pre-computed mean expense for each overview chart tab.'),
+          zod.null(),
+        ])
+        .optional(),
+      expense_mtd_month: zod
+        .union([
+          zod
+            .object({
+              current_period: zod
+                .object({
+                  start_date: zod.iso.date(),
+                  end_date: zod.iso.date(),
+                })
+                .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
+              prior_period: zod
+                .object({
+                  start_date: zod.iso.date(),
+                  end_date: zod.iso.date(),
+                })
+                .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
+              current_mtd_expense: zod
+                .union([
+                  zod.number(),
+                  zod.number(),
+                  zod
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseThreeRegExp
+                    ),
+                  zod
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseFourRegExp
+                    ),
+                ])
+                .default(
+                  financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOneCurrentMtdExpenseDefault
+                )
+                .describe('Sum of expenses from month-start through today in reporting currency'),
+              prior_mtd_expense: zod
+                .union([
+                  zod.number(),
+                  zod.number(),
+                  zod
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseThreeRegExp
+                    ),
+                  zod
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseFourRegExp
+                    ),
+                ])
+                .default(
+                  financialReportFinancialReportPostResponseMetricsExpenseMtdMonthOnePriorMtdExpenseDefault
+                )
+                .describe(
+                  "Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)"
+                ),
+            })
+            .describe("Current month-to-date expense versus the prior month's same day range."),
+          zod.null(),
+        ])
+        .optional(),
+      income_mtd_month: zod
+        .union([
+          zod
+            .object({
+              current_period: zod
+                .object({
+                  start_date: zod.iso.date(),
+                  end_date: zod.iso.date(),
+                })
+                .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
+              prior_period: zod
+                .object({
+                  start_date: zod.iso.date(),
+                  end_date: zod.iso.date(),
+                })
+                .describe('Inclusive transaction-date bounds owned by the financial calculation.'),
+              current_mtd_income: zod
+                .union([
+                  zod.number(),
+                  zod.number(),
+                  zod
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeThreeRegExp
+                    ),
+                  zod
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeFourRegExp
+                    ),
+                ])
+                .default(
+                  financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOneCurrentMtdIncomeDefault
+                )
+                .describe('Sum of income from month-start through today (reporting currency)'),
+              prior_mtd_income: zod
+                .union([
+                  zod.number(),
+                  zod.number(),
+                  zod
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeThreeRegExp
+                    ),
+                  zod
+                    .string()
+                    .regex(
+                      financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeFourRegExp
+                    ),
+                ])
+                .default(
+                  financialReportFinancialReportPostResponseMetricsIncomeMtdMonthOnePriorMtdIncomeDefault
+                )
+                .describe(
+                  "Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)"
+                ),
+            })
+            .describe(
+              'Current calendar month-to-date income vs same day-range in the previous month.'
+            ),
+          zod.null(),
+        ])
+        .optional(),
+    }),
     meta: zod
       .record(zod.string(), zod.unknown())
       .optional()
@@ -22654,7 +22947,7 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
     issues: zod.array(zod.string()).optional().describe('Data integrity warnings'),
   })
   .describe(
-    'Complete Quant Analysis Report.\n\nThis is the canonical response model for /quant/deepscan endpoint.\nFastAPI uses this via response_model for automatic JSON serialization.'
+    'Complete Financial Analysis Report.\n\nThis is the canonical response model for /financial/report endpoint.\nFastAPI uses this via response_model for automatic JSON serialization.'
   )
 
 /**
@@ -22663,64 +22956,58 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
  * Returns per-category income/expense totals per month (with parent subtree
  * rollups), plus aligned ``cash_series`` and ``net_series`` for the summary
  * rows. Powers the Mercury-style ledger matrix on the Accounts page.
- * @summary Quant Category Matrix
+ * @summary Financial Category Matrix
  */
-export const quantCategoryMatrixQuantCategoryMatrixGetQueryMonthsDefault = 12
-export const quantCategoryMatrixQuantCategoryMatrixGetQueryMonthsMax = 60
+export const financialCategoryMatrixFinancialCategoryMatrixGetQueryMonthsDefault = 12
+export const financialCategoryMatrixFinancialCategoryMatrixGetQueryMonthsMax = 60
 
-export const QuantCategoryMatrixQuantCategoryMatrixGetQueryParams = zod.object({
+export const FinancialCategoryMatrixFinancialCategoryMatrixGetQueryParams = zod.object({
   months: zod
     .number()
     .min(1)
-    .max(quantCategoryMatrixQuantCategoryMatrixGetQueryMonthsMax)
-    .default(quantCategoryMatrixQuantCategoryMatrixGetQueryMonthsDefault)
+    .max(financialCategoryMatrixFinancialCategoryMatrixGetQueryMonthsMax)
+    .default(financialCategoryMatrixFinancialCategoryMatrixGetQueryMonthsDefault)
     .describe('Number of months to include'),
   tag: zod.union([zod.string(), zod.null()]).optional().describe('Optional business tag filter'),
 })
 
-export const QuantCategoryMatrixQuantCategoryMatrixGetHeader = zod.object({
+export const FinancialCategoryMatrixFinancialCategoryMatrixGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemDepthDefault = 0
-export const quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemDepthMin = 0
+export const financialCategoryMatrixFinancialCategoryMatrixGetResponseRowsItemDepthDefault = 0
+export const financialCategoryMatrixFinancialCategoryMatrixGetResponseRowsItemDepthMin = 0
 
-export const quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemMonthlyItemIncomeDefault = 0
-export const quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemMonthlyItemExpenseDefault = 0
+export const financialCategoryMatrixFinancialCategoryMatrixGetResponseRowsItemMonthlyItemIncomeDefault = 0
+export const financialCategoryMatrixFinancialCategoryMatrixGetResponseRowsItemMonthlyItemExpenseDefault = 0
 
-export const QuantCategoryMatrixQuantCategoryMatrixGetResponse = zod
+export const FinancialCategoryMatrixFinancialCategoryMatrixGetResponse = zod
   .object({
-    months: zod.array(zod.string()).optional().describe('Ordered month labels (YYYY-MM)'),
+    months: zod.array(zod.string()).describe('Ordered month labels (YYYY-MM)'),
     currency: zod.string().describe('Reporting currency'),
     cash_series: zod
       .array(zod.union([zod.number(), zod.null()]))
-      .optional()
       .describe('Actual liquid assets at each month endpoint, aligned to months[]'),
     net_series: zod
       .array(zod.number())
-      .optional()
       .describe('Net flow (income - expense) per month, aligned to months[]'),
     burn_series: zod
       .array(zod.number())
-      .optional()
       .describe(
         'Trailing-window avg net burn per month (mean of per-month max(expense - income, 0)), aligned to months[]'
       ),
     expense_mom_pct_series: zod
       .array(zod.union([zod.number(), zod.null()]))
-      .optional()
       .describe(
         'Month-over-month total expense change percentage, aligned to months[]; None when the prior month has no comparable expense'
       ),
     zero_income_coverage_series: zod
       .array(zod.union([zod.number(), zod.null()]))
-      .optional()
       .describe(
         'Months of cash coverage if income stops, using trailing average expense. None without a positive expense basis. Aligned to months[]'
       ),
     survival_runway_series: zod
       .array(zod.union([zod.number(), zod.null()]))
-      .optional()
       .describe(
         'Canonical income-stable runway using trailing average income and expense. None when average net flow is non-negative. Aligned to months[]'
       ),
@@ -22730,23 +23017,20 @@ export const QuantCategoryMatrixQuantCategoryMatrixGetResponse = zod
           .object({
             category_id: zod
               .union([zod.string(), zod.null()])
-              .optional()
               .describe('Category id; null for the Uncategorized bucket'),
             category_name: zod.string().describe('Leaf/parent category display name'),
             category_path: zod.string().describe("Full path joined by ' / '"),
             parent_id: zod
               .union([zod.string(), zod.null()])
-              .optional()
               .describe('Parent category id for client-side tree building'),
             type: zod.string().describe('income or expense (matrix section)'),
-            icon_key: zod
-              .union([zod.string(), zod.null()])
-              .optional()
-              .describe('Optional icon key'),
+            icon_key: zod.union([zod.string(), zod.null()]).describe('Optional icon key'),
             depth: zod
               .number()
-              .min(quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemDepthMin)
-              .default(quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemDepthDefault)
+              .min(financialCategoryMatrixFinancialCategoryMatrixGetResponseRowsItemDepthMin)
+              .default(
+                financialCategoryMatrixFinancialCategoryMatrixGetResponseRowsItemDepthDefault
+              )
               .describe('Depth in the category tree (0 = root)'),
             monthly: zod
               .array(
@@ -22756,30 +23040,27 @@ export const QuantCategoryMatrixQuantCategoryMatrixGetResponse = zod
                     income: zod
                       .number()
                       .default(
-                        quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemMonthlyItemIncomeDefault
+                        financialCategoryMatrixFinancialCategoryMatrixGetResponseRowsItemMonthlyItemIncomeDefault
                       )
                       .describe('Income total for this category in the period'),
                     expense: zod
                       .number()
                       .default(
-                        quantCategoryMatrixQuantCategoryMatrixGetResponseRowsItemMonthlyItemExpenseDefault
+                        financialCategoryMatrixFinancialCategoryMatrixGetResponseRowsItemMonthlyItemExpenseDefault
                       )
                       .describe('Expense total for this category in the period'),
                     expense_mom_pct: zod
                       .union([zod.number(), zod.null()])
-                      .optional()
                       .describe(
                         'Month-over-month expense change percentage vs previous month; null when the previous month has no comparable expense'
                       ),
                   })
                   .describe('A single category x month cell, in reporting currency.')
               )
-              .optional()
               .describe('Cells aligned 1:1 with months[]'),
           })
           .describe('One category row in the Accounts overview matrix (subtree rollup).')
       )
-      .optional()
       .describe('Category rows with subtree rollups'),
   })
   .describe('Category x month matrix for the Accounts overview page.')
@@ -25337,12 +25618,19 @@ export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTrigger
 export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationTwoTimezoneDefault = `UTC`
 export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationTwoEvaluatorVersionDefault = `arrow-calendar-v1`
 
-export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `period_equivalent`
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `text_similarity`
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault = `text-similarity-v1`
 
-export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault = `literal_extremum`
-export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault = `arrow-extremum-v1`
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault = `period_equivalent`
 
-export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `domain_function`
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `literal_extremum`
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault = `arrow-extremum-v1`
+
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault = `domain_function`
+
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenKindDefault = `distinct_value`
+
+export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenInputsMin = 2
 
 export const readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationOneInputNamesDefault =
   []
@@ -25670,12 +25958,33 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
                       .describe(
                         'Calendar truncation of a date or timestamp in its declared timezone.'
                       ),
+                    zod.object({
+                      kind: zod
+                        .literal('text_similarity')
+                        .default(
+                          readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                        ),
+                      query: zod.string().min(1),
+                      evaluator_version: zod
+                        .literal('text-similarity-v1')
+                        .default(
+                          readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault
+                        ),
+                      inputs: zod.tuple([
+                        zod
+                          .object({
+                            locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          })
+                          .strict(),
+                      ]),
+                    }),
                     zod
                       .object({
                         kind: zod
                           .literal('period_equivalent')
                           .default(
-                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault
                           ),
                         per_unit: zod.enum(['year', 'quarter', 'month', 'week', 'day']),
                         inputs: zod.tuple([
@@ -25695,13 +26004,13 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
                         kind: zod
                           .literal('literal_extremum')
                           .default(
-                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault
                           ),
                         operation: zod.enum(['min', 'max']),
                         evaluator_version: zod
                           .literal('arrow-extremum-v1')
                           .default(
-                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault
                           ),
                         inputs: zod
                           .array(
@@ -25720,7 +26029,7 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
                         kind: zod
                           .literal('domain_function')
                           .default(
-                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault
                           ),
                         inputs: zod.tuple([
                           zod
@@ -25735,6 +26044,25 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
                       .describe(
                         'One output of a versioned domain calculation over captured inputs.'
                       ),
+                    zod
+                      .object({
+                        kind: zod
+                          .literal('distinct_value')
+                          .default(
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenKindDefault
+                          ),
+                        inputs: zod
+                          .array(
+                            zod.object({
+                              locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                              evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            })
+                          )
+                          .min(
+                            readAutomationOverviewAutomationsOverviewGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenInputsMin
+                          ),
+                      })
+                      .describe('All distinct evidence witnesses of one SQL-equivalent value.'),
                     zod.null(),
                   ])
                   .optional(),
@@ -26296,12 +26624,19 @@ export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvi
 export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationTwoTimezoneDefault = `UTC`
 export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationTwoEvaluatorVersionDefault = `arrow-calendar-v1`
 
-export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `period_equivalent`
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `text_similarity`
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault = `text-similarity-v1`
 
-export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourKindDefault = `literal_extremum`
-export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault = `arrow-extremum-v1`
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourKindDefault = `period_equivalent`
 
-export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `domain_function`
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `literal_extremum`
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault = `arrow-extremum-v1`
+
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixKindDefault = `domain_function`
+
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSevenKindDefault = `distinct_value`
+
+export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSevenInputsMin = 2
 
 export const runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemUnresolvedDerivationOneInputNamesDefault =
   []
@@ -26507,12 +26842,33 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
                   ]),
                 })
                 .describe('Calendar truncation of a date or timestamp in its declared timezone.'),
+              zod.object({
+                kind: zod
+                  .literal('text_similarity')
+                  .default(
+                    runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                  ),
+                query: zod.string().min(1),
+                evaluator_version: zod
+                  .literal('text-similarity-v1')
+                  .default(
+                    runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault
+                  ),
+                inputs: zod.tuple([
+                  zod
+                    .object({
+                      locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                    })
+                    .strict(),
+                ]),
+              }),
               zod
                 .object({
                   kind: zod
                     .literal('period_equivalent')
                     .default(
-                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourKindDefault
                     ),
                   per_unit: zod.enum(['year', 'quarter', 'month', 'week', 'day']),
                   inputs: zod.tuple([
@@ -26532,13 +26888,13 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
                   kind: zod
                     .literal('literal_extremum')
                     .default(
-                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourKindDefault
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveKindDefault
                     ),
                   operation: zod.enum(['min', 'max']),
                   evaluator_version: zod
                     .literal('arrow-extremum-v1')
                     .default(
-                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault
                     ),
                   inputs: zod
                     .array(
@@ -26555,7 +26911,7 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
                   kind: zod
                     .literal('domain_function')
                     .default(
-                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationFiveKindDefault
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSixKindDefault
                     ),
                   inputs: zod.tuple([
                     zod
@@ -26568,6 +26924,25 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
                   output_path: zod.string().min(1),
                 })
                 .describe('One output of a versioned domain calculation over captured inputs.'),
+              zod
+                .object({
+                  kind: zod
+                    .literal('distinct_value')
+                    .default(
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSevenKindDefault
+                    ),
+                  inputs: zod
+                    .array(
+                      zod.object({
+                        locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                      })
+                    )
+                    .min(
+                      runAutomationNowAutomationsAutomationIdRunNowPostResponseTriggerEvidenceSnapshotItemDerivationSevenInputsMin
+                    ),
+                })
+                .describe('All distinct evidence witnesses of one SQL-equivalent value.'),
               zod.null(),
             ])
             .optional(),
@@ -26913,12 +27288,19 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTri
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationTwoTimezoneDefault = `UTC`
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationTwoEvaluatorVersionDefault = `arrow-calendar-v1`
 
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `period_equivalent`
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault = `text_similarity`
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault = `text-similarity-v1`
 
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault = `literal_extremum`
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault = `arrow-extremum-v1`
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault = `period_equivalent`
 
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `domain_function`
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault = `literal_extremum`
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault = `arrow-extremum-v1`
+
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault = `domain_function`
+
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenKindDefault = `distinct_value`
+
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenInputsMin = 2
 
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationOneInputNamesDefault =
   []
@@ -27134,12 +27516,33 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                     .describe(
                       'Calendar truncation of a date or timestamp in its declared timezone.'
                     ),
+                  zod.object({
+                    kind: zod
+                      .literal('text_similarity')
+                      .default(
+                        listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                      ),
+                    query: zod.string().min(1),
+                    evaluator_version: zod
+                      .literal('text-similarity-v1')
+                      .default(
+                        listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeEvaluatorVersionDefault
+                      ),
+                    inputs: zod.tuple([
+                      zod
+                        .object({
+                          locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                        })
+                        .strict(),
+                    ]),
+                  }),
                   zod
                     .object({
                       kind: zod
                         .literal('period_equivalent')
                         .default(
-                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationThreeKindDefault
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault
                         ),
                       per_unit: zod.enum(['year', 'quarter', 'month', 'week', 'day']),
                       inputs: zod.tuple([
@@ -27159,13 +27562,13 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                       kind: zod
                         .literal('literal_extremum')
                         .default(
-                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourKindDefault
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault
                         ),
                       operation: zod.enum(['min', 'max']),
                       evaluator_version: zod
                         .literal('arrow-extremum-v1')
                         .default(
-                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFourEvaluatorVersionDefault
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveEvaluatorVersionDefault
                         ),
                       inputs: zod
                         .array(
@@ -27182,7 +27585,7 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                       kind: zod
                         .literal('domain_function')
                         .default(
-                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationFiveKindDefault
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSixKindDefault
                         ),
                       inputs: zod.tuple([
                         zod
@@ -27195,6 +27598,25 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                       output_path: zod.string().min(1),
                     })
                     .describe('One output of a versioned domain calculation over captured inputs.'),
+                  zod
+                    .object({
+                      kind: zod
+                        .literal('distinct_value')
+                        .default(
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenKindDefault
+                        ),
+                      inputs: zod
+                        .array(
+                          zod.object({
+                            locator: zod.union([zod.string().min(1), zod.null()]).optional(),
+                            evidence_id: zod.union([zod.string().min(1), zod.null()]).optional(),
+                          })
+                        )
+                        .min(
+                          listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationSevenInputsMin
+                        ),
+                    })
+                    .describe('All distinct evidence witnesses of one SQL-equivalent value.'),
                   zod.null(),
                 ])
                 .optional(),
@@ -28706,6 +29128,29 @@ export const PreviewMessagePluginsGmailMessagesMessageIdGetResponse = zod
     format: zod
       .string()
       .default(previewMessagePluginsGmailMessagesMessageIdGetResponseFormatDefault),
+    history_id: zod.union([zod.string(), zod.null()]).optional(),
+    size_estimate: zod.union([zod.number(), zod.null()]).optional(),
+    classification_label_values: zod
+      .union([
+        zod.array(
+          zod.object({
+            label_id: zod.string(),
+            fields: zod
+              .union([
+                zod.array(
+                  zod.object({
+                    field_id: zod.string(),
+                    selection: zod.union([zod.string(), zod.null()]).optional(),
+                  })
+                ),
+                zod.null(),
+              ])
+              .optional(),
+          })
+        ),
+        zod.null(),
+      ])
+      .optional(),
     payload: zod
       .union([
         zod.object({
@@ -28738,29 +29183,6 @@ export const PreviewMessagePluginsGmailMessagesMessageIdGetResponse = zod
           }),
           parts: zod.array(zod.unknown()).optional(),
         }),
-        zod.null(),
-      ])
-      .optional(),
-    history_id: zod.union([zod.string(), zod.null()]).optional(),
-    size_estimate: zod.union([zod.number(), zod.null()]).optional(),
-    classification_label_values: zod
-      .union([
-        zod.array(
-          zod.object({
-            label_id: zod.string(),
-            fields: zod
-              .union([
-                zod.array(
-                  zod.object({
-                    field_id: zod.string(),
-                    selection: zod.union([zod.string(), zod.null()]).optional(),
-                  })
-                ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-        ),
         zod.null(),
       ])
       .optional(),
@@ -32348,6 +32770,7 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
         }),
         zod.null(),
       ]),
+      tags: zod.array(zod.string()).optional(),
       transaction_type: zod.union([zod.string(), zod.null()]),
       semantic: zod.union([
         zod.object({
@@ -32688,6 +33111,7 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                     'unresolved_destination_account',
                     'same_transfer_account',
                     'missing_category',
+                    'missing_budget_tag',
                     'category_type_mismatch',
                     'fx_settlement',
                     'ledger_rejected',
@@ -33217,6 +33641,7 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
     }),
     zod.null(),
   ]),
+  tags: zod.array(zod.string()).optional(),
   transaction_type: zod.union([zod.string(), zod.null()]),
   semantic: zod.union([
     zod.object({
@@ -33557,6 +33982,7 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                 'unresolved_destination_account',
                 'same_transfer_account',
                 'missing_category',
+                'missing_budget_tag',
                 'category_type_mismatch',
                 'fx_settlement',
                 'ledger_rejected',
@@ -34065,6 +34491,7 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
     }),
     zod.null(),
   ]),
+  tags: zod.array(zod.string()).optional(),
   transaction_type: zod.union([zod.string(), zod.null()]),
   semantic: zod.union([
     zod.object({
@@ -34405,6 +34832,7 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                 'unresolved_destination_account',
                 'same_transfer_account',
                 'missing_category',
+                'missing_budget_tag',
                 'category_type_mismatch',
                 'fx_settlement',
                 'ledger_rejected',
@@ -34822,6 +35250,7 @@ export const UpdateCsvImportRowImportsSessionIdRowsRowIdPatchBody = zod
     transaction_type: zod
       .union([zod.enum(['expense', 'income', 'transfer']), zod.null()])
       .optional(),
+    tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
   })
   .describe(
     'Row PATCH: edit the description and/or decide the transaction type.\n\n``transaction_type`` covers all three direction issues\n(``neutral_transaction`` / ``unknown_transaction_direction`` /\n``excluded_source_direction``) — including ``transfer``, which Chinese\npayment exports (WeChat/Alipay) need for credit-card repayments and\nwallet withdrawals.'

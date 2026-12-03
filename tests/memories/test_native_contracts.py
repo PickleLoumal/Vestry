@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from jsonschema import Draft202012Validator
 
-from vestry.memories.citations import split_citation
+from vestry.memories.citations import MemoryCitation
 from vestry.memories.config import MemoryConfig
 from vestry.memories.contracts import ListArguments, ReadArguments, SearchArguments
 from vestry.memories.local import LocalMemories
@@ -203,10 +203,14 @@ async def test_memory_omits_financial_tool_trace_but_retains_exact_source(
 
 
 def test_citation_json_round_trip_survives_strict_final_identity():
-    visible, citation = split_citation(
-        "Answer<oai-mem-citation><citation_entries>MEMORY.md:1-3|note=[source]</citation_entries><rollout_ids>1064d103-652f-4340-b38a-0b390b10a71e</rollout_ids></oai-mem-citation>"
+    citation = MemoryCitation.model_validate(
+        {
+            "entries": [
+                {"path": "MEMORY.md", "line_start": 1, "line_end": 3, "note": "source"}
+            ],
+            "rollout_ids": ["1064d103-652f-4340-b38a-0b390b10a71e"],
+        }
     )
-    assert visible == "Answer"
     wire = {
         "response_id": None,
         "item_id": "a",
@@ -219,7 +223,7 @@ def test_citation_json_round_trip_survives_strict_final_identity():
         json.loads(json.dumps(wire)), strict=True
     )
     assert identity.memory_citation == citation
-    assert identity.memory_citation.thread_ids() == [
+    assert identity.memory_citation.rollout_ids == [
         "1064d103-652f-4340-b38a-0b390b10a71e"
     ]
 

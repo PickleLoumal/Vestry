@@ -1,8 +1,7 @@
+import { compareDecimals, divideDecimals } from '@/lib/decimal'
 import { describe, expect, it } from 'vitest'
 import {
   addGoalDecimals,
-  compareGoalDecimals,
-  divideGoalDecimals,
   formatGoalDecimalExact,
   formatGoalDecimalInput,
   formatGoalDecimalValue,
@@ -28,7 +27,7 @@ describe('Goal decimal identity', () => {
   })
 
   it('compares and adds values beyond Number safe integer precision', () => {
-    expect(compareGoalDecimals('9007199254740993.01', '9007199254740993')).toBe(1)
+    expect(compareDecimals('9007199254740993.01', '9007199254740993')).toBe(1)
     expect(addGoalDecimals('9007199254740993.01', '0.09')).toBe('9007199254740993.1')
   })
 
@@ -48,7 +47,7 @@ describe('Goal decimal identity', () => {
 
   it('derives settlement values with explicit decimal rounding', () => {
     expect(multiplyGoalDecimals('1000', '18.912345', 0)).toBe('18912')
-    expect(divideGoalDecimals('19000', '1000', 10)).toBe('19')
+    expect(divideDecimals('19000', '1000', 10)).toBe('19')
   })
 
   it('rounds display values exactly to two decimal places', () => {

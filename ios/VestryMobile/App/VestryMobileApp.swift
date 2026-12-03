@@ -16,17 +16,7 @@ struct VestryMobileApp: App {
         #endif
 
         do {
-            let schema = Schema([
-                CapturedTransaction.self,
-                AccountSnapshot.self,
-                CategorySnapshot.self,
-                TagSnapshot.self,
-                LedgerSnapshot.self,
-                LocalPosting.self,
-                MonthlyBudget.self,
-            ])
-            modelContainer = try ModelContainer(for: schema, configurations: [ModelConfiguration(cloudKitDatabase: .none)])
-            try LocalLedgerService.prepare(context: modelContainer.mainContext, hasComputerBinding: VestryCredentials.current != nil)
+            modelContainer = try ModelContainer(for: IndependentLedger.schema)
         } catch {
             fatalError("Unable to initialize Vestry local ledger: \(error)")
         }
@@ -41,9 +31,10 @@ struct VestryMobileApp: App {
         .modelContainer(modelContainer)
         .backgroundTask(.appRefresh(BackgroundSyncScheduler.identifier)) {
             await Task { @MainActor in
+                guard syncCoordinator.isBound else { return }
                 await syncCoordinator.synchronize(context: modelContainer.mainContext)
+                BackgroundSyncScheduler.schedule()
             }.value
-            BackgroundSyncScheduler.schedule()
         }
     }
 }

@@ -2,13 +2,15 @@
 name: fs-3-statement-model
 display_name: Three-statement model
 domain: finance
-version: "5"
+version: "6"
 priority: 80
 description: "Build an evidence-backed integrated income statement, balance sheet, and cash-flow model with transparent assumptions."
 when_to_use: "Use for integrated financial projections, three-statement models, working-capital schedules, debt schedules, or forecast balance-sheet analysis."
 allowed_tools:
   - market_fx_rates
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -29,7 +31,8 @@ currency, instant-versus-duration semantics, restatements, and reported versus
 adjusted definitions. Use `market_fx_rates` only for an explicit cited currency
 conversion.
 
-Use `analysis_exec` to normalize historicals, derive operating drivers, build
+Derive historical operating drivers from aligned statement references using `vql_query`.
+Use `analysis_exec` for the linked schedules: build
 assumptions, project the income statement, working capital, fixed assets, debt,
 taxes, equity, cash flow, and the balance sheet, and run bear/base/bull
 sensitivities. The model must enforce: balance sheet balances; cash roll-forward

@@ -62,12 +62,7 @@ async def test_page_subset_uses_complete_native_postings_and_actor_ledger():
         async def execute(self, statement):
             self.statements.append(statement)
             if len(self.statements) == 1:
-                return Result(
-                    [
-                        (account.id, day, Decimal("-20")),
-                        (account.id, day, Decimal("100")),
-                    ]
-                )
+                return Result([(day, account.id, Decimal("1080"))])
             return Result(
                 [("later", day, Decimal("100")), ("page-row", day, Decimal("-20"))]
             )

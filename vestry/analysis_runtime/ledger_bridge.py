@@ -1,7 +1,7 @@
 """Execute native VQL programs and retain their host-owned evidence.
 
 The coding process sends a program, not evidence. One execution owns one bridge;
-committed rows stay in its canonical result even if later program code fails.
+completed reads stay in its canonical result even if later program code fails.
 """
 
 from __future__ import annotations
@@ -27,11 +27,9 @@ class LedgerExecutionBridge:
     def __init__(
         self,
         *,
-        domain_write=None,
         domain_query=None,
         domain_catalog=None,
     ):
-        self.domain_write = domain_write
         self.domain_query = domain_query
         self.domain_catalog = domain_catalog
         self.results = []
@@ -62,12 +60,7 @@ class LedgerExecutionBridge:
 
     def _record_activity(self, operation, program, *, completed):
         program = program if isinstance(program, Mapping) else {}
-        if operation == "catalog":
-            sources = (program,)
-        elif operation == "query":
-            sources = program.get("queries", ())
-        else:
-            sources = program.get("commands", (program,) if "domain" in program else ())
+        sources = (program,) if operation == "catalog" else program.get("queries", ())
         if not isinstance(sources, (tuple, list)):
             sources = ()
         targets = tuple(
@@ -76,7 +69,7 @@ class LedgerExecutionBridge:
                     part
                     for part in (
                         source.get("domain"),
-                        source.get("view") or source.get("action"),
+                        source.get("view"),
                     )
                     if isinstance(part, str) and part
                 )
@@ -130,22 +123,16 @@ class LedgerExecutionBridge:
                 operation = "catalog"
                 coordinates = request
                 response = self.domain_catalog(
-                    writable=self.domain_write is not None,
                     **{
                         key: value
                         for key, value in request.items()
                         if key != "operation"
                     },
                 )
-            elif request.get("operation") in ("vql", "vql_write"):
-                operation = "write" if request["operation"] == "vql_write" else "query"
+            elif request.get("operation") == "vql":
+                operation = "query"
                 coordinates = request["program"]
-                execute = (
-                    self.domain_write if operation == "write" else self.domain_query
-                )
-                if execute is None:
-                    raise ValueError("Direct writes require Unlimited mode")
-                result = await execute(coordinates)
+                result = await self.domain_query(coordinates)
                 if result.receipt["result"]["items"]:
                     self.results.append(result.receipt)
                 response = result.result

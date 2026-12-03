@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 
 import pytest
@@ -13,46 +14,11 @@ from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import scope_fingerprint
 from vestry.attribution.source_locator import (
     canonical_observation_locator,
-    format_source_locator,
     resolve_source_locator_context,
 )
 from vestry.attribution.source_snapshot import ToolResultSnapshot
 from vestry.orchestrator.tool_contract import ToolEvidenceSpec
 from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
-
-
-@pytest.mark.parametrize("key", ["/balance", "/", "/a~b"])
-def test_slash_prefixed_root_member_keeps_exact_source_after_canonicalization(key):
-    record = {"id": "intended", "amount": "100.00"}
-    # An unquoted leading slash changes the entire locator to JSON Pointer syntax.
-    wrong_key = key[1:] + ".amount"
-    payload = {key: record, wrong_key: "700.00"}
-    pointer = "/" + key.replace("~", "~0").replace("/", "~1") + "/amount"
-    original = resolve_source_locator_context(payload, pointer)
-    assert original.value == "100.00"
-
-    formatted = format_source_locator((key, "amount"))
-    canonical = canonical_observation_locator(payload, pointer)
-    assert canonical == formatted
-    restored = resolve_source_locator_context(payload, canonical)
-    assert restored.value == original.value
-    assert restored.path == original.path
-    assert restored.source_record is record
-    assert canonical_observation_locator(payload, canonical) == canonical
-
-
-@pytest.mark.parametrize("key", ["/balance", "/", "/a~b"])
-def test_derived_locator_keeps_slash_prefixed_parent(key):
-    payload = {key: {"amount": "100.00"}}
-    pointer = "/" + key.replace("~", "~0").replace("/", "~1") + "/computed"
-    canonical = canonical_observation_locator(payload, pointer, derived=True)
-    assert canonical == format_source_locator((key, "computed"))
-    assert canonical_observation_locator(payload, canonical, derived=True) == canonical
-    # A derived leaf need not exist, but its parent must remain the original record.
-    assert (
-        resolve_source_locator_context(payload, format_source_locator((key,))).value
-        is payload[key]
-    )
 
 
 @pytest.mark.parametrize(
@@ -209,3 +175,29 @@ def test_anonymous_summary_has_a_source_record_without_inventing_an_entity_id():
     )
     assert resolved.value == "703.08"
     assert resolved.source_record is row
+
+
+@pytest.mark.parametrize("key", ["/balance", "/", "/a~b"])
+def test_leading_slash_field_round_trips_without_binding_a_different_record(key):
+    row = {"source_id": "wanted", "amount": 5}
+    payload = {key: row, key[1:]: {"source_id": "other", "amount": 9}}
+    quoted = "[" + json.dumps(key) + "]"
+    pointer = "/" + key.replace("~", "~0").replace("/", "~1")
+    for locator in (quoted + ".amount", pointer + "/amount"):
+        saved = canonical_observation_locator(payload, locator)
+        replay = resolve_source_locator_context(payload, saved)
+        assert replay.source_record is row and replay.value == 5
+        assert (
+            canonical_observation_locator(payload, saved) == saved == quoted + ".amount"
+        )
+    derived = canonical_observation_locator(
+        payload, pointer + "/estimate", derived=True
+    )
+    assert derived == quoted + ".estimate"
+    assert canonical_observation_locator(payload, derived, derived=True) == derived
+
+
+def test_nested_slash_and_simple_fields_keep_their_existing_coordinates():
+    payload = {"account": {"/balance": 7, "balance": 5}}
+    for locator in ("account./balance", "account.balance"):
+        assert canonical_observation_locator(payload, locator) == locator

@@ -2713,6 +2713,40 @@ async def test_reconcile_does_not_reproject_durable_history() -> None:
 
 
 @pytest.mark.asyncio
+async def test_disconnected_waiter_does_not_restart_another_subscribers_reconciliation(
+    monkeypatch,
+):
+    actor = SessionActor(
+        "session-overlap",
+        owner_user_id="owner",
+        coordinator=_FakeCoordinator(),
+        event_store=_FakeStore(),
+    )
+    entered, resume = asyncio.Event(), asyncio.Event()
+
+    async def reconcile():
+        entered.set()
+        await resume.wait()
+
+    shared = AsyncMock(side_effect=reconcile)
+    monkeypatch.setattr(actor, "_reconcile_running_turns", shared)
+    try:
+        first = asyncio.create_task(actor.ensure_started())
+        await entered.wait()
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        second = asyncio.create_task(actor.ensure_started())
+        await asyncio.sleep(0)
+        resume.set()
+        await second
+        shared.assert_awaited_once()
+    finally:
+        resume.set()
+        await actor.close()
+
+
+@pytest.mark.asyncio
 async def test_failed_reconciliation_is_retried_on_the_next_start(monkeypatch) -> None:
     actor = SessionActor(
         "session-recovery-retry",
@@ -3484,16 +3518,17 @@ async def test_interrupt_stops_yielded_analysis_before_terminal_without_write_ga
         subscriber = actor.attach(actor="owner")
         subscriber.register_interrupt(run_id, "stop")
         await actor._request_interrupt(run_id)
+        await asyncio.wait_for(cleanup_started.wait(), 1)
+        await actor._request_interrupt(run_id)
+        assert task.cancelling() == 1
+        assert subscriber.responses.empty()
+        assert not observed_at_terminal
+        allow_cleanup.set()
+        await asyncio.wait_for(task, 3)
         assert await asyncio.wait_for(subscriber.responses.get(), 1) == {
             "id": "stop",
             "result": {},
         }
-        await asyncio.wait_for(cleanup_started.wait(), 1)
-        await actor._request_interrupt(run_id)
-        assert task.cancelling() == 1
-        assert not observed_at_terminal
-        allow_cleanup.set()
-        await asyncio.wait_for(task, 3)
         assert observed_at_terminal == [True]
         assert scope.workspace_id not in service.active_workspaces
         next_result = await service.analysis_exec(

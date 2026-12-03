@@ -932,6 +932,14 @@ test('public app config is built from independent validated release values', asy
     /Sentry DSNs must share one DE ingestion host/
   )
   assert.throws(
+    () => buildPublicAppConfig({ ...environment, SENTRY_SIDECAR_DSN: 'https://other-key@o123.ingest.de.sentry.io/1/' }),
+    /distinct Sentry project IDs/
+  )
+  assert.throws(
+    () => buildPublicAppConfig({ ...environment, SENTRY_SIDECAR_DSN: 'https://o123.ingest.de.sentry.io/3' }),
+    /public key and numeric project ID/
+  )
+  assert.throws(
     () =>
       buildPublicAppConfig({
         ...environment,

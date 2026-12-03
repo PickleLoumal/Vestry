@@ -5,8 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
-from vestry.attribution.anchors import proposal_anchor
-from vestry.orchestrator.tool_contract import ExecutionMode, ToolDef
+from vestry.orchestrator.tool_contract import ExecutionMode
 from vestry.runtime.contracts import (
     ToolHandlerExecutionState,
     ToolOutcomeKind,
@@ -830,14 +829,6 @@ class ToolOutcome:
         except (TypeError, ValueError) as exc:
             raise ToolRuntimeFatalError("durable tool outcome is invalid") from exc
 
-    def server_owned_answer_token(self, *, tool_def: ToolDef | None) -> str | None:
-        if not self.succeeded:
-            return None
-        return server_owned_answer_token(
-            tool_def=tool_def,
-            output=self.canonical_payload(),
-        )
-
 
 def serialize_model_output(output: object) -> str:
     return json.dumps(
@@ -875,49 +866,6 @@ def permission_payload(
     return payload
 
 
-def server_owned_answer_token(
-    *,
-    tool_def: ToolDef | None,
-    output: object,
-) -> str | None:
-    if tool_def is None or tool_def.display.interaction_kind != "proposal":
-        return None
-    group_id = server_owned_proposal_group_id(output)
-    if group_id is None:
-        return None
-    return proposal_anchor(group_id)
-
-
-def server_owned_proposal_group_id(output: object) -> str | None:
-    if not isinstance(output, Mapping) or output.get("error") is True:
-        return None
-    answer_part = output.get("answer_part")
-    proposal_group = output.get("proposal_group")
-    answer_token = output.get("answer_token")
-    if (
-        not isinstance(answer_part, Mapping)
-        or answer_part.get("type") != "proposal_ref"
-        or not isinstance(proposal_group, Mapping)
-        or not isinstance(answer_token, str)
-    ):
-        return None
-    part_group_id = answer_part.get("group_id")
-    proposal_group_id = proposal_group.get("group_id")
-    if (
-        not isinstance(part_group_id, str)
-        or not part_group_id.strip()
-        or proposal_group_id != part_group_id
-    ):
-        return None
-    try:
-        expected_token = proposal_anchor(part_group_id)
-    except ValueError:
-        return None
-    if answer_token != expected_token:
-        return None
-    return part_group_id
-
-
 __all__ = [
     "TOOL_INVOCATION_PIPELINE_REVISION",
     "TOOL_OUTCOME_SCHEMA_VERSION",
@@ -932,6 +880,4 @@ __all__ = [
     "function_call_output",
     "permission_payload",
     "serialize_model_output",
-    "server_owned_answer_token",
-    "server_owned_proposal_group_id",
 ]

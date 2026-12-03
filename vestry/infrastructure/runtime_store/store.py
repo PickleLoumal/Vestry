@@ -1952,10 +1952,6 @@ class RuntimeStore:
                     "session_id": row["session_id"],
                     "user_id": row.get("user_id"),
                 },
-                inputs={
-                    "document_value": self._parse_jsonb(row.get("document")),
-                    "attribution_value": raw_attribution,
-                },
             )
             raise
         return Interaction(
@@ -2009,7 +2005,10 @@ class RuntimeStore:
 
         from vestry.vql.source_storage import split_sources
 
-        body, sources, references = split_sources(snapshot.canonical_payload)
+        body = snapshot.canonical_payload
+        sources, references = {}, []
+        if snapshot.tool_name == "vql":
+            body, sources, references = split_sources(body)
         payload = snapshot.storage_payload(canonical_payload=body)
         if references:
             payload["source_references"] = references

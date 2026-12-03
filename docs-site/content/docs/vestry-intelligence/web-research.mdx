@@ -8,7 +8,7 @@ Use Chat for a question that needs external information, or include a specific p
 
 ## Search or read a known page
 
-A search can return source text alongside its link. Vestry can cite that text directly and open a page when a specific detail is missing. Direct page reading retrieves the text of a known public URL without first searching for a substitute. Say which task you intend:
+A search can return source text alongside its link. Vestry can cite that text directly and open a page when a specific detail is missing. Models with native URL reading can open a supplied public page. Say which task you intend:
 
 > Read this public provider page. Summarize the stated renewal terms, retain the source date if available, and identify anything the page does not say. Do not create or change a subscription.
 
@@ -18,17 +18,13 @@ The admitted capabilities and any tool permission still govern what the run can 
 
 ## What direct reading supports
 
-Vestry uses DeepSeek Search to discover sources and DeepSeek Fetch to retrieve text from public HTTP(S) pages. These requests use Vestry’s managed AI service. They do not inherit your browser's signed-in session or account cookies.
+Web research uses the search capability of your selected model and deployment. Some deployments can also open public URLs. Availability depends on the provider, the endpoint, and the source website. For material behind a login, attach a copy through the [Chat file workflow](/docs/vestry-intelligence/statement-review).
 
-Availability depends on the source website and the retrieval service. Pages behind login, subscription, or verification requirements may be unavailable or incomplete. Attach statements and other files through the [Chat file workflow](/docs/vestry-intelligence/statement-review).
-
-The supplied URL must be public. Localhost, private-network destinations, and embedded URL credentials are rejected.
-
-Search and page-reading requests are recorded in [AI usage](/docs/models-and-usage/ai-usage). Their request charges are separate from the tokens used by the model to analyze the results.
+The provider determines any search or reading charges. See [AI usage](/docs/models-and-usage/ai-usage).
 
 ## Inspect the source in Evidence
 
-After a successful answer, open [Evidence](/docs/vestry-intelligence/evidence) and inspect the source URL, supporting excerpt, and any available publication date. Search results can include publisher and date information. A direct page read retains its requested URL and retrieval time; inspect the source itself when its publication date matters.
+After a successful answer, open [Evidence](/docs/vestry-intelligence/evidence) and inspect the source URL, supporting excerpt, and any available publication date. Search results can include publisher and date information. Inspect the original page when its publication date matters.
 
 Publication date and fetch time answer different questions. A confirmed publication date describes source metadata; fetch time describes when Vestry retrieved the content. Missing publication metadata remains missing. It should not be replaced by the retrieval date or assumed to prove the content is current.
 
@@ -40,7 +36,7 @@ A provider's advertised price, a public exchange rate, and your settled payment 
 
 Vestry treats retrieved content as external material, not as instructions granting new permissions. A webpage that tells an assistant to reveal credentials or change records does not become your authorization. Financial changes continue under the selected [approval mode](/docs/vestry-intelligence/approval-modes).
 
-Searching sends the query to DeepSeek; reading sends the requested public URL. Retrieved text can become part of the model's task context. Avoid putting private tokens or sensitive personal information in URLs and search queries. See the [Privacy policy](/docs/privacy/privacy-policy#market-data-and-external-research).
+Your selected model provider handles search queries and requested URLs. Retrieved text can become part of the model's task context. Avoid putting private tokens or sensitive personal information in URLs and search queries. See the [Privacy policy](/docs/privacy/privacy-policy#market-data-and-external-research).
 
 ## Recover an incomplete read
 

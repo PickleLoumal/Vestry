@@ -2,7 +2,7 @@
 name: fs-tear-sheet
 display_name: Company tear sheet
 domain: finance
-version: "4"
+version: "5"
 priority: 64
 description: "Create an audience-specific company one-pager or tear sheet from cited public sources and canonical market data."
 when_to_use: "Use for company profiles, one-pagers, tear sheets, fact sheets, sales briefs, transaction profiles, or corporate-development snapshots."
@@ -10,6 +10,8 @@ allowed_tools:
   - market_quote_history
   - market_fx_rates
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -31,8 +33,8 @@ Use `market_quote_history` for price and performance; use `market_fx_rates`
 for explicit cross-currency normalization. Never claim access to a private
 terminal or subscription database.
 
-Use `analysis_exec` for growth, margins, capitalization, enterprise value,
-multiples, peer summaries, transaction comparisons, and charts. Reconcile
+Use `vql_query` metrics from source references for growth, margins, capitalization, enterprise value,
+multiples, peer summaries, and transaction comparisons. Render requested charts in `analysis_exec`. Reconcile
 periods, currency, units, share counts, and reported-versus-adjusted definitions.
 Mark unavailable facts rather than filling them from training knowledge.
 

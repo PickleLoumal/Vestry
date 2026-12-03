@@ -11,10 +11,12 @@ from typing import Any
 
 from vestry.attribution.scope import scope_fingerprint
 from vestry.domain.financial_metrics import (
+    CashFlowAmounts,
     LiquidityCoverage,
+    MonthlyCashFlow,
+    RunwayMetric,
     RunwayState,
     SavingsRate,
-    calculate_survival_runway,
 )
 from vestry.domain.fx import MissingFxRatesError
 from vestry.domain.goals import (
@@ -1070,6 +1072,7 @@ class GoalAssessmentService:
                     "basis_locator": "cashflow",
                 }
             raw_buckets = list(flow.get("buckets") or [])
+            monthly = MonthlyCashFlow.from_rows(raw_buckets)
             if not raw_buckets:
                 value = None
                 if unavailable_reason is None:
@@ -1078,21 +1081,7 @@ class GoalAssessmentService:
                         "missing_fx_rates": [],
                         "basis_locator": "cashflow.buckets",
                     }
-                observed_income_total = Decimal("0")
-                observed_expense_total = Decimal("0")
-                month_count = Decimal("0")
             else:
-                month_count = Decimal(len(raw_buckets))
-                observed_income_total = sum(
-                    (_as_decimal(bucket["income"]) for bucket in raw_buckets),
-                    start=Decimal("0"),
-                )
-                observed_expense_total = sum(
-                    (_as_decimal(bucket["expense"]) for bucket in raw_buckets),
-                    start=Decimal("0"),
-                )
-                assessed_income = observed_income_total / month_count
-                assessed_expense = observed_expense_total / month_count
                 liquid_assets: Decimal | None = None
                 if metric_key in {
                     "liquidity_coverage_months",
@@ -1145,8 +1134,7 @@ class GoalAssessmentService:
                 if unavailable_reason is None:
                     value, special_state, unavailable_reason = self._flow_metric_values(
                         metric_key=metric_key,
-                        assessed_income=assessed_income,
-                        assessed_expense=assessed_expense,
+                        average=monthly.average,
                         liquid_assets=liquid_assets,
                     )
                     if unavailable_reason is not None:
@@ -1165,9 +1153,9 @@ class GoalAssessmentService:
                 "current_period_actual" if is_partial else "closed_period_actual"
             )
             inputs = {
-                "observed_income_total": observed_income_total,
-                "observed_expense_total": observed_expense_total,
-                "month_count": month_count,
+                "observed_income_total": monthly.total.income,
+                "observed_expense_total": monthly.total.expense,
+                "month_count": Decimal(len(raw_buckets)),
             }
             if (
                 position_basis is not None
@@ -1305,24 +1293,19 @@ class GoalAssessmentService:
     def _flow_metric_values(
         *,
         metric_key: str,
-        assessed_income: Decimal,
-        assessed_expense: Decimal,
+        average: CashFlowAmounts,
         liquid_assets: Decimal | None,
     ) -> tuple[Decimal | None, str | None, str | None]:
         if metric_key == "monthly_income":
-            return assessed_income, None, None
+            return average.income, None, None
         if metric_key == "monthly_expense":
-            return assessed_expense, None, None
+            return average.expense, None, None
         if metric_key == "monthly_net_cash_flow":
-            return (
-                assessed_income - assessed_expense,
-                None,
-                None,
-            )
+            return average.net, None, None
         if metric_key == "savings_rate_percent":
             savings_rate = SavingsRate.from_flows(
-                net=assessed_income - assessed_expense,
-                income=assessed_income,
+                net=average.net,
+                income=average.income,
             )
             return savings_rate.percent, None, savings_rate.reason
         if liquid_assets is None:
@@ -1330,14 +1313,13 @@ class GoalAssessmentService:
         if metric_key == "liquidity_coverage_months":
             coverage = LiquidityCoverage.calculate(
                 liquid_assets=liquid_assets,
-                average_monthly_expense=assessed_expense,
+                average_monthly_expense=average.expense,
             )
             return coverage.months, None, coverage.reason
         if metric_key == "survival_runway_months":
-            runway = calculate_survival_runway(
+            runway = RunwayMetric.from_net_flow(
                 liquid_assets=liquid_assets,
-                average_monthly_income=assessed_income,
-                average_monthly_expense=assessed_expense,
+                average_net=average.net,
             )
             return (
                 runway.months,
@@ -1352,30 +1334,17 @@ class GoalAssessmentService:
 
     @staticmethod
     def _metric_expression(metric_key: str) -> str:
-        # Preserve _flow_metric_values' average-then-subtract operation order.
-        # Algebraically canceling month_count changes finite-precision Decimal
-        # rounding, so the simplified expression cannot prove the stored value.
-        expressions = {
-            "monthly_income": "observed_income_total / month_count",
-            "monthly_expense": "observed_expense_total / month_count",
-            "monthly_net_cash_flow": (
-                "observed_income_total / month_count - "
-                "observed_expense_total / month_count"
-            ),
-            "savings_rate_percent": (
-                "((observed_income_total / month_count - "
-                "observed_expense_total / month_count) / "
-                "(observed_income_total / month_count)) * 100"
-            ),
-            "liquidity_coverage_months": (
-                "liquid_assets / (observed_expense_total / month_count)"
-            ),
-            "survival_runway_months": (
-                "liquid_assets / (observed_expense_total / month_count - "
-                "observed_income_total / month_count)"
-            ),
-        }
-        return expressions[metric_key]
+        income = "observed_income_total / month_count"
+        expense = "observed_expense_total / month_count"
+        net = "(observed_income_total - observed_expense_total) / month_count"
+        return {
+            "monthly_income": income,
+            "monthly_expense": expense,
+            "monthly_net_cash_flow": net,
+            "savings_rate_percent": f"({net}) / ({income}) * 100",
+            "liquidity_coverage_months": f"liquid_assets / ({expense})",
+            "survival_runway_months": f"liquid_assets / -({net})",
+        }[metric_key]
 
     @staticmethod
     def _freshness(

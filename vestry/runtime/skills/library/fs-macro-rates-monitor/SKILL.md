@@ -2,7 +2,7 @@
 name: fs-macro-rates-monitor
 display_name: Macro and rates monitor
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Build a dated macro and rates assessment from canonical macro context, public primary sources, market histories, and traceable Python calculations."
 when_to_use: "Use for macro-cycle monitoring, inflation and labor context, policy outlook, government-curve shape, real-rate decomposition, or financial-conditions assessment."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -33,9 +35,7 @@ financial-conditions index. Use `market_fx_rates` only for current FX context.
 If a canonical or primary observation is missing, call that indicator or curve
 section unavailable instead of substituting an uncited estimate.
 
-Use `analysis_exec` to align release periods, calculate changes and growth on
-consistent definitions, build curve slopes and butterflies, compare regimes,
-decompose nominal yields and breakevens, and create requested tables or charts.
+Align release periods. Use `vql_query` for growth, curve slopes, butterflies and nominal yield decompositions from compatible observations. Use `analysis_exec` to generate requested chart artifacts.
 A curve metric requires same-date, same-currency, tenor-matched observations.
 Label nominal minus breakeven as an implied real-rate decomposition, not an
 observed real yield. Separate current observations, prior releases, consensus

@@ -61,6 +61,7 @@ class ResponseWebSearchSource:
     title: str | None = None
     published_at: str | None = None
     source: str | None = None
+    snippet: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,12 +128,15 @@ def merge_web_search_source(
     title: object = None,
     published_at: object = None,
     source: object = None,
+    snippet: object = None,
 ) -> bool:
     """Insert one normalized web source into an ordered deduplication map."""
 
     if not isinstance(url, str) or not url.strip():
         return False
     normalized_url = url.strip()
+    if not normalized_url.lower().startswith(("https://", "http://")):
+        return False
     existing = source_map.get(normalized_url)
     normalized_title = (
         title.strip() if isinstance(title, str) and title.strip() else None
@@ -150,6 +154,11 @@ def merge_web_search_source(
         title=normalized_title or (existing.title if existing is not None else None),
         published_at=normalized_published_at
         or (existing.published_at if existing is not None else None),
+        snippet=snippet
+        if isinstance(snippet, str) and snippet.strip()
+        else existing.snippet
+        if existing
+        else None,
         source=normalized_source or (existing.source if existing is not None else None),
     )
     if existing == merged:
@@ -217,6 +226,7 @@ def normalize_web_search_sources(
                 or raw_source.get("date")
             ),
             source=raw_source.get("source") or raw_source.get("site_name"),
+            snippet=raw_source.get("snippet"),
         )
     return tuple(sources.values())
 
@@ -269,7 +279,8 @@ def response_web_search_activity_from_item(
         status=normalized_status,
         output_index=output_index,
         action=normalize_web_search_action(action),
-        sources=normalize_web_search_sources(action),
+        sources=normalize_web_search_sources(action)
+        or normalize_web_search_sources({"sources": [item.get("page")]}),
         error=error.strip() if isinstance(error, str) and error.strip() else None,
     )
 

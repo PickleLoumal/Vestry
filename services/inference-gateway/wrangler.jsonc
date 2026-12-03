@@ -15,9 +15,7 @@
           "deepseek-v4-pro"
         ],
         "endpoints": {
-          "responses": "responses",
-          "search": "v1/tools/search",
-          "fetch": "v1/tools/fetch"
+          "responses": "responses"
         },
         "maxOutputTokens": 131072,
         "keySecret": "DEEPSEEK_API_KEY",

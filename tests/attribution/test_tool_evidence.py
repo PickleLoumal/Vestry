@@ -7,7 +7,7 @@ from decimal import Decimal
 import pytest
 
 from vestry.agents.guardian import GuardianAgent
-from vestry.agents.quant.evidence import extract_quant_evidence
+from vestry.financial.evidence import extract_financial_evidence
 from vestry.application.services.vql import build_catalog
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.compiler import AnswerAttributor
@@ -284,7 +284,7 @@ def test_period_comparison_evidence_preserves_producer_scope_and_lineage() -> No
         },
     }
 
-    observations = extract_quant_evidence(payload)
+    observations = extract_financial_evidence(payload)
     by_locator = {item.locator: item for item in observations}
 
     assert by_locator[
@@ -353,12 +353,13 @@ def test_period_comparison_evidence_preserves_producer_scope_and_lineage() -> No
 
 
 def test_monthly_income_and_expense_trends_have_row_level_evidence_identity() -> None:
-    observations = extract_quant_evidence(
+    observations = extract_financial_evidence(
         {
             "reporting_currency": "HKD",
             "cash_flow_window": {
                 "start_date": "2026-05-01",
-                "end_date": "2026-07-31",
+                "end_date": "2026-07-29",
+                "partial_periods": ["2026-07"],
             },
             "cash_flow": [
                 {
@@ -434,22 +435,32 @@ def test_monthly_income_and_expense_trends_have_row_level_evidence_identity() ->
     assert months.numeric_value == Decimal("3")
     assert months.unit == "month"
     assert months.aggregation == "count"
-    assert months.metadata["is_partial"] is True
+    assert months.metadata["period_is_partial"] is True
     for field in ("income_total", "expense_total", "net_total"):
-        assert by_locator[f"cash_flow_summary.{field}"].metadata["is_partial"] is True
+        assert (
+            by_locator[f"cash_flow_summary.{field}"].metadata["period_is_partial"]
+            is True
+        )
     assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" not in _formula_issue_codes(
         observations,
         run_id="cash-flow-quantity-identity",
     )
 
 
-def test_category_period_comparison_materializes_ranked_change_evidence() -> None:
-    from vestry.application.services.financial_analysis import (
-        _category_period_comparison,
-    )
+@pytest.mark.asyncio
+async def test_category_period_comparison_materializes_ranked_change_evidence() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
 
-    comparisons = _category_period_comparison(
-        current=[
+    from vestry.application.services.financial_analysis import expenses
+
+    current = {
+        "start_date": "2026-05-01",
+        "end_date": "2026-07-31",
+        "period": "custom",
+        "total_expense": "500.00",
+        "currency": "HKD",
+        "categories": [
             {
                 "category_id": "dining",
                 "name": "餐饮",
@@ -465,7 +476,10 @@ def test_category_period_comparison_materializes_ranked_change_evidence() -> Non
                 "percentage": 16,
             },
         ],
-        previous=[
+    }
+    previous = {
+        "total_expense": "400.00",
+        "categories": [
             {
                 "category_id": "dining",
                 "name": "餐饮",
@@ -481,8 +495,16 @@ def test_category_period_comparison_materializes_ranked_change_evidence() -> Non
                 "percentage": 5,
             },
         ],
-        limit=10,
+    }
+    read = AsyncMock(side_effect=[current, previous])
+    result = await expenses(
+        SimpleNamespace(get_expenses_by_period=read),
+        as_of="2026-07-31",
+        start_date=current["start_date"],
+        end_date=current["end_date"],
+        compare_to="prev_period",
     )
+    comparisons = result["expense_breakdown"]["comparison"]["categories"]
 
     assert [item["category_id"] for item in comparisons] == ["social", "dining"]
     dining = next(item for item in comparisons if item["category_id"] == "dining")
@@ -490,38 +512,7 @@ def test_category_period_comparison_materializes_ranked_change_evidence() -> Non
     assert dining["change_pct"] == 50.0
     assert dining["share_change_points"] == 5.0
 
-    observations = extract_quant_evidence(
-        {
-            "expense_breakdown": {
-                "currency": "HKD",
-                "period": "2026-05-01_to_2026-07-31",
-                "start_date": "2026-05-01",
-                "end_date": "2026-07-31",
-                "total_expense": "500.00",
-                "categories": [
-                    {
-                        "category_id": item["category_id"],
-                        "name": item["name"],
-                        "path": item["path"],
-                        "amount": item["current_amount"],
-                        "percentage": item["current_percentage"],
-                    }
-                    for item in comparisons
-                ],
-                "comparison": {
-                    "compare_to": "prev_period",
-                    "current_start_date": "2026-05-01",
-                    "current_end_date": "2026-07-31",
-                    "previous_start_date": "2026-01-29",
-                    "previous_end_date": "2026-04-30",
-                    "prev_total": "400.00",
-                    "change_amount": "100.00",
-                    "change_pct": "25.00",
-                    "categories": comparisons,
-                },
-            }
-        }
-    )
+    observations = extract_financial_evidence(result)
     by_locator = {item.locator: item for item in observations}
     base = "expense_breakdown.comparison.categories.dining"
     assert by_locator[
@@ -566,7 +557,7 @@ def test_category_period_comparison_materializes_ranked_change_evidence() -> Non
 def test_category_trailing_average_materializes_replayable_comparison_evidence() -> (
     None
 ):
-    observations = extract_quant_evidence(
+    observations = extract_financial_evidence(
         {
             "expense_breakdown": {
                 "currency": "HKD",
@@ -673,7 +664,7 @@ def test_category_trailing_average_materializes_replayable_comparison_evidence()
 
 
 def test_period_comparison_omits_undefined_rate_when_previous_total_is_zero() -> None:
-    observations = extract_quant_evidence(
+    observations = extract_financial_evidence(
         {
             "income_breakdown": {
                 "currency": "HKD",
@@ -1133,7 +1124,7 @@ def test_category_amount_and_share_keep_the_producer_subject(kind):
     }
     observed = [
         observation_to_evidence(o, source_revision="current-read")
-        for o in extract_quant_evidence(payload)
+        for o in extract_financial_evidence(payload)
         if o.metadata.get("category_id") in {"first", "second"}
     ]
     assert len(observed) == 4

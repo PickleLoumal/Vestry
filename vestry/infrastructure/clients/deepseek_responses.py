@@ -350,7 +350,7 @@ def _allows_web_search(tool_policy: ProviderToolPolicy) -> bool:
     if tool_policy.selection in {"none", "specific"}:
         return False
     return any(
-        declaration.get("type") in {"web_search", "web_search_2025_08_26"}
+        declaration.get("type") in {"web_search", "deepseek_web_search"}
         for declaration in tool_policy.declarations
     )
 
@@ -895,23 +895,7 @@ class _DeepSeekStreamAssembler:
         if not tracked.started:
             tracked.started = True
             events.append(tracked.activity(status="started"))
-        if self._web_search_completed(data, raw_item, raw_action, tracked):
-            tracked.completed = True
-            events.append(tracked.activity(status="completed"))
         return events
-
-    @staticmethod
-    def _web_search_completed(
-        data: Mapping[str, Any],
-        raw_item: object,
-        raw_action: object,
-        tracked: _WebSearchItem,
-    ) -> bool:
-        return (
-            data.get("type") == "response.web_search_call.completed"
-            and not tracked.completed
-            and (isinstance(raw_item, Mapping) or isinstance(raw_action, Mapping))
-        )
 
     def _on_output_item_done(
         self,

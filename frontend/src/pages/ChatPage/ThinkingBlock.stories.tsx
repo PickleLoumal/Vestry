@@ -11,7 +11,6 @@ import {
 } from '@/components/ui/VestryDecisionBar'
 import { ChatInput } from './ChatInput'
 import { ThinkingBlock, ToolActivityRow } from './ThinkingBlock'
-import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import type { ChatMention } from './mentions/types'
 import type { RunTimelineItem, ToolPermissionState } from './types'
@@ -94,17 +93,7 @@ const exampleTimeline: Exclude<RunTimelineItem, { kind: 'commentary' }>[] = [
     durationMs: 350,
     detail: 'Reviewed 8 active subscriptions and upcoming payments',
   }),
-  {
-    kind: 'thinking',
-    itemId: 'thinking-synthesis',
-    completedAtMs: null,
-    durationMs: 2_800,
-    text: [
-      'The account balances provide enough liquidity for the near term.',
-      'Recent cash flow is positive in four of the last six months, so I should avoid treating the strongest month as the baseline.',
-      'Recurring commitments reduce the usable monthly surplus; the recommendation should preserve a buffer before allocating the remainder.',
-    ].join('\n\n'),
-  },
+
 ]
 
 const animationDemoPermission: ToolPermissionState = {
@@ -205,9 +194,6 @@ function ExampleWorkingChainPreview() {
               isComplete={false}
               collapseOnComplete={false}
               renderRunItem={(item, context) => {
-                if (item.kind === 'thinking') {
-                  return <ThinkingTimelineRow item={item} runActive={context.timelineActive} />
-                }
                 if (
                   item.kind === 'tool' ||
                   item.kind === 'activity' ||

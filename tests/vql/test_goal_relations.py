@@ -500,7 +500,7 @@ async def test_goal_catalog_resolves_ledger_owner_at_each_read(monkeypatch):
     relation = vql.build_catalog(None).resolve("goal")
     for owner in ("first", "second"):
         with ledger_owner_scope(owner):
-            result = await relation.execute(relation.parameters())
+            result = await relation.execute(relation.parameters(), source_name="goals")
         assert result["query_scope"]["ledger_id"] == "ledger-" + owner
     assert owners == ["first", "second"]
 

@@ -2,7 +2,7 @@
 
 Prefer a dimension-by-dimension judgment over one synthetic score. If the user
 explicitly requests a score, disclose the rubric and calculate it in
-`analysis_exec`; do not treat the number as more certain than its inputs.
+`vql_query`; do not treat the number as more certain than its inputs.
 
 | Dimension | Evidence to seek | Common disconfirmers |
 |---|---|---|

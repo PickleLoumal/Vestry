@@ -463,12 +463,12 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
 
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={
-            "quant_deep_scan": _evidence_handler,
+            "financial_health": _evidence_handler,
             "failing_read": _failing_handler,
         },
         tool_defs=(
             ToolDef(
-                name="quant_deep_scan",
+                name="financial_health",
                 input_schema={"type": "object", "properties": {}},
                 handler=None,
                 evidence=ToolEvidenceSpec(
@@ -494,7 +494,7 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
         attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
     )
 
-    evidence_outcome = await handlers["quant_deep_scan"]({}, call_id="call-1")
+    evidence_outcome = await handlers["financial_health"]({}, call_id="call-1")
     failure_outcome = await handlers["failing_read"]({}, call_id="call-2")
     evidence_result = _public(evidence_outcome)
     failing_result = _public(failure_outcome)
@@ -503,7 +503,7 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
     assert materialized["handle"]["alias"].startswith("e_")
     assert materialized["model_ref"] == "v1"
     assert materialized["item"]["origin_call_id"] == "call-1"
-    assert materialized["item"]["tool_name"] == "quant_deep_scan"
+    assert materialized["item"]["tool_name"] == "financial_health"
     assert failing_result == {
         "response_action": "continue_without_result",
         "error": True,
@@ -627,22 +627,12 @@ async def test_runtime_tool_surfaces_financial_mission_conflict_for_refresh() ->
 
 
 @pytest.mark.asyncio
-async def test_runtime_tool_returns_safe_actionable_pydantic_validation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_runtime_tool_returns_safe_actionable_pydantic_validation() -> None:
     from pydantic import BaseModel, ValidationError
 
     from vestry.attribution.run import AttributionRun
-    from vestry.orchestrator import tool_runtime_handlers as runtime_handlers
     from vestry.orchestrator.tool_contract import ToolInputContractError
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
-
-    warnings: list[tuple[str, dict[str, object]]] = []
-    monkeypatch.setattr(
-        runtime_handlers.logger,
-        "info",
-        lambda event, **details: warnings.append((event, details)),
-    )
 
     class _Input(BaseModel):
         evidence_ref: str
@@ -684,27 +674,21 @@ async def test_runtime_tool_returns_safe_actionable_pydantic_validation(
     assert "ValidationError" not in str(output)
     assert "pydantic.dev" not in str(output)
 
-    internal_output = _public(
-        await handlers["internally_invalid_tool"](
-            {"query": "valid-input"},
-            call_id="call-internal-validation",
-        )
+    internal = await handlers["internally_invalid_tool"](
+        {"query": "valid-input"}, call_id="call-internal-validation"
     )
+    internal_output = _public(internal)
     assert internal_output["error_code"] == "tool_internal_contract_invalid"
     assert "input" not in str(internal_output)
-    internal_warning = next(
-        details
-        for event, details in warnings
-        if event == "tool_handler_contract_validation_failed"
+    assert isinstance(internal.diagnostic_exception, ValidationError)
+    (issue,) = internal.diagnostic_exception.errors(
+        include_input=False, include_url=False
     )
-    assert internal_warning["validation_issues"] == [
-        {
-            "path": "$.evidence_ref",
-            "code": "string_type",
-            "message": "Input should be a valid string",
-        }
-    ]
-    assert "input" not in internal_warning
+    assert issue == {
+        "loc": ("evidence_ref",),
+        "type": "string_type",
+        "msg": "Input should be a valid string",
+    }
 
 
 @pytest.mark.asyncio
@@ -1130,7 +1114,7 @@ async def test_native_health_reader_passes_the_resolved_window(
 
     resolved_window = object()
 
-    async def _fake_deep_scan_impl(*, agent: object, window) -> dict[str, object]:
+    async def _fake_financial_report_impl(*, repo: object, window) -> dict[str, object]:
         assert window is resolved_window
         return {
             "report": {},
@@ -1153,11 +1137,11 @@ async def test_native_health_reader_passes_the_resolved_window(
         async def get_reporting_currency(self) -> str:
             return "HKD"
 
-    monkeypatch.setattr(vql_financial.analysis, "health", _fake_deep_scan_impl)
+    monkeypatch.setattr(vql_financial.analysis, "health", _fake_financial_report_impl)
     monkeypatch.setattr(
         vql_financial,
-        "QuantAgent",
-        lambda **_: SimpleNamespace(sql_repo=_Repo()),
+        "LedgerAnalyticsRepository",
+        lambda **_: _Repo(),
     )
     relation = next(
         r

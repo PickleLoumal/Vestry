@@ -11,7 +11,6 @@ import shutil
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 from uuid import uuid4
@@ -144,8 +143,15 @@ class Memories:
 
     async def set_online(self, user_id: str, online: bool) -> None:
         if online:
-            self.store(user_id).recover_abandoned_jobs()
-            self.start(user_id, "memory-maintenance")
+            try:
+                await asyncio.to_thread(
+                    lambda: self.store(user_id).recover_abandoned_jobs()
+                )
+                self.start(user_id, "memory-maintenance")
+            except Exception:
+                # A damaged local Memory store must not disconnect App presence
+                # or stop the other owners' scheduled maintenance.
+                logger.exception("memory_maintenance_failed", user_id=user_id)
             return
         # Presence controls automatic maintenance. Explicit organization belongs
         # to its request, not to the independent updates socket.
@@ -289,7 +295,7 @@ class Memories:
     async def record_usage(self, user_id: str, citation) -> None:
         try:
             await asyncio.to_thread(
-                self.store(user_id).record_usage, citation.thread_ids()
+                self.store(user_id).record_usage, citation.rollout_ids
             )
         except Exception:
             logger.warning("memory_usage_record_failed", exc_info=True)
@@ -334,14 +340,12 @@ class Memories:
                 session_id=thread_id,
             ),
         ):
-            root, store, history = (
-                self.files(user_id).root,
-                self.store(user_id),
-                self.history(user_id),
-            )
             try:
                 if not self.is_online(user_id):
                     return
+                root = self.files(user_id).root
+                store = self.store(user_id)
+                history = self.history(user_id)
                 await asyncio.to_thread(ensure_layout, root)
                 # Durable knowledge is not forgotten merely because it was unused.
                 # Native quota check applies only to Codex-auth rate limits. Vestry's
@@ -353,11 +357,7 @@ class Memories:
                 pending = await self.extract_changes(
                     user_id, candidates, limit=self.config.max_rollouts_per_startup
                 )
-                if self.is_online(user_id) and any(
-                    job["kind"] == PHASE2
-                    and job["status"] not in {"done", "budget_exhausted"}
-                    for job in store.status()["jobs"]
-                ):
+                if self.is_online(user_id) and store.consolidation_due():
                     await self.consolidate(user_id, thread_id)
                     organization = self.organization(user_id)
                     if (
@@ -414,16 +414,12 @@ class Memories:
                             claim.ownership_token,
                             organization=organization,
                         )
-                        job = next(
-                            job
-                            for job in store.status()["jobs"]
-                            if job["kind"] == STAGE1
-                            and job["job_key"] == row["thread_id"]
-                        )
-                        if organization and attempt == 0 and job["status"] == "error":
+                        job = store.job(STAGE1, row["thread_id"])
+                        status = job["status"] if job else "pending"
+                        if organization and attempt == 0 and status == "error":
                             continue
-                        if job["status"] != "done":
-                            pending.append(job["status"])
+                        if status != "done":
+                            pending.append(status)
                     elif claim.status != "skipped_up_to_date":
                         pending.append(claim.status)
                     break
@@ -459,8 +455,6 @@ class Memories:
             "stage": "memory_extraction",
             "delta_count": 0,
             "done_count": 0,
-            "done_messages": [],
-            "deltas": [],
         }
         with (
             ledger_owner_scope(user_id),
@@ -552,11 +546,9 @@ class Memories:
                     async for event in stream:
                         if isinstance(event, ResponseAssistantMessageDelta):
                             diagnostics["delta_count"] += 1
-                            diagnostics["deltas"].append(asdict(event))
                             result += event.text
                         elif isinstance(event, ResponseAssistantMessageDone):
                             diagnostics["done_count"] += 1
-                            diagnostics["done_messages"].append(asdict(event))
                             if not result:
                                 result = event.text
                         elif isinstance(event, ResponseCompleted):
@@ -607,9 +599,7 @@ class Memories:
                 )
             except Exception as exc:
                 diagnostics.update(
-                    assembled_response=result,
                     response_bytes=len(result.encode()),
-                    completion=asdict(completion) if completion else None,
                 )
                 if isinstance(exc, MemoryBudgetExceeded):
                     logger.info(
@@ -630,9 +620,11 @@ class Memories:
                         user_id=user_id,
                         run_id=diagnostics["run_id"],
                         stage="memory_extraction",
+                        delta_count=diagnostics["delta_count"],
+                        done_count=diagnostics["done_count"],
+                        response_bytes=diagnostics["response_bytes"],
                         provider=diagnostics.get("provider"),
                         model=diagnostics.get("model"),
-                        diagnostics=diagnostics,
                     )
                     await asyncio.to_thread(
                         store.fail_stage1, thread_id, token, str(exc)
@@ -749,14 +741,7 @@ class Memories:
             await asyncio.to_thread(
                 store.acknowledge_sources, progress(published_view)["sources"]
             )
-            previous_failure = next(
-                (
-                    job["last_error"]
-                    for job in store.status()["jobs"]
-                    if job["kind"] == PHASE2
-                ),
-                None,
-            )
+            previous_failure = (store.job(PHASE2, "global") or {}).get("last_error")
             while True:
                 # Adopt the claimed lease before the next cancellation boundary.
                 claim = store.claim_phase2(
@@ -1322,7 +1307,6 @@ class Memories:
                     logger.exception(
                         "memory_consolidation_failed",
                         **diagnostics,
-                        diagnostics=diagnostics,
                     )
                     await asyncio.to_thread(store.fail_phase2, token, str(exc))
                 if organization:

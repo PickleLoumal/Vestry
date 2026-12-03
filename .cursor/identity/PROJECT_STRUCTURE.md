@@ -9,7 +9,7 @@ High-level map of the **Vestry** repo: dual-core architecture (PostgreSQL ledger
 ### Domain layer (`domain/`)
 
 - **`entities/`**: core finance types — `Transaction`, `Asset`, `Portfolio`, `PiggyBank`, cash-flow models; single source of truth for domain shapes used upward by application and agents.
-- **`interfaces/`**: specialist agent, transaction-repository, and external-client protocols (`IScoutAgent`, `IQuantAgent`, `IGuardianAgent`, `ITransactionRepository`, market/LLM interfaces). The public chat runtime contract lives in `runtime/`, not in a second domain streaming interface.
+- **`interfaces/`**: specialist agent, transaction-repository, and external-client protocols (`IScoutAgent`, `IGuardianAgent`, `ITransactionRepository`, market/LLM interfaces). The public chat runtime contract lives in `runtime/`, not in a second domain streaming interface.
 - **`identity/`**: markdown identity/docs adjacent to domain; not runtime code.
 - **`health.py`**: health and degradation contracts.
 
@@ -22,7 +22,7 @@ High-level map of the **Vestry** repo: dual-core architecture (PostgreSQL ledger
 - **`services/transaction_parse.py`**: natural-language bookkeeping and parse flow.
 - **`services/transaction_write.py`**: journal-backed transaction writes; **`resolve_expense_category_id`** validates expense categories by ledger + type. Categories are a **parent/child tree** (分类 → 子分类); postings may use **any depth**, not only deepest children. **`_resolve_category_id`** is shared by creates, updates, and recurring payloads.
 - **`services/references.py`**, **`reference_parser.py`**: provenance and reference normalization.
-- **`services/facts.py`**: shared fact assembly for agents / quant surfaces.
+- **`services/facts.py`**: shared fact assembly for agents and financial views.
 - **`services/proposals.py`**, **`proposals_store.py`**: ledger proposal records and persistence for human-in-the-loop decisions.
 - **`services/installments.py`**, **`recurring_journal.py`**, **`journal.py`**: installment lifecycle, recurring journal automation, journal semantics.
 - **`services/habit.py`**: recurring-finance / behavioral logic.

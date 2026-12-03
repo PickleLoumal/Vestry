@@ -45,7 +45,7 @@ from vestry.runtime.transcript_items import (
 )
 
 TurnKind = Literal["regular", "automation"]
-TurnInputState = Literal["pending", "committed", "cancelled"]
+TurnInputState = Literal["pending", "committed"]
 PrepareChatInput = Callable[[], AbstractAsyncContextManager[None]]
 ProtocolRecordKind = Literal[
     "turn_started",
@@ -1013,6 +1013,7 @@ class PostgresChatTurnControl:
              AND turn.turn_id = input.turn_id
             WHERE input.user_id = $1 AND input.session_id = $2
               AND input.client_user_message_id = $3
+              AND input.state IN ('pending', 'committed')
             ORDER BY turn.ordinal, input.ordinal
             """,
             user_id,
@@ -1938,26 +1939,15 @@ class PostgresChatTurnControl:
                     )
                     SELECT input.user_id, $3, input.turn_id, input.ordinal,
                            input.client_user_message_id, input.input,
-                           CASE
-                               WHEN input.turn_id = $4 AND input.state = 'pending'
-                                   THEN 'cancelled'
-                               ELSE input.state
-                           END,
-                           input.accepted_at,
-                           CASE
-                               WHEN input.turn_id = $4 AND input.state = 'pending'
-                                   THEN NULL
-                               ELSE input.committed_at
-                           END
+                           input.state, input.accepted_at, input.committed_at
                     FROM chat_turn_inputs AS input
                     WHERE input.user_id = $1 AND input.session_id = $2
-                      AND input.turn_id = ANY($5::text[])
+                      AND input.turn_id = ANY($4::text[]) AND input.state = 'committed'
                     ORDER BY input.turn_id, input.ordinal
                     """,
                     user_id,
                     source_thread_id,
                     new_thread_id,
-                    str(source_active) if source_active is not None else None,
                     selected_turn_ids,
                 )
                 await conn.execute(
@@ -2575,15 +2565,14 @@ class PostgresChatTurnControl:
             thread_id,
             turn_id,
         )
-        # Stop cancels unconsumed input. Failures have already recorded their
-        # remaining input for retry; successful completion cannot have pending input.
-        await conn.execute(
-            "UPDATE chat_turn_inputs SET state='cancelled' "
-            "WHERE user_id=$1 AND session_id=$2 AND turn_id=$3 AND state='pending'",
-            user_id,
-            thread_id,
-            turn_id,
-        )
+        if status == "interrupted":
+            await conn.execute(
+                "DELETE FROM chat_turn_inputs WHERE user_id=$1 AND session_id=$2 "
+                "AND turn_id=$3 AND state='pending'",
+                user_id,
+                thread_id,
+                turn_id,
+            )
         return _turn_from_row(row)
 
 
@@ -3297,17 +3286,9 @@ class InMemoryChatTurnControl:
                 child_key = (user_id, new_thread_id, turn_id)
                 self._turns[child_key] = copied_turn
                 self._inputs[child_key] = [
-                    replace(
-                        item,
-                        state=(
-                            "cancelled"
-                            if turn_id == source_active and item.state == "pending"
-                            else item.state
-                        ),
-                    )
-                    for item in self._inputs.get(
+                    item for item in self._inputs.get(
                         (user_id, source_thread_id, turn_id), ()
-                    )
+                    ) if item.state == "committed"
                 ]
             child_thread_key = (user_id, new_thread_id)
             child_records = {
@@ -3646,10 +3627,10 @@ class InMemoryChatTurnControl:
                 interrupt_requested=turn.interrupt_requested,
             )
             self._turns[key] = finished
-            self._inputs[key] = [
-                replace(item, state="cancelled") if item.state == "pending" else item
-                for item in self._inputs.get(key, ())
-            ]
+            if status == "interrupted":
+                self._inputs[key] = [
+                    item for item in self._inputs[key] if item.state == "committed"
+                ]
             self._active.pop((user_id, thread_id), None)
         return [*pending_records, *records]
 

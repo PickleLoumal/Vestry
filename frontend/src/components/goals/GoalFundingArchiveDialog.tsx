@@ -1,3 +1,4 @@
+import { divideDecimals } from '@/lib/decimal'
 import {
   AccountIdentityPicker,
   uniqueRealAssetAccounts,
@@ -13,7 +14,6 @@ import {
 } from '@/components/goals/api'
 import { createGoalCommandIdempotencyKey } from '@/components/goals/goalCommand'
 import {
-  divideGoalDecimals,
   multiplyGoalDecimals,
   normalizeGoalDecimal,
   normalizeGoalDecimalPrecision,
@@ -276,7 +276,7 @@ export function GoalFundingArchiveDialog({
         executedRate:
           settled == null
             ? (current[leg.source_id]?.executedRate ?? '')
-            : (divideGoalDecimals(settled, leg.source_amount, 10) ?? ''),
+            : (divideDecimals(settled, leg.source_amount, 10) ?? ''),
       },
     }))
     setValidationError(null)

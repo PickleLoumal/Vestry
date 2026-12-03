@@ -2,7 +2,7 @@
 name: fs-earnings-analysis
 display_name: Earnings analysis
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Analyze a completed public-company earnings event against cited guidance and expectations, then update the thesis, forecasts, valuation, and risks."
 when_to_use: "Use for quarterly results, post-earnings updates, beat/miss analysis, guidance changes, estimate bridges, KPI review, or thesis updates."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -30,7 +32,7 @@ and any dated pre-event expectation the user wants compared. Prefer issuer and
 regulator sources. Verify all documents cover the same event.
 
 Use `market_quote_history` for one aligned pre/post-event price window. Use
-`analysis_exec` for beat/miss arithmetic, growth, margins, KPI bridges, guidance
+`vql_query` metrics from source references for beat/miss arithmetic, growth, margins, KPI bridges, guidance
 midpoints, forecast changes, valuation effects, peer reactions, and scenario
 sensitivities. Reconcile reported versus adjusted definitions, currency, fiscal
 calendar, diluted shares, and expectation publication time. If pre-event

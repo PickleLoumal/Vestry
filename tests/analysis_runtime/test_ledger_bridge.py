@@ -272,24 +272,29 @@ async def test_code_reuses_owned_result_before_tool_receipt_without_another_read
 async def test_native_catalog_describes_executable_contracts_without_financial_reads(
     writable,
 ):
-    from vestry.presentation.dependencies.providers import (
-        get_analysis_workspace_service,
+    from vestry.application.services.vql import build_domain_engine
+    from vestry.application.services.vql_commands import build_command_executor
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.tools.vql import make_vql_read_tools
+
+    _, describe_tool = make_vql_read_tools(
+        build_domain_engine(None), build_command_executor(None)
     )
 
-    bridge = LedgerExecutionBridge(
-        domain_write=object() if writable else None,
-        domain_catalog=get_analysis_workspace_service()._domain_catalog,
-    )
-    index = await exchange(bridge, {"operation": "vql_catalog"})
+    async def describe(**selectors):
+        return await describe_tool.handler(
+            {"selectors": selectors, "unlimited": writable}
+        )
+
+    index = await describe()
     assert index["protocol"] == "vql/1"
-    unknown = await exchange(
-        bridge, {"operation": "vql_catalog", "domain": "subscriptions"}
-    )
+    with pytest.raises(ToolInputRepairError) as unknown:
+        await describe(domain="subscriptions")
     domains = {
         op["domain"]
         for op in (*index["relations"].values(), *index["commands"].values())
     }
-    assert unknown["error"]["message"] == (
+    assert str(unknown.value) == (
         "Unknown VQL domain 'subscriptions'. Available domains: "
         + ", ".join(sorted(domains))
     )
@@ -297,30 +302,11 @@ async def test_native_catalog_describes_executable_contracts_without_financial_r
         assert "account.insert" not in index["commands"]
         assert index["relations"]
         for domain, action in [("subscription", "change"), ("transaction", "insert")]:
-            described = await exchange(
-                bridge,
-                {
-                    "operation": "vql_catalog",
-                    "domain": domain,
-                    "action": action,
-                },
-            )
+            described = await describe(domain=domain, action=action)
             command = described["commands"][f"{domain}.{action}"]
             assert command["execution"] == "proposal"
             assert command["tool"] == "vql_propose"
             assert command["parameters"]["properties"]
-            rejected = await exchange(
-                bridge,
-                {
-                    "operation": "vql_write",
-                    "program": {"domain": domain, "action": action},
-                },
-            )
-            assert (
-                rejected["error"]["message"] == "Direct writes require Unlimited mode"
-            )
-        assert bridge.results == []
-
         return
     assert {
         "account",
@@ -335,9 +321,7 @@ async def test_native_catalog_describes_executable_contracts_without_financial_r
         for entry in index["commands"].values()
         if entry["domain"] == "account"
     ] == ["insert", "reconcile", "change"]
-    described = await exchange(
-        bridge, {"operation": "vql_catalog", "domain": "account"}
-    )
+    described = await describe(domain="account")
     assert {entry["domain"] for entry in described["relations"].values()} == {"account"}
     assert "account.default" in described["relations"]
     assert set(described["commands"]) == {
@@ -345,9 +329,7 @@ async def test_native_catalog_describes_executable_contracts_without_financial_r
         "account.reconcile",
         "account.change",
     }
-    insert = await exchange(
-        bridge, {"operation": "vql_catalog", "domain": "account", "action": "insert"}
-    )
+    insert = await describe(domain="account", action="insert")
     insert = insert["commands"]["account.insert"]
     assert insert["parameters"]["required"] == ["rows"]
     assert insert["parameters"]["properties"]["rows"]["type"] == "array"
@@ -355,11 +337,7 @@ async def test_native_catalog_describes_executable_contracts_without_financial_r
     row = insert["parameters"]["$defs"][row_ref.removeprefix("#/$defs/")]
     assert "name" in row["properties"]
     assert insert["meaning"]
-    schema = await exchange(bridge, {"operation": "vql_catalog", "schema": "result"})
-    assert schema["error"]["type"] == "TypeError"
-    assert "schema" in schema["error"]["message"]
     assert "returns" not in insert
-    assert bridge.results == []
 
 
 @pytest.mark.asyncio
@@ -400,10 +378,7 @@ async def test_coding_bridge_reuses_read_sources_until_a_native_write():
     )
     runtime = NativeRuntime(coding_engine)
 
-    async def write(program):
-        return await runtime.publish(await commands.execute(program), program)
-
-    bridge = LedgerExecutionBridge(domain_query=runtime.query, domain_write=write)
+    bridge = LedgerExecutionBridge(domain_query=runtime.query)
     plan = {"queries": [{"name": "tx", "domain": "transaction"}]}
     with query_session_scope(QuerySession(), "actor-ledger"):
         await service.execute(plan)
@@ -411,16 +386,8 @@ async def test_coding_bridge_reuses_read_sources_until_a_native_write():
         assert "error" not in response
         assert len(calls) == 1
         assert runtime.bundles[0]["reads"]["reused"] == 1
-        response = await exchange(
-            bridge,
-            {
-                "operation": "vql_write",
-                "program": {
-                    "domain": "transaction",
-                    "action": "insert",
-                    "parameters": {},
-                },
-            },
+        response = await runtime.write(
+            {"domain": "transaction", "action": "insert", "parameters": {}}, commands
         )
         assert response["committed"] is True
         await service.execute(plan)
@@ -429,23 +396,27 @@ async def test_coding_bridge_reuses_read_sources_until_a_native_write():
 
 @pytest.mark.asyncio
 async def test_failed_command_is_not_retried_or_published():
-    calls = []
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
 
-    async def fail(program):
-        calls.append(program)
-        raise ValueError("transaction rolled back")
+    commands = SimpleNamespace(
+        commands={},
+        execute=AsyncMock(side_effect=ValueError("transaction rolled back")),
+    )
+    runtime = NativeRuntime()
+    with pytest.raises(ValueError, match="transaction rolled back"):
+        await runtime.write(
+            {"domain": "transaction", "action": "insert", "parameters": {}}, commands
+        )
+    commands.execute.assert_awaited_once()
+    assert runtime.proofs == []
 
-    bridge = LedgerExecutionBridge(domain_write=fail)
-    response = await exchange(bridge, {"operation": "vql_write", "program": {}})
-    assert response == {
-        "error": {
-            "type": "ValueError",
-            "message": "transaction rolled back",
-            "details": {},
-        }
-    }
-    assert calls == [{}]
-    assert not bridge.results
+
+async def test_analysis_socket_has_no_mutation_operation():
+    response = await exchange(
+        LedgerExecutionBridge(), {"operation": "vql_write", "program": {}}
+    )
+    assert response["error"]["message"] == "Unknown VQL operation: vql_write"
 
 
 @pytest.mark.asyncio
@@ -457,9 +428,7 @@ async def test_native_catalog_query_is_metadata_not_a_financial_result():
     runtime = NativeRuntime(service)
     bridge = LedgerExecutionBridge(
         domain_query=runtime.query,
-        domain_catalog=lambda *, writable, **kwargs: describe_catalog(  # noqa: ARG005
-            service.catalog, (), **kwargs
-        ),
+        domain_catalog=lambda **kwargs: describe_catalog(service.catalog, (), **kwargs),
     )
     result = await exchange(bridge, {"operation": "vql_catalog"})
     assert result["relations"]
@@ -601,16 +570,14 @@ async def test_detail_schema_preview_and_explicit_export(monkeypatch):
     runtime = NativeRuntime(engine_)
     bridge = LedgerExecutionBridge(
         domain_query=runtime.query,
-        domain_catalog=lambda **kw: describe_catalog(
-            engine_.catalog, (), **{k: v for k, v in kw.items() if k != "writable"}
-        ),
+        domain_catalog=lambda **kw: describe_catalog(engine_.catalog, (), **kw),
     )
     monkeypatch.setenv("VESTRY_LEDGER_SOCKET", await bridge.start())
     raw = {"queries": [{"name": "t", "domain": "transaction"}], "outputs": ["t"]}
     try:
         schema = await asyncio.to_thread(describe, "transaction", "default")
         assert "id" in schema["relations"]["transaction.default"]["columns"]
-        with pytest.raises(VQLError, match=r"read\(domain, limit=2\)"):
+        with pytest.raises(VQLError, match="limit for a preview"):
             await asyncio.to_thread(query, raw)
         with pytest.raises(VQLError, match="Unbounded detail"):
             await asyncio.to_thread(read, "transaction", columns=["id"])
@@ -625,7 +592,7 @@ async def test_detail_schema_preview_and_explicit_export(monkeypatch):
             "transaction",
             limit=2,
             columns=["id"],
-            where=[{"field": "id", "op": "le", "value": 20}],
+            where=[{"field": "id", "op": "lte", "value": 20}],
             order_by=[{"field": "id", "descending": True}],
         )
         assert [row["id"].value for row in selected["rows"]] == [20, 19]

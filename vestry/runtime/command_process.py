@@ -12,7 +12,9 @@ import os
 import signal
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,6 +23,20 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from vestry.analysis_runtime.buffers import IncrementalOutputBuffer
     from vestry.analysis_runtime.process_group import AnalysisProcessGroup
+
+
+pending_command_input: ContextVar[asyncio.Event | None] = ContextVar(
+    "pending_command_input", default=None
+)
+
+
+@contextmanager
+def command_input_scope(activity: asyncio.Event) -> Iterator[None]:
+    token = pending_command_input.set(activity)
+    try:
+        yield
+    finally:
+        pending_command_input.reset(token)
 
 
 class ProcessError(RuntimeError):

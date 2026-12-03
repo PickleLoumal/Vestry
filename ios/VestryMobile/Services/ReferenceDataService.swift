@@ -170,19 +170,19 @@ enum ReferenceDataService {
         guard categories.allSatisfy({ $0.parentID == nil || categoryIDs.contains($0.parentID!) }) else {
             throw SyncCoordinator.SyncFailure.rejected("分类层级不完整；本机数据未改变")
         }
-        var localLedgers = try context.fetch(FetchDescriptor<LedgerSnapshot>())
-        if let local = localLedgers.first, local.isIndependent {
-            guard try context.fetchCount(FetchDescriptor<AccountSnapshot>()) == 0,
-                  try context.fetchCount(FetchDescriptor<CapturedTransaction>()) == 0,
-                  try context.fetchCount(FetchDescriptor<MonthlyBudget>()) == 0 else {
-                throw SyncCoordinator.SyncFailure.rejected("手机已有独立账本，无法与电脑账本直接合并")
-            }
-            for category in try context.fetch(FetchDescriptor<CategorySnapshot>()) { context.delete(category) }
-            context.delete(local)
-            localLedgers = []
-        }
-        guard localLedgers.allSatisfy({ $0.id == ledger.id }) else {
+        let localLedgers = try context.fetch(FetchDescriptor<LedgerSnapshot>())
+        guard localLedgers.allSatisfy({ $0.isIndependent || $0.id == ledger.id }) else {
             throw SyncCoordinator.SyncFailure.rejected("本机已有其他电脑账本，未合并或覆盖")
+        }
+        let independent = localLedgers.first(where: { $0.isIndependent })
+        if independent != nil { try IndependentLedger.requireUnused(context: context) }
+        // Replace only after validating the remote snapshot and checking that no
+        // local records were created while pairing awaited the network.
+        var saved = false
+        defer { if !saved { context.rollback() } }
+        if let independent {
+            context.delete(independent)
+            for category in try context.fetch(FetchDescriptor<CategorySnapshot>()) { context.delete(category) }
         }
         let localAccounts = try context.fetch(FetchDescriptor<AccountSnapshot>())
         let localCategories = try context.fetch(FetchDescriptor<CategorySnapshot>())
@@ -256,7 +256,7 @@ enum ReferenceDataService {
         }
         let currencyData = try JSONEncoder().encode(currencies)
         let local: LedgerSnapshot
-        if let existing = localLedgers.first {
+        if let existing = localLedgers.first(where: { !$0.isIndependent }) {
             local = existing
             local.name = ledger.name
             local.reportingCurrency = ledger.reportingCurrency
@@ -272,6 +272,7 @@ enum ReferenceDataService {
             local.userProfileJSON = try JSONEncoder().encode(profile)
         }
         try context.save()
+        saved = true
     }
 
     static func refreshAvatar(context: ModelContext, credentials: VestryCredentials) async throws {

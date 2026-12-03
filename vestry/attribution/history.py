@@ -68,10 +68,6 @@ def read_persisted_attribution(
                 key: identity.get(key)
                 for key in ("session_id", "run_id", "schema_version")
             },
-            inputs={
-                "payload": payload,
-                "document": document.model_dump(mode="json") if document else None,
-            },
         )
         raise
 
@@ -125,7 +121,6 @@ def read_persisted_run_snapshot(payload: dict[str, Any]) -> AttributionRunSnapsh
                 key: identity.get(key)
                 for key in ("session_id", "run_id", "schema_version")
             },
-            inputs={"payload": payload},
         )
         raise
 

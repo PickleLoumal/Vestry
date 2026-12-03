@@ -12,7 +12,14 @@ from datetime import date as Date
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
@@ -99,15 +106,21 @@ class ReconciliationRecordResponse(BaseModel):
     id: str
     account_id: str
     currency: str
-    balance_before: str
-    target_balance: str
-    difference_amount: str
-    balance_after: str
+    balance_before: Decimal
+    target_balance: Decimal
+    difference_amount: Decimal
+    balance_after: Decimal
     correction_transaction_id: str | None = None
     status: str
     notes: str | None = None
     trigger_source: str
     created_at: str
+
+    @field_serializer(
+        "balance_before", "target_balance", "difference_amount", "balance_after"
+    )
+    def serialize_amount(self, value: Decimal) -> str:
+        return format(quantize_currency_amount(value, self.currency), "f")
 
 
 class TargetBalanceReconcileResponse(BaseModel):

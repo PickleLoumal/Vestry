@@ -276,19 +276,7 @@ async def test_budget_receipt_can_be_reused_after_python_report_fails(card_case)
     provider = card_case["transactions"]._market_data_provider
     runtime = NativeRuntime(build_domain_engine(provider))
     executor = build_command_executor(provider)
-    writes = []
-
-    async def write(program):
-        with command_request_scope(
-            session_id="budget-report", actor=card_case["owner"]
-        ):
-            publication = await runtime.publish(
-                await executor.execute(program), program
-            )
-        writes.append(publication)
-        return publication
-
-    bridge = LedgerExecutionBridge(domain_query=runtime.query, domain_write=write)
+    bridge = LedgerExecutionBridge(domain_query=runtime.query)
     socket = await bridge.start()
     sdk = Path(__file__).resolve().parents[2] / "vestry/vql/sdk"
     env = {**os.environ, "VESTRY_LEDGER_SOCKET": socket, "PYTHONPATH": str(sdk)}
@@ -314,16 +302,15 @@ async def test_budget_receipt_can_be_reused_after_python_report_fails(card_case)
                 "total_amount": "27000",
             },
         }
-        failed = await run_report(
-            f"from ledger_client import write\nreceipt = write({command!r})\n"
-            "print(receipt['items']['written']['result_id'])\n"
-            "print(format(None, '+,.2f'))"
-        )
+        with command_request_scope(
+            session_id="budget-report", actor=card_case["owner"]
+        ):
+            receipt = await runtime.write(command, executor)
+        result_id = receipt["items"]["written"]["result_id"]
+        failed = await run_report("print(format(None, '+,.2f'))")
         assert failed.returncode != 0
         assert "NoneType.__format__" in failed.stderr
-        assert len(writes) == 1
-        result_id = writes[0].receipt["result"]["items"]["written"]["result_id"]
-        assert failed.stdout.strip() == result_id
+        assert len(runtime.proofs) == 1
         reuse = {
             "reuse": [{"name": "saved", "result_id": result_id}],
             "outputs": ["saved"],
@@ -334,6 +321,9 @@ async def test_budget_receipt_can_be_reused_after_python_report_fails(card_case)
         )
         assert recovered.returncode == 0, recovered.stderr
         assert Decimal(recovered.stdout.strip()) == Decimal("27000")
-        assert len(writes) == 1
+        assert (
+            sum(p.canonical_payload.get("committed", False) for p in runtime.proofs)
+            == 1
+        )
     finally:
         await bridge.close()

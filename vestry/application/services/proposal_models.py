@@ -26,11 +26,6 @@ from pydantic import (
 )
 from pydantic_core import to_jsonable_python
 
-from vestry.attribution.anchors import (
-    BLOCK_ANCHOR_RENDER_CONTRACT,
-    proposal_anchor,
-)
-
 GroupKind = str
 GroupStatus = Literal[
     "pending",
@@ -471,34 +466,13 @@ class ProposalToolGroup(BaseModel):
         return self
 
 
-class ProposalToolAnswerPart(BaseModel):
-    model_config = ConfigDict(strict=True, extra="forbid")
-
-    type: Literal["proposal_ref"]
-    group_id: str = Field(min_length=1)
-
-
 class GroupedProposalToolResult(BaseModel):
-    """Exact server-owned proposal interaction returned to the tool runtime."""
+    """A single server-owned group is the receipt and the card identity."""
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
     summary: str
     proposal_group: ProposalToolGroup
-    answer_part: ProposalToolAnswerPart
-    answer_token: str = Field(min_length=1)
-    render_contract: str = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def validate_anchor_identity(self) -> GroupedProposalToolResult:
-        group_id = self.proposal_group.group_id
-        if self.answer_part.group_id != group_id:
-            raise ValueError("proposal answer part does not match proposal group")
-        if self.answer_token != proposal_anchor(group_id):
-            raise ValueError("proposal answer token does not match proposal group")
-        if self.render_contract != BLOCK_ANCHOR_RENDER_CONTRACT:
-            raise ValueError("proposal render contract is not canonical")
-        return self
 
 
 def validate_grouped_proposal_tool_result(payload: Any) -> dict[str, Any]:
@@ -513,15 +487,6 @@ def _grouped_proposal_tool_output_schema() -> dict[str, Any]:
 def grouped_proposal_tool_output_schema() -> dict[str, Any]:
     """Reuse the static model schema while keeping each caller's copy isolated."""
     return deepcopy(_grouped_proposal_tool_output_schema())
-
-
-def document_to_proposal_tool_group(
-    document: ProposalGroupDocument,
-) -> dict[str, Any]:
-    """Project a newly-created group onto the canonical tool boundary."""
-
-    projection = document_to_proposal_group_api(document)
-    return ProposalToolGroup.model_validate(projection).model_dump(mode="json")
 
 
 def new_group_id() -> str:
@@ -709,20 +674,11 @@ def grouped_tool_result(
     summary: str,
 ) -> dict[str, Any]:
     """LLM/tool output for grouped proposal approvals."""
-    group_id = document.group_id
     if document.approval_grant and document.status == "approved":
         summary = "Approved and executed automatically by Approve for me."
     elif document.automatic_approval_error:
         summary = document.automatic_approval_error
-    return validate_grouped_proposal_tool_result(
-        {
-            "summary": summary,
-            "proposal_group": document_to_proposal_tool_group(document),
-            "answer_part": {
-                "type": "proposal_ref",
-                "group_id": group_id,
-            },
-            "answer_token": proposal_anchor(group_id),
-            "render_contract": BLOCK_ANCHOR_RENDER_CONTRACT,
-        }
-    )
+    return {
+        "summary": summary,
+        "proposal_group": document_to_proposal_group_api(document),
+    }

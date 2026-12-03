@@ -418,7 +418,17 @@ class OpenAIResponsesClient:
             "store": False,
             "stream": stream or self.provider == "chatgpt",
             "include": list(
-                dict.fromkeys([*(include or []), "reasoning.encrypted_content"])
+                dict.fromkeys(
+                    [
+                        *(include or []),
+                        "reasoning.encrypted_content",
+                        *(
+                            ["web_search_call.action.sources"]
+                            if any(t.get("type") == "web_search" for t in declarations)
+                            else []
+                        ),
+                    ]
+                )
             ),
             "reasoning": reasoning,
         }

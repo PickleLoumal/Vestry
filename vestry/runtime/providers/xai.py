@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-from vestry.config import settings
-from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
-
 from .base import BaseProviderAdapter
 from .contracts import ProviderCapabilities, ProviderClientProtocol, ProviderName
 
@@ -11,15 +8,13 @@ class XAIProviderAdapter(BaseProviderAdapter):
     def __init__(
         self,
         *,
-        client: ProviderClientProtocol | None = None,
-        default_model: str | None = None,
+        client: ProviderClientProtocol,
+        default_model: str,
     ) -> None:
         super().__init__(
             provider=ProviderName.XAI,
-            client=client or XAIResponsesClient(),
-            default_model=(
-                settings.xai_reasoning_model if default_model is None else default_model
-            ),
+            client=client,
+            default_model=default_model,
             capabilities=ProviderCapabilities(
                 supports_request_metadata=False,
                 supports_reasoning_encryption=True,

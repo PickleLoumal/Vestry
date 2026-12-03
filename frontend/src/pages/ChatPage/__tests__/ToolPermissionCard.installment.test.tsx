@@ -57,7 +57,7 @@ describe('ToolPermissionCard.installment', () => {
 
     expect(screen.getByText('花呗')).toBeInTheDocument()
     expect(screen.getByText('购物 / 学习')).toBeInTheDocument()
-    expect(screen.getByText('固定支出')).toBeInTheDocument()
+    expect(screen.getByText('Fixed Expenses')).toBeInTheDocument()
     expect(screen.queryByText('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')).not.toBeInTheDocument()
     expect(screen.queryByText('bbbbbbbb-cccc-dddd-eeee-ffffffffffff')).not.toBeInTheDocument()
     expect(screen.queryByText('Source Transaction')).not.toBeInTheDocument()
@@ -310,11 +310,11 @@ describe('ToolPermissionCard.installment', () => {
     expect(screen.getAllByRole('combobox').length).toBeGreaterThanOrEqual(4)
     expect(screen.getByText('花呗 (CNY)')).toBeInTheDocument()
     expect(screen.getByText('购物 / 学习')).toBeInTheDocument()
-    expect(screen.getByText('固定支出')).toBeInTheDocument()
+    expect(screen.getByText('Fixed Expenses')).toBeInTheDocument()
     expect(
       screen.queryByDisplayValue('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
     ).not.toBeInTheDocument()
     expect(screen.queryByDisplayValue('购物 / 学习')).not.toBeInTheDocument()
-    expect(screen.queryByDisplayValue('固定支出')).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue('Fixed Expenses')).not.toBeInTheDocument()
   })
 })

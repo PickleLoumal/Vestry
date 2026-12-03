@@ -29,6 +29,7 @@ from vestry.attribution.contracts import (
     CanonicalQuantity,
     DateBucketDerivationDraft,
     DecimalExpressionDerivationDraft,
+    DistinctValueDerivationDraft,
     DomainFunctionDerivationDraft,
     EvidenceAuthorityClass,
     EvidenceDerivationInput,
@@ -42,6 +43,7 @@ from vestry.attribution.contracts import (
     QuantitySemanticKey,
     QuantitySemanticRole,
     StructuredValue,
+    TextSimilarityDerivationDraft,
 )
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
@@ -215,9 +217,11 @@ class EvidenceObservation(AttributionModel):
     derivation: (
         VerifiableDerivationObservation
         | DateBucketDerivationDraft
+        | TextSimilarityDerivationDraft
         | PeriodEquivalentDerivationDraft
         | LiteralExtremumDerivationDraft
         | DomainFunctionDerivationDraft
+        | DistinctValueDerivationDraft
         | None
     ) = None
     unresolved_derivation: UnresolvedDerivationObservation | None = None
@@ -331,7 +335,7 @@ def tool_result_payload_hash(*, tool_name: str, payload: Mapping[str, Any]) -> s
 def canonical_tool_result_hash(*, tool_name: str, payload: dict[str, Any]) -> str:
     """Seal an already normalized source payload without normalizing it again."""
 
-    if payload.get("protocol") == "vql/1":
+    if tool_name == "vql":
         from vestry.vql.observation_storage import observation_records
 
         # The proof identity covers logical facts, not their physical encoding.
@@ -464,9 +468,11 @@ def observation_to_evidence(
         value.derivation,
         (
             DateBucketDerivationDraft,
+            TextSimilarityDerivationDraft,
             PeriodEquivalentDerivationDraft,
             LiteralExtremumDerivationDraft,
             DomainFunctionDerivationDraft,
+            DistinctValueDerivationDraft,
         ),
     ):
         derivation = value.derivation

@@ -40,7 +40,7 @@ priority to `none`; do not ask the user for catalog keys.
 Use income, spending, existing commitments, current goal funding and dates from
 available evidence. Label self-reported estimates as estimates; they are not
 ledger transactions or current factor observations. Do not repeat source reads
-for data already present. Use one `analysis_exec` batch for related calculations:
+for data already present. Use one `vql_query` program with source references, scenario assumptions and metrics for related calculations:
 first bind prose amounts to named values with their intended units and cadence,
 then derive results from those names. A monthly income is a rate; the target
 is a total. This avoids reinterpreting the same input in later expressions.
@@ -61,6 +61,9 @@ The ratio `C / I` is a benchmark at the scenario income, not a universal minimum
 savings rate. If income changes, the same savings rate produces a different cash
 amount. A rate difference is percentage points; multiply it by the same income
 before describing a cash difference.
+
+For constant rates and level payments, use the native pmt, fv and nper expressions
+with rates and payments on the same cadence.
 
 Use `goal-builder` for selecting the Goal's tracking factors. A calculation used
 to assess this plan need not become an ongoing factor. A trailing-window average

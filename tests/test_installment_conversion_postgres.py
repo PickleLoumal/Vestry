@@ -28,6 +28,7 @@ from vestry.ledger.db import (
 )
 from vestry.ledger.models import (
     AccountModel,
+    CategoryModel,
     CreditCardProfileModel,
     CurrentTransactionModel,
     InstallmentModel,
@@ -78,7 +79,8 @@ async def purchase(*, commit=False, opening_balance=Decimal(0), statement_day=20
                         opening_balance=Decimal(10000),
                         opening_balance_as_of=date(2026, 10, 1),
                     )
-                    session.add_all([card, funds])
+                    electronics = CategoryModel(ledger_id=ledger, name="Electronics", type="expense")
+                    session.add_all([card, funds, electronics])
                     await session.flush()
                     session.add(
                         CreditCardProfileModel(
@@ -102,6 +104,8 @@ async def purchase(*, commit=False, opening_balance=Decimal(0), statement_day=20
                             "currency": "HKD",
                             "source_account_id": str(card.id),
                             "description": "Synthetic television",
+                            "category_id": str(electronics.id),
+                            "tags": ["Unexpected Expenses"],
                             "date": "2026-11-15",
                         }
                     )

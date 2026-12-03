@@ -42,33 +42,11 @@ def test_csv_ai_defaults_tolerate_a_long_provider_rate_limit_window() -> None:
     assert configured.csv_import_ai_rate_limit_max_delay_seconds >= 300
 
 
-@pytest.mark.parametrize(
-    ("provider", "client_name"),
-    [
-        ("glm", "GLMResponsesClient"),
-        ("deepseek", "DeepSeekResponsesClient"),
-    ],
-)
-def test_async_llm_client_accepts_actor_scoped_byok(
-    provider: str,
-    client_name: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class FakeResponsesClient:
-        def __init__(self, **_kwargs: Any) -> None:
-            pass
-
-        async def close(self) -> None:
-            pass
-
+@pytest.mark.parametrize("provider", ["glm", "deepseek"])
+def test_async_llm_client_accepts_actor_scoped_byok(provider, monkeypatch) -> None:
     monkeypatch.setattr(llm_module.settings, f"{provider}_api_key", None)
-    monkeypatch.setattr(llm_module, client_name, FakeResponsesClient)
-
     with provider_credentials_scope({provider: "actor-key"}):
-        client = llm_module.AsyncLLMClient(provider=provider)  # type: ignore[arg-type]
-
-        assert client.enabled is True
-        assert client._api_key() == "actor-key"
+        assert llm_module.AsyncLLMClient(provider=provider).enabled
 
 
 @pytest.mark.asyncio
@@ -79,6 +57,8 @@ async def test_async_llm_client_uses_glm_responses_json_mode(
     closed = False
 
     class FakeGLMResponsesClient:
+        enabled = True
+
         def __init__(self, **kwargs: Any) -> None:
             requests.append({"init": kwargs})
 
@@ -102,8 +82,7 @@ async def test_async_llm_client_uses_glm_responses_json_mode(
     monkeypatch.setattr(llm_module.settings, "glm_api_key", "glm-secret")
     monkeypatch.setattr(llm_module.settings, "glm_model", "glm-5.2")
     monkeypatch.setattr(
-        llm_module,
-        "GLMResponsesClient",
+        "vestry.infrastructure.clients.glm_responses.GLMResponsesClient",
         FakeGLMResponsesClient,
     )
 
@@ -123,7 +102,6 @@ async def test_async_llm_client_uses_glm_responses_json_mode(
     assert requests[1]["create"] == {
         "model": "glm-5.2",
         "input": [{"role": "user", "content": "Map this CSV"}],
-        "tools": None,
         "max_output_tokens": 4096,
         "temperature": 0.0,
         "text": {"format": {"type": "json_object"}},
@@ -134,12 +112,14 @@ async def test_async_llm_client_uses_glm_responses_json_mode(
 
 
 @pytest.mark.asyncio
-async def test_configured_csv_runtime_uses_glm_mapping(
+async def test_configured_csv_runtime_uses_deepseek_mapping(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requests: list[dict[str, Any]] = []
 
-    class FakeGLMResponsesClient:
+    class FakeDeepSeekResponsesClient:
+        enabled = True
+
         def __init__(self, **kwargs: Any) -> None:
             requests.append({"init": kwargs})
 
@@ -174,9 +154,6 @@ async def test_configured_csv_runtime_uses_glm_mapping(
         async def close(self) -> None:
             return None
 
-    monkeypatch.setattr(llm_module.settings, "llm_provider", "glm")
-    monkeypatch.setattr(llm_module.settings, "glm_api_key", "glm-secret")
-    monkeypatch.setattr(llm_module.settings, "glm_model", "glm-5.2")
     monkeypatch.setattr(llm_module.settings, "csv_import_ai_enabled", True)
     monkeypatch.setattr(llm_module.settings, "csv_import_ai_chunk_max_rows", 2000)
     monkeypatch.setattr(
@@ -186,9 +163,8 @@ async def test_configured_csv_runtime_uses_glm_mapping(
     )
     monkeypatch.setattr(llm_module.settings, "csv_import_ai_max_concurrency", 4)
     monkeypatch.setattr(
-        llm_module,
-        "GLMResponsesClient",
-        FakeGLMResponsesClient,
+        "vestry.infrastructure.clients.deepseek_responses.DeepSeekResponsesClient",
+        FakeDeepSeekResponsesClient,
     )
     profile = parse_csv(
         "交易时间,金额(元)\n2026-07-01 12:00:00,42.00\n".encode(),
@@ -201,17 +177,19 @@ async def test_configured_csv_runtime_uses_glm_mapping(
     assert result.status == "ready"
     assert result.plan.field_mappings[0].target_field.value == "transaction_date"
     assert "api_key" not in requests[0]["init"]
-    assert requests[1]["create"]["model"] == "glm-5.2"
+    assert requests[1]["create"]["model"] == "deepseek-flash"
 
 
 @pytest.mark.asyncio
-async def test_glm_file_mapping_waits_and_continues_after_rate_limit(
+async def test_csv_file_mapping_waits_and_continues_after_rate_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     attempts = 0
     delays: list[float] = []
 
-    class RateLimitedGLMResponsesClient:
+    class RateLimitedDeepSeekResponsesClient:
+        enabled = True
+
         def __init__(self, **_kwargs: Any) -> None:
             return None
 
@@ -258,13 +236,10 @@ async def test_glm_file_mapping_waits_and_continues_after_rate_limit(
     async def record_sleep(delay: float) -> None:
         delays.append(delay)
 
-    monkeypatch.setattr(llm_module.settings, "llm_provider", "glm")
-    monkeypatch.setattr(llm_module.settings, "glm_api_key", "glm-secret")
     monkeypatch.setattr(llm_module.settings, "csv_import_ai_enabled", True)
     monkeypatch.setattr(
-        llm_module,
-        "GLMResponsesClient",
-        RateLimitedGLMResponsesClient,
+        "vestry.infrastructure.clients.deepseek_responses.DeepSeekResponsesClient",
+        RateLimitedDeepSeekResponsesClient,
     )
     monkeypatch.setattr("vestry.imports.ai_runtime.asyncio.sleep", record_sleep)
     profile = parse_csv(
@@ -280,12 +255,14 @@ async def test_glm_file_mapping_waits_and_continues_after_rate_limit(
 
 
 @pytest.mark.asyncio
-async def test_configured_csv_runtime_uses_glm_for_second_layer_semantics(
+async def test_configured_csv_runtime_uses_deepseek_for_second_layer_semantics(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requests: list[dict[str, Any]] = []
 
-    class FakeGLMResponsesClient:
+    class FakeDeepSeekResponsesClient:
+        enabled = True
+
         def __init__(self, **kwargs: Any) -> None:
             requests.append({"init": kwargs})
 
@@ -315,14 +292,10 @@ async def test_configured_csv_runtime_uses_glm_for_second_layer_semantics(
         async def close(self) -> None:
             return None
 
-    monkeypatch.setattr(llm_module.settings, "llm_provider", "glm")
-    monkeypatch.setattr(llm_module.settings, "glm_api_key", "glm-secret")
-    monkeypatch.setattr(llm_module.settings, "glm_model", "glm-5.2")
     monkeypatch.setattr(llm_module.settings, "csv_import_ai_enabled", True)
     monkeypatch.setattr(
-        llm_module,
-        "GLMResponsesClient",
-        FakeGLMResponsesClient,
+        "vestry.infrastructure.clients.deepseek_responses.DeepSeekResponsesClient",
+        FakeDeepSeekResponsesClient,
     )
     row = CsvImportRow(
         id=UUID(int=7),
@@ -352,7 +325,7 @@ async def test_configured_csv_runtime_uses_glm_for_second_layer_semantics(
     assert result is not None
     assert result.decisions[0].classification.value == "credit_card_payment"
     assert result.unresolved_row_numbers == ()
-    assert requests[1]["create"]["model"] == "glm-5.2"
+    assert requests[1]["create"]["model"] == "deepseek-flash"
 
 
 @pytest.mark.asyncio
@@ -361,7 +334,9 @@ async def test_repeated_semantic_rows_use_one_ai_representative(
 ) -> None:
     requests: list[dict[str, Any]] = []
 
-    class FakeGLMResponsesClient:
+    class FakeDeepSeekResponsesClient:
+        enabled = True
+
         def __init__(self, **_kwargs: Any) -> None:
             return None
 
@@ -391,10 +366,11 @@ async def test_repeated_semantic_rows_use_one_ai_representative(
         async def close(self) -> None:
             return None
 
-    monkeypatch.setattr(llm_module.settings, "llm_provider", "glm")
-    monkeypatch.setattr(llm_module.settings, "glm_api_key", "glm-secret")
     monkeypatch.setattr(llm_module.settings, "csv_import_ai_enabled", True)
-    monkeypatch.setattr(llm_module, "GLMResponsesClient", FakeGLMResponsesClient)
+    monkeypatch.setattr(
+        "vestry.infrastructure.clients.deepseek_responses.DeepSeekResponsesClient",
+        FakeDeepSeekResponsesClient,
+    )
     rows = tuple(
         CsvImportRow(
             id=UUID(int=row_number),
@@ -430,12 +406,14 @@ async def test_repeated_semantic_rows_use_one_ai_representative(
 
 
 @pytest.mark.asyncio
-async def test_glm_semantic_batches_retry_transient_disconnects(
+async def test_csv_semantic_batches_retry_transient_disconnects(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     attempts = 0
 
-    class FlakyGLMResponsesClient:
+    class FlakyDeepSeekResponsesClient:
+        enabled = True
+
         def __init__(self, **_kwargs: Any) -> None:
             return None
 
@@ -468,13 +446,10 @@ async def test_glm_semantic_batches_retry_transient_disconnects(
         async def close(self) -> None:
             return None
 
-    monkeypatch.setattr(llm_module.settings, "llm_provider", "glm")
-    monkeypatch.setattr(llm_module.settings, "glm_api_key", "glm-secret")
     monkeypatch.setattr(llm_module.settings, "csv_import_ai_enabled", True)
     monkeypatch.setattr(
-        llm_module,
-        "GLMResponsesClient",
-        FlakyGLMResponsesClient,
+        "vestry.infrastructure.clients.deepseek_responses.DeepSeekResponsesClient",
+        FlakyDeepSeekResponsesClient,
     )
     row = CsvImportRow(
         id=UUID(int=7),
@@ -503,13 +478,15 @@ async def test_glm_semantic_batches_retry_transient_disconnects(
 
 
 @pytest.mark.asyncio
-async def test_glm_semantic_batches_wait_and_continue_after_rate_limit(
+async def test_csv_semantic_batches_wait_and_continue_after_rate_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     attempts = 0
     delays: list[float] = []
 
-    class RateLimitedGLMResponsesClient:
+    class RateLimitedDeepSeekResponsesClient:
+        enabled = True
+
         def __init__(self, **_kwargs: Any) -> None:
             return None
 
@@ -555,13 +532,10 @@ async def test_glm_semantic_batches_wait_and_continue_after_rate_limit(
     async def record_sleep(delay: float) -> None:
         delays.append(delay)
 
-    monkeypatch.setattr(llm_module.settings, "llm_provider", "glm")
-    monkeypatch.setattr(llm_module.settings, "glm_api_key", "glm-secret")
     monkeypatch.setattr(llm_module.settings, "csv_import_ai_enabled", True)
     monkeypatch.setattr(
-        llm_module,
-        "GLMResponsesClient",
-        RateLimitedGLMResponsesClient,
+        "vestry.infrastructure.clients.deepseek_responses.DeepSeekResponsesClient",
+        RateLimitedDeepSeekResponsesClient,
     )
     monkeypatch.setattr("vestry.imports.ai_runtime.asyncio.sleep", record_sleep)
     row = CsvImportRow(

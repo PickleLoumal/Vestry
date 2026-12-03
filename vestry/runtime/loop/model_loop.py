@@ -10,6 +10,7 @@ from collections.abc import (
     Awaitable,
     Callable,
     Collection,
+    Iterable,
     Mapping,
     Sequence,
 )
@@ -46,9 +47,6 @@ from vestry.infrastructure.clients.responses_types import (
     response_terminal_disposition as _response_terminal_disposition,
 )
 from vestry.logging import get_logger
-from vestry.memories.citations import (
-    MemoryCitation,
-)
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     merge_user_answers_into_arguments,
@@ -126,6 +124,7 @@ from vestry.runtime.loop_state import (
     ResponsesLoopState,
 )
 from vestry.runtime.ordered_rollout import OrderedRollout
+from vestry.runtime.plugin_mentions import selected_plugin_instructions
 from vestry.runtime.provider_tool_projection import PreparedProviderTools
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 from vestry.runtime.run_usage import run_usage_registry
@@ -312,7 +311,6 @@ class RuntimeAssistantMessage:
     text: str
     output_index: int = 0
     status: Literal["completed", "retracted"] = "completed"
-    memory_citation: MemoryCitation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,9 +379,6 @@ class _AssistantItemState:
     def control_artifact(self) -> bool:
         return self._projection.control_artifact
 
-    @property
-    def memory_citation(self) -> MemoryCitation | None:
-        return self._projection.memory_citation
 
 
 def _assistant_preview_retractions(
@@ -902,8 +897,6 @@ class ModelToolLoop:
         initial_visible_evidence_ids: Collection[str] = (),
         provider_retry_policy: ProviderRetryPolicy | None = None,
         progress_policy: LoopProgressPolicy | None = None,
-        memory_usage_recorder: Callable[[MemoryCitation], Awaitable[None]]
-        | None = None,
         memory_external_context_recorder: Callable[[], Awaitable[None]] | None = None,
         prompt_usage_recorder: Callable[[], None] | None = None,
         on_context_window_exceeded: Callable[[str], Awaitable[None]] | None = None,
@@ -913,7 +906,6 @@ class ModelToolLoop:
         self._on_context_window_exceeded = on_context_window_exceeded
         self._prepared_tools_key: tuple[object, ...] | None = None
         self._prepared_tools: PreparedProviderTools | None = None
-        self._memory_usage_recorder = memory_usage_recorder
         self._memory_external_context_recorder = memory_external_context_recorder
         self._execution_snapshot = tool_registry or compile_tool_execution_snapshot(
             ToolRegistry(tool_defs=())
@@ -1496,16 +1488,6 @@ class ModelToolLoop:
                     {"role": "system", "content": instructions},
                 )
             compaction_initial_input = tuple(initial_input)
-        if compaction_prefill is None:
-            compaction_prefill = CompactionPrefill(
-                source="estimated",
-                input_tokens=estimate_provider_input_budget(
-                    compaction_initial_input,
-                    request_overhead=self.request_overhead(
-                        text=text, tool_choice=tool_choice
-                    ),
-                ).estimated_tokens,
-            )
         empty_response_count = (
             restored_loop_state.empty_response_count if restored_loop_state else 0
         )
@@ -1519,6 +1501,18 @@ class ModelToolLoop:
         )
         final_response_identity: dict[str, Any] | None = None
 
+        def plugin_hints(items: Iterable[Mapping[str, Any]]) -> list[ModelResponseItem]:
+            return [
+                response_item_from_message(
+                    role="developer", content=hint, run_id=rollout_scope
+                )
+                for hint in selected_plugin_instructions(
+                    items,
+                    snapshot=self._execution_snapshot,
+                    actor=turn_runtime_metadata.get("actor"),
+                )
+            ]
+
         async def _drain_pending_turn_input(
             *,
             provider_turn: int,
@@ -1530,22 +1524,8 @@ class ModelToolLoop:
             accepted = await pending_input_source()
             accepted_items: list[ModelResponseItem] = []
             for pending in accepted:
-                text_parts = [
-                    str(item.get("text", ""))
-                    for item in pending.input
-                    if item.get("type") == "text" and str(item.get("text", "")).strip()
-                ]
-                if not text_parts:
-                    text_parts = [
-                        f"@{item.get('name')}"
-                        for item in pending.input
-                        if item.get("type") == "mention" and item.get("name")
-                    ]
                 content = provider_message_content_from_chat_input(
-                    pending.input,
-                    fallback_text="\n".join(
-                        part.strip() for part in text_parts if part.strip()
-                    ),
+                    pending.input, fallback_text=""
                 )
                 if not content:
                     raise ValueError(
@@ -1561,6 +1541,7 @@ class ModelToolLoop:
                         provider_turn=provider_turn,
                     )
                 )
+                accepted_items.extend(plugin_hints(pending.input))
                 if pending.ordinal is not None:
                     consumed_input_ordinal = max(
                         consumed_input_ordinal or 0, pending.ordinal
@@ -1624,6 +1605,33 @@ class ModelToolLoop:
             input_count if current_previous_response_id is None else 0,
             0,
         )
+        initial_hint_input = []
+        if restored_loop_state is None and current_previous_response_id is None:
+            initial_items = turn_runtime_metadata.get("input_items") or (
+                {
+                    "type": "text",
+                    "text": turn_runtime_metadata.get("original_query", ""),
+                },
+            )
+            hints = plugin_hints(initial_items)
+            if hints:
+                rollout_response_items.extend(hints)
+                initial_hint_input = provider_input_from_response_items(hints)
+                current_input = [
+                    *_provider_input_items(current_input),
+                    *initial_hint_input,
+                ]
+                current_input_ownership = (input_count, len(hints))
+        if compaction_prefill is None:
+            compaction_prefill = CompactionPrefill(
+                source="estimated",
+                input_tokens=estimate_provider_input_budget(
+                    (*compaction_initial_input, *initial_hint_input),
+                    request_overhead=self.request_overhead(
+                        text=text, tool_choice=tool_choice
+                    ),
+                ).estimated_tokens,
+            )
         last_compacted_turn = turn_index if input_kind == "compacted_history" else None
 
         async def _commit_frontier(
@@ -1913,7 +1921,10 @@ class ModelToolLoop:
             # Its committed inbox inputs still precede the recovered first call.
             accepted = await _drain_pending_turn_input(provider_turn=turn_index)
             rollout_response_items.extend(accepted)
-            current_input_ownership = (input_count, len(accepted))
+            current_input_ownership = (
+                input_count,
+                current_input_ownership[1] + len(accepted),
+            )
             current_input = [
                 *_provider_input_items(current_input),
                 *provider_input_from_response_items(accepted),
@@ -2029,7 +2040,7 @@ class ModelToolLoop:
             )
             advertised_native_web_search = bool(
                 advertised_tool_types.intersection(
-                    {"web_search", "web_search_2025_08_26"}
+                    {"web_search", "deepseek_web_search"}
                 )
             )
             provider_metadata = dict(metadata or {})
@@ -2263,7 +2274,6 @@ class ModelToolLoop:
                     phase="commentary",
                     text=state.text,
                     output_index=state.output_index,
-                    memory_citation=state.memory_citation,
                 )
 
             def _register_final_candidate(
@@ -2356,12 +2366,15 @@ class ModelToolLoop:
                 if activity.sources:
                     payload["sources"] = [
                         {
-                            "url": source.url,
-                            **(
-                                {"title": source.title}
-                                if source.title is not None
-                                else {}
-                            ),
+                            key: value
+                            for key, value in (
+                                ("url", source.url),
+                                ("title", source.title),
+                                ("snippet", source.snippet),
+                                ("published_at", source.published_at),
+                                ("source", source.source),
+                            )
+                            if value is not None
                         }
                         for source in activity.sources
                     ]
@@ -2991,7 +3004,6 @@ class ModelToolLoop:
                                 phase="commentary",
                                 text=state.text,
                                 output_index=state.output_index,
-                                memory_citation=state.memory_citation,
                             )
                         continue
 
@@ -3355,11 +3367,6 @@ class ModelToolLoop:
                                 raise RuntimeError(error)
                             selected_final_item = state
 
-            for state in assistant_items.values():
-                citation = state.memory_citation
-                if citation is not None and self._memory_usage_recorder is not None:
-                    await self._memory_usage_recorder(citation)
-
             native_output_by_id = {
                 item["id"]: item
                 for item in last_completed.provider_output
@@ -3399,7 +3406,6 @@ class ModelToolLoop:
                 return {"native_provider": _provider, "provider_item": dict(native)}
 
             if selected_final_item is not None:
-                citation = selected_final_item.memory_citation
                 final_response_identity = {
                     "response_id": last_completed.response_id,
                     "item_id": selected_final_item.item_id,
@@ -3410,11 +3416,6 @@ class ModelToolLoop:
                         "message",
                         item_id=selected_final_item.item_id,
                         output_index=selected_final_item.output_index,
-                    ),
-                    **(
-                        {"memory_citation": citation.model_dump(mode="json")}
-                        if citation
-                        else {}
                     ),
                 }
 
@@ -3442,7 +3443,6 @@ class ModelToolLoop:
                         response_item_from_message(
                             role="assistant",
                             content=state.text,
-                            memory_citation=state.memory_citation,
                             run_id=rollout_scope,
                             response_id=last_completed.response_id,
                             phase="commentary",

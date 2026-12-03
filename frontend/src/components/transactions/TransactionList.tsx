@@ -43,7 +43,7 @@ import { type TransactionFilterOperator, useTransactionSummary, useTransactionsL
 import { getComparisonSummaryParams, parseLocalYmd } from './periodRange'
 import { type TransactionDateRange, transactionListView } from './transactionListView'
 import type { TransactionResponse } from './types'
-import { resolveBusinessTagOptions, useTransactionBusinessTags } from './useTransactionBusinessTags'
+import { BUDGET_TAGS } from '@/shared/businessTags'
 
 type MetricKind = 'expense' | 'income' | 'balance'
 
@@ -306,6 +306,8 @@ function buildTagViewOptions(businessTags: string[]): { value: string; label: st
   ]
 }
 
+const tagViewOptions = buildTagViewOptions(BUDGET_TAGS)
+
 /**
  * Memoized: the page-level create/edit dialog toggles page state, and without
  * memo every open/close re-reconciles the whole journal (up to 500 rows) in
@@ -355,17 +357,13 @@ export const TransactionList = memo(function TransactionList({
   const setSelectedTags = onTagsChange ?? setInternalTags
   const setSelectedCategoryIds = onCategoryIdsChange ?? setInternalCategoryIds
 
-  const { data: businessTagsData } = useTransactionBusinessTags()
   const { data: categoriesData } = useCategories()
   const categoriesById = useMemo(
     () => new Map((categoriesData?.items ?? []).map((category) => [category.id, category])),
     [categoriesData?.items]
   )
   const { data: accountsResponse } = useListAccountsAccountsGet()
-  const tagViewOptions = useMemo(
-    () => buildTagViewOptions(resolveBusinessTagOptions(businessTagsData)),
-    [businessTagsData]
-  )
+
   const selectedTagLabels = selectedTags.map(
     (tag) => tagViewOptions.find((option) => option.value === tag)?.label ?? tag
   )

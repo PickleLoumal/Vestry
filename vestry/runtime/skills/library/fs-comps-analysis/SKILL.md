@@ -2,7 +2,7 @@
 name: fs-comps-analysis
 display_name: Comparable companies analysis
 domain: finance
-version: "5"
+version: "6"
 priority: 80
 description: "Build a sourced comparable-company valuation using reconciled operating metrics, canonical prices, and transparent peer selection."
 when_to_use: "Use for trading comps, peer multiples, valuation benchmarking, implied valuation, or comparable-company analysis."
@@ -11,6 +11,8 @@ allowed_tools:
   - market_fx_rates
   - market_macro_indicators
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -35,9 +37,8 @@ inclusions and exclusions. Reconcile fiscal calendars, LTM/NTM definitions,
 reported versus adjusted metrics, lease/debt treatment, minority interests,
 share counts, and units before comparison.
 
-Use `analysis_exec` for enterprise-value bridges, operating metrics, multiples,
-percentiles, regression or growth/margin normalization, implied valuation
-ranges, and sensitivities. Do not invent forward estimates or use
+Use `vql_query` on linked inputs for enterprise-value bridges, multiples, margins
+and implied valuation ranges. Use `analysis_exec` for percentile interpolation or regression. Do not invent forward estimates or use
 uncited terminal defaults.
 
 For a requested spreadsheet, create a sourced `.xlsx` through

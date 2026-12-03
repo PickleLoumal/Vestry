@@ -9,10 +9,10 @@ const OPERATIONS = new Set([
   'responses',
   'chat-completions',
   'systemone',
-  'search',
-  'fetch',
+  'generate-content',
+  'stream-generate-content',
 ])
-const PROVIDERS = new Set(['openai', 'deepseek', 'qwen', 'typesafe'])
+const isGeminiOperation = (operation) => operation === 'generate-content' || operation === 'stream-generate-content'
 const error = (status, code, headers) =>
   Response.json({ error: { message: code, type: 'vestry_gateway', code } }, { status, headers })
 
@@ -74,10 +74,10 @@ function routesFor(env) {
     )
       throw new Error('invalid upstream')
     if (
-      !PROVIDERS.has(provider) ||
+      !/^[a-z][a-z0-9_-]*$/.test(provider) ||
       !Array.isArray(route.models) ||
-      !route.models.every((m) => typeof m === 'string' && /^[a-zA-Z0-9._-]+$/.test(m)) ||
-      !['authorization', 'x-api-key'].includes(route.keyHeader) ||
+      !route.models.every((m) => typeof m === 'string' && /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*(?:\/[a-zA-Z0-9_-][a-zA-Z0-9._-]*)*$/.test(m)) ||
+      !['authorization', 'x-api-key', 'x-goog-api-key'].includes(route.keyHeader) ||
       !Number.isSafeInteger(route.maxOutputTokens) ||
       route.maxOutputTokens <= 0
     )
@@ -98,12 +98,10 @@ function routesFor(env) {
   return routes
 }
 
-export function prepareInferenceBody(body, { route, provider, operation, userId, allowPreviousResponse = false }) {
+export function prepareInferenceBody(body, { route, provider, operation, userId, allowPreviousResponse = false, model = body?.model }) {
   if (!body || typeof body !== 'object' || Array.isArray(body))
     return error(400, 'invalid_request_body')
-  const isTool = operation === 'search' || operation === 'fetch'
-  const model = body.model
-  if (!isTool && !route.models.includes(model)) return error(403, 'model_not_enabled')
+  if (!route.models.includes(model)) return error(403, 'model_not_enabled')
   // HTTP requests are stateless; WebSocket IDs belong only to their active
   // authenticated connection. Neither transport enables stored conversations.
   if ((!allowPreviousResponse && body.previous_response_id) || body.conversation || body.background === true)
@@ -115,7 +113,14 @@ export function prepareInferenceBody(body, { route, provider, operation, userId,
     body.user = userId
     delete body.user_id
   }
-  if (!isTool && operation !== 'systemone') {
+  if (isGeminiOperation(operation)) {
+    const config = body.generationConfig ?? {}
+    if (typeof config !== 'object' || Array.isArray(config)) return error(400, 'invalid_request_body')
+    const limit = config.maxOutputTokens ?? route.maxOutputTokens
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > route.maxOutputTokens)
+      return error(400, 'output_limit_exceeded')
+    body.generationConfig = { ...config, maxOutputTokens: limit }
+  } else if (operation !== 'systemone') {
     const field = operation === 'responses'
         ? 'max_output_tokens'
         : 'max_completion_tokens' in body
@@ -135,7 +140,6 @@ export function prepareInferenceBody(body, { route, provider, operation, userId,
 }
 
 function inferenceHeaders({ request, env, route, url, userId, provider, operation, body }) {
-  const isTool = operation === 'search' || operation === 'fetch'
   const model = body.model
   const headers = {
     'content-type': 'application/json',
@@ -167,7 +171,7 @@ function inferenceHeaders({ request, env, route, url, userId, provider, operatio
     headers['cf-aig-no-wholesale'] = 'true'
     // The local provider adapter already owns retries.
     headers['cf-aig-max-attempts'] = '1'
-    if (provider === 'deepseek' && !isTool) {
+    if (provider === 'deepseek') {
       const pricing = deepSeekGatewayCost(model)
       if (!pricing) return error(503, 'model_pricing_unavailable')
       headers['cf-aig-custom-cost'] = JSON.stringify(pricing.rates)
@@ -236,7 +240,7 @@ export function createGateway({
       routes = c.get('routes'),
       userId = c.get('userId')
     const { provider, operation } = c.req.param()
-    const route = routes[provider]
+    const route = Object.hasOwn(routes, provider) && routes[provider]
     if (!route || !env[route.keySecret]) return error(503, 'model_service_unavailable')
     if (operation === 'health' && ['GET', 'HEAD'].includes(request.method))
       return new Response(null, { status: 204 })
@@ -254,7 +258,7 @@ export function createGateway({
       })
     }
     if (request.method !== 'POST') return error(405, 'method_not_allowed')
-    const endpoint = route.endpoints?.[operation]
+    const endpoint = OPERATIONS.has(operation) && route.endpoints?.[operation]
     if (!endpoint) return error(403, 'operation_not_enabled')
     if (!env.USER_RATE_LIMIT) return error(503, 'rate_limit_not_configured')
     const { success } = await env.USER_RATE_LIMIT.limit({ key: userId })
@@ -266,9 +270,9 @@ export function createGateway({
     } catch {
       return error(400, 'invalid_request_body')
     }
-    const invalidBody = prepareInferenceBody(body, { route, provider, operation, userId })
+    const model = isGeminiOperation(operation) ? request.headers.get('x-vestry-model') : body?.model
+    const invalidBody = prepareInferenceBody(body, { route, provider, operation, userId, model })
     if (invalidBody) return invalidBody
-    const model = body.model
     const url = new URL(
       endpoint.replace('{model}', encodeURIComponent(model || '')),
       route.baseUrl

@@ -2,15 +2,15 @@
 name: mkt-earnings-preview
 display_name: Earnings preview
 domain: markets
-version: "4"
+version: "5"
 priority: 50
 description: "Prepare a sourced pre-earnings briefing from issuer disclosures, filings, market history, and clearly attributed expectations."
 when_to_use: "Use before an upcoming earnings report to review the event date, company guidance, external expectations, prior results, and key watch items."
 allowed_tools:
   - market_quote_history
   - web_search
-  - analysis_exec
-  - analysis_write
+  - vql_query
+  - vql_describe
 ---
 
 # Earnings preview
@@ -25,7 +25,7 @@ guidance, and clearly identified expectation sources. Prefer investor relations,
 regulators, and exchanges; label third-party consensus as third-party consensus.
 Use `market_quote_history` for pre-event price context and prior reaction windows.
 
-Use `analysis_exec` for growth comparisons, guidance ranges, historical beat/miss
+Use `vql_query` metrics for growth comparisons, guidance ranges, historical beat/miss
 tables, and scenario sensitivities. Separate reported history, management guidance,
 external estimates, and your derived scenarios. Do not invent consensus data when
 only a headline or incomplete snippet is available.

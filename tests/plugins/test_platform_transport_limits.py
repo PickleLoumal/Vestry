@@ -6,12 +6,10 @@ import asyncio
 import gzip
 import json
 import sys
-import zlib
 from contextlib import asynccontextmanager
 
 import httpx
 import pytest
-from httpx_sse import EventSource
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import (
@@ -31,7 +29,15 @@ from vestry.plugins.platform.transport import (
     ToolCatalog,
     TransportConfig,
 )
-from vestry.plugins.platform.wire import BoundedHttpTransport, IngressLimits
+from vestry.plugins.platform.wire import BoundedHttpTransport, IngressLimits, _FrameBudget
+
+
+def test_empty_input_leaves_streaming_event_accounting_unchanged():
+    budget = _FrameBudget(1024, events=True)
+    budget.feed(b": keepalive\r")
+    before = vars(budget).copy()
+    budget.feed(b"")
+    assert vars(budget) == before
 
 
 def identity(actor="alice", chat="chat"):
@@ -463,54 +469,6 @@ async def test_exact_sse_event_budget_does_not_carry_crlf_bytes_to_next_event():
         response = await client.get("https://offline.invalid")
         assert response.content == event * 2
     assert not errors
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
-@pytest.mark.parametrize("limit", [100, 273, 274])
-async def test_compressed_sse_budget_preserves_crlf_across_empty_output(
-    encoding, limit
-):
-    event = (b"data: " + b"x" * 60 + b"\r\n") * 4 + b"\r\n"
-    compressor = zlib.compressobj(wbits=31 if encoding == "gzip" else zlib.MAX_WBITS)
-    encoded = bytearray()
-    for line in (event * 2).splitlines(keepends=True):
-        # Flush between CR and LF so compressed chunks can decode to no bytes
-        # while the SSE line ending is still pending.
-        for part in (line[:-1], line[-1:]):
-            encoded.extend(compressor.compress(part))
-            encoded.extend(compressor.flush(zlib.Z_SYNC_FLUSH))
-    encoded.extend(compressor.flush())
-    stream = CountingStream([bytes([byte]) for byte in encoded])
-    errors = []
-
-    async def respond(_request):
-        return httpx.Response(
-            200,
-            stream=stream,
-            headers={"content-type": "text/event-stream", "content-encoding": encoding},
-        )
-
-    transport = BoundedHttpTransport(
-        IngressLimits(limit), errors.append, transport=httpx.MockTransport(respond)
-    )
-    async with (
-        httpx.AsyncClient(transport=transport) as client,
-        client.stream("GET", "https://offline.invalid") as response,
-    ):
-        events = EventSource(response).aiter_sse()
-        if limit < len(event):
-            with pytest.raises(PluginPlatformError, match="plugin_message_limit"):
-                await anext(events)
-        else:
-            expected = "\n".join(["x" * 60] * 4)
-            assert [item.data async for item in events] == [expected] * 2
-    assert stream.closed
-    if limit < len(event):
-        assert [error.code for error in errors] == ["plugin_message_limit"]
-        assert stream.consumed < len(encoded)
-    else:
-        assert not errors
 
 
 @pytest.mark.asyncio

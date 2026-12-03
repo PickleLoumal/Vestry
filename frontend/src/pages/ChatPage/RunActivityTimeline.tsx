@@ -19,7 +19,7 @@ import { webToolAction } from './WebSearchActivity'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
 import { isAnalysisTool, isRenderableRunTimelineItem, toolActivityStatus } from './chatStreamUtils'
 import type { RunTimelineItem } from './types'
-import { vqlActivity, vqlGroupTarget, type VqlActivity } from './vqlActivity'
+import { nativeVqlActivity, vqlActivity, vqlGroupTarget, type VqlActivity } from './vqlActivity'
 
 type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
 type NonCommentaryItem = Exclude<RunTimelineItem, { kind: 'commentary' }>
@@ -36,8 +36,6 @@ const isActiveItem = (item: RunTimelineItem): boolean => {
   switch (item.kind) {
     case 'tool':
       return !isToolTimelineItemTerminal(item)
-    case 'thinking':
-      return item.completedAtMs === null
     case 'work_activity':
     case 'context_compaction':
       return item.status === 'started'
@@ -81,7 +79,7 @@ const lastMatchingIndex = <T,>(items: T[], predicate: (item: T) => boolean): num
 
 /** Scheduler batches are execution metadata, not user-facing task groups. */
 function visibleItemsFor(items: RunTimelineItem[], active: boolean): RunTimelineItem[] {
-  const visible = items.filter((item) => isRenderableRunTimelineItem(item, active))
+  const visible = items.filter(isRenderableRunTimelineItem)
   const toolsByCall = new Map(
     visible.flatMap((item) => (item.kind === 'tool' ? [[item.callId, item] as const] : []))
   )
@@ -184,8 +182,8 @@ function completedActivityLabel(items: ToolItem[]) {
     const analysis = isAnalysisTool(item)
     const status = toolActivityStatus(item)
     const interrupted = status === 'error' || status === 'cancelled'
-    const vql = analysis && (status === 'success' || interrupted)
-      ? vqlActivity(item.details?.output, interrupted) : null
+    const vql = (status === 'success' && nativeVqlActivity(item.toolName, item.details?.arguments ?? item.step.metadata?.arguments)) || (analysis && (status === 'success' || interrupted)
+      ? vqlActivity(item.details?.output, interrupted) : null)
     if (vql) {
       const key = `vql:${vql.operation}`
       const group = vqlGroups.get(key) ?? []
@@ -282,13 +280,13 @@ function ToolActivities({
 }) {
   const panelId = useId()
   const running = active && items.some((item) => !isToolTimelineItemTerminal(item))
-  const failed = items.some((item) => ['error', 'cancelled'].includes(toolActivityStatus(item)))
   const current = items.find((item) => item === foreground)
   const currentAction = current ? TOOL_ACTIONS[current.toolName.split('.').pop() ?? current.toolName] : undefined
   const display = current?.display ?? normalizeToolDisplay(current?.step.metadata?.display)
   const webAction = current && webActionForItem(current)
+  const native = current && nativeVqlActivity(current.toolName, current.details?.arguments ?? current.step.metadata?.arguments)
   const label = running && current
-    ? (webAction === 'open_page' ? 'Reading a page' : webAction === 'search' ? 'Searching sources' : currentAction?.running) || pluginActivityLabel(current.toolName, toolActivityStatus(current),
+    ? (native ? `${native.running} ${native.target}` : undefined) || (webAction === 'open_page' ? 'Reading a page' : webAction === 'search' ? 'Searching sources' : currentAction?.running) || pluginActivityLabel(current.toolName, toolActivityStatus(current),
         current.details?.arguments ?? current.step.metadata?.arguments, current.details?.output)
       || display?.label || current.step.action
     : completedActivityLabel(items)
@@ -296,7 +294,7 @@ function ToolActivities({
   const sharedPlugin = plugin && items.every(item => pluginForTool(item.toolName)?.id === plugin.id)
     ? plugin : null
   const disclosure = useCoordinatedDisclosure({
-    autoExpanded: running || failed,
+    autoExpanded: running,
     source: 'timeline-group',
     targetId: panelId,
     label,

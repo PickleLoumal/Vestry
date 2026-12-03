@@ -2,13 +2,15 @@
 name: fs-unit-economics
 display_name: Unit economics
 domain: finance
-version: "5"
+version: "6"
 priority: 52
 description: "Analyze evidenced customer, cohort, retention, acquisition-cost, revenue-quality, and margin data with reproducible Python calculations."
 when_to_use: "Use for ARR bridges, cohort analysis, LTV/CAC, retention, payback, revenue quality, customer concentration, or margin waterfalls."
 allowed_tools:
   - market_fx_rates
   - web_search
+  - vql_query
+  - vql_describe
   - analysis_exec
   - analysis_write
 ---
@@ -29,10 +31,11 @@ ARR with recognized revenue, logos with customer entities, gross with net
 retention, or subscription with services revenue. Benchmarks are dated external
 comparisons, not universal pass/fail rules.
 
-Use analysis_exec to validate population and control totals; build the ARR
+Validate the population and control totals. Use `vql_query` metrics on sourced
+cohort totals to build the ARR
 bridge; calculate logo and dollar retention, expansion, contraction, churn,
-CAC, payback, LTV under an explicit method, LTV/CAC, concentration, cohort
-matrices, margin waterfalls, and segment comparisons; and reconcile every
+CAC, payback, LTV under an explicit method, LTV/CAC, concentration and segment comparisons. Use `analysis_exec` to
+construct cohort matrices from external event files. Reconcile every
 derived total to its source frontier. Avoid dividing by an annualized churn
 rate without stating the time and survival assumptions. Missing acquisition
 spend, gross margin, new-customer count, or cohort history makes the dependent

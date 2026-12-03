@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from vestry.config import settings
-
 from .base import BaseProviderAdapter
 from .contracts import ProviderCapabilities, ProviderClientProtocol, ProviderName
 
@@ -11,17 +9,15 @@ class OpenAIProviderAdapter(BaseProviderAdapter):
         self,
         *,
         provider: ProviderName = ProviderName.OPENAI,
-        client: ProviderClientProtocol | None = None,
-        default_model: str | None = None,
+        client: ProviderClientProtocol,
+        default_model: str,
     ) -> None:
-        from vestry.infrastructure.clients.openai_responses import OpenAIResponsesClient
-
         if provider not in {ProviderName.OPENAI, ProviderName.CHATGPT}:
             raise ValueError("OpenAI adapter requires an OpenAI or ChatGPT provider")
         super().__init__(
             provider=provider,
-            client=client or OpenAIResponsesClient(provider=provider.value),
-            default_model=default_model or settings.openai_model,
+            client=client,
+            default_model=default_model,
             capabilities=ProviderCapabilities(
                 supports_request_metadata=provider is ProviderName.OPENAI,
                 supports_reasoning_encryption=True,

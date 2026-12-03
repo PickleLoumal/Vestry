@@ -21,14 +21,14 @@ SUBSCRIPTIONS_PAGE = ROOT / "frontend/src/pages/SubscriptionsPage/index.tsx"
 SUBSCRIPTION_FORM = ROOT / "frontend/src/components/subscriptions/SubscriptionForm.tsx"
 SUBSCRIPTION_API = ROOT / "frontend/src/components/subscriptions/api.ts"
 
-QUANT_ROUTER = ROOT / "vestry/presentation/routers/quant.py"
-QUANT_SCHEMA = ROOT / "vestry/presentation/schemas/quant.py"
+QUANT_ROUTER = ROOT / "vestry/presentation/routers/financial.py"
+QUANT_SCHEMA = ROOT / "vestry/presentation/schemas/financial.py"
 TRANSACTION_PARSE_SERVICE = ROOT / "vestry/application/services/transaction_parse.py"
 CLI_REPL = ROOT / "vestry/cli/repl.py"
 CLI_TUI_APP = ROOT / "vestry/cli/tui/app.py"
 
 GENERATED_QUANT_REQUEST = (
-    ROOT / "frontend/src/shared/api/generated/model/quantDeepScanRequest.ts"
+    ROOT / "frontend/src/shared/api/generated/model/financialReportRequest.ts"
 )
 GENERATED_TX_LIST_PARAMS = (
     ROOT / "frontend/src/shared/api/generated/model/listTransactionsTransactionsListGetParams.ts"
@@ -93,7 +93,7 @@ def _request_body_schema(openapi: dict, path: str, method: str) -> dict:
 def test_openapi_omits_ledger_scope_from_quant_transactions_and_subscriptions() -> None:
     openapi = _export_openapi()
 
-    quant_request = _request_body_schema(openapi, "/quant/deepscan", "post")
+    quant_request = _request_body_schema(openapi, "/financial/report", "post")
     assert "ledger_id" not in quant_request.get("properties", {})
 
     tx_list_parameters = openapi["paths"]["/transactions/list"]["get"].get("parameters", [])

@@ -7,6 +7,7 @@ from functools import partial
 from urllib.parse import quote
 
 from vestry.application.services.budget_plan import BudgetPlanService
+from vestry.domain.fx import MissingFxRatesError
 from vestry.infrastructure.ai_usage import load_ai_token_totals
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
@@ -81,9 +82,13 @@ async def sync_usage(runtime, user_id):
 
 async def sync_budget(runtime, user_id, market):
     today = ledger_business_date()
-    plan = await BudgetPlanService(
-        LedgerBudgetRepository(market_data_provider=market)
-    ).get_plan(month=today.strftime("%Y-%m"), as_of_date=today)
+    try:
+        plan = await BudgetPlanService(
+            LedgerBudgetRepository(market_data_provider=market)
+        ).get_plan(month=today.strftime("%Y-%m"), as_of_date=today)
+    except MissingFxRatesError:
+        # An incomplete cross-currency total cannot establish a threshold.
+        return
     if plan.availability != "available" or plan.source_type == "assumed":
         return
     level = threshold_level(plan.spent, plan.total_amount)

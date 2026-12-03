@@ -11,7 +11,7 @@ export interface WorkspaceState {
 /** Restore locations, not one-shot commands or authentication callbacks. */
 export function restorableRoute(value: string): string | undefined {
   const url = new URL(value, 'http://workspace.local')
-  if (!/^\/(chat|quant|accounts|transactions|budgeting|budget|goals|categories|installments|subscriptions|settings|skills|memory|research|automations|notifications)(\/|$)/.test(url.pathname)) return
+  if (!/^\/(chat|overview|accounts|transactions|budgeting|budget|goals|categories|installments|subscriptions|settings|skills|memory|research|automations|notifications)(\/|$)/.test(url.pathname)) return
   const params = new URLSearchParams()
   for (const key of ['session', 'tab']) {
     const value = url.searchParams.get(key)

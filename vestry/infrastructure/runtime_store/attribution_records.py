@@ -363,9 +363,7 @@ async def append_snapshot(conn, snapshot, *, user_id):
                 snapshot.run_id,
                 kind,
                 ordinal,
-                getattr(snapshot, kind)[ordinal].model_dump_json(
-                    exclude={"presentation"} if kind == "evidence" else None
-                ),
+                getattr(snapshot, kind)[ordinal].model_dump_json(),
             )
             for kind in RECORD_KINDS
             for ordinal in range(counts.get(kind, 0), len(getattr(snapshot, kind)))
@@ -786,11 +784,6 @@ async def load_snapshots(conn, frontiers, *, user_id, select_evidence=None):
                         "record_kind": row["kind"],
                         "record_ordinal": row["ordinal"],
                     },
-                    inputs={
-                        "mode": "full",
-                        "kind": row["kind"],
-                        "payload_json": row["payload"],
-                    },
                 )
                 raise
         return decoded[key]
@@ -852,15 +845,6 @@ async def load_snapshots(conn, frontiers, *, user_id, select_evidence=None):
                     "session_id": frontier["session_id"],
                     "run_id": frontier["run_id"],
                     "schema_version": frontier.get("schema_version"),
-                },
-                inputs={
-                    "frontier": {**frontier, "counts": expected},
-                    "stored_frontier": frontier,
-                    "rows": [
-                        {**row, "snapshot_index": 0}
-                        for row in rows
-                        if row["snapshot_index"] == index
-                    ],
                 },
             )
             raise

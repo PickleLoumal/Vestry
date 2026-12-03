@@ -9,7 +9,6 @@ describe('TurnSubmitButton lifecycle', () => {
       canSend: true,
       hasDraft: true,
       interruptPending: false,
-      queueingPreference: 'queue' as const,
       onSend: vi.fn(),
       onStop: vi.fn(),
     }
@@ -25,7 +24,7 @@ describe('TurnSubmitButton lifecycle', () => {
     fireEvent.click(button)
     expect(props.onStop).toHaveBeenCalledTimes(1)
 
-    rerender(<TurnSubmitButton {...props} isProcessing queueingPreference="steer" />)
+    rerender(<TurnSubmitButton {...props} isProcessing />)
     expect(screen.getByRole('button', { name: 'Steer active turn' })).toBe(button)
     fireEvent.click(button)
     expect(props.onSend).toHaveBeenCalledTimes(2)
@@ -38,12 +37,11 @@ describe('TurnSubmitButton lifecycle', () => {
       canSend: false,
       hasDraft: false,
       interruptPending: true,
-      queueingPreference: 'queue' as const,
       onSend: vi.fn(),
       onStop: vi.fn(),
     }
     const { rerender } = render(<TurnSubmitButton {...props} />)
-    const button = screen.getByRole('button', { name: 'Stop generation' })
+    const button = screen.getByRole('button', { name: 'Stopping generation' })
     expect(button).toBeDisabled()
     expect(button).toHaveAttribute('aria-busy', 'true')
     fireEvent.click(button)

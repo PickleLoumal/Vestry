@@ -60,7 +60,12 @@ from vestry.analysis_runtime.workspace_store import (
     WorkspaceLayout,
 )
 from vestry.canonical_json import canonical_json_bytes
-from vestry.runtime.command_process import ProcessError, ProcessSession, StdinWriteError
+from vestry.runtime.command_process import (
+    ProcessError,
+    ProcessSession,
+    StdinWriteError,
+    pending_command_input,
+)
 
 _RUNNER_VERSION = "analysis-unified-exec-v4"
 
@@ -187,13 +192,11 @@ class AnalysisWorkspaceService:
         *,
         execution_policy: AnalysisExecutionPolicy,
         read_roots: Callable[[], tuple[Path, ...]] | None = None,
-        domain_write=None,
         domain_query=None,
         domain_catalog=None,
     ) -> None:
         self.root = root
         self._read_roots = read_roots
-        self._domain_write = domain_write
         self._domain_query = domain_query
         self._domain_catalog = domain_catalog
         self.execution_policy = execution_policy
@@ -267,7 +270,7 @@ class AnalysisWorkspaceService:
                     spreadsheet_sdk,
                     *(self._read_roots() if self._read_roots else ()),
                 )
-                if self._domain_query is not None or self._domain_write is not None:
+                if self._domain_query is not None:
                     sdk_root = Path(__file__).resolve().parents[1] / "vql" / "sdk"
                     library_roots = tuple(
                         dict.fromkeys(
@@ -277,7 +280,6 @@ class AnalysisWorkspaceService:
                     )
                     read_roots = (*read_roots, sdk_root, *library_roots)
                     ledger_bridge = LedgerExecutionBridge(
-                        domain_write=self._domain_write if request.unlimited else None,
                         domain_query=self._domain_query,
                         domain_catalog=self._domain_catalog,
                     )
@@ -1194,6 +1196,9 @@ class AnalysisWorkspaceService:
             execution.stdout.has_pending() or execution.stderr.has_pending()
         ):
             waiters = [asyncio.create_task(execution.done.wait())]
+            activity = pending_command_input.get()
+            if activity is not None:
+                waiters.append(asyncio.create_task(activity.wait()))
             if return_on_output:
                 # The pipe readers append and signal on this event loop. No
                 # await separates the buffer check from clearing the signal.
@@ -1234,7 +1239,9 @@ class AnalysisWorkspaceService:
                 "ledger_results": ledger_results,
                 "ledger_errors": ledger_errors,
                 "stdout": execution.stdout.drain_bytes(stdout_bytes),
-                "stderr": execution.stderr.drain_bytes(output_bytes - stdout_bytes),
+                "stderr": execution.stderr.drain_bytes(
+                    output_bytes - stdout_bytes
+                ).match_ledger_traceback(base.ledger_errors),
             }
         )
 

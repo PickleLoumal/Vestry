@@ -220,7 +220,7 @@ def test_annotation_uses_producer_declared_presentation_with_canonical_display()
     )
     (handle,) = run.ingest_tool_result(
         call_id="call-q1",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         drafts=(
             _quarter_spend_draft(
                 label="旅行 Q1 支出",
@@ -273,7 +273,7 @@ def test_comparison_table_binds_inputs_without_inventing_formulas() -> None:
     )
     q1, q2 = run.ingest_tool_result(
         call_id="call-comparison",
-        tool_name="quant_deep_scan",
+        tool_name="financial_health",
         drafts=(
             _quarter_spend_draft(
                 label="旅行 Q1 支出",

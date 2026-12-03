@@ -8,7 +8,7 @@ const render = (ui: ReactNode) => testingRender(ui, { wrapper: MemoryRouter })
 
 const dataMocks = vi.hoisted(() => ({
   navigate: vi.fn(),
-  useQuantDeepscan: vi.fn(),
+  useFinancialReport: vi.fn(),
   useTransactionSummary: vi.fn(),
   useTransactionCategoryBreakdown: vi.fn(),
   useBudgetPlan: vi.fn(),
@@ -45,7 +45,7 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 }))
 
 vi.mock('@/components/transactions/api', () => ({
-  useQuantDeepscan: dataMocks.useQuantDeepscan,
+  useFinancialReport: dataMocks.useFinancialReport,
   useTransactionSummary: dataMocks.useTransactionSummary,
   useTransactionCategoryBreakdown: dataMocks.useTransactionCategoryBreakdown,
 }))
@@ -120,6 +120,7 @@ vi.mock('../useChatPageController', async () => {
 })
 
 import ChatPage from '../ChatPage'
+import { buildChatPageSummary } from '../ChatPageSummary'
 
 describe('ChatPage summary', () => {
   let queryClient: QueryClient
@@ -128,7 +129,7 @@ describe('ChatPage summary', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-04-08T20:00:00Z'))
 
-    dataMocks.useQuantDeepscan.mockReturnValue({
+    dataMocks.useFinancialReport.mockReturnValue({
       data: {
         metrics: {
           survival_runway: {
@@ -143,8 +144,8 @@ describe('ChatPage summary', () => {
             assets_breakdown: [],
           },
           expense_mtd_month: {
-            current_mtd_expense: 3456.78,
-            prior_mtd_expense: 2890.65,
+            current_mtd_expense: '3456.78',
+            prior_mtd_expense: '2890.65',
           },
         },
       },
@@ -194,6 +195,31 @@ describe('ChatPage summary', () => {
     cleanup()
     queryClient.clear()
     vi.useRealTimers()
+  })
+
+  it('displays exact monthly spending, change, net worth and liabilities', () => {
+    const { container } = render(
+      buildChatPageSummary({
+        todaySpent: 0,
+        todayCategoryItems: [],
+        currentMtdExpense: '90071992547409.93',
+        priorMtdExpense: '0.01',
+        budgetUtilizationPct: null,
+        budgetRemaining: null,
+        budgetTotal: null,
+        runwayMonths: null,
+        runwayState: 'not_depleting',
+        netWorth: '90071992547409.91',
+        liabilities: '0.00',
+        currency: 'HKD',
+      })
+    )
+    expect(container.textContent).toContain('90,071,992,547,409.91 HKD')
+    expect(container.textContent).toContain('0.00 HKD')
+    expect(container.textContent).toContain('90,071,992,547,409.93 HKD')
+    expect(container.textContent).toContain(
+      '900,719,925,474,099,200.0% versus the same point last month'
+    )
   })
 
   it('hides the editorial finance summary in the empty chat state', () => {
