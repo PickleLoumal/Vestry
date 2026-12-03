@@ -1189,6 +1189,7 @@ async def test_all_tools_register_proposal_transaction_flow(
                     "date": "2026-03-26",
                     "source_account_id": "acct_hkd",
                     "category_id": "category-travel",
+                    "tags": ["Daily Expenses"],
                 }
             ]
         },
@@ -1339,6 +1340,7 @@ async def test_propose_transaction_converts_foreign_expense_to_account_currency(
 
     patch_command_dependency(monkeypatch, "_resolve_transaction_references", _resolve)
     patch_command_dependency(monkeypatch, "_assert_account_exists", _noop)
+    patch_command_dependency(monkeypatch, "_assert_category_exists", _noop)
     patch_command_dependency(monkeypatch, "LedgerFxService", lambda **_kwargs: _Fx())
     registry = _compile_test_tool_registry(
         ProposalService(
@@ -1359,6 +1361,7 @@ async def test_propose_transaction_converts_foreign_expense_to_account_currency(
                     "description": "GitHub 开发费用",
                     "date": "2026-08-29",
                     "source_account_id": source_id,
+                    "category_id": "food",
                     "tags": ["Daily Expenses"],
                 }
             ]
@@ -1404,6 +1407,7 @@ async def test_propose_transaction_keeps_user_posted_foreign_expense_amount(
 
     patch_command_dependency(monkeypatch, "_resolve_transaction_references", _resolve)
     patch_command_dependency(monkeypatch, "_assert_account_exists", _noop)
+    patch_command_dependency(monkeypatch, "_assert_category_exists", _noop)
     patch_command_dependency(monkeypatch, "LedgerFxService", lambda **_kwargs: _Fx())
     registry = _compile_test_tool_registry(
         ProposalService(
@@ -1426,6 +1430,7 @@ async def test_propose_transaction_keeps_user_posted_foreign_expense_amount(
                     "description": "GitHub 开发费用",
                     "date": "2026-08-29",
                     "source_account_id": source_id,
+                    "category_id": "food",
                     "tags": ["Daily Expenses"],
                 }
             ]
@@ -1462,6 +1467,7 @@ async def test_propose_transaction_asks_for_posted_amount_when_fx_missing(
 
     patch_command_dependency(monkeypatch, "_resolve_transaction_references", _resolve)
     patch_command_dependency(monkeypatch, "_assert_account_exists", _noop)
+    patch_command_dependency(monkeypatch, "_assert_category_exists", _noop)
     patch_command_dependency(monkeypatch, "LedgerFxService", lambda **_kwargs: _Fx())
     registry = _compile_test_tool_registry(
         ProposalService(
@@ -1483,6 +1489,7 @@ async def test_propose_transaction_asks_for_posted_amount_when_fx_missing(
                         "description": "GitHub 开发费用",
                         "date": "2026-08-29",
                         "source_account_id": source_id,
+                    "category_id": "food",
                         "tags": ["Daily Expenses"],
                     }
                 ]
@@ -2179,6 +2186,8 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
                     "description": "a",
                     "date": "2026-03-26",
                     "source_account_id": "acct_a",
+                    "category_id": "food",
+                    "tags": ["Daily Expenses"],
                 },
                 {
                     "type": "expense",
@@ -2187,6 +2196,8 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
                     "description": "b",
                     "date": "2026-03-26",
                     "source_account_id": "acct_b",
+                    "category_id": "food",
+                    "tags": ["Daily Expenses"],
                 },
             ]
         },

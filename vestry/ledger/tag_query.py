@@ -3,14 +3,33 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from enum import StrEnum
 
 TAG_QUERY_UNTAGGED = "__untagged__"
 
-CANONICAL_LEDGER_TAGS: tuple[str, ...] = (
-    "Fixed Expenses",
-    "Daily Expenses",
-    "Unexpected Expenses",
-)
+
+class BudgetTag(StrEnum):
+    FIXED = "Fixed Expenses"
+    DAILY = "Daily Expenses"
+    UNEXPECTED = "Unexpected Expenses"
+
+
+BUDGET_TAG_CRITERIA = {
+    BudgetTag.FIXED: (
+        "Contractual or scheduled bills such as rent, subscriptions, insurance, "
+        "utilities and recurring service passes, including annual prepayment."
+    ),
+    BudgetTag.DAILY: (
+        "An ordinary or planned purchase, meal, fare or one-off service, including "
+        "scheduled maintenance and checkups. Repeated discretionary purchases "
+        "stay Daily."
+    ),
+    BudgetTag.UNEXPECTED: (
+        "A purchase in response to an explicitly unplanned accident, breakdown, "
+        "emergency or acute illness."
+    ),
+}
+CANONICAL_LEDGER_TAGS = tuple(tag.value for tag in BudgetTag)
 
 # These values may only appear at the one-time migration boundary. Runtime
 # rejects them so old spellings cannot silently recreate a compatibility layer.

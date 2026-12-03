@@ -3755,7 +3755,7 @@ export const ListBusinessTagsTransactionsBusinessTagsGetResponse = zod
     tags: zod.array(
       zod
         .object({
-          tag: zod.string(),
+          tag: zod.enum(['Fixed Expenses', 'Daily Expenses', 'Unexpected Expenses']),
           count: zod.number(),
         })
         .describe('Single business tag with transaction count.')
@@ -4951,8 +4951,11 @@ export const CreateTransactionTransactionsPostBody = zod
     category_id: zod
       .union([zod.string(), zod.null()])
       .optional()
-      .describe('Category ID (optional; parent or child)'),
-    tags: zod.array(zod.string()).optional().describe('Optional tags'),
+      .describe('Income and expenses require a parent or child category to post.'),
+    tags: zod
+      .array(zod.string())
+      .optional()
+      .describe('An expense requires one budget tag. Additional labels are optional.'),
     exclude_from_budget: zod
       .boolean()
       .default(createTransactionTransactionsPostBodyExcludeFromBudgetDefault)

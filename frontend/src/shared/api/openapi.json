@@ -31172,6 +31172,15 @@
         "title": "BudgetResponse",
         "description": "Budget entry response."
       },
+      "BudgetTag": {
+        "type": "string",
+        "enum": [
+          "Fixed Expenses",
+          "Daily Expenses",
+          "Unexpected Expenses"
+        ],
+        "title": "BudgetTag"
+      },
       "BudgetUpsertRequest": {
         "properties": {
           "period_type": {
@@ -31346,8 +31355,7 @@
       "BusinessTagCountItem": {
         "properties": {
           "tag": {
-            "type": "string",
-            "title": "Tag"
+            "$ref": "#/components/schemas/BudgetTag"
           },
           "count": {
             "type": "integer",
@@ -59960,7 +59968,7 @@
               }
             ],
             "title": "Category Id",
-            "description": "Category ID (optional; parent or child)"
+            "description": "Income and expenses require a parent or child category to post."
           },
           "tags": {
             "items": {
@@ -59968,7 +59976,7 @@
             },
             "type": "array",
             "title": "Tags",
-            "description": "Optional tags"
+            "description": "An expense requires one budget tag. Additional labels are optional."
           },
           "exclude_from_budget": {
             "type": "boolean",

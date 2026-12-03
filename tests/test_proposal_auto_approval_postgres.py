@@ -50,6 +50,7 @@ async def test_real_tool_auto_executes_and_replays_once_then_revokes(
                     "description": "Auto approval regression",
                     "date": "2026-10-03",
                     "source_account_id": c["cash"],
+                    "category_id": c["expense_category"],
                     "tags": ["Daily Expenses"],
                 }
             ]

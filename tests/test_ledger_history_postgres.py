@@ -238,6 +238,7 @@ async def test_backdated_reconciliation_uses_selected_date_not_todays_balance(
     await c["transactions"].create(
         {
             "type": "income",
+            "category_id": c["income_category"],
             "amount": "100",
             "currency": "HKD",
             "source_account_id": c["cash"],
@@ -301,6 +302,8 @@ async def test_stale_batch_void_rolls_back_earlier_rows(card_case):
         result = await c["transactions"].create(
             {
                 "type": "expense",
+                "category_id": c["expense_category"],
+                "tags": ["Daily Expenses"],
                 "amount": amount,
                 "currency": "HKD",
                 "source_account_id": c["cash"],
@@ -334,6 +337,8 @@ async def test_first_backfill_preserves_new_accounts_precise_observation(card_ca
     await c["transactions"].create(
         {
             "type": "expense",
+            "category_id": c["expense_category"],
+            "tags": ["Daily Expenses"],
             "amount": "100",
             "currency": "HKD",
             "source_account_id": c["cash"],
@@ -378,6 +383,7 @@ async def test_mixed_backfill_preserves_ordinary_movement(
     def income(description, day, amount):
         return {
             "type": "income",
+            "category_id": c["income_category"],
             "date": day,
             "amount": amount,
             "currency": "HKD",

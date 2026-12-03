@@ -262,7 +262,13 @@ async def test_posted_source_join_group_and_projection_use_one_sql_with_full_pro
 async def test_native_tags_preserve_parent_revision_and_positions(card_case):
     case = card_case
     await write(
-        case, [payload(case, 0, tags=["设备", "Daily Expenses"]), payload(case, 1)]
+        case,
+        [
+            payload(case, 0, tags=["设备", "Daily Expenses"]),
+            payload(
+                case, 1, type="income", category_id=case["income_category"], tags=[]
+            ),
+        ],
     )
     engine = build_domain_engine(case["transactions"]._market_data_provider)
     bundle = await engine.execute(
@@ -636,6 +642,8 @@ async def test_income_history_filters_before_applying_the_row_limit(card_case):
                 card_case,
                 0,
                 type="income",
+                category_id=card_case["income_category"],
+                tags=[],
                 date="2026-09-21",
                 description="Cash received",
             ),

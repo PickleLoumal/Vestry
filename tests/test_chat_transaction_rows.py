@@ -312,13 +312,14 @@ async def test_approval_reuses_reference_reads_but_next_request_revalidates(runt
     assert runtime.account_guard.await_count == 2
 
 
-async def test_optional_categories_do_not_block_native_row_proposal(runtime):
-    result = await runtime.propose(
-        {"rows": [row(category_id=None, tags=[])]}, session_id="chat", actor="actor"
-    )
-    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
-    assert payload.get("category_id") is None
-    assert payload["tags"] == []
+@pytest.mark.parametrize("missing", [{"category_id": None}, {"tags": []}, {"tags": ["food"]}])
+async def test_incomplete_expense_cannot_create_a_proposal(runtime, missing):
+    with pytest.raises(ToolInputContractError) as rejected:
+        await runtime.propose(
+            {"rows": [row(**missing)]}, session_id="chat", actor="actor"
+        )
+    assert "requires" in str(rejected.value.cause)
+    runtime.create_group.assert_not_awaited()
     runtime.writer.assert_not_awaited()
 
 

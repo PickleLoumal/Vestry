@@ -31,6 +31,8 @@ async def test_precise_snapshot_reconstructs_embedded_revision(
     written = await case["transactions"].create(
         {
             "type": "expense",
+            "category_id": case["expense_category"],
+            "tags": ["Daily Expenses"],
             "source_account_id": case["cash"],
             "amount": "10",
             "currency": "HKD",
@@ -111,6 +113,8 @@ async def test_historical_series_is_one_query_and_preserves_legacy_day_boundary(
     await case["transactions"].create(
         {
             "type": "expense",
+            "category_id": case["expense_category"],
+            "tags": ["Daily Expenses"],
             "source_account_id": case["cash"],
             "amount": "12.34",
             "currency": "HKD",
@@ -192,6 +196,8 @@ async def test_query_lifetime_reuses_balance_basis_and_write_reloads_it(card_cas
                 await case["transactions"].create(
                     {
                         "type": "expense",
+                        "category_id": case["expense_category"],
+                        "tags": ["Daily Expenses"],
                         "source_account_id": case["cash"],
                         "amount": "10",
                         "currency": "HKD",

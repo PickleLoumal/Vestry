@@ -41,6 +41,9 @@ from vestry.application.services.proposals import (
     ProposalRevisionContent,
     proposal_validation_cache,
 )
+from vestry.application.services.transaction_semantics import (
+    require_bookkeeping_classification,
+)
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.domain.fx import MissingFxRatesError
 from vestry.ledger.currencies import (
@@ -1110,6 +1113,7 @@ async def _transaction_revision_content(
     *,
     market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
+    require_bookkeeping_classification(payload)
     repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
     accounts = await repo.get_account_identities()
     categories = await repo.get_categories()

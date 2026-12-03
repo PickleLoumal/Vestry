@@ -40,7 +40,6 @@ from vestry.ledger.tag_query import (
     CANONICAL_LEDGER_TAGS,
     TAG_QUERY_UNTAGGED,
     business_tag_literals_for_filter,
-    extract_business_tag_from_stored,
 )
 from vestry.ledger.transaction_query import (
     LedgerTransactionAccountIdentity,
@@ -359,30 +358,27 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             ]
 
     async def list_business_tag_counts(self) -> dict[str, Any]:
-        """Distinct 长标签 with row counts (system/import tags ignored)."""
+        """Count the three budget tags among current revisions in this ledger."""
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            stmt = select(CurrentTransactionModel.tags).where(
-                CurrentTransactionModel.ledger_id == ledger_id
-            )
-            rows = (await session.execute(stmt)).all()
-        counter: Counter[str] = Counter()
-        total_tagged = 0
-        for (tags,) in rows:
-            raw = extract_business_tag_from_stored(tags)
-            if raw is None:
-                continue
-            counter[raw] += 1
-            total_tagged += 1
-        items = [
-            {"tag": tag, "count": count}
-            for tag, count in sorted(
-                counter.items(), key=lambda item: (-item[1], item[0])
-            )
-        ]
+            counts = (
+                await session.execute(
+                    select(
+                        *(
+                            func.count().filter(
+                                CurrentTransactionModel.tags.contains([tag])
+                            )
+                            for tag in CANONICAL_LEDGER_TAGS
+                        )
+                    ).where(CurrentTransactionModel.ledger_id == ledger_id)
+                )
+            ).one()
+        totals = sorted(
+            zip(CANONICAL_LEDGER_TAGS, counts), key=lambda item: (-item[1], item[0])
+        )
         return {
-            "tags": items,
-            "total_transactions_with_business_tag": total_tagged,
+            "tags": [{"tag": tag, "count": count} for tag, count in totals if count],
+            "total_transactions_with_business_tag": sum(counts),
         }
 
     @staticmethod

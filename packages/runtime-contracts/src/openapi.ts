@@ -7159,6 +7159,11 @@ export interface components {
             comparison_policy: string;
         };
         /**
+         * BudgetTag
+         * @enum {string}
+         */
+        BudgetTag: "Fixed Expenses" | "Daily Expenses" | "Unexpected Expenses";
+        /**
          * BudgetUpsertRequest
          * @description Request payload for creating/updating a budget target.
          */
@@ -7246,8 +7251,7 @@ export interface components {
          * @description Single business tag with transaction count.
          */
         BusinessTagCountItem: {
-            /** Tag */
-            tag: string;
+            tag: components["schemas"]["BudgetTag"];
             /** Count */
             count: number;
         };
@@ -17246,12 +17250,12 @@ export interface components {
             destination_account_id?: string | null;
             /**
              * Category Id
-             * @description Category ID (optional; parent or child)
+             * @description Income and expenses require a parent or child category to post.
              */
             category_id?: string | null;
             /**
              * Tags
-             * @description Optional tags
+             * @description An expense requires one budget tag. Additional labels are optional.
              */
             tags?: string[];
             /**

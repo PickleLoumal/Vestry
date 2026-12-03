@@ -305,7 +305,11 @@ async def test_resume_explains_committed_proposal_without_duplicate_write(
     text = next(e.text for e in events if isinstance(e, RuntimeTextDelta))
     records = tuple(
         ToolResultRecord(
-            call_id=e.call_id, tool_name=e.tool_name, status="success", output=e.output
+            call_id=e.call_id, tool_name=e.tool_name, status="success", output=e.output,
+            proposal_group_id=(
+                e.output["proposal_group"]["group_id"]
+                if e.tool_def.display.interaction_kind == "proposal" else None
+            ),
         )
         for e in events
         if isinstance(e, RuntimeToolEnd)
@@ -417,6 +421,41 @@ async def test_missing_or_mismatched_receipt_fails_without_repeating_write(
 
 
 @pytest.mark.asyncio
+async def test_resume_from_receipt_with_old_card_presentation_fields(receipts):
+    conn, store = receipts
+    frontier, snapshot, writes = await crashed_frontier(conn)
+    (group_id,) = writes
+    token = f"[proposal:{group_id}]"
+    journal = json.loads(
+        await conn.fetchval("SELECT output FROM rag_intent_tool_executions")
+    )
+    journal["canonical_output"].update(
+        answer_part={"type": "proposal_ref", "group_id": group_id},
+        answer_token=token,
+        render_contract="Place answer_token once at the position where the card belongs in the final answer.",
+    )
+    await conn.execute(
+        "UPDATE rag_intent_tool_executions SET output=$1", json.dumps(journal)
+    )
+    state = frontier.loop_state.to_payload()
+    output = next(
+        item
+        for item in state["response_items"]
+        if item["type"] == "function_call_output"
+    )
+    original_projection = json.loads(output["output"])
+    output["output"] = json.dumps({**original_projection, "answer_token": token})
+    frontier = replace(
+        frontier, loop_state=type(frontier.loop_state).model_validate(state)
+    )
+
+    (restored,) = await restore(frontier, snapshot, store)
+    assert restored.event_output["proposal_group"]["group_id"] == group_id
+    assert "answer_token" not in restored.event_output
+    assert len(writes) == 1
+
+
+@pytest.mark.asyncio
 async def test_durable_receipt_uses_recorded_replay_alias_and_actor_scope(receipts):
     conn, store = receipts
     frontier, snapshot, _ = await crashed_frontier(conn)
@@ -489,7 +528,11 @@ async def test_compaction_keeps_receipt_visible_to_provider_and_final_card(recei
     assert client.create_calls[0]["tool_choice"] is None
     records = tuple(
         ToolResultRecord(
-            call_id=e.call_id, tool_name=e.tool_name, status="success", output=e.output
+            call_id=e.call_id, tool_name=e.tool_name, status="success", output=e.output,
+            proposal_group_id=(
+                e.output["proposal_group"]["group_id"]
+                if e.tool_def.display.interaction_kind == "proposal" else None
+            ),
         )
         for e in events
         if isinstance(e, RuntimeToolEnd)

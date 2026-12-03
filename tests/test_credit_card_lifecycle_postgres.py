@@ -22,6 +22,7 @@ from vestry.ledger.business_date import business_date_scope
 from vestry.ledger.db import close_ledger_engine, session_scope
 from vestry.ledger.models import (
     AccountModel,
+    CategoryModel,
     CreditCardProfileModel,
     CreditCardStatementPaymentModel,
     CurrentTransactionModel,
@@ -69,7 +70,11 @@ async def card_case():
                     opening_balance_as_of=date(2026, 9, 20),
                     created_at=datetime(2026, 9, 20),
                 )
-                db.add_all([card, cash])
+                expense = CategoryModel(
+                    ledger_id=ledger, name="Purchases", type="expense"
+                )
+                income = CategoryModel(ledger_id=ledger, name="Income", type="income")
+                db.add_all([card, cash, expense, income])
                 await db.flush()
                 db.add(
                     CreditCardProfileModel(
@@ -82,6 +87,7 @@ async def card_case():
                     )
                 )
                 card_id, cash_id = str(card.id), str(cash.id)
+                expense_category, income_category = str(expense.id), str(income.id)
             repo = CreditCardStatementRepository(owner_user_id=owner)
             payment = CreditCardPaymentService(
                 owner_user_id=owner, market_data_provider=PROVIDER
@@ -112,6 +118,8 @@ async def card_case():
                     "ledger": ledger,
                     "card": card_id,
                     "cash": cash_id,
+                    "expense_category": expense_category,
+                    "income_category": income_category,
                     "statement": statement["id"],
                     "repo": repo,
                     "payment": payment,
@@ -271,6 +279,8 @@ async def test_upcoming_total_does_not_add_overlapping_closing_snapshots(card_ca
     await c["transactions"].create(
         {
             "type": "expense",
+            "category_id": c["expense_category"],
+            "tags": ["Daily Expenses"],
             "source_account_id": c["card"],
             "amount": "300",
             "currency": "HKD",
@@ -443,6 +453,8 @@ async def test_carry_payment_void_and_restore_are_independent(card_case):
     await c["transactions"].create(
         {
             "type": "expense",
+            "category_id": c["expense_category"],
+            "tags": ["Daily Expenses"],
             "source_account_id": c["card"],
             "amount": "300",
             "currency": "HKD",
@@ -517,6 +529,8 @@ async def test_statement_uses_opening_snapshot_revision_rules(card_case):
         {
             "date": "2026-09-19",
             "type": "expense",
+            "category_id": c["expense_category"],
+            "tags": ["Daily Expenses"],
             "amount": "300",
             "currency": "HKD",
             "source_account_id": c["card"],
