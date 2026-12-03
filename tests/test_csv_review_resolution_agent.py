@@ -81,9 +81,11 @@ def select(options, predicate):
 
 async def test_native_jev_classifies_from_complete_question_and_untrusted_state():
     client = JevFixture(
-        lambda key, options: select(options, lambda value: value.startswith("expense:"))
-        if key.endswith(":event")
-        else "unknown"
+        lambda key, options: (
+            select(options, lambda value: value == "expense")
+            if key.endswith(":event")
+            else "unknown"
+        )
     )
     row = _row(
         1,
@@ -102,6 +104,8 @@ async def test_native_jev_classifies_from_complete_question_and_untrusted_state(
     assert call["scenario"] == "csv_import"
     assert set(call["questions"]) == {
         "r0:event",
+        "r0:source",
+        "r0:destination",
         "r0:category:expense",
         "r0:category:income",
     }
@@ -426,20 +430,94 @@ async def test_validator_cannot_complete_a_row_without_an_outcome():
         await coordinator.resolve(aliases=("r0",))
 
 
+def _choose_card_to_savings(key, options):
+    field = key.split(":")[-1]
+    expected = {
+        "event": "transfer",
+        "source": "Card (",
+        "destination": "Savings (",
+    }.get(field)
+    return (
+        select(
+            options, lambda value: isinstance(value, str) and value.startswith(expected)
+        )
+        if expected
+        else "unknown"
+    )
+
+
+def test_unconfirmed_accounts_do_not_multiply_event_choices():
+    from vestry.imports.review_resolution_jev import _Questions, _row_questions
+
+    accounts = [{"alias": f"a{i}", "name": f"Card {i}"} for i in range(24)]
+    questions = _Questions()
+    _row_questions(
+        "r0",
+        {"required_capability_ids": ["type_semantic"]},
+        {"accounts": accounts},
+        questions,
+    )
+    assert len(questions.values["r0:event"]) == 4
+    assert list(questions.values["r0:source"].values()) == accounts
+    assert list(questions.values["r0:destination"].values()) == accounts
+
+
+@pytest.mark.parametrize(
+    ("source", "destination", "valid"),
+    [("Savings", "Card", True), ("Savings", "Third", False), ("Card", "Card", False)],
+)
+async def test_transfer_preserves_the_confirmed_account_on_either_leg(
+    source, destination, valid
+):
+    from dataclasses import replace
+
+    from vestry.imports.matching import ExistingAccount
+
+    def choose(key, options):
+        field = key.split(":")[-1]
+        labels = {"event": "transfer", "source": source, "destination": destination}
+        return (
+            select(
+                options,
+                lambda item: isinstance(item, str) and item.startswith(labels[field]),
+            )
+            if field in labels
+            else "unknown"
+        )
+
+    context = _context(second_account_currency="HKD")
+    context = replace(
+        context,
+        accounts=(*context.accounts, ExistingAccount("account-3", "Third", "HKD")),
+    )
+    row = _row(
+        1,
+        transaction_type="unknown",
+        issues=({"code": "neutral_transaction", "field": "direction"},),
+    )
+    result = await _resolve(
+        rows=(row,), context=context, runtime=runtime(JevFixture(choose))
+    )
+    actions = [
+        item.action
+        for item in result.items
+        if isinstance(item.action, ClassifyRowAction)
+    ]
+    if valid:
+        assert result.row_statuses[str(row.id)] == "ready"
+        assert [(a.source_account.id, a.destination_account.id) for a in actions] == [
+            ("account-2", "account-1")
+        ]
+    else:
+        assert result.row_statuses[str(row.id)] == "needs_user"
+        assert not actions
+
+
 @pytest.mark.parametrize("destination_currency", ["HKD", "USD"])
 async def test_neutral_transfer_completes_accounts_and_only_exact_settlement(
     destination_currency,
 ):
-    client = JevFixture(
-        lambda key, options: select(
-            options,
-            lambda value: isinstance(value, str)
-            and value.startswith("transfer: Card")
-            and "→ Savings" in value,
-        )
-        if key.endswith(":event")
-        else "unknown"
-    )
+    client = JevFixture(_choose_card_to_savings)
     row = _row(
         1,
         transaction_type="unknown",
@@ -479,16 +557,7 @@ async def test_neutral_transfer_completes_accounts_and_only_exact_settlement(
 
 
 async def test_merged_source_names_resolve_to_one_existing_identity():
-    client = JevFixture(
-        lambda key, options: select(
-            options,
-            lambda value: isinstance(value, str)
-            and value.startswith("transfer: Card")
-            and "→ Savings" in value,
-        )
-        if key.endswith(":event")
-        else "unknown"
-    )
+    client = JevFixture(_choose_card_to_savings)
     row = _row(
         1,
         transaction_type="unknown",
@@ -542,8 +611,9 @@ async def test_distinct_duplicate_candidates_keep_source_identity_and_all_decisi
     client = JevFixture(
         lambda _key, options: select(
             options,
-            lambda value: isinstance(value, dict)
-            and value.get("decision") == "not_duplicate",
+            lambda value: (
+                isinstance(value, dict) and value.get("decision") == "not_duplicate"
+            ),
         )
     )
     matches = [

@@ -1,17 +1,25 @@
-import ast
 import asyncio
 import copy
 import json
-from pathlib import Path
 
 import httpx
 import pytest
 
+from vestry.imports.review_signal_contracts import (
+    CSV_READINESS_BLOCKER_CODES,
+    CSV_RECURRING_REVIEW_SIGNAL_CODES,
+    CSV_REVIEW_ISSUE_CODES,
+)
 from vestry.jev_csv import engine
 from vestry.jev_csv.drafts import build_drafts
 from vestry.jev_csv.prompts import choice, field_questions
 from vestry.jev_csv.review import CHECKS
-from vestry.jev_csv.validation import normalize_amount, validate_plans, validate_rows
+from vestry.jev_csv.validation import (
+    CLASSIFICATION_CHECKS,
+    normalize_amount,
+    validate_plans,
+    validate_rows,
+)
 
 
 @pytest.mark.parametrize(
@@ -43,16 +51,44 @@ def row(**changes):
         "account": "余额",
         "counter_account": "none",
         "category": "Food",
+        "budget_tag": "Daily Expenses",
     } | changes
 
 
-def test_parent_category_is_legal_missing_category_is_quality_only():
+def test_parent_category_is_legal_and_missing_expense_classification_blocks_posting():
     catalog = {"Food": {"type": "expense", "leaf": False}}
-    result = validate_rows([row(), row(source_row=2, category="unknown")], catalog)
-    assert result["issue_counts"] == {}
-    assert result["quality_warning_counts"] == {"missing_category": 1}
+    result = validate_rows(
+        [row(), row(source_row=2, category="unknown", budget_tag="unknown")], catalog
+    )
+    assert result["rows"][0]["issues"] == []
+    assert result["issue_counts"] == {"missing_category": 1, "missing_budget_tag": 1}
     assert not result["posting_ready"]
-    assert "Food" in field_questions(1, {"route": "x"}, catalog)["category"]["criteria"]
+    assert (
+        "Food"
+        in field_questions(1, {"cash": "cash"}, catalog, "expense")["category"][
+            "criteria"
+        ]
+    )
+
+
+def test_questions_follow_the_selected_event_and_scale_with_accounts():
+    accounts = {f"Account {n}": str(n) for n in range(100)}
+    categories = {"Meals": {"type": "expense"}, "Salary": {"type": "income"}}
+    expense = field_questions(1, accounts, categories, "expense")
+    assert set(expense["category"]["criteria"]) == {"Meals", "unknown"}
+    assert len(expense["account"]["criteria"]) == 100
+    assert "counter_account" not in expense
+    income = field_questions(1, accounts, categories, "income")
+    assert set(income["category"]["criteria"]) == {"Salary", "unknown"}
+    assert "budget_tag" not in income
+    transfer = field_questions(1, accounts, categories, "transfer")
+    assert set(transfer) == {"account", "counter_account", "selection"}
+    assert (
+        transfer["account"]["criteria"]
+        == transfer["counter_account"]["criteria"]
+        == accounts
+    )
+    assert set(field_questions(1, accounts, categories, "no_posting")) == {"selection"}
 
 
 def test_refund_is_preserved_and_not_approved_as_ordinary_income():
@@ -62,7 +98,10 @@ def test_refund_is_preserved_and_not_approved_as_ordinary_income():
     before = copy.deepcopy(original)
     result = validate_rows([original], {})
     assert original == before
-    assert result["issue_counts"] == {"refund_write_mapping_required": 1}
+    assert result["issue_counts"] == {
+        "missing_category": 1,
+        "refund_write_mapping_required": 1,
+    }
 
 
 def test_alias_transfer_and_excluded_cash_fail():
@@ -123,27 +162,14 @@ def test_zero_purchase_exclusion_is_not_a_lost_cash_movement():
 
 
 def test_catalog_complete_and_provider_options_never_truncated():
-    catalog = json.loads(
-        (Path(engine.__file__).parent / "canonical-codes.json").read_text()
+    assert set(CLASSIFICATION_CHECKS).isdisjoint(CHECKS)
+    assert CHECKS.keys() | set(CLASSIFICATION_CHECKS) | {"ledger_rejected"} == (
+        CSV_READINESS_BLOCKER_CODES
+        | CSV_RECURRING_REVIEW_SIGNAL_CODES
+        | CSV_REVIEW_ISSUE_CODES
     )
-    assert set().union(*map(set, catalog.values())) <= CHECKS.keys()
     with pytest.raises(ValueError, match="silently truncated"):
         choice("choose", {str(i): i for i in range(256)})
-
-
-def test_review_code_snapshot_matches_live_contract_without_loading_importer():
-    root = Path(__file__).parents[1]
-    tree = ast.parse((root / "vestry/imports/review_signal_contracts.py").read_text())
-    catalog = json.loads((root / "vestry/jev_csv/canonical-codes.json").read_text())
-    found = {}
-    for node in tree.body:
-        if (
-            isinstance(node, ast.TypeAlias)
-            and isinstance(node.name, ast.Name)
-            and node.name.id in catalog
-        ):
-            found[node.name.id] = ast.literal_eval(node.value.slice)
-    assert {key: list(value) for key, value in found.items()} == catalog
 
 
 def test_draft_preserves_refund_and_requires_real_identity():
@@ -291,12 +317,14 @@ def test_full_workflow_uses_selected_event_and_report_currency(
                 selected = "ordinary"
             elif key.endswith("_funding_shape"):
                 selected = "single_account"
-            elif key.endswith("_route"):
+            elif key == "r1_account":
                 assert body["state"]["records"]["1"]["selected"]["event"] == "purchase"
                 assert body["state"]["source_money"]["currency"] == "CNY"
-                selected = "余额 → none"
+                selected = "余额"
             elif key.endswith("_category") and "Food" in candidates:
                 selected = "Food"
+            elif key.endswith("_budget_tag") and "Daily Expenses" in candidates:
+                selected = "Daily Expenses"
             elif key.endswith("_selection"):
                 selected = "retain"
             elif "issue" in candidates:
@@ -324,6 +352,7 @@ def test_full_workflow_uses_selected_event_and_report_currency(
     draft = json.loads((tmp_path / "out" / "vestry-drafts.json").read_text())
     transaction = draft["transactions"][0]
     assert transaction["proposed_fields"]["date"] == expected_date
+    assert transaction["proposed_fields"]["tags"] == ["Daily Expenses"]
     assert transaction["source_time"] == source_date
     assert transaction["ready_to_submit"] is False
     assert (
@@ -334,7 +363,16 @@ def test_full_workflow_uses_selected_event_and_report_currency(
     assert ("invalid_date" in validation["rows"]["issue_counts"]) == (
         expected_date is None
     )
-    assert (tmp_path / "out" / "jev-review.json").exists()
+    review = json.loads((tmp_path / "out" / "jev-review.json").read_text())
+    statuses = review["rows"][0]["readiness_checks"]
+    assert statuses["missing_category"] == statuses["missing_budget_tag"] == "pass"
+    assert statuses["category_type_mismatch"] == "pass"
+    assert statuses["ledger_rejected"] == "not_applicable"
+    assert not any(
+        f"r1_{code}" in call["questions"]
+        for call in observed
+        for code in (*CLASSIFICATION_CHECKS, "ledger_rejected")
+    )
     assert all(
         "test-secret" not in p.read_text() for p in (tmp_path / "out").rglob("*.json")
     )

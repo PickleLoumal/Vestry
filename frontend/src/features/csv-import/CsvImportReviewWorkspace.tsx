@@ -1,3 +1,4 @@
+import { BUDGET_TAGS, mergeFormTagsForUpdate } from '@/shared/businessTags'
 import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
@@ -449,6 +450,7 @@ const FIELD_LABELS: Record<CsvImportCanonicalField, string> = {
   merchant: 'Merchant',
   transaction_id: 'Transaction ID',
   balance: 'Balance',
+  tags_source: 'Budget tag',
 }
 type CsvImportMappingRole = CsvImportCanonicalField | 'category_parent' | 'category_child'
 
@@ -478,7 +480,7 @@ const MAPPING_ROLE_GROUPS: Array<{
 }> = [
   {
     label: 'Details',
-    roles: ['date', 'description', 'merchant', 'transaction_id'],
+    roles: ['date', 'description', 'merchant', 'transaction_id', 'tags_source'],
   },
   {
     label: 'Money',
@@ -655,6 +657,7 @@ const BLOCKER_FIELDS: Record<string, string> = {
   unresolved_destination_account: 'counter_account',
   same_transfer_account: 'counter_account',
   missing_category: 'category',
+  missing_budget_tag: 'tags',
   category_type_mismatch: 'category',
   fx_settlement: 'settlement',
 }
@@ -1867,6 +1870,7 @@ function RowDetail({
   onDecision,
   onAssignEntity,
   proposedAccountOptions = [],
+  onUpdateTags,
   onUpdateCurrency,
   onUpdateSettlement,
   onUpdateTransactionType,
@@ -1887,6 +1891,7 @@ function RowDetail({
   onDecision: (decision: 'include' | 'exclude') => void
   onAssignEntity: (field: CsvImportAssignmentField, option: CsvImportAssignmentOption) => void
   proposedAccountOptions?: CsvImportAssignmentOption[]
+  onUpdateTags: (tags: string[]) => void
   onUpdateCurrency: (currency: string) => void
   onUpdateSettlement: (amount: string, currency: string) => void
   onUpdateTransactionType: (transactionType: CsvImportRowTransactionType) => void
@@ -2604,6 +2609,22 @@ function RowDetail({
             </div>
           )}
         </section>
+      ) : null}
+
+      {row.transaction_type === 'expense' || row.transaction_type === 'income' ? (
+        <label className="mt-4 flex items-center gap-2 text-sm">
+          Budget tag
+          <select
+            disabled={pending}
+            value={BUDGET_TAGS.find((tag) => row.tags?.includes(tag)) ?? ''}
+            onChange={(event) =>
+              onUpdateTags(mergeFormTagsForUpdate(row.tags, event.target.value))
+            }
+          >
+            <option value="">{row.transaction_type === 'expense' ? 'Select a budget tag' : 'None'}</option>
+            {BUDGET_TAGS.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+          </select>
+        </label>
       ) : null}
 
       {reasons.length > 0 || mappingSuggestion || requiredInputSuggestions.length > 0 ? (
@@ -4659,7 +4680,7 @@ export function CsvImportReviewWorkspace({
     }
   }
 
-  const handleDescriptionUpdate = async (rowId: string, description: string): Promise<boolean> => {
+  const handleRowDetailsUpdate = async (rowId: string, changes: { description?: string; tags?: string[] }): Promise<boolean> => {
     if (pendingRowId || refreshing || !data) return false
     const row =
       data.items.find((item) => item.id === rowId) ?? (activeRow?.id === rowId ? activeRow : null)
@@ -4670,17 +4691,18 @@ export function CsvImportReviewWorkspace({
     try {
       const updatedSession = await updateCsvImportRow(session.id, rowId, {
         version: currentVersion,
-        description,
+        ...changes,
       })
       setCurrentVersion(updatedSession.version)
-      patchLoadedRow(rowId, (item) => ({ ...item, description }))
+      patchLoadedRow(rowId, (item) => ({ ...item, ...changes }))
       onSessionChange(updatedSession)
-      setActionAnnouncement(`Row ${row.row_number} description updated.`)
+      if (changes.tags) requestRowsRefresh({ silent: true })
+      setActionAnnouncement(`Row ${row.row_number} updated.`)
       return true
     } catch (error: unknown) {
       if (!(await synchronizeAfterConflict(error))) {
         setRequestError(
-          error instanceof Error ? error.message : 'Unable to update this description'
+          error instanceof Error ? error.message : 'Unable to update this row'
         )
       }
       return false
@@ -5884,7 +5906,7 @@ export function CsvImportReviewWorkspace({
                       refreshing={refreshing}
                       suggestionActionsDisabled={bulkPending}
                       onActivate={activateRow}
-                      onUpdateDescription={handleDescriptionUpdate}
+                      onUpdateDescription={(rowId, description) => handleRowDetailsUpdate(rowId, { description })}
                       onAssignEntity={handleRowAssignment}
                       onUpdateTransactionType={(rowId, transactionType) =>
                         void handleTransactionTypeUpdate(rowId, transactionType)
@@ -5983,6 +6005,7 @@ export function CsvImportReviewWorkspace({
                         handleRowAssignment(selectedRow.id, field, option)
                       }
                       proposedAccountOptions={proposedAccountOptions}
+                      onUpdateTags={(tags) => void handleRowDetailsUpdate(selectedRow.id, { tags })}
                       onUpdateCurrency={(currency) =>
                         void handleCurrencyUpdate(selectedRow.id, currency)
                       }

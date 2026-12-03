@@ -20,6 +20,7 @@ def build_drafts(rows, plans, source_sha256, as_of):
             "source_account_id": None,
             "destination_account_id": None,
             "category_id": None,
+            "tags": [tag] if (tag := known(row.get("budget_tag"))) else [],
             "notes": row.get("notes") or None,
             "idempotency_key": f"jev-csv:{source_sha256}:{row['source_row']}",
         }

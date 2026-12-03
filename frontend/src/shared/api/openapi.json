@@ -36922,6 +36922,13 @@
               }
             ]
           },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
           "transaction_type": {
             "anyOf": [
               {
@@ -37209,6 +37216,20 @@
               }
             ],
             "title": "Transaction Type"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
           }
         },
         "type": "object",
@@ -37778,6 +37799,7 @@
           "unresolved_destination_account",
           "same_transfer_account",
           "missing_category",
+          "missing_budget_tag",
           "category_type_mismatch",
           "fx_settlement",
           "ledger_rejected"

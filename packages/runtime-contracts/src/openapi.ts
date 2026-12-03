@@ -9087,6 +9087,8 @@ export interface components {
             account: components["schemas"]["CsvImportRowEntityResponse"] | null;
             counter_account: components["schemas"]["CsvImportRowEntityResponse"] | null;
             category: components["schemas"]["CsvImportRowEntityResponse"] | null;
+            /** Tags */
+            tags?: string[];
             /** Transaction Type */
             transaction_type: string | null;
             semantic: components["schemas"]["CsvImportRowSemanticResponse"] | null;
@@ -9170,6 +9172,8 @@ export interface components {
             description?: string | null;
             /** Transaction Type */
             transaction_type?: ("expense" | "income" | "transfer") | null;
+            /** Tags */
+            tags?: string[] | null;
         };
         /** CsvImportRowsAssignmentRequest */
         CsvImportRowsAssignmentRequest: {
@@ -9335,7 +9339,7 @@ export interface components {
             version: number;
         };
         /** @enum {string} */
-        CsvReadinessBlockerCode: "missing_date" | "missing_amount" | "missing_currency" | "unresolved_account" | "invalid_transaction_type" | "unresolved_destination_account" | "same_transfer_account" | "missing_category" | "category_type_mismatch" | "fx_settlement" | "ledger_rejected";
+        CsvReadinessBlockerCode: "missing_date" | "missing_amount" | "missing_currency" | "unresolved_account" | "invalid_transaction_type" | "unresolved_destination_account" | "same_transfer_account" | "missing_category" | "missing_budget_tag" | "category_type_mismatch" | "fx_settlement" | "ledger_rejected";
         /** @enum {string} */
         CsvRecurringReviewSignalCode: "recurring_type" | "recurring_schedule" | "recurring_frequency" | "recurring_amount_basis" | "recurring_amount" | "recurring_fee_basis" | "recurring_fee_amount" | "recurring_installments_total" | "recurring_installments_paid";
         CsvReviewAction: components["schemas"]["ClassifyRowAction"] | components["schemas"]["SetDispositionAction"] | components["schemas"]["SetCurrencyAction"] | components["schemas"]["SetSettlementAction"] | components["schemas"]["DecideDuplicateAction"] | components["schemas"]["ReviewRecurringActionValue"] | components["schemas"]["UpdateMappingAction"] | components["schemas"]["ConfirmEntitiesAction"];

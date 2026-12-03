@@ -32758,6 +32758,7 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
         }),
         zod.null(),
       ]),
+      tags: zod.array(zod.string()).optional(),
       transaction_type: zod.union([zod.string(), zod.null()]),
       semantic: zod.union([
         zod.object({
@@ -33098,6 +33099,7 @@ export const ListCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                     'unresolved_destination_account',
                     'same_transfer_account',
                     'missing_category',
+                    'missing_budget_tag',
                     'category_type_mismatch',
                     'fx_settlement',
                     'ledger_rejected',
@@ -33627,6 +33629,7 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
     }),
     zod.null(),
   ]),
+  tags: zod.array(zod.string()).optional(),
   transaction_type: zod.union([zod.string(), zod.null()]),
   semantic: zod.union([
     zod.object({
@@ -33967,6 +33970,7 @@ export const GetCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                 'unresolved_destination_account',
                 'same_transfer_account',
                 'missing_category',
+                'missing_budget_tag',
                 'category_type_mismatch',
                 'fx_settlement',
                 'ledger_rejected',
@@ -34475,6 +34479,7 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
     }),
     zod.null(),
   ]),
+  tags: zod.array(zod.string()).optional(),
   transaction_type: zod.union([zod.string(), zod.null()]),
   semantic: zod.union([
     zod.object({
@@ -34815,6 +34820,7 @@ export const GetCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                 'unresolved_destination_account',
                 'same_transfer_account',
                 'missing_category',
+                'missing_budget_tag',
                 'category_type_mismatch',
                 'fx_settlement',
                 'ledger_rejected',
@@ -35232,6 +35238,7 @@ export const UpdateCsvImportRowImportsSessionIdRowsRowIdPatchBody = zod
     transaction_type: zod
       .union([zod.enum(['expense', 'income', 'transfer']), zod.null()])
       .optional(),
+    tags: zod.union([zod.array(zod.string()), zod.null()]).optional(),
   })
   .describe(
     'Row PATCH: edit the description and/or decide the transaction type.\n\n``transaction_type`` covers all three direction issues\n(``neutral_transaction`` / ``unknown_transaction_direction`` /\n``excluded_source_direction``) — including ``transfer``, which Chinese\npayment exports (WeChat/Alipay) need for credit-card repayments and\nwallet withdrawals.'

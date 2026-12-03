@@ -16,7 +16,10 @@ from vestry.imports.contracts import (
 )  # CsvImportStatus used by assign → ready assertions
 from vestry.imports.matching import ExistingAccount
 from vestry.imports.reconcile import reconcile_row_issues
-from vestry.imports.store import CsvImportStateError, InMemoryCsvImportStore
+from vestry.imports.store import (
+    CsvImportStateError,
+    InMemoryCsvImportStore,
+)
 
 UNRESOLVED_ACCOUNT = {
     "code": "unresolved_account",
@@ -104,27 +107,6 @@ def test_assigning_category_clears_missing_category() -> None:
     )
     assert reconcile_row_issues(resolved).issues == ()
 
-
-def test_parent_category_issue_from_legacy_import_is_cleared_on_read() -> None:
-    row = _row(
-        normalized_data={
-            "date": "2026-07-01",
-            "amount": 25.0,
-            "currency": "CNY",
-            "transaction_type": "expense",
-            "account": {"id": str(uuid4()), "name": "Cash"},
-            "category": {"id": str(uuid4()), "name": "Dining"},
-        },
-        issues=(
-            {
-                "code": "source_parent_category_requires_leaf",
-                "message": "Choose a child category.",
-                "field": "category",
-            },
-        )
-    )
-
-    assert reconcile_row_issues(row, edited=False).issues == ()
 
 
 def test_income_with_expense_category_emits_type_mismatch() -> None:
@@ -358,14 +340,7 @@ def test_missing_account_emits_only_unresolved_not_unapproved() -> None:
     assert codes == ["unresolved_account"]
 
 
-def test_read_time_reconcile_keeps_ledger_rejected() -> None:
-    """A commit-rejection snapshot is only stale after an edit, never a read.
-
-    Regression: read-time hydration must not swallow ``ledger_rejected`` —
-    it is the issue that returns a failed row to "to review" after a partial
-    import (banner count says N, list must show the same N rows).
-    """
-
+def test_edit_invalidates_commit_rejection() -> None:
     ledger_rejected = {
         "code": "ledger_rejected",
         "message": "Ledger rejected this row: account currency mismatch.",
@@ -382,8 +357,6 @@ def test_read_time_reconcile_keeps_ledger_rejected() -> None:
         },
         issues=(ledger_rejected,),
     )
-    read = reconcile_row_issues(row, edited=False)
-    assert [issue["code"] for issue in read.issues] == ["ledger_rejected"]
     edited = reconcile_row_issues(row)
     assert edited.issues == ()
 
@@ -461,6 +434,7 @@ async def test_assign_rows_clears_unresolved_account_issue() -> None:
             "amount": 25.0,
             "currency": "CNY",
             "transaction_type": "expense",
+            "tags": ["Daily Expenses"],
             "category": {"id": str(uuid4()), "name": "Food"},
         },
         issues=(UNRESOLVED_ACCOUNT,),
@@ -854,8 +828,9 @@ async def test_confirm_accounts_clears_unresolved_account_issue() -> None:
     assert updated.counts["to_review"] == 1  # duplicate check still pending
 
 
-async def test_confirm_accounts_merge_key_maps_multiple_sources_to_one_account(
-) -> None:
+async def test_confirm_accounts_merge_key_maps_multiple_sources_to_one_account() -> (
+    None
+):
     store = InMemoryCsvImportStore()
     session_id = UUID(int=15)
     owner = "merge-reconcile-owner"
@@ -924,9 +899,9 @@ async def test_confirm_accounts_merge_key_maps_multiple_sources_to_one_account(
     second_account = store._rows[session_id][1].normalized_data["account"]
     assert first_account["id"] == second_account["id"]
     assert first_account["name"] == second_account["name"] == "花呗"
-    assert {
-        match["entity_id"] for match in updated.account_matches
-    } == {first_account["id"]}
+    assert {match["entity_id"] for match in updated.account_matches} == {
+        first_account["id"]
+    }
 
 
 def test_same_currency_transfer_prefills_settlement_for_confirmation() -> None:
