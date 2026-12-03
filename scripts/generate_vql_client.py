@@ -4,6 +4,7 @@ Run in the development environment. Generated TypedDicts execute as ordinary
 dicts; the host's canonical parser remains the only request validator.
 """
 
+import ast
 import json
 import subprocess
 import sys
@@ -49,6 +50,15 @@ def generate(output=ROOT / "vestry/vql/sdk/ledger_client"):
             ],
             check=True,
         )
+        module = output / "program.py"
+        source = module.read_text()
+        names = [
+            node.name if isinstance(node, ast.ClassDef) else node.name.id
+            for node in ast.parse(source).body
+            if isinstance(node, (ast.ClassDef, ast.TypeAlias))
+        ]
+        exports = "".join(f'    "{name}",\n' for name in sorted(names))
+        module.write_text(f"{source.rstrip()}\n\n\n__all__ = [\n{exports}]\n")
 
 
 if __name__ == "__main__":
