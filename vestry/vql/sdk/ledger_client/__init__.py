@@ -100,8 +100,8 @@ def describe(
     """Return metadata as plain nested dictionaries without executing a query.
 
     Use describe('transaction', 'default')['relations']['transaction.default']
-    for its parameters, columns and selection (the JSON Schema for read() operators).
-    Omit view for names and meanings, or select a view for its executable contract.
+    for its parameters and columns. describe('account') lists default columns.
+    describe()['selection'] is the shared JSON Schema for read() operators.
     """
     return _request("vql_catalog", domain=domain, view=view)
 
@@ -135,7 +135,7 @@ def read(
     all_rows: bool = False,
     **selection,
 ) -> RuntimeTable:
-    """Read one relation with the selection keywords from describe(domain, view).
+    """Read one relation with the selection keywords from describe()['selection'].
 
     Omit limit for all matching rows, set limit for a preview, or explicitly
     request all_rows=True to export an entire detail source.

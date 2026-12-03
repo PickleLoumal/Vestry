@@ -131,7 +131,7 @@ def reconciliation_evidence(data):
             )
 
 
-def build_command_executor(market_data_provider):
+def build_command_executor(market_data_provider, *, catalog=None):
     def insert_entities(domain):
         @asynccontextmanager
         async def insert(args):
@@ -192,7 +192,9 @@ def build_command_executor(market_data_provider):
 
     from vestry.application.services.vql import build_catalog
 
-    record_relations = build_catalog(market_data_provider)
+    record_relations = (
+        catalog if catalog is not None else build_catalog(market_data_provider)
+    )
     posted = record_relations.resolve("transaction")
     commands = [
         Command(

@@ -57,11 +57,12 @@ def test_all_native_contract_components_are_resolvable(catalog):
             assert reference.removeprefix("#/$defs/") in document["$defs"]
 
 
-def test_exact_read_describes_the_native_view_grammar(catalog):
+def test_catalog_describes_the_shared_selection_grammar(catalog):
     relation = describe_catalog(*catalog, domain="transaction", view="default")[
         "relations"
     ]["transaction.default"]
-    schema = relation["selection"]
+    assert "selection" not in relation
+    schema = describe_catalog(*catalog)["selection"]
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
     assert validator.is_valid({})
@@ -323,7 +324,7 @@ def test_index_is_complete_and_selection_retains_the_same_operation_path(catalog
     index = describe_catalog(*catalog)
     assert "transaction.classification_unresolved" in index["relations"]
     assert "subscription.default" in index["relations"]
-    assert set(index) == {"protocol", "relations", "commands"}
+    assert set(index) == {"protocol", "relations", "commands", "selection"}
     # Discovery can enumerate every operation without constructing a field schema.
     for relation in catalog[0]:
         assert index["relations"][f"{relation.domain}.{relation.view}"] == {
@@ -338,12 +339,19 @@ def test_index_is_complete_and_selection_retains_the_same_operation_path(catalog
             "meaning": command.meaning,
         }
     selected = describe_catalog(*catalog, domain="transaction")
-    assert set(selected) == set(index)
+    assert set(selected) == {"protocol", "relations", "commands"}
     assert {entry["domain"] for entry in selected["relations"].values()} == {
         "transaction"
     }
     entry = selected["relations"]["transaction.classification_unresolved"]
-    assert entry == index["relations"]["transaction.classification_unresolved"]
+    assert entry == {
+        **index["relations"]["transaction.classification_unresolved"],
+        "default_columns": list(
+            catalog[0]
+            .resolve("transaction", "classification_unresolved")
+            .default_columns
+        ),
+    }
     assert (
         entry["meaning"]
         == catalog[0].resolve("transaction", "classification_unresolved").meaning

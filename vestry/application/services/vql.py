@@ -65,9 +65,8 @@ from vestry.vql.native_plan import NativeSource
 def build_vql_engines(market_data_provider, workspace):
     from vestry.application.services.vql_commands import build_command_executor
 
-    return build_domain_engine(market_data_provider, workspace), build_command_executor(
-        market_data_provider
-    )
+    query = build_domain_engine(market_data_provider, workspace)
+    return query, build_command_executor(market_data_provider, catalog=query.catalog)
 
 
 def build_domain_engine(market_data_provider, workspace=None):

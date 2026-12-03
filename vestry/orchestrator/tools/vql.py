@@ -170,7 +170,7 @@ def make_vql_read_tools(engine, commands):
                     "program": {"const": True, "type": "boolean"},
                 },
             },
-            description_builder="Discover VQL relations and commands. Supply domain and view for parameters, columns, and selection syntax, domain and action for command parameters, or program=true for the graph grammar.",
+            description_builder="Discover VQL relations and commands. Supply domain for views and default columns, domain and view for all fields and parameters, domain and action for command parameters, or program=true for the graph grammar.",
             runtime=ToolRuntimeSpec(prepare_arguments=prepare_describe),
             display=ToolDisplaySpec(
                 user_facing_name="Read ledger schema",

@@ -400,7 +400,6 @@ async def prepare_vql(arguments, context, *, engine):
             raise ValueError(
                 f"Unbounded detail in outputs {outputs} from queries {sources}. "
                 "Set where on the selected relation to return all matches. "
-                "The relation catalog provides columns and the selection schema. "
                 "Use aggregates for totals or limit for a preview."
             )
     except ValidationError as exc:
