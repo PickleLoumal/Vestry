@@ -16,7 +16,7 @@ from vestry.vql.results import result_observations
 def attach_relation_evidence(domain, payload, *, view="default"):
     relation = build_catalog(None).resolve(domain, view)
     return materialize_tool_evidence(
-        "vql", payload, ToolEvidenceSpec(extractors=relation.extractors)
+        f"{domain}.{view}", payload, ToolEvidenceSpec(extractors=relation.extractors)
     ).payload
 
 
@@ -86,7 +86,7 @@ def materialize_relation(domain, payload, *, view="default", run_id="domain-evid
     run = AttributionRun.open(run_id=run_id, session_id=run_id)
     run.ingest_tool_result(
         call_id="query",
-        tool_name="vql",
+        tool_name=f"{domain}.{view}",
         drafts=tuple(
             EvidenceDraft.model_validate(d, strict=False) for d in attached["evidence"]
         ),

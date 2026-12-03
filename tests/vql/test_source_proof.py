@@ -766,8 +766,9 @@ async def test_budget_derived_identity_preserves_forecast_uncertainty():
     ]
     # Direct evidence publication exercises the shared formula proof path even
     # when this formula is not one of the budget table's authored columns.
+    producer = "budget.execution"
     attached = materialize_tool_evidence(
-        "vql",
+        producer,
         source,
         ToolEvidenceSpec(
             extractors=(extract_budget_plan_evidence,),
@@ -777,7 +778,7 @@ async def test_budget_derived_identity_preserves_forecast_uncertainty():
     run = AttributionRun.open(run_id="vql-test", session_id="vql-session")
     run.ingest_tool_result(
         call_id="query",
-        tool_name="vql",
+        tool_name=producer,
         drafts=tuple(
             EvidenceDraft.model_validate(e, strict=False) for e in attached["evidence"]
         ),
@@ -795,7 +796,7 @@ async def test_budget_derived_identity_preserves_forecast_uncertainty():
         session_id="vql-session",
         run_id="vql-test",
         call_id="query",
-        tool_name="vql",
+        tool_name=producer,
         arguments={},
         payload=attached,
     )
