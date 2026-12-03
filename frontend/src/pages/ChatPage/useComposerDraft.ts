@@ -39,7 +39,6 @@ export function draftStorageKey(sessionId: string, userId: string | null | undef
 
 export function restoreInterruptedDraft(threadId: string, actorId: string | null, inputs: ChatTurnSubmission[]) {
   const key = draftStorageKey(threadId, actorId)
-  window.dispatchEvent(new CustomEvent('flush-chat-draft', { detail: key }))
   const draft = readComposerDraft(getStorageItem(key))
   const merged = encodeDraft({
     input: [...inputs.map(input => input.query), draft.input].filter(Boolean).join('\n\n'),
@@ -57,23 +56,13 @@ export function useComposerDraft(key: string, onChange: () => void) {
     key,
     draft,
     raw: null as string | null,
-    timer: undefined as number | undefined,
   })
-
-  const flush = useCallback(() => {
-    const state = owner.current
-    if (state.timer === undefined) return
-    window.clearTimeout(state.timer)
-    state.timer = undefined
-    state.raw = encodeDraft(state.draft)
-    setStorageItem(state.key, state.raw)
-  }, [])
 
   useLayoutEffect(() => {
     const restore = () => {
       const raw = getStorageItem(key)
       const draft = readComposerDraft(raw)
-      owner.current = { key, raw, draft, timer: undefined }
+      owner.current = { key, raw, draft }
       setDraft(draft)
       onChange()
     }
@@ -81,22 +70,13 @@ export function useComposerDraft(key: string, onChange: () => void) {
     const onStorage = (event: StorageEvent) => {
       if (
         (event.key === key || event.key === null) &&
-        owner.current.timer === undefined &&
         owner.current.raw !== getStorageItem(key)
       )
         restore()
     }
-    const onFlush = (event: Event) => {
-      if ((event as CustomEvent<string>).detail === key) flush()
-    }
-    window.addEventListener('flush-chat-draft', onFlush)
     window.addEventListener('storage', onStorage)
-    return () => {
-      window.removeEventListener('flush-chat-draft', onFlush)
-      window.removeEventListener('storage', onStorage)
-      flush()
-    }
-  }, [key, flush, onChange])
+    return () => window.removeEventListener('storage', onStorage)
+  }, [key, onChange])
 
   const edit = useCallback(
     <K extends keyof ComposerDraft>(field: K, action: SetStateAction<ComposerDraft[K]>) => {
@@ -105,18 +85,16 @@ export function useComposerDraft(key: string, onChange: () => void) {
       const value = typeof action === 'function' ? action(prior) : action
       if (prior === value) return
       state.draft = { ...state.draft, [field]: value }
+      state.raw = encodeDraft(state.draft)
+      setStorageItem(state.key, state.raw)
       onChange()
       setDraft(state.draft)
-      window.clearTimeout(state.timer)
-      state.timer = window.setTimeout(flush, 250)
     },
-    [flush, onChange]
+    [onChange]
   )
 
   const consumeDraft = useCallback(() => {
     const state = owner.current
-    window.clearTimeout(state.timer)
-    state.timer = undefined
     const raw = getStorageItem(state.key)
     if (raw === state.raw) {
       state.draft = readComposerDraft(null)
