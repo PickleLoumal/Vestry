@@ -7,6 +7,7 @@ from vestry.orchestrator.tool_contract import (
     ToolDisplaySpec,
     ToolSemanticsSpec,
 )
+from vestry.orchestrator.tool_display import build_tool_display
 from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.runtime.providers.model_info import resolve_provider_model_info
 
@@ -31,7 +32,7 @@ WEB_SEARCH_TOOL = ToolDef(
             else WEB_SEARCH_TOOL_NAME
         },
     ),
-    description_builder="Search the web using the selected model.",
+    description_builder="Search the public web for current news and information, or open a webpage. Use the selected model’s built-in search directly.",
     semantics=ToolSemanticsSpec(
         is_enabled=lambda request: bool(_search_type(request)),
         is_open_world=lambda _request: True,
@@ -47,3 +48,12 @@ WEB_SEARCH_TOOL = ToolDef(
         namespace="web", contract_version="6", permission_class="read"
     ),
 )
+
+
+def native_web_work_display(status: str) -> dict:
+    """Native execution shares the tool registry's presentation contract."""
+    return build_tool_display(
+        WEB_SEARCH_TOOL,
+        tool_name=WEB_SEARCH_TOOL.name,
+        state={"started": "running", "completed": "success", "failed": "error"}[status],
+    )

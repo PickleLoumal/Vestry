@@ -324,6 +324,8 @@ def validate_tool_arguments(
 ) -> dict[str, Any]:
     """Normalize arguments, then validate with the tool's single input owner."""
 
+    if tool_def.display.model_activity_title and "activity_title" in arguments:
+        arguments = {k: v for k, v in arguments.items() if k != "activity_title"}
     validator = tool_def.permissions.validate_input
     if validator is None and tool_def.runtime.input_validation == "preparation":
         return dict(arguments)

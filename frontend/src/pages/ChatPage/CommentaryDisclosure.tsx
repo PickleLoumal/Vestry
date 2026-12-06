@@ -1,8 +1,13 @@
+import { ChevronRightIcon } from '@/components/ui/Icons'
+import { useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import { useVerticalScrollFade } from '@/hooks/useVerticalScrollFade'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { ToolActivityHost, ToolResultDisclosure } from './ToolActivityHost'
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-motion'
 import {
+  type HTMLAttributes,
   type ReactNode,
-  useEffect,
+  useContext,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -10,7 +15,6 @@ import {
 
 export const COMMENTARY_DISCLOSURE_DURATION_SEC = 0.3
 export const COMMENTARY_DISCLOSURE_EASE: [number, number, number, number] = [0.19, 1, 0.22, 1]
-export const COMMENTARY_HEADER_MIN_LIFETIME_MS = 1_000
 
 type CommentaryDisclosureContentProps = {
   children: ReactNode
@@ -31,13 +35,13 @@ const disclosureTransition = (reduceMotion: boolean | null) =>
         ease: COMMENTARY_DISCLOSURE_EASE,
       }
 
-
 function CommentaryDisclosureContent({
   children,
   innerClassName,
   open,
   scrollFade,
 }: CommentaryDisclosureContentProps) {
+  const present = useIsPresent()
   const innerRef = useRef<HTMLDivElement>(null)
   const verticalFade = useVerticalScrollFade(innerRef, scrollFade && open)
 
@@ -48,6 +52,8 @@ function CommentaryDisclosureContent({
   return (
     <div
       ref={innerRef}
+      aria-hidden={!present || !open || undefined}
+      inert={!present || !open || undefined}
       className={`vcw-disclosure-content ${scrollFade ? 'vertical-scroll-fade-mask' : ''} ${innerClassName}`.trim()}
       data-scroll-fade-managed={scrollFade ? '' : undefined}
       onScroll={scrollFade ? verticalFade.sync : undefined}
@@ -72,6 +78,11 @@ function PersistentCommentaryDisclosure({
   open: boolean
   reduceMotion: boolean | null
 } & CommentaryDisclosureAnimationProps) {
+  const [hasOpened, setHasOpened] = useState(open)
+  useLayoutEffect(() => {
+    if (open && !hasOpened) setHasOpened(true)
+  }, [open, hasOpened])
+
   return (
     <motion.div
       animate={{ height: open ? 'auto' : 0, opacity: open ? 1 : 0 }}
@@ -84,7 +95,7 @@ function PersistentCommentaryDisclosure({
       style={{ pointerEvents: open ? 'auto' : 'none' }}
       transition={disclosureTransition(reduceMotion)}
     >
-      {children}
+      {(open || hasOpened) && children}
     </motion.div>
   )
 }
@@ -190,51 +201,23 @@ export function CommentaryDisclosure({
   )
 }
 
-export function DeferredCommentaryHeader({
-  children,
-  identity,
-  immediate = false,
-}: {
-  children: ReactNode
-  identity: string
-  immediate?: boolean
+/** The question and ledger rows share one header, detail rail and transition. */
+export function ActivityDisclosure({ label, heading, children, prepare, className = '', detailRail = true, ...attributes }: HTMLAttributes<HTMLDivElement> & {
+  label: string; heading: ReactNode; children?: ReactNode; prepare?: () => void; detailRail?: boolean
 }) {
-  const [displayed, setDisplayed] = useState(() => ({ children, identity }))
-  const lastCommitRef = useRef(performance.now())
-  const timeoutRef = useRef<number | null>(null)
-
-  useEffect(() => {
-    if (displayed.identity === identity) return undefined
-    const commit = () => {
-      timeoutRef.current = null
-      lastCommitRef.current = performance.now()
-      setDisplayed({ children, identity })
-    }
-    if (timeoutRef.current !== null) window.clearTimeout(timeoutRef.current)
-    if (immediate) {
-      commit()
-      return undefined
-    }
-    const remaining = Math.max(
-      0,
-      COMMENTARY_HEADER_MIN_LIFETIME_MS - (performance.now() - lastCommitRef.current)
-    )
-    timeoutRef.current = window.setTimeout(commit, remaining)
-    return () => {
-      if (timeoutRef.current !== null) window.clearTimeout(timeoutRef.current)
-    }
-  }, [children, displayed.identity, identity, immediate])
-
-  useEffect(
-    () => () => {
-      if (timeoutRef.current !== null) window.clearTimeout(timeoutRef.current)
-    },
-    []
-  )
-
-  return (
-    <span className="vcw-group-summary-transition">
-      {immediate || displayed.identity === identity ? children : displayed.children}
-    </span>
-  )
+  const id = useId()
+  const host = useContext(ToolActivityHost)
+  const disclosure = useCoordinatedDisclosure({autoExpanded: host.initiallyExpanded, source: 'tool-row', targetId: id, label})
+  const open = host.direct || disclosure.expanded
+  const headerClass = `flex max-w-full items-center gap-1.5 text-[color:var(--vcw-body)] text-left ${className}`.trim()
+  if (!children) return host.direct ? null : <div {...attributes} className={headerClass}>{heading}</div>
+  return <>
+    {!host.direct && <button type="button" className={headerClass} aria-label={label} aria-controls={id}
+      aria-expanded={disclosure.expanded} onClick={disclosure.toggle} onPointerEnter={prepare} onFocus={prepare}>
+      {heading}
+      <ChevronRightIcon aria-hidden="true" className={`size-3 shrink-0 ${disclosure.expanded ? 'rotate-90' : ''}`} />
+    </button>}
+    <ToolResultDisclosure {...attributes} id={id} open={open} finish={disclosure.finishLayoutChange}
+      className={`${detailRail ? 'vcw-activity-detail-rail' : ''} ${className}`.trim()}>{children}</ToolResultDisclosure>
+  </>
 }

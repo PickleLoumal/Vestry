@@ -17,6 +17,7 @@ import {
   normalizeStoredProposalGroups,
   normalizeStoredToolPermissions,
   normalizeThinkingTimeline,
+  presentToolActivityStep,
   proposalGroupFromToolOutput,
   resolveTimelineToolPermission,
   retrievalSidecarToActivitySteps,
@@ -428,7 +429,7 @@ describe('runtime timeline projection', () => {
     })
     if (verification.event !== 'verification') throw new Error('Expected verification')
     expect(runtimeEventToRunTimelineItems(verification)[0]).toMatchObject({
-      metadata: { checked_mention_count: 0, total_mention_count: 0 },
+      metadata: { checked_mention_count: 0, checked_citation_group_count: citations },
     })
   })
 
@@ -1094,6 +1095,74 @@ it('does not conflate separate executions or show discovery in replay', () => {
   expect(mergeRunTimelineItems([tool('a','one')],[tool('b','two')])).toHaveLength(2)
   const discovery: RunTimelineItem = {kind:'tool',callId:'search',toolName:'tool_search',step:{type:'log',agent:'orchestrator',action:'Search'}}
   expect(mergeRunTimelineItems([discovery],[discovery])).toEqual([])
+})
+
+it.each([
+  'Complete Tool_search', 'Completed Tool Search', 'Completed functions.tool_search', 'Running tool_result_fetch',
+  'Completed vql_describe', 'Completed citation_check', 'Tool execution complete',
+  'Streaming synthesis complete', 'Completed', '',
+])('omits historical housekeeping from both activity surfaces: %s', (action) => {
+  const step = { type: 'log' as const, agent: 'orchestrator', action }
+  expect(presentToolActivityStep(step)).toBeNull()
+  const row: RunTimelineItem = { kind: 'activity', itemId: 'maintenance', step }
+  expect(mergeRunTimelineItems([row], [row])).toEqual([])
+})
+
+it('keeps a failed lookup and its permission through a late start without exposing the internal name', () => {
+  const start: Extract<RunTimelineItem, { kind: 'tool' }> = {
+    kind: 'tool', callId: 'fetch', toolName: 'tool_result_fetch',
+    step: { type: 'log', agent: 'orchestrator', action: 'Running tool_result_fetch' },
+    details: { status: 'inProgress' },
+  }
+  const failed = {
+    ...start,
+    step: { ...start.step, action: 'Failed tool_result_fetch', metadata: {
+      display: { ...display, hidden: true, state: 'error' },
+    } },
+    details: { status: 'error' as const, summary: 'The saved result expired.' },
+  }
+  const granted: RunTimelineItem = {
+    kind: 'permission', callId: 'fetch', permission: permission({ callId: 'fetch', toolName: start.toolName }),
+  }
+  expect(mergeRunTimelineItems([], [start, granted, failed, start])).toEqual([granted, failed])
+  const failure = presentToolActivityStep(failed.step, failed.details, failed.toolName)
+  expect(failure).toMatchObject({ action: 'Could not read an earlier result', metadata: {
+    display: { hidden: false, state: 'error', label: 'Could not read an earlier result' },
+  } })
+  expect(presentToolActivityStep({ ...start.step, action: 'Failed tool_result_fetch' })).toMatchObject({
+    action: 'Could not read an earlier result',
+  })
+  expect(presentToolActivityStep({ ...start.step, action: 'Running report_search' })).not.toBeNull()
+})
+
+it('preserves user-facing skills while keeping answer-source housekeeping out of the transcript', () => {
+  const step = { type: 'log' as const, agent: 'orchestrator', action: 'Completed Skill' }
+  expect(presentToolActivityStep(step, { status: 'success', output: { skill_id: 'citation' } })).toBeNull()
+  expect(presentToolActivityStep(step, { status: 'success', output: { skill_id: 'budget-reallocation' } })).toBe(step)
+})
+
+it.each([['completed', 'success'], ['failed', 'error']] as const)(
+  'keeps a recorded %s tool terminal after its delayed start',
+  (storedStatus, expected) => {
+    const result: Extract<RunTimelineItem, { kind: 'tool' }> = {
+      kind: 'tool', toolName: 'ledger_read', callId: 'read',
+      step: { type: 'log', agent: 'orchestrator', action: 'Read the ledger', metadata: { status: storedStatus } },
+    }
+    const start = { ...result, step: { ...result.step, action: 'Running ledger_read', metadata: { status: 'inProgress' } } }
+    expect(mergeRunTimelineItems([result], [start])).toEqual([expect.objectContaining({ step: result.step })])
+    expect(toolActivityStatus(result)).toBe(expected)
+  }
+)
+
+it('keeps terminal failures and completed steps carrying a substantive result', () => {
+  const complete = { type: 'log' as const, agent: 'orchestrator', action: 'Analysis complete',
+    metadata: { summary: 'Two charges need review.' } }
+  expect(presentToolActivityStep(complete)).toBe(complete)
+  const step = { ...complete, action: 'Failed vql_query', metadata: {
+    status: 'error', result: { response_action: 'continue_without_result', summary: 'Invalid VQL plan: period unavailable' },
+  } }
+  expect(presentToolActivityStep(step)).toBe(step)
+  expect(presentToolActivityStep(step, { status: 'error', output: { response_action: 'repair_call' } })).toBeNull()
 })
 
 

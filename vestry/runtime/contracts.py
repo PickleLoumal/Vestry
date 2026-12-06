@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Iterable, Mapping
 from enum import StrEnum
@@ -765,6 +766,41 @@ class ToolArtifactRef(RuntimeModel):
     fetch_tool_name: str | None = Field(default=None)
 
 
+class ToolActivityTitle(BaseModel):
+    """Two short labels for the same action and target, in the conversation's language."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    running: str = Field(
+        min_length=1,
+        max_length=80,
+        pattern=r"^[^\x00-\x1f\x7f]+$",
+        description="Short title while this operation is in progress.",
+    )
+    completed: str = Field(
+        min_length=1,
+        max_length=80,
+        pattern=r"^[^\x00-\x1f\x7f]+$",
+        description="Describe that same action after a successful return. Keep its scope unchanged.",
+    )
+
+    @classmethod
+    def from_wire(cls, arguments: str | None) -> ToolActivityTitle | None:
+        if arguments is None:
+            return None
+        try:
+            envelope = json.loads(arguments)
+            if (
+                isinstance(envelope, dict)
+                and envelope.get("activity_title") is not None
+            ):
+                return cls.model_validate(envelope["activity_title"])
+        except ValueError:
+            pass
+        return None
+
+
+
 class ToolDisplayPayload(RuntimeModel):
     """Structured UI metadata for tool lifecycle events."""
 
@@ -782,6 +818,8 @@ class ToolDisplayPayload(RuntimeModel):
     hidden: bool = Field(default=False)
     state: ToolDisplayState
     label: str | None = Field(default=None)
+    label_source: Literal["model"] | None = None
+    group_title: ToolActivityTitle | None = None
     tag: str | None = Field(default=None)
     artifact_ref: ToolArtifactRef | None = Field(default=None)
 

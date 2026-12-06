@@ -338,6 +338,7 @@ def _custom_tool_def(
             group=group,
             capability_kind=capability_kind,
             result_surface="work",
+            model_activity_title=group == "market",
             search_hint=description,
             result_kind="text",
         ),

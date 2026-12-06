@@ -1,3 +1,4 @@
+import { marketActivityLabel } from './marketActivity'
 import { WebSearchActivity, webToolAction } from './WebSearchActivity'
 import { pluginForTool } from '@/lib/pluginPresentation'
 import { GmailActivity } from './GmailActivity'
@@ -15,25 +16,31 @@ import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { LogChunk, NormalizedToolDisplay } from '@/shared/api/streaming'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
+import { Fragment, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AnalysisActivity } from './AnalysisActivity'
-import { nativeVqlActivity } from './vqlActivity'
-import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
+import { legacyToolActivityDetails, presentToolActivityStep, runTimelineFromThinkingSteps } from './chatStreamUtils'
+import { activePreparationLabel } from './workActivity'
+import { NativeVqlRow } from './NativeVqlRow'
+import { modelActivityTitle, ToolActivityHost, ToolResultDisclosure } from './ToolActivityHost'
+import { isNativeVqlTool } from './vqlActivity'
+import { useChatScrollLayoutChange, useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
+import { SteeringUserMessageBubble } from './TranscriptRow'
 import {
   RunActivityTimeline,
+  type RunActivityItem,
   type RunTimelineRenderContext,
-  hasActiveRunTimelineCandidate,
+  projectRunActivities,
 } from './RunActivityTimeline'
 import type {
-  ReasoningDeltaEvent,
   RunTimelineItem,
   ThinkingTimelineEvent,
   ToolActivityDetails,
 } from './types'
 
+const EMPTY_RUN_TIMELINE: RunTimelineItem[] = []
 const EMPTY_TOOL_EVIDENCE: MaterializedToolEvidence[] = []
 
 type MetadataValue = Record<string, unknown>
@@ -1718,24 +1725,11 @@ const extractToolDisplayData = (
 const META_ROW_GAP_CLASS = 'gap-3'
 const META_LABEL_COL_CLASS = 'w-14 shrink-0'
 /** Tool headers stay inline: verb + name with CSS gap (flex collapses bare whitespace). */
-const TOOL_HEADER_VERB_CLASS = 'shrink-0 font-normal text-subtle'
-const TOOL_HEADER_ROW_CLASS = 'inline-flex min-w-0 max-w-full items-center gap-1.5'
 const THINKING_SUMMARY_CLASS =
   'vestry-type-normal inline-flex items-baseline text-muted-foreground transition-colors'
 
 /** Fade in/out for timeline rows — matches expand/collapse easing in this file */
 const THINKING_TIMELINE_EASE = [0.19, 1, 0.22, 1] as const
-const THINKING_TIMELINE_FADE_SEC = 0.2
-
-/** Bounded height for motion (avoid `height: 'auto'` — repeated layout thrash when collapsing). */
-/** Keep one tool row mounted across running → completed label changes for the same invocation. */
-const toolTimelineKey = (step: LogChunk, index: number): string => {
-  const meta = (step.metadata ?? {}) as Record<string, unknown>
-  const callId = typeof meta.call_id === 'string' ? meta.call_id : null
-  const tool = typeof meta.tool === 'string' ? meta.tool : ''
-  const base = callId ?? `i${index}`
-  return `${base}::${tool}`
-}
 
 const renderMetaRow = (label: string, content: ReactNode) => (
   <div className={`flex items-start ${META_ROW_GAP_CLASS} leading-relaxed`}>
@@ -1747,8 +1741,6 @@ const renderMetaRow = (label: string, content: ReactNode) => (
     <div className="min-w-0 flex-1 text-[13px] text-strong font-sans">{content}</div>
   </div>
 )
-
-type InterleavedSegment = { kind: 'tool'; step: LogChunk }
 
 /** Verb shown when a tool finishes; wire format stays `Completed <tool>` for logs/API. */
 const TOOL_FINISHED_VERB = 'Executed'
@@ -1792,18 +1784,6 @@ const toInProgressAction = (action: string): string => {
   return inProgress.replace(/,\s+read\s+/i, ', reading ')
 }
 
-const renderStatusText = (text: string, isActive: boolean, className: string) => {
-  if (!isActive) {
-    return <span className={className}>{text}</span>
-  }
-
-  return (
-    <Shimmer as="span" cadenced className={className} textSwapOnChange={false}>
-      {text}
-    </Shimmer>
-  )
-}
-
 /** Normalize tool names for display-label comparisons. */
 function looseToolIdentityKey(s: string): string {
   return s
@@ -1818,562 +1798,6 @@ const USER_HIDDEN_RUNTIME_SKILL_KEYS = new Set(['fact_citation', 'fact_citation_
 function isUserHiddenRuntimeSkillName(value: string | null | undefined): boolean {
   if (!value) return false
   return USER_HIDDEN_RUNTIME_SKILL_KEYS.has(looseToolIdentityKey(value))
-}
-
-function isUserHiddenRuntimeSkillStep(step: LogChunk): boolean {
-  const meta = (step.metadata ?? {}) as Record<string, unknown>
-  const display = toToolDisplayMetadata(meta.display)
-  return display?.hidden === true
-}
-
-const renderStepAction = (action: string) => {
-  const patterns: [RegExp, (m: RegExpMatchArray) => React.ReactNode][] = [
-    [
-      /^Completed\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-strong font-normal">{TOOL_FINISHED_VERB}</span>{' '}
-          <span className="font-mono text-[12px] text-muted-foreground tracking-tight">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Calling\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Calling</span>{' '}
-          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Asking question$/,
-      () => (
-        <>
-          <span className="text-subtle font-normal">Asking</span>{' '}
-          <span className="text-strong">question</span>
-        </>
-      ),
-    ],
-    [
-      /^Asked\s+(\d+)\s+questions?$/,
-      (m) => (
-        <>
-          <span className="text-strong font-normal">Asked</span>{' '}
-          <span className="text-strong">{m[1]}</span>{' '}
-          <span className="text-muted-foreground">{m[1] === '1' ? 'question' : 'questions'}</span>
-        </>
-      ),
-    ],
-    [
-      /^Starting\s+agentic research\s*\((.+)\)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Starting</span>{' '}
-          <span className="text-strong">agentic research</span>{' '}
-          <span className="text-subtle text-[11px]">({m[1]})</span>
-        </>
-      ),
-    ],
-    [
-      /^Starting\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Starting</span>{' '}
-          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Planned\s+(\d+)\s+(?:data\s+)?tools?:\s*(.*)$/,
-      (m) => {
-        const tools =
-          m[2] && m[2] !== 'none'
-            ? m[2]
-                .split(',')
-                .map((t) => t.trim())
-                .filter(Boolean)
-            : []
-        return (
-          <>
-            <span className="text-subtle font-normal">Planned</span>{' '}
-            <span className="text-strong">{m[1]}</span>{' '}
-            <span className="text-muted-foreground">tools</span>
-            {tools.length > 0 && (
-              <>
-                {' '}
-                <span className="font-mono text-[11px] text-muted-foreground tracking-tight">
-                  {tools.join(' · ')}
-                </span>
-              </>
-            )}
-          </>
-        )
-      },
-    ],
-    [
-      /^Failed\s+([^:]+):\s*(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Failed</span>{' '}
-          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>{' '}
-          <span className="vestry-type-small text-subtle truncate max-w-[200px]">{m[2]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Loaded\s+(\d+)\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Loaded</span>{' '}
-          <span className="text-strong">{m[1]}</span>{' '}
-          <span className="text-muted-foreground">{m[2]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Turn\s+(\d+):\s*(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Turn {m[1]}</span>{' '}
-          <span className="text-muted-foreground">{m[2]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Found\s+(\d+)\s+results\s+from\s+(\d+)\s+sources$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Found</span>{' '}
-          <span className="text-strong">{m[1]}</span>{' '}
-          <span className="text-muted-foreground">results from</span>{' '}
-          <span className="text-strong">{m[2]}</span>{' '}
-          <span className="text-muted-foreground">sources</span>
-        </>
-      ),
-    ],
-    [
-      /^Found\s+(\d+)\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Found</span>{' '}
-          <span className="text-strong">{m[1]}</span>{' '}
-          <span className="text-muted-foreground">{m[2]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Fetched\s+(\d+)\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Fetched</span>{' '}
-          <span className="text-strong">{m[1]}</span>{' '}
-          <span className="text-muted-foreground">{m[2]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Fetching\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Fetching</span>{' '}
-          <span className="text-muted-foreground">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Searching:\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Searching</span>{' '}
-          <span className="text-muted-foreground truncate max-w-[300px]">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Searching X\/Twitter:\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Searching</span>{' '}
-          <span className="font-mono text-[12px] text-strong tracking-tight">X</span>{' '}
-          <span className="text-muted-foreground truncate max-w-[300px]">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Searching\s+(web \+ X|the web|X\/Twitter)$/,
-      (m) => {
-        const d = m[1] === 'X/Twitter' ? 'X' : m[1]
-        return (
-          <>
-            <span className="text-subtle font-normal">Searching</span>{' '}
-            <span className="text-muted-foreground">{d}</span>
-          </>
-        )
-      },
-    ],
-    [
-      /^Querying\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Querying</span>{' '}
-          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Synthesizing\s+response\s+via\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Synthesizing via</span>{' '}
-          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Synthesizing\s+(\d+)\s+sources$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Synthesizing</span>{' '}
-          <span className="text-strong">{m[1]}</span>{' '}
-          <span className="text-muted-foreground">sources</span>
-        </>
-      ),
-    ],
-    [
-      /^Synthesizing\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Synthesizing</span>{' '}
-          <span className="text-muted-foreground">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Generating\s+(.+)\s+response$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Generating</span>{' '}
-          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Running\s+stress test:\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Running</span>{' '}
-          <span className="text-muted-foreground">stress test</span>{' '}
-          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Running\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Running</span>{' '}
-          <span className="text-muted-foreground">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Connecting to\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Connecting to</span>{' '}
-          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Analyzing\s+historical drawdown:\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Analyzing</span>{' '}
-          <span className="text-muted-foreground">historical drawdown</span>{' '}
-          <span className="font-mono text-[12px] text-strong tracking-tight">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Analyzing\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Analyzing</span>{' '}
-          <span className="text-muted-foreground">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^(.+)\s+synthesis\s+complete$/i,
-      (m) => (
-        <>
-          <span className="text-muted-foreground">{m[1]} synthesis</span>{' '}
-          <span className="text-subtle font-normal">complete</span>
-        </>
-      ),
-    ],
-    [
-      /^(.+)\s+complete:\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-muted-foreground">{m[1]}</span>{' '}
-          <span className="text-subtle font-normal">complete</span>{' '}
-          <span className="font-mono text-[12px] text-strong tracking-tight">{m[2]}</span>
-        </>
-      ),
-    ],
-    [
-      /^(.+)\s+failed,\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-muted-foreground">{m[1]}</span>{' '}
-          <span className="text-subtle font-normal">failed</span>{' '}
-          <span className="text-subtle text-[11px]">{m[2]}</span>
-        </>
-      ),
-    ],
-    [
-      /^(.+)\s+fallback$/i,
-      (m) => (
-        <>
-          <span className="text-muted-foreground">{m[1]}</span>{' '}
-          <span className="text-subtle font-normal">fallback</span>
-        </>
-      ),
-    ],
-    [
-      /^Simulating\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Simulating</span>{' '}
-          <span className="text-muted-foreground">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Projecting\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Projecting</span>{' '}
-          <span className="text-muted-foreground">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Retrieving\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Retrieving</span>{' '}
-          <span className="text-muted-foreground">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Planning\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Planning</span>{' '}
-          <span className="text-muted-foreground">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^Streaming\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-subtle font-normal">Streaming</span>{' '}
-          <span className="text-muted-foreground">{m[1]}</span>
-        </>
-      ),
-    ],
-    [
-      /^(.+)\s+-\s+(.+)$/,
-      (m) => (
-        <>
-          <span className="text-muted-foreground">{m[1]}</span> <span className="text-disabled">—</span>{' '}
-          <span className="text-subtle">{m[2]}</span>
-        </>
-      ),
-    ],
-  ]
-
-  const statics: Record<string, React.ReactNode> = {
-    'Analysis complete': (
-      <>
-        <span className="text-muted-foreground">Analysis</span>{' '}
-        <span className="text-subtle font-normal">complete</span>
-      </>
-    ),
-    'Tool collection complete': (
-      <>
-        <span className="text-muted-foreground">Tool collection</span>{' '}
-        <span className="text-subtle font-normal">complete</span>
-      </>
-    ),
-    'Tool execution complete': (
-      <>
-        <span className="text-muted-foreground">Tool execution</span>{' '}
-        <span className="text-subtle font-normal">complete</span>
-      </>
-    ),
-    'Response ready': (
-      <>
-        <span className="text-muted-foreground">Response</span>{' '}
-        <span className="text-subtle font-normal">ready</span>
-      </>
-    ),
-    'Streaming synthesis complete': (
-      <>
-        <span className="text-muted-foreground">Streaming synthesis</span>{' '}
-        <span className="text-subtle font-normal">complete</span>
-      </>
-    ),
-    'Starting analysis pipeline': (
-      <>
-        <span className="text-subtle font-normal">Starting</span>{' '}
-        <span className="text-strong">analysis pipeline</span>
-      </>
-    ),
-    'Starting full intelligence gathering': (
-      <>
-        <span className="text-subtle font-normal">Starting</span>{' '}
-        <span className="text-strong">full intelligence gathering</span>
-      </>
-    ),
-  }
-
-  if (statics[action])
-    return <span className="inline-flex items-baseline gap-1 flex-wrap">{statics[action]}</span>
-  for (const [re, render] of patterns) {
-    const m = action.match(re)
-    if (m) return <span className="inline-flex items-baseline gap-1 flex-wrap">{render(m)}</span>
-  }
-  return <span>{action}</span>
-}
-
-/** Inline tool header: verb immediately followed by name / counts (no fixed verb column). */
-const renderAlignedToolHeaderAction = (
-  action: string,
-  chevron: ReactNode | null,
-  isActive = false
-) => {
-  const completed = action.match(/^Completed\s+(.+)$/)
-  if (completed) {
-    return (
-      <div className={TOOL_HEADER_ROW_CLASS}>
-        <span className="shrink-0 font-normal text-strong">{TOOL_FINISHED_VERB}</span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
-          <span className="vcw-tool-name">{completed[1]}</span>
-          {chevron}
-        </span>
-      </div>
-    )
-  }
-  const calling = action.match(/^Calling\s+(.+)$/)
-  if (calling) {
-    return (
-      <div className={TOOL_HEADER_ROW_CLASS}>
-        {renderStatusText('Calling', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
-          <span className="vcw-tool-name">{calling[1]}</span>
-          {chevron}
-        </span>
-      </div>
-    )
-  }
-  const executing = action.match(/^Executing\s+(.+)$/)
-  if (executing) {
-    return (
-      <div className={TOOL_HEADER_ROW_CLASS}>
-        {renderStatusText('Executing', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
-          <span className="vcw-tool-name">{executing[1]}</span>
-          {chevron}
-        </span>
-      </div>
-    )
-  }
-  const askingQuestion = action.match(/^Asking(?:\s+(\d+))?\s+questions?$/)
-  if (askingQuestion) {
-    const count = askingQuestion[1] ?? null
-    return (
-      <div className={TOOL_HEADER_ROW_CLASS}>
-        {renderStatusText('Asking', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
-          {count ? <span>{count}</span> : null}
-          {count ? ' ' : null}
-          <span className={count ? 'text-muted-foreground' : undefined}>
-            {count === '1' || count == null ? 'question' : 'questions'}
-          </span>
-          {chevron}
-        </span>
-      </div>
-    )
-  }
-  const askedQuestion = action.match(/^Asked\s+(\d+)\s+questions?$/)
-  if (askedQuestion) {
-    return (
-      <div className={TOOL_HEADER_ROW_CLASS}>
-        <span className="shrink-0 font-normal text-strong">Asked</span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
-          <span>{askedQuestion[1]}</span>{' '}
-          <span className="text-muted-foreground">
-            {askedQuestion[1] === '1' ? 'question' : 'questions'}
-          </span>
-          {chevron}
-        </span>
-      </div>
-    )
-  }
-  const matchedSkills = action.match(/^(Matching|Matched)\s+(\d+)\s+skills?$/)
-  if (matchedSkills) {
-    return (
-      <div className={TOOL_HEADER_ROW_CLASS}>
-        {renderStatusText(matchedSkills[1], isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
-          <span>{matchedSkills[2]}</span>{' '}
-          <span className="text-muted-foreground">{matchedSkills[2] === '1' ? 'skill' : 'skills'}</span>
-          {chevron}
-        </span>
-      </div>
-    )
-  }
-  const failed = action.match(/^Failed\s+([^:]+):\s*(.+)$/)
-  if (failed) {
-    return (
-      <div className={TOOL_HEADER_ROW_CLASS}>
-        <span className={TOOL_HEADER_VERB_CLASS}>Failed</span>{' '}
-        <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
-          <span className="vcw-tool-name">{failed[1]}</span>
-          <span className="vestry-type-small text-subtle truncate max-w-[200px]">
-            {failed[2]}
-          </span>
-          {chevron}
-        </span>
-      </div>
-    )
-  }
-  if (isActive) {
-    const [verb, ...detailParts] = action.split(/\s+/)
-    const detail = detailParts.join(' ')
-    return (
-      <span className="inline-flex items-baseline gap-1.5 text-strong">
-        {renderStatusText(verb, true, 'shrink-0 font-normal text-subtle')}
-        <span className="min-w-0 flex items-baseline gap-1.5">
-          {detail}
-          {chevron}
-        </span>
-      </span>
-    )
-  }
-  return (
-    <span className="inline-flex items-baseline gap-1.5 text-strong">
-      {renderStepAction(action)}
-      {chevron}
-    </span>
-  )
 }
 
 const structuredToolVerb = (display: ToolDisplayMetadata, isActive = false): string => {
@@ -2432,36 +1856,6 @@ const authoredToolLabel = (display: ToolDisplayMetadata): string | null => {
   return label
 }
 
-const renderStructuredToolHeaderAction = (
-  display: ToolDisplayMetadata,
-  chevron: ReactNode | null,
-  isActive = false
-) => {
-  const label = authoredToolLabel(display)
-  const name = display.user_facing_name
-
-  if (label) {
-    return (
-      <span className="flex min-w-0 items-baseline gap-1.5 text-strong">
-        {renderStatusText(label, isActive, 'min-w-0 truncate')}
-        {chevron}
-      </span>
-    )
-  }
-
-  const verb = structuredToolVerb(display, isActive)
-
-  return (
-    <div className={TOOL_HEADER_ROW_CLASS}>
-      {renderStatusText(verb, isActive, TOOL_HEADER_VERB_CLASS)}{' '}
-      <span className="min-w-0 flex items-baseline gap-1.5 text-strong">
-        <span className="vcw-tool-name">{name}</span>
-        {chevron}
-      </span>
-    </div>
-  )
-}
-
 const hasOwn = (value: Record<string, unknown>, key: string): boolean =>
   Object.prototype.hasOwnProperty.call(value, key)
 
@@ -2485,50 +1879,6 @@ const mergeToolResultMetadata = (
     if (hasOwn(eventMetadata, key)) merged[key] = eventMetadata[key]
   }
   return merged
-}
-
-/** Normalize persisted pre-detail rows at the renderer boundary; new rows carry `details`. */
-const legacyToolActivityDetails = (
-  metadata: MetadataValue,
-  toolName: string | null
-): ToolActivityDetails | null => {
-  if (toolName === 'ask_user_question') return null
-  const outputKey = hasOwn(metadata, 'output')
-    ? 'output'
-    : hasOwn(metadata, 'result')
-      ? 'result'
-      : hasOwn(metadata, 'content_items')
-        ? 'content_items'
-        : hasOwn(metadata, 'changes')
-          ? 'changes'
-          : null
-  const hasInvocationDetails =
-    hasOwn(metadata, 'arguments') ||
-    outputKey !== null ||
-    hasOwn(metadata, 'error') ||
-    hasOwn(metadata, 'summary')
-  const displayState =
-    toToolDisplayMetadata(metadata.display)?.state ??
-    toStringValue(asRecord(metadata.display)?.state)
-  const hasLifecycleDetails =
-    toolName !== null && (hasOwn(metadata, 'status') || displayState !== undefined)
-  if (!hasInvocationDetails && !hasLifecycleDetails) return null
-
-  const rawStatus = (toStringValue(metadata.status) ?? displayState)?.toLowerCase()
-  const status: ToolActivityDetails['status'] =
-    rawStatus === 'success' || rawStatus === 'completed'
-      ? 'success'
-      : rawStatus === 'error' || rawStatus === 'failed' || rawStatus === 'declined'
-        ? 'error'
-        : 'inProgress'
-  return {
-    status,
-    ...(hasOwn(metadata, 'arguments') ? { arguments: metadata.arguments } : {}),
-    ...(hasOwn(metadata, 'summary') ? { summary: toStringValue(metadata.summary) } : {}),
-    ...(outputKey ? { output: metadata[outputKey] } : {}),
-    ...(hasOwn(metadata, 'error') ? { error: metadata.error } : {}),
-    ...(hasOwn(metadata, 'duration_ms') ? { durationMs: toNumberValue(metadata.duration_ms) } : {}),
-  }
 }
 
 const toolResultText = (
@@ -2559,14 +1909,19 @@ const toolResultText = (
 
 /** Route specialized activities before computing generic tool tables and metadata. */
 export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<typeof GenericToolActivityRow>[0]) {
-  const {step, isActive = false, leadingVisual} = props
+  const {isActive = false, leadingVisual} = props
+  const rawMetadata = (props.step.metadata ?? {}) as MetadataValue
+  const toolName = props.toolName ?? toStringValue(rawMetadata.tool_name) ?? toStringValue(rawMetadata.tool)
+  const details = props.details ?? legacyToolActivityDetails(props.step, toolName)
+  const step = presentToolActivityStep(props.step, details, toolName)
+  if (!step) return null
   const eventMetadata = (step.metadata ?? {}) as MetadataValue
-  const toolName = props.toolName ?? toStringValue(eventMetadata.tool)
-  const details = props.details ?? legacyToolActivityDetails(eventMetadata, toolName)
   const metadata = mergeToolResultMetadata(eventMetadata, asRecord(details?.output))
   const effectiveToolName = props.toolName ?? toStringValue(metadata.tool_name) ?? toolName
   const display = toToolDisplayMetadata(metadata.display)
-  if (effectiveToolName?.split('.').pop() === 'tool_search' || display?.hidden) return null
+  if (display?.interaction_kind === 'permission') {
+    return <GenericToolActivityRow {...props} step={step} />
+  }
   // Proposal details already have their own approval surface in the answer.
   // The timeline records preparation only, without a second result disclosure.
   if (effectiveToolName === 'proposal' || (
@@ -2583,6 +1938,12 @@ export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<t
       <FileText className="size-4 shrink-0" aria-hidden />
       {running ? <Shimmer as="span" cadenced>{label}</Shimmer> : <span>{labelContent}</span>}
     </div>
+  }
+  if (effectiveToolName && isNativeVqlTool(effectiveToolName)) {
+    return <NativeVqlRow toolName={effectiveToolName} details={details} metadata={metadata}
+      timelineActive={props.timelineActive} isActive={props.isActive}
+      activityTitle={modelActivityTitle(display, details?.status)}
+      leadingVisual={leadingVisual} liveEvidence={props.liveEvidence} />
   }
   if (effectiveToolName?.split('.').pop() === 'ask_user_question' || metadata.kind === 'ask_user_question_result') {
     return <ClarificationActivity metadata={metadata} details={details} isActive={isActive} liveEvidence={props.liveEvidence ?? EMPTY_TOOL_EVIDENCE} />
@@ -2621,10 +1982,12 @@ export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<t
       }}} />
   }
   if (['analysis_exec', 'analysis_write'].includes(effectiveToolName?.split('.').pop() ?? '') && !(details?.output && typeof details.output === 'object' && 'indicator_values' in details.output && Array.isArray(details.output.indicator_values))) {
-    return <AnalysisActivity details={details} isActive={isActive} leadingVisual={leadingVisual} />
+    return <AnalysisActivity details={details} isActive={isActive} leadingVisual={leadingVisual}
+      timelineActive={props.timelineActive}
+      activityTitle={modelActivityTitle(display, details?.status)} />
   }
 
-  return <GenericToolActivityRow {...props}/>
+  return <GenericToolActivityRow {...props} step={step}/>
 })
 
 /** Shared tool row used by both the legacy Thinking block and the ordered run timeline. */
@@ -2714,7 +2077,7 @@ const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvide
     resultText || hasStructuredPrimaryResult
   )
   return (
-    <div className="vcw-tool-detail-panel vestry-type-detail">
+    <>
       {hasPrimaryResult ? (
         <div
           className={`vcw-tool-result-surface${expenseTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
@@ -2828,7 +2191,7 @@ const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvide
           </div>
         )}
       {reasoning && renderMetaRow('Reason', <span className="text-muted-foreground">{reasoning}</span>)}
-    </div>
+    </>
   )
 
 })
@@ -2845,10 +2208,12 @@ const GenericToolActivityRow = ({
   toolName?: string
   liveEvidence?: MaterializedToolEvidence[]
   isActive?: boolean
+  timelineActive?: boolean
   details?: ToolActivityDetails
   leadingVisual?: ReactNode
 }) => {
-  const [isExpanded, setIsExpanded] = useState(false)
+  const host = useContext(ToolActivityHost)
+  const [isExpanded, setIsExpanded] = useState(host.initiallyExpanded)
   const layoutChange = useChatScrollLayoutChange()
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
@@ -2856,24 +2221,18 @@ const GenericToolActivityRow = ({
 
   const eventMetadata = (step.metadata ?? {}) as MetadataValue
   const toolName = canonicalToolName ?? toStringValue(eventMetadata.tool)
-  const details = useMemo(() => canonicalDetails ?? legacyToolActivityDetails(eventMetadata, toolName),
-    [canonicalDetails, eventMetadata, toolName])
+  const details = useMemo(() => canonicalDetails ?? legacyToolActivityDetails(step, toolName),
+    [canonicalDetails, step, toolName])
   const outputMetadata = asRecord(details?.output)
   const metadata = useMemo(() => mergeToolResultMetadata(eventMetadata, outputMetadata),
     [eventMetadata, outputMetadata])
   const effectiveToolName = canonicalToolName ?? toStringValue(metadata.tool_name) ?? toolName
-  const authored = useMemo(() => toToolDisplayMetadata(metadata.display), [metadata.display])
+  const display = useMemo(() => toToolDisplayMetadata(metadata.display), [metadata.display])
   const shouldShimmer =
     isActive &&
-    authored?.state !== 'error' &&
+    display?.state !== 'error' &&
     !/^(Failed|Question cancelled|Denied|Rejected|Expired)\b/.test(step.action)
-  const native = nativeVqlActivity(effectiveToolName, details?.arguments ?? metadata.arguments)
-  const nativeLabel = native && (
-    details?.status === 'error' ? `Failed: ${native.target}` :
-    `${shouldShimmer ? native.running : native.completed} ${native.target}`
-  )
-  const display = nativeLabel && authored ? { ...authored, label: nativeLabel } : authored
-  const displayAction = nativeLabel ?? (shouldShimmer ? toInProgressAction(step.action) : step.action)
+  const displayAction = shouldShimmer ? toInProgressAction(step.action) : step.action
   const resultData = useMemo(
     () => toolResultData(effectiveToolName, metadata, reportingCurrency, details, display, step.action),
     [effectiveToolName, metadata, reportingCurrency, details, display, step.action]
@@ -2894,32 +2253,23 @@ const GenericToolActivityRow = ({
       <ChevronRightIcon className="h-3 w-3" strokeWidth={1.5} />
     </motion.span>
   )
-  const header = display
-    ? renderStructuredToolHeaderAction(display, chevronControl, shouldShimmer)
-    : renderAlignedToolHeaderAction(displayAction, chevronControl, shouldShimmer)
-  const staticHeader = display
-    ? renderStructuredToolHeaderAction(display, null, shouldShimmer)
-    : renderAlignedToolHeaderAction(displayAction, null, shouldShimmer)
-  const headerWithVisual = (
-    <span className="vcw-tool-header-contents">
-      {leadingVisual}
-      {header}
-    </span>
-  )
-  const staticHeaderWithVisual = (
-    <span className="vcw-tool-header-contents">
-      {leadingVisual}
-      {staticHeader}
-    </span>
-  )
-  const headerAriaLabel = display
+  const phase = details?.status ?? (shouldShimmer ? 'inProgress' : 'unknown')
+  const headerAriaLabel = marketActivityLabel(effectiveToolName, details?.arguments ?? metadata.arguments,
+    details?.output ?? metadata, phase, modelActivityTitle(display, phase)) ?? (display
     ? authoredToolLabel(display) ?? `${structuredToolVerb(display, shouldShimmer)} ${display.user_facing_name}`
-    : displayAction.replace(/^Completed\s+/, `${TOOL_FINISHED_VERB} `)
-
+    : displayAction.replace(/^Completed\s+/, `${TOOL_FINISHED_VERB} `))
+  const header = (
+    <span className="vcw-tool-header-contents">
+      {leadingVisual}
+      {shouldShimmer ? <Shimmer as="span" className="min-w-0 truncate" cadenced>{headerAriaLabel}</Shimmer>
+        : <span className="min-w-0 truncate">{headerAriaLabel}</span>}
+      {hasMetadata && chevronControl}
+    </span>
+  )
 
   return (
-    <div className="flex min-w-0 flex-col py-0">
-      {hasMetadata ? (
+    <>
+      {host.direct ? null : hasMetadata ? (
         <div className="vcw-tool-disclosure-header group">
           <button
             type="button"
@@ -2938,7 +2288,7 @@ const GenericToolActivityRow = ({
             className="vcw-tool-row-header"
           />
           <div className="pointer-events-none min-w-0 flex-1" data-work-status-text>
-            {headerWithVisual}
+            {header}
           </div>
         </div>
       ) : (
@@ -2946,53 +2296,23 @@ const GenericToolActivityRow = ({
           className="vestry-type-normal flex items-center justify-between gap-4 text-strong"
           data-work-status-text
         >
-          <div className="min-w-0 flex-1">{staticHeaderWithVisual}</div>
+          <div className="min-w-0 flex-1">{header}</div>
         </div>
       )}
-      <CommentaryDisclosure
+      {hasMetadata && <ToolResultDisclosure
         id={panelId}
-        open={isExpanded}
-        onAnimationComplete={layoutChange.finishLayoutChange}
+        open={host.direct || isExpanded}
+        className="vcw-tool-detail-panel vestry-type-detail"
+        finish={layoutChange.finishLayoutChange}
       >
         <ToolResultPanel data={resultData} details={details} liveEvidence={liveEvidence} />
-      </CommentaryDisclosure>
-    </div>
+      </ToolResultDisclosure>}
+    </>
   )
 }
 
-const isReasoningDelta = (e: ThinkingTimelineEvent): e is ReasoningDeltaEvent =>
-  'type' in e && e.type === 'reasoning_delta'
-
-const isLogChunk = (e: ThinkingTimelineEvent): e is LogChunk => 'type' in e && e.type === 'log'
-
-/**
- * Thinking timelines usually end with tool `log` chunks, so `steps.at(-1)` often has no `elapsed_ms`.
- * Completed UI must not use `Date.now() - startTime` (unbounded while the page is open).
- *
- * `normalizeThinkingTimeline` defaults missing `elapsed_ms` on reasoning_delta to **0**, so treat `<= 0`
- * as "unknown" here — otherwise we lock the label to `0s` and skip log / duration / timestamp fallbacks.
- */
-const maxReasoningElapsedMs = (steps: ThinkingTimelineEvent[]): number | undefined => {
-  let max: number | undefined
-  for (const e of steps) {
-    if (!isReasoningDelta(e)) continue
-    const v = e.elapsed_ms
-    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue
-    if (max === undefined || v > max) max = v
-  }
-  return max
-}
-
-const maxPositiveStepElapsedMs = (steps: ThinkingTimelineEvent[]): number | undefined => {
-  let max: number | undefined
-  for (const e of steps) {
-    if (!('elapsed_ms' in e)) continue
-    const v = (e as { elapsed_ms?: unknown }).elapsed_ms
-    if (typeof v !== 'number' || !Number.isFinite(v) || v <= 0) continue
-    if (max === undefined || v > max) max = v
-  }
-  return max
-}
+const positiveElapsed = (value: number | null | undefined): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 
 /** Frozen wall duration from timeline timestamps (last event − thinking start), when both look like epoch ms. */
 const thinkingDurationMsFromTimestamps = (
@@ -3019,9 +2339,6 @@ const liveThinkingDurationMs = (thinkingStartMs: number, nowMs = Date.now()): nu
   return nowMs - thinkingStartMs
 }
 
-/** RAG "Retrieved … context" rows — hidden from the timeline (older sessions may still have them). */
-const RETRIEVED_CONTEXT_ACTION_RE = /^Retrieved [\w_]+ context$/
-
 interface ThinkingBlockProps {
   steps: ThinkingTimelineEvent[]
   runTimeline?: RunTimelineItem[]
@@ -3030,11 +2347,13 @@ interface ThinkingBlockProps {
   messageScopeId?: string
   startTime: number
   isComplete: boolean
+  displayPhase?: 'answering' | 'interrupted' | 'verifying'
+  keepActionsVisible?: boolean
   /** End-to-end run duration when deltas omit elapsed (common for history). */
   completedDurationMs?: number | null
   /** Rich renderer used by the ordered runtime timeline (permissions, proposals, etc.). */
   renderRunItem?: (
-    item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
+    item: RunActivityItem,
     context: RunTimelineRenderContext
   ) => ReactNode
   /** Keep completed blocks open when they still contain an action the user must take. */
@@ -3043,272 +2362,161 @@ interface ThinkingBlockProps {
 
 const ThinkingBlockComponent = ({
   steps,
-  runTimeline = [],
+  runTimeline = EMPTY_RUN_TIMELINE,
   liveEvidence = EMPTY_TOOL_EVIDENCE,
   messageScopeId = 'thinking',
   startTime,
   isComplete,
+  displayPhase,
+  keepActionsVisible = false,
   completedDurationMs,
   renderRunItem,
   collapseOnComplete = true,
 }: ThinkingBlockProps) => {
-  const [isExpanded, setIsExpanded] = useState(() => !isComplete || !collapseOnComplete)
-  const [elapsed, setElapsed] = useState(0)
+  const [elapsed, setElapsed] = useState(() => positiveElapsed(completedDurationMs) ?? 0)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
-  const layoutChange = useChatScrollLayoutChange()
-  const isExpandedRef = useRef(isExpanded)
-  isExpandedRef.current = isExpanded
+  const items = useMemo(
+    () => runTimeline.length > 0 ? runTimeline : runTimelineFromThinkingSteps(steps),
+    [runTimeline, steps]
+  )
+  const working = !isComplete && displayPhase === undefined
+  const projection = useMemo(() => projectRunActivities(items, working), [items, working])
+  const { visibleItems, workSlices, activeSlice } = projection
+  const firstWork = workSlices ? workSlices.findIndex(slice => slice.items.length > 0) : 0
+  const hasTimelineContent = workSlices ? firstWork >= 0 : visibleItems.length > 0
+  const interrupted = displayPhase === 'interrupted'
+  const preparing = working && !hasTimelineContent ? activePreparationLabel(items) : undefined
+  const wasLive = useRef(working)
   useEffect(() => {
-    if (!isComplete) {
+    if (working) {
+      wasLive.current = true
       return
     }
-    const maxDelta = maxReasoningElapsedMs(steps)
-    const lastStep = steps[steps.length - 1]
-    const lastStepElapsed =
-      lastStep &&
-      'elapsed_ms' in lastStep &&
-      typeof (lastStep as { elapsed_ms?: unknown }).elapsed_ms === 'number' &&
-      Number.isFinite((lastStep as { elapsed_ms: number }).elapsed_ms) &&
-      (lastStep as { elapsed_ms: number }).elapsed_ms > 0
-        ? (lastStep as { elapsed_ms: number }).elapsed_ms
-        : undefined
-    const maxAnyElapsed = maxPositiveStepElapsedMs(steps)
-    const fromTimestamps = thinkingDurationMsFromTimestamps(steps, startTime)
-
-    let resolved: number | undefined
-    if (
-      typeof completedDurationMs === 'number' &&
-      Number.isFinite(completedDurationMs) &&
-      completedDurationMs > 0
-    ) {
-      // Codex renders the completed Work duration from the canonical Turn,
-      // not from partial per-item elapsed values.
-      resolved = completedDurationMs
-    } else if (typeof maxDelta === 'number') {
-      resolved = maxDelta
-    } else if (typeof lastStepElapsed === 'number') {
-      resolved = lastStepElapsed
-    } else if (typeof maxAnyElapsed === 'number') {
-      resolved = maxAnyElapsed
-    } else if (typeof fromTimestamps === 'number') {
-      resolved = fromTimestamps
-    }
-    // Codex freezes the last working clock when the Work divider switches to
-    // `worked`, then replaces it only when a durable completion time arrives.
-    // Keeping the live value avoids the transient `Worked for 0s` state while
-    // the canonical turn terminal is still in flight.
-    if (resolved !== undefined) setElapsed(resolved)
-  }, [isComplete, steps, completedDurationMs, startTime])
+    const recordedDuration = positiveElapsed(completedDurationMs)
+      ?? steps.reduce<number | undefined>((longest, step) => {
+        const duration = positiveElapsed(step.elapsed_ms)
+        return duration === undefined ? longest : Math.max(longest ?? 0, duration)
+      }, undefined)
+      ?? thinkingDurationMsFromTimestamps(steps, startTime)
+      ?? (wasLive.current ? positiveElapsed(liveThinkingDurationMs(startTime)) : undefined)
+    wasLive.current = false
+    if (recordedDuration !== undefined) setElapsed(recordedDuration)
+  }, [working, steps, completedDurationMs, startTime])
   useEffect(() => {
-    if (isComplete) {
+    if (!working || hasTimelineContent || preparing || workSlices) {
       return
     }
     const updateElapsed = () => setElapsed(liveThinkingDurationMs(startTime))
     updateElapsed()
     const timer = window.setInterval(updateElapsed, 1000)
     return () => window.clearInterval(timer)
-  }, [isComplete, startTime])
-
-  const interleaved = useMemo(() => {
-    const logSteps = steps.filter(isLogChunk)
-    const getTool = (s: LogChunk) =>
-      typeof (s.metadata as Record<string, unknown>)?.tool === 'string'
-        ? (s.metadata as Record<string, string>).tool
-        : null
-    const completedTools = new Set(
-      logSteps
-        .filter((s) => s.action.startsWith('Completed ') && getTool(s))
-        .map((s) => getTool(s) as string)
-    )
-    const getCallId = (s: LogChunk) =>
-      typeof (s.metadata as Record<string, unknown>)?.call_id === 'string'
-        ? (s.metadata as Record<string, string>).call_id
-        : null
-    const completedCallIds = new Set(
-      logSteps
-        .filter((s) => s.action.startsWith('Completed ') && getCallId(s))
-        .map((s) => getCallId(s) as string)
-    )
-    const askedQuestionCallIds = new Set(
-      logSteps
-        .filter((s) => /^Asked\s+\d+\s+questions?$/.test(s.action) && getCallId(s))
-        .map((s) => getCallId(s) as string)
-    )
-
-    const isRuntimeInfraNoise = (step: LogChunk): boolean => step.action === 'Response ready'
-
-    const segments: InterleavedSegment[] = []
-    for (const event of steps) {
-      if (isReasoningDelta(event)) continue
-      if (!isLogChunk(event)) continue
-
-      if (event.action === 'Model reasoning') continue
-      if (isRuntimeInfraNoise(event)) continue
-      if (isUserHiddenRuntimeSkillStep(event)) continue
-      if (RETRIEVED_CONTEXT_ACTION_RE.test(event.action.trim())) continue
-      if (event.action.startsWith('Calling ')) {
-        // Prefer call_id so a second in-flight call of an already-completed
-        // tool still renders; fall back to tool name for legacy rows.
-        const callId = getCallId(event)
-        if (callId) {
-          if (completedCallIds.has(callId)) continue
-        } else {
-          const tool = getTool(event)
-          if (tool && completedTools.has(tool)) continue
-        }
-      }
-      if (event.action === 'Asking question') {
-        const callId = getCallId(event)
-        if (callId && askedQuestionCallIds.has(callId)) continue
-      }
-      const prev = segments[segments.length - 1]
-      const prevTool = prev ? getTool(prev.step) : null
-      if (prev?.step.action === event.action && prevTool === getTool(event)) {
-        // Same action + tool is only a duplicate when it is the same
-        // invocation. Repeated calls of one tool (e.g. two `Skill` loads
-        // whose result rows share the action "Completed Skill") carry
-        // distinct call_ids and must both render.
-        const prevCallId = getCallId(prev.step)
-        const callId = getCallId(event)
-        const sameInvocation = prevCallId === null || callId === null || prevCallId === callId
-        if (sameInvocation) continue
-      }
-      segments.push({ kind: 'tool', step: event })
-    }
-
-    return segments
-  }, [steps])
-
-  // Canonical runtime items own modern runs. Legacy log chunks are retained
-  // only for persisted sessions that predate the ordered run timeline.
-  const visibleLegacyInterleaved = runTimeline.length === 0 ? interleaved : []
-  const hasTimelineContent = visibleLegacyInterleaved.length > 0 || runTimeline.length > 0
-  const hasContent = hasTimelineContent
-  useLayoutEffect(() => {
-    if (!isComplete || !collapseOnComplete || !isExpandedRef.current) return
-    layoutChange.beginLayoutChange({
-      source: 'working',
-      action: 'auto-collapse',
-      targetId: panelId,
-      label: 'Working timeline completed',
-    })
-    setIsExpanded(false)
-    if (!hasContent) layoutChange.finishLayoutChange()
-  }, [collapseOnComplete, hasContent, isComplete, layoutChange])
-  const hasActiveRunTimelineItem = hasActiveRunTimelineCandidate(runTimeline)
-  const activeInterleavedIndex =
-    !isComplete && !hasActiveRunTimelineItem ? visibleLegacyInterleaved.length - 1 : -1
-
+  }, [working, hasTimelineContent, preparing, startTime, workSlices])
   const elapsedDuration = formatElapsedDuration(elapsed)
   const workingDurationLabel = elapsed < 1_000 ? 'Working' : `Working for ${elapsedDuration}`
+  const label = !working
+    ? (elapsed > 0 ? `Worked for ${elapsedDuration}` : 'Work details')
+    : preparing ?? workingDurationLabel
+  const forceInline = working || interrupted || displayPhase === 'verifying' || keepActionsVisible
+  const disclosure = useCoordinatedDisclosure({
+    autoExpanded: forceInline || (hasTimelineContent && !collapseOnComplete),
+    source: 'working',
+    targetId: panelId,
+    label,
+  })
+  useLayoutEffect(() => {
+    if (forceInline) disclosure.clearClosedUserOverride()
+  }, [forceInline, disclosure.clearClosedUserOverride])
+  useLayoutEffect(() => {
+    if (!hasTimelineContent) disclosure.finishLayoutChange()
+  }, [hasTimelineContent, disclosure.finishLayoutChange])
 
-  const timelineFadeTransition = shouldReduceMotion
-    ? { duration: 0 }
-    : { duration: THINKING_TIMELINE_FADE_SEC, ease: THINKING_TIMELINE_EASE }
+  if (!hasTimelineContent && !workSlices && (displayPhase || (isComplete && elapsed <= 0))) return null
 
-  const timeline = (
-    <div>
-      {visibleLegacyInterleaved.length > 0 ? (
-        <div className="space-y-1.5 py-0.5">
-          <AnimatePresence mode="popLayout">
-            {visibleLegacyInterleaved.map((seg, i) => {
-              const step = seg.step
-              return (
-                <motion.div
-                  key={toolTimelineKey(step, i)}
-                  layout={false}
-                  initial={shouldReduceMotion ? false : { opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ opacity: timelineFadeTransition }}
-                >
-                  <ToolActivityRow
-                    step={step}
-                    liveEvidence={liveEvidence}
-                    isActive={i === activeInterleavedIndex}
-                  />
-                </motion.div>
-              )
-            })}
-          </AnimatePresence>
-        </div>
-      ) : null}
-      <RunActivityTimeline
-        items={runTimeline}
-        active={!isComplete}
-        messageScopeId={messageScopeId}
-        liveEvidence={liveEvidence}
-        renderItem={
-          renderRunItem ??
-          ((item, context) =>
-            'step' in item ? (
-              <ToolActivityRow
-                step={item.step}
-                liveEvidence={liveEvidence}
-                isActive={context.isActive}
-                details={item.kind === 'tool' ? item.details : undefined}
-                leadingVisual={context.leadingVisual}
-              />
-            ) : null)
-        }
-      />
-    </div>
+  const timeLabel = (
+    <span data-thinking-summary className={working ? `${THINKING_SUMMARY_CLASS} vcw-step-enter` : THINKING_SUMMARY_CLASS}>
+      <Shimmer as="span" active={working} fallback={working && !preparing} cadenced>{label}</Shimmer>
+    </span>
   )
-
-  return (
-    <div className="vestry-chat-working vcw-turn-collapse my-4" data-thinking-panel>
-      <div className="vcw-completed-turn-header">
-        <button
-          type="button"
-          onClick={() => {
-            layoutChange.beginLayoutChange({
-              source: 'working',
-              action: isExpanded ? 'collapse' : 'expand',
-              targetId: panelId,
-              label: isComplete ? `Worked for ${elapsedDuration}` : workingDurationLabel,
-            })
-            setIsExpanded((expanded) => !expanded)
-          }}
-          aria-expanded={isExpanded}
-          aria-controls={panelId}
-          className="vcw-turn-collapse-toggle"
+  const sliceId = (index: number) => index === firstWork ? panelId :
+    `${panelId}-${encodeURIComponent(workSlices?.[index].userMessage?.itemId ?? String(index))}`
+  const controlledPanels = workSlices
+    ? workSlices.flatMap((slice, index) => slice.items.length ? [sliceId(index)] : []).join(' ')
+    : panelId
+  const heading = !forceInline && hasTimelineContent ? (
+    <div className="vcw-completed-turn-header">
+      <button
+        type="button"
+        onClick={disclosure.toggle}
+        aria-expanded={disclosure.expanded}
+        aria-controls={controlledPanels}
+        className="vcw-turn-collapse-toggle"
+      >
+        {timeLabel}
+        <motion.span
+          aria-hidden="true"
+          animate={{ rotate: disclosure.expanded ? 90 : 0 }}
+          transition={
+            shouldReduceMotion
+              ? { duration: 0 }
+              : { duration: 0.3, ease: [...THINKING_TIMELINE_EASE] }
+          }
+          className="vcw-turn-collapse-chevron"
         >
-          <span data-thinking-summary className={THINKING_SUMMARY_CLASS}>
-            {isComplete ? `Worked for ${elapsedDuration}` : workingDurationLabel}
-          </span>
-          <motion.span
-            aria-hidden="true"
-            animate={{ rotate: isExpanded ? 90 : 0 }}
-            transition={
-              shouldReduceMotion
-                ? { duration: 0 }
-                : { duration: 0.3, ease: [...THINKING_TIMELINE_EASE] }
-            }
-            className="vcw-turn-collapse-chevron"
-          >
-            <ChevronRightIcon />
-          </motion.span>
-        </button>
-        <div className="vcw-turn-collapse-divider">
-          <div />
-        </div>
+          <ChevronRightIcon />
+        </motion.span>
+      </button>
+      <div className="vcw-turn-collapse-divider">
+        <div />
       </div>
-      {hasTimelineContent ? (
-        <CommentaryDisclosure
-          open={isExpanded}
-          onAnimationComplete={layoutChange.finishLayoutChange}
-          persistent
-        >
-          <section
-            id={panelId}
-            aria-label="Work timeline"
-            className="vcw-turn-expanded-content pr-1"
-          >
-            {timeline}
-          </section>
-        </CommentaryDisclosure>
-      ) : null}
+    </div>
+  ) : !hasTimelineContent && !workSlices ? timeLabel : null
+  const slices = workSlices ?? [{ items: visibleItems, userMessage: undefined }]
+  const foregroundSlice = activeSlice != null && activeSlice >= 0 ? activeSlice : slices.length - 1
+  return (
+    <div className="vestry-chat-working vcw-turn-collapse my-4" data-thinking-panel
+      data-work-phase={displayPhase ?? (isComplete ? 'finished' : 'working')}>
+      {slices.map((slice, index) => (
+        <Fragment key={slice.userMessage ? `after:${slice.userMessage.itemId}` : 'initial'}>
+          {slice.userMessage && <SteeringUserMessageBubble item={slice.userMessage} />}
+          {index === firstWork && heading}
+          {slice.items.length > 0 && (
+            <CommentaryDisclosure
+              id={sliceId(index)}
+              innerClassName={forceInline ? 'vcw-inline-work' : ''}
+              open={disclosure.expanded}
+              onAnimationComplete={index === firstWork ? disclosure.finishLayoutChange : undefined}
+              persistent
+            >
+              <section
+                aria-label={slice.userMessage ? `Work timeline after your message ${index}` : 'Work timeline'}
+                className="vcw-turn-expanded-content pr-1"
+              >
+                <RunActivityTimeline
+                  items={items}
+                  projection={projection}
+                  visibleItems={slice.items}
+                  active={working && index === foregroundSlice}
+                  messageScopeId={messageScopeId}
+                  liveEvidence={liveEvidence}
+                  renderItem={renderRunItem ?? ((item, context) =>
+                    'step' in item ? (
+                      <ToolActivityRow
+                        step={item.step}
+                        liveEvidence={liveEvidence}
+                        isActive={context.isActive}
+                        timelineActive={context.timelineActive}
+                        toolName={item.kind === 'tool' ? item.toolName : undefined}
+                        details={item.kind === 'tool' ? item.details : undefined}
+                        leadingVisual={context.leadingVisual}
+                      />
+                    ) : null)}
+                />
+              </section>
+            </CommentaryDisclosure>
+          )}
+        </Fragment>
+      ))}
     </div>
   )
 }
@@ -3320,6 +2528,8 @@ const areThinkingBlockPropsEqual = (prev: ThinkingBlockProps, next: ThinkingBloc
   prev.messageScopeId === next.messageScopeId &&
   prev.startTime === next.startTime &&
   prev.isComplete === next.isComplete &&
+  prev.displayPhase === next.displayPhase &&
+  prev.keepActionsVisible === next.keepActionsVisible &&
   prev.completedDurationMs === next.completedDurationMs &&
   prev.renderRunItem === next.renderRunItem &&
   prev.collapseOnComplete === next.collapseOnComplete

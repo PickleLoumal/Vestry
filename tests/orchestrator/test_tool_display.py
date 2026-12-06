@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
 from vestry.orchestrator.tool_display import (
     build_tool_call_display,
@@ -74,6 +76,7 @@ def test_unknown_tool_resolution_error_stays_renderable() -> None:
         "schema_version": 2,
         "user_facing_name": "retired_tool",
         "group": "runtime",
+        "group_title": {"running": "Running commands", "completed": "Ran commands"},
         "capability_kind": "command",
         "interaction_kind": "none",
         "activity_surface": "work",
@@ -203,17 +206,48 @@ def test_build_tool_permission_request_display_does_not_use_rejection_copy() -> 
     assert display["label"] == "Approval required for Propose Transaction"
 
 
-def test_tool_search_is_hidden_at_start_result_and_scheduler_membership() -> None:
+@pytest.mark.parametrize(
+    ("name", "arguments", "output"),
+    [
+        ("tool_search", {}, {}),
+        ("tool_result_fetch", {}, {}),
+        ("vql_describe", {}, {}),
+        ("citation_check", {}, {}),
+        ("Skill", {"skill": "citation"}, {"skill_id": "citation"}),
+    ],
+)
+def test_routine_lookups_are_hidden_at_start_and_success(
+    name: str, arguments: dict, output: dict
+) -> None:
     from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 
-    assert is_user_hidden_tool_call(tool_name="tool_search", arguments={})
-    assert build_tool_call_display(None, tool_name="tool_search", arguments={})[
-        "hidden"
-    ]
+    assert is_user_hidden_tool_call(tool_name=name, arguments=arguments)
+    assert build_tool_call_display(None, tool_name=name, arguments=arguments)["hidden"]
     assert build_tool_result_display(
         None,
-        tool_name="tool_search",
-        summary="Found tools",
-        output={},
+        tool_name=name,
+        summary=f"Completed {name}",
+        output=output,
         status="success",
     )["hidden"]
+
+
+def test_lookup_failures_and_permissions_remain_visible() -> None:
+    def failure(response_action: str):
+        return build_tool_result_display(
+            None,
+            tool_name="tool_result_fetch",
+            summary="The saved result expired.",
+            output={"error": True, "response_action": response_action},
+            status="error",
+        )
+
+    assert failure("repair_call")["hidden"]
+    error = failure("continue_without_result")
+    assert "hidden" not in error
+    assert error["label"] == "Could not read an earlier result"
+    permission = build_tool_permission_request_display(
+        None, tool_name="tool_result_fetch", arguments={}, reason="Review access."
+    )
+    assert permission["interaction_kind"] == "permission"
+    assert "hidden" not in permission

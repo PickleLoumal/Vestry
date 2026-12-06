@@ -71,11 +71,11 @@ function MessageResult({ message }: { message: Record<string, unknown> }) {
   return (
     <li className="flex min-w-0 items-center gap-3 overflow-hidden whitespace-nowrap">
       {openSource && gmail
-        ? <button type="button" className="min-w-0 flex-[2] truncate text-left text-strong hover:underline"
+        ? <button type="button" className="min-w-0 flex-[2] truncate text-left vcw-source-name"
             aria-label={`Preview ${subject}`} onClick={() => {
               openSource({ url: gmail.url ?? `gmail:${gmail.id}`, domain: 'Gmail', kind: 'gmail', title: gmail.subject, gmail })
             }}>{subject}</button>
-        : <span className="min-w-0 flex-[2] truncate text-strong">{subject}</span>}
+        : <span className="min-w-0 flex-[2] truncate vcw-source-name">{subject}</span>}
       {participant && <span className="min-w-0 flex-1 truncate text-subtle">
         <span className="sr-only">{participantLabel}: </span>{participant}
       </span>}

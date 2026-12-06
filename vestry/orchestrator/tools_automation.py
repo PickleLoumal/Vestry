@@ -737,7 +737,7 @@ def make_automation_tool_defs(
                 scope=scope,
             )
             return {
-                "summary": f"Showing {len(page)} of {len(items)} capabilities.",
+                "summary": "Listed automation capabilities.",
                 "items": page,
                 "total": len(items),
                 "has_more": next_cursor is not None,
@@ -1189,7 +1189,7 @@ def make_automation_tool_defs(
         handler=query_handler,
         description_builder=(
             "Inspect the current user's Automations, their runs and attempt Chats, "
-            "memory.md, skills, or executable capability catalog. Use query to "
+            "memory.md, skills, or capabilities available to scheduled Automations. Use query to "
             "filter list, skills, or capabilities. When has_more is true, continue "
             "with the exact next_cursor and unchanged filters. Query before creating, "
             "updating, or deleting an Automation."

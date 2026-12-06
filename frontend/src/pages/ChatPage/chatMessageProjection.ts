@@ -32,7 +32,7 @@ export function useMessageProjection<K extends keyof ChatMessage>(
  * Streaming work text is owned by the subscribed message row. */
 export function projectPageMessage(message: ChatMessage, previous?: ChatMessage): ChatMessage {
   const timeline = message.runTimeline?.filter(
-    (item) => item.kind !== 'thinking' && item.kind !== 'commentary'
+    (item) => item.kind !== 'thinking' && item.kind !== 'reasoning_summary' && item.kind !== 'commentary'
   )
   const previousTimeline = previous?.runTimeline
   const stableTimeline =
@@ -46,6 +46,8 @@ export function projectPageMessage(message: ChatMessage, previous?: ChatMessage)
     ...message,
     content: message.role === 'user' || message.streamComplete !== false ? message.content : '',
     thinkingSteps: undefined,
+    answerItemSequence: undefined,
+    latestWorkItemSequence: undefined,
     runTimeline: stableTimeline,
     progress: undefined,
   }

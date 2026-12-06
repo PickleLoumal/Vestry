@@ -53,7 +53,11 @@ from vestry.orchestrator.ask_user_question import (
     merge_user_answers_into_arguments,
 )
 from vestry.orchestrator.stream_coalescing import coalesce_response_stream
-from vestry.orchestrator.tool_contract import ToolApprovalResolutionContext, ToolDef
+from vestry.orchestrator.tool_contract import (
+    ToolActivityTitle,
+    ToolApprovalResolutionContext,
+    ToolDef,
+)
 from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
     record_search_result,
@@ -261,6 +265,7 @@ class RuntimeToolStart:
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,6 +309,7 @@ class RuntimeToolEnd:
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -603,6 +609,7 @@ def _runtime_event_from_scheduler(event: SchedulerEvent) -> RuntimeEvent:
     if isinstance(event, SchedulerToolStart):
         return RuntimeToolStart(
             call_id=event.call_id,
+            activity_title=event.activity_title,
             tool_name=event.tool_name,
             is_native=False,
             arguments=dict(event.arguments),
@@ -623,6 +630,7 @@ def _runtime_event_from_scheduler(event: SchedulerEvent) -> RuntimeEvent:
         )
     return RuntimeToolEnd(
         call_id=event.call_id,
+        activity_title=event.activity_title,
         tool_name=event.tool_name,
         is_native=False,
         summary=event.summary,
@@ -1054,6 +1062,8 @@ class ModelToolLoop:
                 target.tool_ref if target is not None else f"{target_name}@unresolved"
             )
             normalized_arguments = dict(wire_arguments)
+            if target is not None and target.display.model_activity_title:
+                normalized_arguments.pop("activity_title", None)
 
             async def _resolution_error_handler(
                 _arguments: dict[str, Any],

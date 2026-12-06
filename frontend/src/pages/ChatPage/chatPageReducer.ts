@@ -47,13 +47,19 @@ export type ChatPageAction =
       durationMs: number | null
     }
   | { type: 'append_thinking_chunks'; messageId: number; chunks: ThinkingTimelineEvent[] }
-  | { type: 'upsert_run_timeline_items'; messageId: number; items: RunTimelineItem[] }
+  | {
+      type: 'upsert_run_timeline_items'
+      messageId: number
+      items: RunTimelineItem[]
+      workSequence?: number
+    }
   | {
       type: 'set_canonical_assistant_item'
       messageId: number
       itemId: string
       text: string
       revealOrigin: AnswerRevealOrigin
+      finalItemSequence?: number
     }
   | { type: 'retract_canonical_assistant_item'; messageId: number; itemId: string }
   | {
@@ -316,22 +322,29 @@ export const chatPageActions = {
     messageId,
     items: [item],
   }),
-  upsertRunTimelineItems: (messageId: number, items: RunTimelineItem[]): ChatPageAction => ({
+  upsertRunTimelineItems: (
+    messageId: number,
+    items: RunTimelineItem[],
+    workSequence?: number
+  ): ChatPageAction => ({
     type: 'upsert_run_timeline_items',
     messageId,
     items,
+    workSequence,
   }),
   setCanonicalAssistantItem: (
     messageId: number,
     itemId: string,
     text: string,
-    revealOrigin: AnswerRevealOrigin
+    revealOrigin: AnswerRevealOrigin,
+    finalItemSequence?: number
   ): ChatPageAction => ({
     type: 'set_canonical_assistant_item',
     messageId,
     itemId,
     text,
     revealOrigin,
+    finalItemSequence,
   }),
   retractCanonicalAssistantItem: (messageId: number, itemId: string): ChatPageAction => ({
     type: 'retract_canonical_assistant_item',
@@ -463,6 +476,7 @@ export const chatPageReducer = (
           ...message,
           isLoading: action.isLoading,
           streamComplete: action.streamComplete,
+          turnOutcome: action.streamComplete ? message.turnOutcome : undefined,
           ...(action.streamComplete ? { answerRevealOrigin: 'immediate' as const } : {}),
         }
         return action.streamComplete ? clearPendingInteractions(nextMessage) : nextMessage
@@ -488,6 +502,9 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         runTimeline: mergeRunTimelineItems(message.runTimeline, action.items),
+        ...(action.workSequence !== undefined && {
+          latestWorkItemSequence: Math.max(message.latestWorkItemSequence ?? 0, action.workSequence),
+        }),
       }))
 
     case 'set_canonical_assistant_item':
@@ -499,6 +516,8 @@ export const chatPageReducer = (
           ...message,
           role: 'strategist',
           answerItemId: action.itemId,
+          answerItemSequence:
+            action.finalItemSequence ?? (continuesCurrentAnswer ? message.answerItemSequence : undefined),
           answerRevealOrigin: writeRevealOrigin(
             message,
             action.revealOrigin,
@@ -516,6 +535,7 @@ export const chatPageReducer = (
         return {
           ...message,
           answerItemId: undefined,
+          answerItemSequence: undefined,
           answerRevealOrigin: undefined,
           content: '',
           document: null,
@@ -627,7 +647,12 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => {
         const errors = message.runTimeline?.filter((item) => item.kind === 'error' && !item.retryable)
         let timeline = message.runTimeline?.filter((item) => {
-          if (item.kind === 'work_activity' || item.kind === 'context_compaction') return item.status !== 'started'
+          if (item.kind === 'reasoning_summary') return false
+          if (item.kind === 'work_activity' || item.kind === 'context_compaction') {
+            return item.status !== 'started' || (
+              action.outcome === 'interrupted' && item.kind === 'work_activity' && item.activityKey === 'web_search'
+            )
+          }
           return item.kind !== 'error' || (!action.outcome && !item.retryable)
         })
         if (action.outcome === 'failed') {
@@ -642,6 +667,7 @@ export const chatPageReducer = (
           providerRetryCount: undefined,
           streamComplete: true,
           isLoading: false,
+          turnOutcome: action.outcome ?? message.turnOutcome,
           answerRevealOrigin: 'immediate',
           runTimeline: finishTimelineTools(timeline, { outcomes: action.analysisOutcomes }),
         })

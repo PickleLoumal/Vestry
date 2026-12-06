@@ -6,6 +6,7 @@ import {
 import {
   type ArtifactPayload,
   type LogChunk,
+  type NormalizedToolDisplay,
   type ProposalGroupPayload,
   type RuntimeStreamEvent,
   type ToolPermissionRequestEvent,
@@ -23,6 +24,7 @@ import {
 } from '@vestry/runtime-contracts'
 import type { ChatMention } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
+import { preparationFromLegacyLog } from './workActivity'
 import type {
   ChatMessage,
   RunTimelineItem,
@@ -96,7 +98,7 @@ const isNonEmptyString = (value: unknown): value is string =>
 const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
-const USER_HIDDEN_SKILL_IDS = new Set(['fact-citation'])
+const USER_HIDDEN_SKILL_IDS = new Set(['citation', 'fact-citation'])
 
 const isUserHiddenSkillId = (skillId: string): boolean => USER_HIDDEN_SKILL_IDS.has(skillId.trim())
 
@@ -231,6 +233,10 @@ export const runtimeEventToRunTimelineItems = (
         },
       ]
     case 'work_activity':
+      if (event.activity_key === 'context_compaction') {
+        return [{ kind: 'context_compaction', itemId: event.item_id, source: 'automatic',
+          status: event.status, durationMs: event.duration_ms }]
+      }
       return [
         {
           kind: 'work_activity',
@@ -316,9 +322,9 @@ export const runtimeEventToRunTimelineItems = (
         metadata: {
           verification_status: event.status,
           checked_mention_count: event.checked_mention_count,
-          total_mention_count: event.checked_mention_count,
           checked_claim_count: event.checked_claim_count,
           checked_formula_count: event.checked_formula_count,
+          checked_citation_group_count: event.checked_citation_group_count,
           issue_count: event.issues.length,
           summary: event.summary,
           graph_hash: event.graph_hash,
@@ -791,7 +797,7 @@ const mergeToolActivityDetails = (
 ): ToolActivityDetails | undefined => {
   if (!base) return overlay
   if (!overlay) return base
-  return { ...base, ...overlay, status: overlay.status }
+  return { ...base, ...overlay, status: overlay.status === 'unknown' ? base.status : overlay.status }
 }
 
 const mergeToolRunTimelineItem = (
@@ -802,16 +808,10 @@ const mergeToolRunTimelineItem = (
   const nextMetadata = isPlainRecord(next.step.metadata) ? next.step.metadata : {}
   const previousDisplay = previous.display ?? normalizeToolDisplay(previousMetadata.display)
   const nextDisplay = next.display ?? normalizeToolDisplay(nextMetadata.display)
-  const previousTerminal =
-    previousMetadata.status === 'success' ||
-    previousMetadata.status === 'error' ||
-    previousDisplay?.state === 'success' ||
-    previousDisplay?.state === 'error'
-  const nextTerminal =
-    nextMetadata.status === 'success' ||
-    nextMetadata.status === 'error' ||
-    nextDisplay?.state === 'success' ||
-    nextDisplay?.state === 'error'
+  const previousStatus = toolCallStatus(previous)
+  const previousTerminal = previousStatus === 'success' || previousStatus === 'error'
+  const nextStatus = toolCallStatus(next)
+  const nextTerminal = nextStatus === 'success' || nextStatus === 'error'
 
   // Replay/live races can deliver a duplicate call after its result. Preserve
   // useful call metadata without reopening a terminal tool lifecycle.
@@ -837,16 +837,14 @@ const mergeToolRunTimelineItem = (
     }
   }
 
-  const resultStatus =
-    nextMetadata.status === 'success' || nextMetadata.status === 'error'
-      ? nextMetadata.status
-      : null
+  const resultStatus = nextTerminal ? nextStatus : null
   const resultSummary = isNonEmptyString(nextMetadata.summary) ? nextMetadata.summary.trim() : null
   const mergedDisplayInput =
     previousDisplay || nextDisplay
       ? {
           ...(previousDisplay ?? {}),
           ...(nextDisplay ?? {}),
+          ...(nextDisplay || resultStatus ? { label_source: nextDisplay?.label_source } : {}),
           ...(nextDisplay?.state ? {} : resultStatus ? { state: resultStatus } : {}),
           ...(nextDisplay?.label ? {} : resultSummary ? { label: resultSummary } : {}),
         }
@@ -870,18 +868,195 @@ const mergeToolRunTimelineItem = (
   }
 }
 
-export const isRenderableRunTimelineItem = (item: RunTimelineItem): boolean => {
-  if (item.kind === 'tool') {
-    const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
-    return item.toolName.split('.').pop() !== 'tool_search' && display?.hidden !== true
+// Older transcripts can contain just "Completed tool_search" and no display contract.
+const LEGACY_TOOL_ACTION = /^(Calling|Executing|Running|Completed?|Failed)\s+([\w.]+(?: [\w]+)*)(?:: .*)?$/i
+const PIPELINE_MILESTONES = new Set([
+  'Starting analysis pipeline',
+  'Starting full intelligence gathering',
+  'Tool collection complete',
+  'Tool execution complete',
+  'Streaming synthesis complete',
+  'Analysis complete',
+  'Response ready',
+])
+const INTERNAL_TOOL_FAILURES = new Map([
+  ['tool_search', 'Could not find an available tool'],
+  ['tool_result_fetch', 'Could not read an earlier result'],
+  ['vql_describe', 'Could not read the ledger fields'],
+  ['citation_check', "Could not check the answer's sources"],
+])
+
+/** A single display decision for live tool items, sidecar activities and legacy log steps. */
+export function presentToolActivityStep(
+  step: LogChunk,
+  details?: ToolActivityDetails | null,
+  toolName?: string | null,
+  displayOverride?: NormalizedToolDisplay | null
+): LogChunk | null {
+  const metadata = step.metadata ?? {}
+  const display = displayOverride ?? (metadata.display ? normalizeToolDisplay(metadata.display) : null)
+  if (display?.interaction_kind === 'permission' || display?.interaction_kind === 'question') return step
+
+  const action = step.action?.trim() ?? ''
+  const legacy = LEGACY_TOOL_ACTION.exec(action)
+  const identity = toolName ?? metadata.tool_name ?? metadata.tool ?? legacy?.[2]
+  const name = typeof identity === 'string'
+    ? identity.trim().split('.').pop()?.toLowerCase().replaceAll(' ', '_')
+    : undefined
+
+  const result = recordValue(details?.output ?? metadata.output ?? metadata.result ?? metadata)
+  const failed = (details?.status ?? recordedToolStatus(step, display)) === 'error'
+  if (action === 'Model reasoning' || /^Retrieved [\w_]+ context$/.test(action)) return null
+  if (!name && !display && !failed && (PIPELINE_MILESTONES.has(action) || /^completed?$/i.test(action) || !action)) {
+    if (details?.summary == null && details?.output == null &&
+      metadata.summary == null && metadata.output == null && metadata.result == null) return null
   }
+
+  const responseAction = details?.outcome?.response_action
+    ?? recordValue(metadata.outcome).response_action
+    ?? result.response_action
+  if (name === 'vql_query' && failed) {
+    const summary = details?.summary ?? result.summary ?? metadata.summary
+    if (responseAction === 'repair_call' ||
+      (responseAction == null && typeof summary === 'string' && summary.startsWith('Invalid VQL plan:'))) return null
+  }
+
+  const args = recordValue(details?.arguments ?? metadata.arguments)
+  const skillId = args.skill ?? result.skill_id
+  const internalFailure = name === 'skill' && typeof skillId === 'string' && isUserHiddenSkillId(skillId)
+    ? 'Could not load the citation guidance'
+    : INTERNAL_TOOL_FAILURES.get(name ?? '')
+  if (internalFailure) {
+    if (!failed || responseAction === 'repair_call') return null
+    return {
+      ...step,
+      action: internalFailure,
+      ...(display && { metadata: {
+        ...metadata,
+        display: { ...display, hidden: false, state: 'error', label: internalFailure },
+      } }),
+    }
+  }
+
+  if (display?.hidden) return null
+  const group = recordValue(result.proposal_group)
+  if (!failed && group.status === 'approved' && recordValue(group.approval_grant).mode === 'approve_for_me') return null
+  return step
+}
+
+export const isRenderableRunTimelineItem = (item: RunTimelineItem): boolean => {
+  if (item.kind === 'reasoning_summary') return item.completedAtMs === null
+  if (item.kind === 'commentary') return item.text.trim().length > 0
+  if (item.kind === 'tool') {
+    return presentToolActivityStep(item.step, item.details, item.toolName, item.display) !== null
+  }
+  if (item.kind === 'activity') return presentToolActivityStep(item.step) !== null
   return item.kind !== 'thinking'
 }
+
+export const isActivityPhaseControl = (item: RunTimelineItem): item is Extract<RunTimelineItem, { kind: 'tool' }> & { toolName: 'update_running_summary' } =>
+  item.kind === 'tool' && item.toolName === 'update_running_summary'
+
+// Hidden controls still carry grouping information for live and restored timelines.
+const retainTimelineItem = (item: RunTimelineItem) => isActivityPhaseControl(item) || isRenderableRunTimelineItem(item)
 
 type TimelineTool = Extract<RunTimelineItem, { kind: 'tool' }>
 const recordValue = (value: unknown): Record<string, unknown> => (isPlainRecord(value) ? value : {})
 export const isAnalysisTool = (item: TimelineTool): boolean =>
   ['analysis_exec', 'analysis_write'].includes(item.toolName.split('.').pop() ?? '')
+
+function recordedToolStatus(step: LogChunk, display?: NormalizedToolDisplay | null): ToolActivityDetails['status'] | undefined {
+  const metadata = step.metadata
+  const status = metadata?.status ?? display?.state ?? recordValue(metadata?.display).state
+    ?? LEGACY_TOOL_ACTION.exec(step.action)?.[1].toLowerCase()
+  switch (status) {
+    case 'success':
+    case 'complete':
+    case 'completed':
+      return 'success'
+    case 'error':
+    case 'failed':
+    case 'declined':
+      return 'error'
+    case 'calling':
+    case 'executing':
+    case 'running':
+    case 'inProgress':
+    case 'started':
+    case 'pending':
+      return 'inProgress'
+    default:
+      if (/^Asked\s+\d+\s+questions?$/i.test(step.action)) return 'success'
+      if (/^Asking(?:\s+\d+)?\s+questions?$/i.test(step.action)) return 'inProgress'
+      return undefined
+  }
+}
+
+function toolCallStatus(item: TimelineTool): 'running' | 'success' | 'error' | 'unknown' {
+  const status = item.details?.status ?? recordedToolStatus(item.step, item.display)
+  return status === 'inProgress' ? 'running' : status ?? 'unknown'
+}
+
+/** Decode invocation fields only when an old snapshot actually recorded them. */
+export function legacyToolActivityDetails(step: LogChunk, toolName?: string | null): ToolActivityDetails | null {
+  if (toolName === 'ask_user_question') return null
+  const meta = step.metadata ?? {}
+  const outputKey = ['output', 'result', 'content_items', 'changes'].find(key => Object.hasOwn(meta, key))
+  const status = recordedToolStatus(step)
+  if (!status && !outputKey && !['arguments', 'error', 'summary'].some(key => Object.hasOwn(meta, key))) return null
+  return {
+    status: status ?? 'unknown',
+    ...(Object.hasOwn(meta, 'arguments') && { arguments: meta.arguments }),
+    ...(typeof meta.summary === 'string' && { summary: meta.summary }),
+    ...(outputKey && { output: meta[outputKey] }),
+    ...(Object.hasOwn(meta, 'error') && { error: meta.error }),
+    ...(typeof meta.duration_ms === 'number' && { durationMs: meta.duration_ms }),
+  }
+}
+
+/** Project stored logs into the same item identities and lifecycle used by live turns. */
+export function runTimelineFromThinkingSteps(steps: ThinkingTimelineEvent[]): RunTimelineItem[] {
+  const items: RunTimelineItem[] = []
+  const openCalls = new Map<string, string[]>()
+  for (const [index, step] of steps.entries()) {
+    if (step.type !== 'log') continue
+    const itemId = `legacy:${index}`
+    const preparation = preparationFromLegacyLog(itemId, step)
+    if (preparation) {
+      items.push(preparation)
+      continue
+    }
+    const metadata = step.metadata ?? {}
+    const recordedName = metadata.tool_name ?? metadata.tool
+    const toolName = typeof recordedName === 'string' ? recordedName : LEGACY_TOOL_ACTION.exec(step.action)?.[2]
+    const callId = typeof metadata.call_id === 'string' && metadata.call_id.trim() ? metadata.call_id : null
+    const status = recordedToolStatus(step)
+    if (!toolName || (!status && !callId)) {
+      items.push({ kind: 'activity', itemId: callId ?? itemId, step })
+      continue
+    }
+
+    let key = callId ?? itemId
+    if (!callId) {
+      // Early snapshots recorded names and phases without provider call IDs.
+      // Pair their starts and results in recorded order, retaining repeated invocations.
+      const pending = openCalls.get(toolName) ?? []
+      if (status === 'inProgress') {
+        pending.push(key)
+        openCalls.set(toolName, pending)
+      } else if (status && pending.length > 0) {
+        key = pending.shift()!
+      }
+    }
+    const details = legacyToolActivityDetails(step, toolName)
+    items.push({
+      kind: 'tool', callId: key, toolName, step,
+      ...(details && { details }),
+      ...(metadata.display ? { display: normalizeToolDisplay(metadata.display) } : {}),
+    })
+  }
+  return mergeRunTimelineItems([], items)
+}
 
 /** A successful tool call may have yielded a command that is still running. */
 export function analysisExecutionStatus(output: unknown, toolStatus: unknown) {
@@ -894,19 +1069,21 @@ export function analysisExecutionStatus(output: unknown, toolStatus: unknown) {
     case 'unknown':
       return status
     default:
-      return toolStatus === 'success' ? 'succeeded' : toolStatus === 'error' ? 'failed' : 'running'
+      if (toolStatus === 'success') return 'succeeded'
+      if (toolStatus === 'error') return 'failed'
+      return toolStatus === 'unknown' ? 'unknown' : 'running'
   }
 }
 
 export const toolActivityStatus = (
   item: TimelineTool
 ): 'running' | 'success' | 'error' | 'cancelled' | 'unknown' => {
-  const status = item.details?.status ?? item.display?.state ?? item.step.metadata?.status
+  const status = toolCallStatus(item)
   if (isAnalysisTool(item)) {
     const execution = analysisExecutionStatus(item.details?.output, status)
     return execution === 'succeeded' ? 'success' : execution === 'failed' ? 'error' : execution
   }
-  return status === 'success' ? 'success' : status === 'error' ? 'error' : 'running'
+  return status
 }
 
 const sameAnalysisExecution = (left: TimelineTool, right: TimelineTool): boolean => {
@@ -976,40 +1153,54 @@ const mergeAnalysisExecution = (previous: TimelineTool, next: TimelineTool): Tim
   }
 }
 
+// Published timelines are immutable. Text updates keep all their item positions,
+// so successive deltas can share the index without reclassifying old tools.
+const timelineIndexes = new WeakMap<RunTimelineItem[], ReadonlyMap<string, number>>()
+
+function indexTimelineItems(items: RunTimelineItem[]): Map<string, number> {
+  const index = new Map<string, number>()
+  items.forEach((item, position) => {
+    const key = runTimelineItemKey(item)
+    if (!index.has(key)) index.set(key, position)
+  })
+  return index
+}
+
 /** Merge new run items without moving the position established by each item's first event. */
 export const mergeRunTimelineItems = (
   existing: RunTimelineItem[] | null | undefined,
   next: RunTimelineItem[] | null | undefined
 ): RunTimelineItem[] => {
-  const merged = [...(existing ?? [])].filter((item) => isRenderableRunTimelineItem(item))
-  // Own one mutable batch result; published inputs and unchanged items stay shared.
-  const indexByKey = new Map<string, number>()
-  const indexItems = () => {
-    indexByKey.clear()
-    merged.forEach((item, index) => {
-      const key = runTimelineItemKey(item)
-      if (!indexByKey.has(key)) indexByKey.set(key, index)
-    })
-  }
-  indexItems()
+  const source = existing ?? []
+  const publishedIndex = timelineIndexes.get(source)
+  const merged = publishedIndex ? source.slice() : source.filter(retainTimelineItem)
+  let ownedIndex = publishedIndex ? undefined : indexTimelineItems(merged)
+  let changed = false
+  let canReuseIndex = true
   for (const nextItem of next ?? []) {
     const key = runTimelineItemKey(nextItem)
-    let index = indexByKey.get(key) ?? -1
+    let index = (ownedIndex ?? publishedIndex)?.get(key) ?? -1
     if (nextItem.kind === 'tool' && isAnalysisTool(nextItem)) {
       index = merged.findIndex(
         (item) => item.kind === 'tool' && isAnalysisTool(item) && sameAnalysisExecution(item, nextItem)
       )
     }
-    if (!isRenderableRunTimelineItem(nextItem)) {
+    if (!retainTimelineItem(nextItem)) {
       if (index >= 0) {
+        const previous = merged[index]
+        if (previous.kind === 'tool' && nextItem.kind === 'tool' &&
+          toolActivityStatus(previous) === 'error' && toolActivityStatus(nextItem) === 'running') continue
         merged.splice(index, 1)
-        indexItems()
+        ownedIndex = indexTimelineItems(merged)
+        changed = true
       }
       continue
     }
     if (index < 0) {
-      indexByKey.set(key, merged.length)
+      ownedIndex ??= new Map(publishedIndex ?? [])
+      ownedIndex.set(key, merged.length)
       merged.push(nextItem)
+      changed = true
       continue
     }
     const previousItem = merged[index]
@@ -1044,10 +1235,15 @@ export const mergeRunTimelineItems = (
       const permission = upsertToolPermissions([previousItem.permission], nextItem.permission)[0]
       replacement = permission ? { ...previousItem, ...nextItem, permission } : nextItem
     }
-    const previousKey = runTimelineItemKey(previousItem)
+    if (replacement === previousItem) continue
     merged[index] = replacement
-    if (runTimelineItemKey(replacement) !== previousKey) indexItems()
+    changed = true
+    if (replacement !== nextItem && !retainTimelineItem(replacement)) canReuseIndex = false
+    if (runTimelineItemKey(replacement) !== runTimelineItemKey(previousItem)) ownedIndex = indexTimelineItems(merged)
   }
+  if (publishedIndex && !changed) return source
+  const index = ownedIndex ?? publishedIndex
+  if (canReuseIndex && index) timelineIndexes.set(merged, index)
   return merged
 }
 

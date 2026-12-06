@@ -194,6 +194,32 @@ def _terminal_financial_mission_write(
     )
 
 
+def _project_work_item(item: dict[str, Any]) -> dict[str, Any]:
+    if item.get("type") != "dynamicToolCall":
+        return item
+    display = item.get("display")
+    if isinstance(display, dict) and not display.get("group_title") and display.get("capability_kind"):
+        from vestry.orchestrator.tool_display import work_group_title
+
+        title = work_group_title(display.get("group", ""), display["capability_kind"])
+        item = {**item, "display": {**display, "group_title": title}}
+    if item.get("tool") != "update_running_summary":
+        return item
+    from vestry.runtime.contracts import ToolActivityTitle
+
+    arguments = item.get("arguments")
+    labels = arguments.get("labels") if isinstance(arguments, dict) else None
+    # Two legacy headings have defined roles. Three strings are ambiguous in
+    # recorded sessions: retain the boundary and use the actual operation title.
+    if isinstance(labels, list) and len(labels) == 2:
+        arguments = {"running": labels[0], "completed": labels[1]}
+    try:
+        title = ToolActivityTitle.model_validate(arguments).model_dump()
+    except ValueError:
+        title = {}
+    return {**item, "arguments": title}
+
+
 def _dynamic_tool_item(payload: dict[str, Any]) -> dict[str, Any] | None:
     call_id = payload.get("call_id")
     tool_name = payload.get("tool_name")
@@ -1153,10 +1179,10 @@ def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] |
         params = {"threadId": record.thread_id, "turn": payload["turn"]}
     elif record.record_kind == "item_started":
         method = "item/started"
-        params = {"item": payload["item"], "startedAtMs": payload["atMs"]}
+        params = {"item": _project_work_item(payload["item"]), "startedAtMs": payload["atMs"]}
     elif record.record_kind == "item_completed":
         method = "item/completed"
-        params = {"item": payload["item"], "completedAtMs": payload["atMs"]}
+        params = {"item": _project_work_item(payload["item"]), "completedAtMs": payload["atMs"]}
     elif record.record_kind == "item_delta":
         method = str(payload.pop("method"))
         params = payload
@@ -1188,6 +1214,15 @@ def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] |
                 "seq": record.sequence,
                 "scope": {"threadId": record.thread_id, "turnId": record.turn_id},
             }
+        elif method == "vestry/work/activity" and params.get("activity_key") == "web_search":
+            # Old journals already contain the full native action. Restore its
+            # registry-owned work surface when delivering that same receipt.
+            metadata = params.get("metadata") or {}
+            display = metadata.get("display") or {}
+            if not display.get("group_title") and params.get("status") in {"started", "completed", "failed"}:
+                from vestry.orchestrator.tools_web import native_web_work_display
+
+                params["metadata"] = {**metadata, "display": {**display, **native_web_work_display(params["status"])}}
         elif method == "vestry/evidence/frontierUpdated":
             params = upgrade_persisted_frontier_event(params)
         return {"method": method, "params": params, "seq": record.sequence}
@@ -1232,7 +1267,7 @@ def fold_protocol_items(
                 item = {**item, "summary": previous["summary"]}
             if item_id not in items:
                 order.append(item_id)
-            items[item_id] = dict(item)
+            items[item_id] = dict(_project_work_item(item))
             continue
         if record.record_kind != "item_delta":
             continue

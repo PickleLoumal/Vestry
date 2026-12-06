@@ -466,6 +466,8 @@ const ToolDisplayBaseShape = {
   hidden: z.boolean().default(false),
   state: z.enum(['running', 'success', 'error', 'pending', 'ask', 'allow', 'deny', 'passthrough']),
   label: TrimmedStringSchema.nullable().optional().default(null),
+  label_source: z.literal('model').nullish(),
+  group_title: runtimeObject({ running: NonBlankStringSchema, completed: NonBlankStringSchema }).nullish(),
   tag: TrimmedStringSchema.nullable().optional().default(null),
   artifact_ref: ToolArtifactRefSchema.nullable().optional().default(null),
 } satisfies z.ZodRawShape

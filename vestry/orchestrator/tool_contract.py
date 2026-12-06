@@ -19,7 +19,7 @@ from vestry.attribution.contracts import (
 )
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.tool_evidence import EvidenceObservation
-from vestry.runtime.contracts import ExecutionMode, ToolLogicalIdentity
+from vestry.runtime.contracts import ExecutionMode, ToolActivityTitle, ToolLogicalIdentity
 from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 
 if TYPE_CHECKING:
@@ -549,6 +549,7 @@ class ToolDisplaySpec:
     error_summary: DisplayFormatter | None = None
     rejection_summary: DisplayFormatter | None = None
     tag_builder: DisplayFormatter | None = None
+    model_activity_title: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -938,10 +939,24 @@ class ToolDef:
         parameters = thaw_json_value(input_schema)
         if not isinstance(parameters, dict):
             raise TypeError("tool input schema must be a JSON object")
+        description = self.render_description(context)
+        if self.display.model_activity_title:
+            parameters["properties"]["activity_title"] = (
+                ToolActivityTitle.model_json_schema()
+            )
+            description += (
+                "\nWrite activity_title from the arguments of this specific call. "
+                "Describe the operation and its target in plain language. Match the "
+                "level of detail returned: sorting keeps individual records; grouping "
+                "and calculating totals produces a summary. Describe a selection by "
+                "what its filter actually tests. A keyword match establishes a text "
+                "match only. Leave the broader purpose, inferred classifications, "
+                "financial amounts and conclusions for the answer."
+            )
         return {
             "type": "function",
             "name": self.name,
-            "description": self.render_description(context),
+            "description": description,
             "parameters": parameters,
             "strict": False,
         }

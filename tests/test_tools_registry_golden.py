@@ -124,6 +124,35 @@ def test_tools_registry_matches_golden():
     assert actual == expected
 
 
+@pytest.mark.asyncio
+async def test_work_phase_is_direct_and_hidden_through_completion():
+    from pydantic import ValidationError
+
+    from vestry.orchestrator.tool_display import (
+        build_tool_call_display,
+        build_tool_result_display,
+    )
+
+    snapshot = _build_registry()
+    name = "update_running_summary"
+    assert name in {tool.get("name") for tool in snapshot.provider_tools()}
+    handler = snapshot.get_handler(name)
+    assert handler is not None
+    definition = snapshot.registry.get(name)
+    for running, completed in (("Reading receipts", "Read receipts"), ("正在核对收据", "已核对收据")):
+        arguments = {"running": running, "completed": completed}
+        result = await handler(arguments)
+        assert result == arguments
+        assert build_tool_call_display(
+            definition, tool_name=name, arguments=arguments
+        )["hidden"]
+        assert build_tool_result_display(
+            definition, tool_name=name, summary=None, output=result, status="success"
+        )["hidden"]
+    with pytest.raises(ValidationError):
+        await handler({"labels": ["Done"]})
+
+
 def test_tool_names_follow_the_cross_provider_function_contract() -> None:
     registry = _build_registry()
     assert all(

@@ -2009,6 +2009,7 @@ class TurnCoordinator:
                             update_tool_def,
                             tool_name=scheduler_update.tool_name,
                             arguments=dict(scheduler_update.arguments),
+                            activity_title=scheduler_update.activity_title,
                         ),
                         execution_group=(
                             ToolExecutionGroup(
@@ -2075,6 +2076,7 @@ class TurnCoordinator:
                             summary=scheduler_update.summary,
                             output=scheduler_update.output,
                             status=status,
+                            activity_title=scheduler_update.activity_title,
                         ),
                         execution_group=(
                             ToolExecutionGroup(

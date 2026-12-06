@@ -22,6 +22,7 @@ from vestry.orchestrator.ask_user_question import (
 from vestry.orchestrator.tool_contract import (
     ExecutionMode,
     ResourceClaim,
+    ToolActivityTitle,
     ToolDef,
     ToolHandler,
 )
@@ -106,6 +107,17 @@ class BufferedToolCall:
     output_index: int | None = None
     provider_turn: int = 0
     raw_arguments: str | None = field(default=None, compare=False, repr=False)
+    activity_title: ToolActivityTitle | None = field(
+        init=False, default=None, compare=False
+    )
+
+    def __post_init__(self) -> None:
+        # Frozen provider arguments also survive permission checkpoints. Business
+        # arguments remain the sole inputs to handlers, policies and cache keys.
+        if self.tool_def is not None and self.tool_def.display.model_activity_title:
+            object.__setattr__(
+                self, "activity_title", ToolActivityTitle.from_wire(self.raw_arguments)
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +159,7 @@ class SchedulerToolStart:
     item_id: str | None = field(default=None, compare=False)
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
+    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +174,7 @@ class SchedulerToolResult:
     item_id: str | None = field(default=None, compare=False)
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
+    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
 
     @property
     def summary(self) -> str:
@@ -279,6 +293,7 @@ class ToolSchedulerV2:
         return bool(
             call.tool_def is not None
             and call.tool_def.execution_mode is ExecutionMode.READ
+            and not call.tool_def.runtime.requires_committed_response
             and call.permission is not None
             and call.permission.decision in {"allow", "passthrough"}
             and not _is_proposal_call(call)
@@ -360,6 +375,7 @@ class ToolSchedulerV2:
                     SchedulerToolStart(
                         call_id=call.call_id,
                         tool_name=call.effective_tool_name,
+                        activity_title=call.activity_title,
                         arguments=dict(call.arguments),
                         tool_def=call.tool_def,
                         item_id=call.item_id,
@@ -450,6 +466,7 @@ class ToolSchedulerV2:
                         SchedulerToolStart(
                             call_id=call.call_id,
                             tool_name=call.effective_tool_name,
+                            activity_title=call.activity_title,
                             arguments=dict(call.arguments),
                             tool_def=call.tool_def,
                             item_id=call.item_id,
@@ -656,6 +673,7 @@ class ToolSchedulerV2:
                 SchedulerToolStart(
                     call_id=call.call_id,
                     tool_name=call.effective_tool_name,
+                    activity_title=call.activity_title,
                     arguments=dict(call.arguments),
                     execution_group=execution_groups[call.call_id],
                     tool_def=call.tool_def,
@@ -779,6 +797,7 @@ class ToolSchedulerV2:
         result_event = SchedulerToolResult(
             call_id=raw_result.call.call_id,
             tool_name=raw_result.call.effective_tool_name,
+            activity_title=raw_result.call.activity_title,
             outcome=outcome,
             event_output=event_output,
             duration_ms=raw_result.duration_ms,
@@ -847,6 +866,7 @@ class ToolSchedulerV2:
                     SchedulerToolStart(
                         call_id=call.call_id,
                         tool_name=call.effective_tool_name,
+                        activity_title=call.activity_title,
                         arguments=dict(call.arguments),
                         execution_group=execution_groups[call.call_id],
                         tool_def=call.tool_def,

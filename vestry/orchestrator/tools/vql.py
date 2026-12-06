@@ -236,6 +236,7 @@ def make_vql_read_tools(engine, commands):
             display=ToolDisplaySpec(
                 user_facing_name="Query ledger",
                 group="ledger",
+                model_activity_title=True,
                 capability_kind="read",
                 collapse_kind="read",
                 result_kind="table",
@@ -334,6 +335,7 @@ def make_vql_write_tool(commands):
         ),
         display=ToolDisplaySpec(
             user_facing_name="Update ledger",
+            model_activity_title=True,
             group="ledger",
             capability_kind="action",
             result_kind="table",
@@ -446,6 +448,7 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
         ),
         display=ToolDisplaySpec(
             user_facing_name="Prepare financial changes",
+            model_activity_title=True,
             group="ledger",
             capability_kind="action",
             interaction_kind="proposal",

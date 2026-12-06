@@ -41,7 +41,7 @@ vi.mock('../ThinkingBlock', () => ({
     runTimeline?: NonNullable<ChatMessage['runTimeline']>
     collapseOnComplete?: boolean
     renderRunItem?: (
-      item: Exclude<NonNullable<ChatMessage['runTimeline']>[number], { kind: 'commentary' }>,
+      item: Exclude<NonNullable<ChatMessage['runTimeline']>[number], { kind: 'commentary' | 'reasoning_summary' }>,
       context: RunTimelineRenderContext
     ) => ReactNode
   }) => {
@@ -58,7 +58,7 @@ vi.mock('../ThinkingBlock', () => ({
         {steps.length}
         {expanded ? (
           <div data-run-activity-timeline>
-            {runTimeline.map((item) => (
+            {runTimeline.filter(item => item.kind !== 'reasoning_summary').map((item) => (
               <div
                 key={
                   'callId' in item ? item.callId : 'groupId' in item ? item.groupId : item.itemId
@@ -626,12 +626,12 @@ describe('StructuredStrategistRow', () => {
         metadata: {},
       }],
     }))
-    expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toHaveTextContent('Evidence checking')
+    expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toHaveTextContent('Checking evidence')
     expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
     expect(screen.queryByTestId('attributed-answer-renderer')).not.toBeInTheDocument()
   })
 
-  it('keeps pre-model work rows when model reasoning starts', () => {
+  it('keeps the reasoning text out of generic work rows', () => {
     const { container } = renderRow(
       buildMessage({
         isLoading: true,
@@ -649,20 +649,16 @@ describe('StructuredStrategistRow', () => {
             metadata: { item_count: 12 },
           },
           {
-            kind: 'thinking',
-            itemId: 'thinking-1',
-            text: 'I should compare recent spending.',
-            completedAtMs: 1,
-            durationMs: 200,
+            kind: 'reasoning_summary',
+            itemId: 'summary-1',
+            completedAtMs: null,
           },
         ],
       })
     )
 
-    expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toHaveTextContent(
-      'Reviewed 12 relevant items'
-    )
-    expect(container.querySelector('[data-run-timeline-item="thinking"]')).toBeInTheDocument()
+    expect(screen.queryByTestId('tool-activity-row')).not.toBeInTheDocument()
+    expect(container.querySelector('[data-run-timeline-item="reasoning_summary"]')).toBeNull()
   })
 
   it.each(['automatic', 'manual'] as const)(
@@ -681,10 +677,15 @@ describe('StructuredStrategistRow', () => {
       const { container, rerender } = renderRow(message('started'))
       const row = container.querySelector('[data-run-timeline-item="context_compaction"]')
       expect(row).toHaveTextContent('Compacting context')
+      const icon = row?.querySelector('svg')
+      expect(icon).toHaveAttribute('viewBox', '0 0 16 16')
+      expect(row?.querySelector('.vestry-status-ink-live')).toHaveTextContent('Compacting context')
       expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
       rerender(<StructuredStrategistRow msg={message('completed')} />)
       expect(container.querySelector('[data-run-timeline-item="context_compaction"]')).toBe(row)
-      expect(row).toHaveTextContent('Compacted context')
+      expect(row).toHaveTextContent(source === 'automatic' ? 'Context automatically compacted' : 'Context compacted')
+      expect(row?.querySelector('svg')).toBe(icon)
+      expect(row?.querySelector('.vestry-status-ink-live')).toBeNull()
       expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
     }
   )
@@ -1338,9 +1339,10 @@ it('keeps the same evidence row mounted while counts advance and flags settle', 
   )
   const { container, rerender } = render(view(3))
   const row = container.querySelector('[data-run-timeline-item="work_activity"]')
-  expect(row).toHaveTextContent('Evidence checking 3/40')
+  expect(row).toHaveTextContent('Checking evidence 3/40')
+  expect(row?.closest('[data-testid="thinking-block"]')).toBeTruthy()
   rerender(view(5))
-  expect(row).toHaveTextContent('Evidence checking 5/40')
+  expect(row).toHaveTextContent('Checking evidence 5/40')
   rerender(view(40, true))
   expect(row).toHaveTextContent('Evidence checked 40/40 · Issues flagged')
   expect(container.querySelectorAll('[data-run-timeline-item="work_activity"]')).toHaveLength(1)
@@ -1366,7 +1368,7 @@ it('keeps the turn working until a recorded activity starts', () => {
     activityKey: 'checking_evidence', status: 'started',
     metadata: { checked_mention_count: 3, total_mention_count: 40 },
   }] }} onToolPermissionDecision={onToolPermissionDecision} showLogo={false} />)
-  expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toHaveTextContent('Evidence checking 3/40')
+  expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toHaveTextContent('Checking evidence 3/40')
   expect(screen.queryByText('Preparing answer')).not.toBeInTheDocument()
   rerender(<StructuredStrategistRow msg={{ ...message, answerItemId: undefined }}
     onToolPermissionDecision={onToolPermissionDecision} showLogo={false} />)

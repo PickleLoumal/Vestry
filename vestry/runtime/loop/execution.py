@@ -101,6 +101,7 @@ from vestry.orchestrator.tool_runtime_state import (
 )
 from vestry.orchestrator.tool_scheduler import SchedulerToolResult
 from vestry.orchestrator.tool_search import tool_search_result_payload
+from vestry.orchestrator.tools_web import native_web_work_display
 from vestry.runtime import (
     ArtifactPayload,
     AssistantMessageDeltaEvent,
@@ -807,6 +808,7 @@ class _TurnActivityPublisher:
             event.status,
             duration_ms=duration_ms,
             instance_id=instance_id,
+            metadata={"display": native_web_work_display(event.status)},
             details=WebSearchActivityDetails(
                 action=action.kind if action is not None else None,
                 query=action.query if action is not None else None,
@@ -1221,6 +1223,7 @@ class _RuntimeEventCollector:
                 event.tool_def,
                 tool_name=event.tool_name,
                 arguments=event.arguments,
+                activity_title=event.activity_title,
             ),
             execution_group=_execution_group(event.execution_group),
         )
@@ -1309,6 +1312,7 @@ class _RuntimeEventCollector:
                 summary=event.summary,
                 output=event.output,
                 status=result_status,
+                activity_title=event.activity_title,
             ),
             execution_group=_execution_group(event.execution_group),
         )

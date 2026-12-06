@@ -1279,6 +1279,152 @@ def _tool_snapshot(
 
 
 @pytest.mark.asyncio
+async def test_model_activity_title_follows_its_tool_call_only() -> None:
+    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR
+    from vestry.orchestrator.tool_display import (
+        build_tool_call_display,
+        build_tool_result_display,
+    )
+    from vestry.orchestrator.tool_invocation import (
+        ToolInvocationResolutionError,
+        validate_tool_arguments,
+    )
+    from vestry.orchestrator.tool_scheduler import _operation_key
+    from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
+    from vestry.orchestrator.tools.vql import make_vql_read_tools
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeToolEnd,
+        RuntimeToolStart,
+    )
+
+    execute, write = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
+    query, describe = make_vql_read_tools(None, None)
+    names = ("analysis_exec", "vql_query")
+    for definition in (execute, query):
+        declaration = definition.render_tool()["parameters"]
+        assert set(declaration["properties"]["activity_title"]["required"]) == {
+            "running",
+            "completed",
+        }
+        assert "activity_title" not in declaration.get("required", [])
+        assert "activity_title" not in definition.input_schema["properties"]
+    for definition in (write, describe):
+        assert (
+            "activity_title" not in definition.render_tool()["parameters"]["properties"]
+        )
+
+    arguments = ({"cmd": "true"}, {"program": {"queries": []}})
+    assert (
+        validate_tool_arguments(execute, {"cmd": "true", "activity_title": {}})
+        == arguments[0]
+    )
+    with pytest.raises(ToolInvocationResolutionError):
+        validate_tool_arguments(execute, {"cmd": "true", "undeclared": "input"})
+    titles = (
+        {"running": "核对月度收支", "completed": "已核对月度收支"},
+        {"running": "读取历史交易", "completed": "已读取历史交易"},
+    )
+    calls = [
+        ResponseToolCall(
+            call_id=name,
+            tool_name=name,
+            arguments=json.dumps({**args, "activity_title": title}),
+        )
+        for name, args, title in zip(names, arguments, titles, strict=True)
+    ]
+    client = _FakeResponsesClient(
+        [
+            [*calls, ResponseCompleted(response_id="tools", usage={})],
+            [
+                *assistant_message_events("Done"),
+                ResponseCompleted(response_id="answer", usage={}),
+            ],
+        ]
+    )
+    received = []
+
+    @_runtime_tool_handler
+    async def handler(args):
+        received.append(args)
+        return {"status": "succeeded"}
+
+    # The fake handlers capture exactly the material passed to the real scheduler.
+    # Disable output projection here; the production VQL projector needs a ledger.
+    definitions = tuple(
+        replace(
+            d, results=replace(d.results, model_projector=None, event_projector=None)
+        )
+        for d in (execute, query)
+    )
+    loop = ModelToolLoop(
+        client=client,
+        tool_registry=_tool_snapshot(
+            dict.fromkeys(names, handler), tool_defs=definitions
+        ),
+    )
+    buffered = await loop._buffer_tool_call(
+        calls[1], metadata=None, index=1, provider_turn=0
+    )
+    restored = replace(
+        buffered,
+        raw_arguments=json.dumps({**arguments[1], "activity_title": titles[0]}),
+    )
+    assert buffered.arguments == restored.arguments == arguments[1]
+    assert _operation_key(buffered) == _operation_key(restored)
+    assert restored.activity_title.running == titles[0]["running"]
+    assert replace(buffered, raw_arguments="{}").activity_title is None
+    assert (
+        replace(
+            buffered,
+            raw_arguments=json.dumps({"activity_title": {"running": "bad\nlabel"}}),
+        ).activity_title
+        is None
+    )
+
+    events = [
+        event
+        async for event in loop.run(
+            model="test-model", input=[{"role": "user", "content": "核对"}]
+        )
+    ]
+    assert len(client.create_calls) == 2
+    assert sorted(received, key=str) == sorted(arguments, key=str)
+
+    def terminal(end, status, output):
+        return build_tool_result_display(
+            end.tool_def,
+            tool_name=end.tool_name,
+            summary="outcome",
+            output=output,
+            status=status,
+            activity_title=end.activity_title,
+        )
+
+    for name, title in zip(names, titles, strict=True):
+        start = next(
+            e for e in events if isinstance(e, RuntimeToolStart) and e.call_id == name
+        )
+        end = next(
+            e for e in events if isinstance(e, RuntimeToolEnd) and e.call_id == name
+        )
+        assert "activity_title" not in start.arguments
+        live = build_tool_call_display(
+            start.tool_def,
+            tool_name=name,
+            arguments=start.arguments,
+            activity_title=start.activity_title,
+        )
+
+        done = terminal(end, end.outcome.event_status, end.output)
+        assert (live["label_source"], live["label"]) == ("model", title["running"])
+        assert (done["label_source"], done["label"]) == ("model", title["completed"])
+        assert "label_source" not in terminal(end, "error", {"status": "failed"})
+        if name == "analysis_exec":
+            assert "label_source" not in terminal(end, "success", {"status": "running"})
+
+
+@pytest.mark.asyncio
 async def test_financial_mission_commit_continues_same_turn_with_full_catalog() -> None:
     from vestry.orchestrator.tool_pool import ToolPoolRequest
     from vestry.orchestrator.tool_runtime_state import (

@@ -17,7 +17,9 @@ from vestry.orchestrator.ask_user_question import (
     ask_user_question_handler,
 )
 from vestry.orchestrator.tool_contract import (
+    ToolActivityTitle,
     ToolDef,
+    ToolDisplaySpec,
 )
 from vestry.orchestrator.tool_pool import (
     ToolRegistry,
@@ -58,6 +60,23 @@ if TYPE_CHECKING:
     from vestry.mission.service import FinancialMissionService
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
+
+
+async def _update_running_summary(arguments: dict[str, Any]) -> dict[str, Any]:
+    return ToolActivityTitle.model_validate(arguments).model_dump()
+
+
+_ACTIVITY_PHASE_TOOL = ToolDef(
+    name="update_running_summary",
+    description_builder=(
+        "Label each requested objective that takes several calls alongside its first tool. "
+        "Provide running and completed as complete short headings for the same objective in the user's language."
+    ),
+    input_schema=ToolActivityTitle.model_json_schema(),
+    handler=_update_running_summary,
+    display=ToolDisplaySpec(user_facing_name="Work phase", group="runtime", capability_kind="action"),
+)
+
 # ---------------------------------------------------------------------------
 # Per-tool evidence configs
 # ---------------------------------------------------------------------------
@@ -85,6 +104,7 @@ def create_tool_registry(
     custom_tool_groups = (("market", _MARKET_TOOLS),)
 
     tool_defs: list[ToolDef] = [
+        _ACTIVITY_PHASE_TOOL,
         WEB_SEARCH_TOOL,
         CITATION_CHECK_TOOL,
         _tool_result_fetch_def(),

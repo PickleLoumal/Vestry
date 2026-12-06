@@ -41,8 +41,9 @@ export type ThinkingTimelineEvent = LogChunk | ReasoningDeltaEvent
 
 /** Canonical, inspectable invocation details shared by live and restored tool rows. */
 export type ToolActivityDetails = {
+  completedAtMs?: number | null
   startedAtMs?: number | null
-  status: 'inProgress' | 'success' | 'error'
+  status: 'inProgress' | 'success' | 'error' | 'unknown'
   arguments?: unknown
   summary?: string | null
   output?: unknown
@@ -64,7 +65,6 @@ export type WorkActivityItem = {
     | 'preparing_verification'
     | 'checking_evidence'
     | 'starting_analysis'
-    | 'context_compaction'
     | 'web_search'
   status: 'started' | 'completed' | 'failed'
   durationMs?: number | null
@@ -111,6 +111,7 @@ export type RunTimelineItem =
       kind: 'commentary'
       itemId: string
       phase: 'commentary'
+      startedAtMs?: number | null
       text: string
       /** Canonical item completion; null remains valid after a turn interruption. */
       completedAtMs: number | null
@@ -131,6 +132,12 @@ export type RunTimelineItem =
       durationMs?: number | null
       finishReason?: string | null
       reasoningTokens?: number
+    }
+  | {
+      /** Transient group heading signal. Reasoning text is never part of the work timeline. */
+      kind: 'reasoning_summary'
+      itemId: string
+      completedAtMs: number | null
     }
   | {
       kind: 'tool'
@@ -225,6 +232,11 @@ export interface ChatMessage {
   streamComplete?: boolean
   /** Stable identity of the one assistant item rendered in the answer surface. */
   answerItemId?: string
+  /** Position of an explicitly final assistant item in this turn's protocol. */
+  answerItemSequence?: number
+  /** Position where the most recent visible work item first appeared. */
+  latestWorkItemSequence?: number
+  turnOutcome?: 'completed' | 'interrupted' | 'failed'
   memoryCitation?: MemoryCitation | null
   /**
    * How the next mount of this answer should reveal. `live` typewriters on

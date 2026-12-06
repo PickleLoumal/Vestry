@@ -708,3 +708,33 @@ async def test_archived_yielded_command_uses_turn_owned_execution_receipt():
         == 51986
     )
     assert "analysisOutcomes" not in item.payload["turn"]
+
+
+@pytest.mark.parametrize("status,state", [("started","running"), ("completed","success"), ("failed","error")])
+def test_native_search_restores_registered_tool_surface_on_replay(status, state):
+    from vestry.orchestrator.tools_web import WEB_SEARCH_TOOL, native_web_work_display
+    from vestry.runtime.chat_protocol import protocol_record_notification
+    from vestry.runtime.chat_turn_control import ChatProtocolRecord
+
+    details = {"action": "find_in_page", "pattern": "revenue", "url": "https://example.org"}
+    registered = native_web_work_display(status)
+    older = {key: value for key, value in registered.items() if key != "group_title"}
+    for metadata in ({}, {"display": older}, {"display": registered}):
+        notification = protocol_record_notification(ChatProtocolRecord(
+            user_id="u", thread_id="t", turn_id="r", sequence=3, source_key="k", source_sequence=12,
+            record_kind="sidecar", context_only=False, created_at=datetime.now(UTC),
+            payload={"method": "vestry/work/activity", "params": {
+                "activity_key": "web_search", "item_id": "r:web:1", "status": status,
+                "metadata": metadata, "details": details,
+            }},
+        ))
+        display = notification["params"]["metadata"]["display"]
+        assert display["group_title"] == {
+            "running": "Reviewing web sources", "completed": "Reviewed web sources",
+        }
+        assert display["activity_surface"] == WEB_SEARCH_TOOL.display.activity_surface == "work"
+        assert display["result_surface"] == WEB_SEARCH_TOOL.display.result_surface
+        assert display["interaction_kind"] == "none"
+        assert display["state"] == state
+        assert notification["params"]["details"] == details
+        assert notification["seq"] == 3
