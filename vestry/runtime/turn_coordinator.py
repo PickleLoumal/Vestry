@@ -107,6 +107,7 @@ from vestry.runtime.durable_intent import (
     NullDurableIntentCheckpointStore,
     is_retryable_intent_failure,
 )
+from vestry.runtime.interaction_history import interaction_history_steps
 from vestry.runtime.json_types import thaw_json_object, thaw_json_value
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
@@ -2261,18 +2262,7 @@ class TurnCoordinator:
             response_summary=response_text,
             tools_used=self._collect_tool_names(events),
             output_schema="attributed_answer_v3",
-            thinking_steps=[
-                event.model_dump(mode="json", exclude_none=True)
-                for event in events
-                # Activity history keeps completed facts, not streaming frames.
-                if event.event
-                not in {
-                    "evidence_frontier_updated",
-                    "assistant_message_delta",
-                    "reasoning_delta",
-                }
-                and not _is_reasoning_runtime_event(event)
-            ],
+            thinking_steps=interaction_history_steps(events),
             thinking_start_ms=None,
             reasoning_text=_reasoning_text_from_events(events),
             document=document,

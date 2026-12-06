@@ -1523,18 +1523,30 @@ class PostgresChatTurnControl:
                 + " ORDER BY record.sequence",
                 *parameters,
             )
-        return await decode_protocol_records(rows)
+        records = await decode_protocol_records(rows)
+        if not include_context and item_id is None:
+            from vestry.runtime.chat_history_projection import (
+                hydrate_visible_history,
+            )
+
+            return await hydrate_visible_history(
+                self._memory, user_id, thread_id, records
+            )
+        return records
 
     async def model_context_records(
         self, *, user_id, thread_id, after_sequence=0, exclude_turn_id=None
     ):
-        return await _read_model_context_records(
+        from vestry.runtime.chat_history_projection import resolve_archived_answer_drafts
+
+        records = await _read_model_context_records(
             self,
             user_id=user_id,
             thread_id=thread_id,
             after_sequence=after_sequence,
             exclude_turn_id=exclude_turn_id,
         )
+        return await resolve_archived_answer_drafts(self._memory, user_id, thread_id, records)
 
     async def append_context_window_exceeded(
         self, *, user_id, thread_id, turn_id, provider, model
@@ -1972,7 +1984,7 @@ class PostgresChatTurnControl:
                     selected_turn_ids,
                 )
                 from vestry.runtime.chat_history_projection import (
-                    HISTORY_PROJECTOR_VERSION,
+                    READABLE_HISTORY_VERSIONS,
                 )
 
                 await conn.execute(
@@ -1988,7 +2000,7 @@ class PostgresChatTurnControl:
                         AND turn.turn_id=history.turn_id
                        WHERE history.user_id=$1 AND history.thread_id=$2
                          AND history.turn_id=ANY($4::text[])
-                         AND history.projector_version=$5
+                         AND history.projector_version=ANY($5::integer[])
                          AND turn.status != 'inProgress'
                          AND EXISTS (SELECT 1 FROM chat_visible_records AS record
                            WHERE record.user_id=$1 AND record.thread_id=$3
@@ -1999,7 +2011,7 @@ class PostgresChatTurnControl:
                     source_thread_id,
                     new_thread_id,
                     selected_turn_ids,
-                    HISTORY_PROJECTOR_VERSION,
+                    READABLE_HISTORY_VERSIONS,
                 )
                 if (
                     source_active is not None

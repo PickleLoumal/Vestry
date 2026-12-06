@@ -8,13 +8,220 @@ again together with a raw tail. Payloads remain owned by chat_protocol_records.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from vestry.runtime.chat_turn_control import ChatProtocolRecord
 
-HISTORY_PROJECTOR_VERSION = 2
+HISTORY_PROJECTOR_VERSION = 3
+# Version 2 predates durable public-summary deltas. Its retained terminal
+# records can be hydrated from native receipts without rebuilding the index.
+READABLE_HISTORY_VERSIONS = (2, HISTORY_PROJECTOR_VERSION)
+
+
+async def resolve_archived_answer_drafts(memory, user_id, thread_id, records):
+    """Resolve legacy provisional prose against the recorded submission or revision."""
+    candidates = {}
+    for record in records:
+        item = record.payload.get("item") or {}
+        if item.get("phase") != "commentary":
+            continue
+        if record.record_kind == "item_completed" and item.get("type") == "agentMessage":
+            candidates[record.sequence] = item.get("id")
+        elif record.record_kind == "context_marker" and item.get("role") == "assistant":
+            candidates[record.sequence] = item.get("item_id")
+    if not candidates:
+        return records
+
+    # The original unphased start distinguishes inferred commentary from genuine
+    # explicitly phased progress. Follow the terminal submission or its rejected
+    # preview into the verified revision, using thread-owned receipts even in forks.
+    async with memory._connection() as conn:
+        pairs = await conn.fetch(
+            """WITH wanted AS (
+                   SELECT r.turn_id, w.seq, w.id FROM unnest($3::bigint[], $4::text[]) w(seq,id)
+                   JOIN chat_visible_records r ON r.user_id=$1 AND r.thread_id=$2 AND r.sequence=w.seq
+               ), receipts AS MATERIALIZED (
+                   SELECT r.turn_id,r.sequence,r.source_sequence,r.record_kind,r.payload,
+                          r.payload->'item' AS item
+                   FROM chat_visible_records r WHERE r.user_id=$1 AND r.thread_id=$2
+                     AND r.turn_id IN (SELECT turn_id FROM wanted)
+                     AND ((r.record_kind='context_marker' AND r.payload->>'markerKind'='response_item')
+                       OR (r.record_kind IN ('item_started','item_completed') AND r.payload#>>'{item,type}' IN ('reasoning','agentMessage'))
+                       OR (r.record_kind='sidecar' AND r.payload->>'method'='vestry/answer/document'))
+               ), messages AS (
+                   SELECT * FROM receipts WHERE record_kind='context_marker'
+                     AND payload->>'markerKind'='response_item'
+                     AND item->>'type'='message' AND item->>'role'='assistant'
+               )
+               SELECT w.seq, draft.item->>'content' AS draft,
+                      final.item#>>'{provider_item,content,0,text}' AS submission,
+                      final.item->>'response_id' <> draft.item->>'response_id' AS revised
+               FROM wanted w JOIN messages draft ON draft.turn_id=w.turn_id AND draft.item->>'item_id'=w.id
+               JOIN messages final ON final.turn_id=w.turn_id AND final.item->>'phase'='final_answer'
+               JOIN receipts start ON start.turn_id=w.turn_id AND start.record_kind='item_started'
+                   AND start.item->>'id'=w.id AND start.item#>'{phase}'='null'::jsonb
+               WHERE draft.item->>'phase'='commentary'
+                 AND EXISTS (SELECT 1 FROM receipts answer WHERE answer.turn_id=w.turn_id
+                      AND answer.payload->>'method'='vestry/answer/document'
+                      AND answer.payload#>>'{params,final_response_identity,item_id}'=final.item->>'item_id'
+                      AND answer.payload#>>'{params,final_response_identity,response_id}'=final.item->>'response_id')
+                 AND (draft.item->>'response_id'=final.item->>'response_id' OR (
+                    (final.item->>'provider_turn')::int > (draft.item->>'provider_turn')::int
+                    AND NOT EXISTS (SELECT 1 FROM receipts work WHERE work.turn_id=w.turn_id
+                        AND work.record_kind='context_marker' AND work.item->>'type' IN
+                            ('function_call','custom_tool_call','web_search_call')
+                        AND (work.item->>'provider_turn')::int BETWEEN (draft.item->>'provider_turn')::int
+                            AND (final.item->>'provider_turn')::int)
+                    AND EXISTS (
+                       SELECT 1 FROM receipts window_end
+                       JOIN chat_run_events ev ON ev.global_seq=window_end.source_sequence
+                           AND ev.user_id=$1 AND ev.run_id=w.turn_id
+                       JOIN receipts sibling ON sibling.turn_id=w.turn_id AND sibling.record_kind='item_started'
+                           AND sibling.item->>'type'='agentMessage'
+                           AND sibling.sequence BETWEEN start.sequence+1 AND window_end.sequence
+                       JOIN receipts rejected ON rejected.turn_id=w.turn_id AND rejected.record_kind='item_completed'
+                           AND rejected.item->>'id'=sibling.item->>'id' AND rejected.item->>'phase'='final_answer'
+                           AND rejected.item->>'status'='retracted'
+                       WHERE window_end.turn_id=w.turn_id AND window_end.item->>'type'='reasoning'
+                           AND ev.event->>'event'='reasoning_window_completed'
+                           AND ev.event->>'provider_response_id'=draft.item->>'response_id'
+                    )))""",
+            user_id, thread_id, list(candidates), list(candidates.values()),
+        )
+    superseded = set()
+    for row in pairs:
+        if row["revised"]:
+            superseded.add(row["seq"])
+            continue
+        submission = row["submission"]
+        if not submission or not submission.lstrip().startswith("{"):
+            continue
+        try:
+            envelope = json.loads(submission)
+        except ValueError:
+            continue
+        if isinstance(envelope, dict) and envelope.get("markdown") == row["draft"] and row["draft"]:
+            superseded.add(row["seq"])
+    if not superseded:
+        return records
+
+    result = []
+    for record in records:
+        if record.sequence not in superseded:
+            result.append(record)
+        elif record.record_kind == "item_completed":
+            item = {**record.payload["item"], "phase": None, "status": "retracted", "text": ""}
+            result.append(replace(record, payload={**record.payload, "item": item}))
+        # An archived draft never participates in the next model input.
+    return tuple(result)
+
+
+async def hydrate_visible_history(memory, user_id, thread_id, records):
+    records = await resolve_archived_answer_drafts(memory, user_id, thread_id, records)
+    return await hydrate_legacy_reasoning_summaries(memory, user_id, thread_id, records)
+
+
+async def hydrate_legacy_reasoning_summaries(
+    memory: Any, user_id: str, thread_id: str, records: tuple[ChatProtocolRecord, ...]
+) -> tuple[ChatProtocolRecord, ...]:
+    """Restore only explicitly displayable native parts bound to an archived window."""
+    sequences = [
+        record.sequence
+        for record in records
+        if record.record_kind == "item_completed"
+        and (item := record.payload.get("item", {})).get("type") == "reasoning"
+        and not item.get("summaryRetracted")
+        and not any(item.get("summary") or ())
+    ]
+    if not sequences:
+        return records
+    # The original terminal event owns the provider response ID and model turn.
+    # The thread owns its native context markers, including frozen fork copies.
+    # Never infer visibility from the legacy window's untyped text or content.
+    async with memory._connection() as conn:
+        rows = await conn.fetch(
+            """WITH windows AS (
+                 SELECT seal.sequence,seal.turn_id,
+                        receipt.event->>'provider_response_id' AS response_id,
+                        receipt.event->'provider_turn' AS provider_turn
+                 FROM unnest($3::bigint[]) AS wanted(sequence)
+                 JOIN chat_visible_records seal ON seal.user_id=$1 AND seal.thread_id=$2
+                   AND seal.sequence=wanted.sequence
+                   AND seal.record_kind='item_completed'
+                 JOIN chat_run_events receipt ON receipt.global_seq=seal.source_sequence
+                   AND receipt.user_id=seal.user_id AND receipt.run_id=seal.turn_id
+                   AND receipt.item_kind='emitted_event'
+                 WHERE seal.payload#>>'{item,type}'='reasoning'
+                   AND receipt.event->>'event'='reasoning_window_completed'
+                   AND receipt.event->>'window_id'=seal.payload#>>'{item,id}'
+                   AND receipt.event->>'status'='completed'
+                   AND receipt.event->>'finish_reason' IS DISTINCT FROM 'content_filter'
+                   AND NOT receipt.event ? 'summary_parts'
+                   AND jsonb_typeof(receipt.event->'provider_turn')='number'
+                   AND NULLIF(receipt.event->>'provider_response_id','') IS NOT NULL
+               ), native_items AS (
+                 SELECT windows.sequence,marker.payload->'item' AS item
+                 FROM windows
+                 JOIN chat_visible_records marker
+                   ON marker.user_id=$1 AND marker.thread_id=$2
+                   AND marker.turn_id=windows.turn_id
+                   AND marker.record_kind='context_marker'
+                   AND marker.payload->>'markerKind'='response_item'
+                   AND marker.payload#>>'{item,run_id}'=windows.turn_id
+                   AND marker.payload#>>'{item,response_id}'=windows.response_id
+                   AND marker.payload#>'{item,provider_turn}'=windows.provider_turn
+                 WHERE marker.payload#>>'{item,type}'='reasoning'
+                   AND marker.payload#>>'{item,provider_item,type}'='reasoning'
+                   AND NULLIF(marker.payload#>>'{item,item_id}','')
+                         =marker.payload#>>'{item,provider_item,id}'
+                   AND jsonb_typeof(marker.payload#>'{item,output_index}')='number'
+               ), allowed AS (
+                 SELECT sequence,item->'output_index' AS position,
+                   item->>'native_provider' AS provider,
+                   CASE WHEN item->>'native_provider' IN ('openai','chatgpt')
+                         AND COALESCE(item#>>'{provider_item,status}','completed')
+                               ='completed'
+                        THEN item#>'{provider_item,summary}'
+                        WHEN item->>'native_provider'='deepseek'
+                         AND item#>>'{provider_item,status}'='completed'
+                        THEN item#>'{provider_item,content}' END AS parts
+                 FROM native_items
+               )
+               SELECT sequence,
+                      array_agg(part->>'text' ORDER BY position,ordinal) AS summary
+               FROM allowed CROSS JOIN LATERAL jsonb_array_elements(
+                 CASE WHEN jsonb_typeof(parts)='array' THEN parts ELSE '[]'::jsonb END
+               ) WITH ORDINALITY AS entry(part,ordinal)
+               WHERE part->>'type'=CASE WHEN provider='deepseek'
+                                        THEN 'reasoning_text' ELSE 'summary_text' END
+                 AND jsonb_typeof(part->'text')='string'
+               GROUP BY sequence
+               HAVING count(DISTINCT provider)=1
+                 AND count(*)=count(DISTINCT (position,ordinal))""",
+            user_id,
+            thread_id,
+            sequences,
+        )
+    summaries = {row["sequence"]: row["summary"] for row in rows}
+    return tuple(
+        replace(
+            record,
+            payload={
+                **record.payload,
+                "item": {
+                    **record.payload["item"],
+                    "summary": summaries[record.sequence],
+                },
+            },
+        )
+        if record.sequence in summaries
+        else record
+        for record in records
+    )
 
 
 def compact_terminal_prefix(
@@ -51,11 +258,11 @@ async def materialize_turn_history(
     if await conn.fetchval(
         """SELECT EXISTS (SELECT 1 FROM chat_turn_history
            WHERE user_id=$1 AND thread_id=$2 AND turn_id=$3
-             AND projector_version=$4)""",
+             AND projector_version=ANY($4::integer[]))""",
         user_id,
         thread_id,
         turn_id,
-        HISTORY_PROJECTOR_VERSION,
+        READABLE_HISTORY_VERSIONS,
     ):
         return
     terminal = await conn.fetchval(
@@ -235,7 +442,7 @@ async def history_record_pages(
                        WHERE history.user_id=turn.user_id
                          AND history.thread_id=turn.session_id
                          AND history.turn_id=turn.turn_id
-                         AND history.projector_version=$3)
+                         AND history.projector_version=ANY($3::integer[]))
                    ) SELECT turn.turn_id FROM missing_indexes AS turn
                    WHERE EXISTS (SELECT 1 FROM chat_protocol_records AS record
                        WHERE record.user_id=$1
@@ -246,7 +453,7 @@ async def history_record_pages(
                    ORDER BY turn.ordinal""",
                 user_id,
                 thread_id,
-                HISTORY_PROJECTOR_VERSION,
+                READABLE_HISTORY_VERSIONS,
                 through,
                 *([list(turn_ids)] if turn_ids is not None else []),
             )
@@ -280,7 +487,8 @@ async def history_record_pages(
                      LEFT JOIN LATERAL (
                        SELECT through_sequence,replay_sequences FROM chat_turn_history
                        WHERE user_id=turn.user_id AND thread_id=turn.session_id
-                         AND turn_id=turn.turn_id AND projector_version=$5
+                         AND turn_id=turn.turn_id
+                         AND projector_version=ANY($5::integer[])
                          AND through_sequence <= $4
                        LIMIT 1
                      ) AS history ON TRUE
@@ -307,7 +515,7 @@ async def history_record_pages(
                 thread_id,
                 after_sequence,
                 through,
-                HISTORY_PROJECTOR_VERSION,
+                READABLE_HISTORY_VERSIONS,
                 *([list(turn_ids)] if turn_ids is not None else []),
             )
     for offset in range(0, len(sequences), page_size):
@@ -328,4 +536,6 @@ async def history_record_pages(
                 selected,
             )
         if rows:
-            yield await decode_protocol_records(rows)
+            yield await hydrate_visible_history(
+                memory, user_id, thread_id, await decode_protocol_records(rows)
+            )
