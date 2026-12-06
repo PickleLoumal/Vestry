@@ -3,6 +3,7 @@
 // installation prepared under the external probe root, or an explicitly allowed
 // fresh internal Applications directory. Ledger data and reports stay external;
 // native updater state belongs to the isolated application container.
+import { localUpdateFeed } from './prepare-sparkle-appcast.mjs'
 import { waitForBaseline } from './upgrade-readiness.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -43,6 +44,7 @@ if (!usesSparkle) {
   for await (const chunk of fs.createReadStream(path.join(artifacts, zip))) hash.update(chunk)
   sha512 = hash.digest('base64')
 }
+let expectedDelta
 const requests = []
 const manifestRequests = []
 let allowManifest
@@ -52,11 +54,10 @@ const server = http.createServer(async (req, res) => {
   if (name === 'appcast.xml') {
     manifestRequests.push({ name, at: Date.now() })
     await manifestReady
-    const appcast = fs.readFileSync(path.join(artifacts, 'appcast.xml'), 'utf8')
-      .replace(/(<enclosure\s+url=")[^"]+/, '$1' + `http://127.0.0.1:${server.address().port}/${zip}`)
-      .replace(/<vestry:rolloutPercentage>\d+<\/vestry:rolloutPercentage>/, '<vestry:rolloutPercentage>100</vestry:rolloutPercentage>')
+    const feed = localUpdateFeed(fs.readFileSync(path.join(artifacts, 'appcast.xml'), 'utf8'), `http://127.0.0.1:${server.address().port}/`)
+    expectedDelta = feed.deltas.get(oldVersion)
     res.setHeader('Content-Type', 'application/rss+xml')
-    res.end(appcast)
+    res.end(feed.xml)
     return
   }
   if (name === 'beta-mac.yml' || name === 'latest-mac.yml') {
@@ -65,7 +66,7 @@ const server = http.createServer(async (req, res) => {
     res.end(`version: ${newVersion}\nfiles:\n  - url: ${zip}\n    sha512: ${sha512}\n    size: ${length}\npath: ${zip}\nsha512: ${sha512}\nstagingPercentage: 100\nreleaseDate: '${new Date().toISOString()}'\n`)
     return
   }
-  if (![zip, oldZip, `${zip}.blockmap`, `${oldZip}.blockmap`].includes(name)) { res.writeHead(404); res.end(); return }
+  if (![zip, oldZip, expectedDelta, `${zip}.blockmap`, `${oldZip}.blockmap`].includes(name)) { res.writeHead(404); res.end(); return }
   const file = path.join(artifacts, name), size = fs.statSync(file).size
   const ranges = req.headers.range?.startsWith('bytes=') ? req.headers.range.slice(6).split(',').map(part => {
     const [start, end] = part.trim().split('-').map(Number)
@@ -188,9 +189,13 @@ try {
   if (fs.readFileSync(upload, 'utf8') !== 'preserved through native app upgrade') throw new Error('Upload changed through full update')
   report.checks.push('upload bytes preserved through full update')
   if (usesSparkle) {
-    if (!requests.some(r => r.name === zip)) throw new Error('Sparkle did not request the signed candidate ZIP')
-    report.checks.push('Sparkle installed the Ed25519-signed archive and the installed Apple signature is checked below')
-    report.download = { fullBytes: length, transferredBytes: requests.filter(r => r.name === zip).reduce((n, r) => n + r.bytes, 0) }
+    const expectedAsset = expectedDelta ?? zip
+    const transferredBytes = requests.reduce((total, request) => total + request.bytes, 0)
+    if (!requests.some(r => r.name === expectedAsset) || requests.some(r => r.name !== expectedAsset)) {
+      throw new Error(`Sparkle did not install the advertised update ${expectedAsset}`)
+    }
+    report.download = { asset: expectedAsset, fullBytes: length, transferredBytes, sizeRatio: length / transferredBytes }
+    report.checks.push('Sparkle installed the advertised signed update and preserved the ledger')
   } else {
     const downloaded = fs.readFileSync(path.join(cache, 'update.zip'))
     if (crypto.createHash('sha512').update(downloaded).digest('base64') !== sha512) throw new Error('Downloaded ZIP checksum mismatch')

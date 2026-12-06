@@ -13,17 +13,25 @@ const signing = () => {
     signature: crypto.sign(null, bytes, privateKey).toString('base64') }
 }
 
-test('appcast carries native Markdown, exact archive signature and percentage rollout without corrupting XML', async () => {
-  const { renderSparkleAppcast } = await import('../scripts/prepare-sparkle-appcast.mjs')
+test('the appcast drill preserves native signatures, Markdown and per-version delta selection', async () => {
+  const { releaseItem, releaseEnclosures, localUpdateFeed } = await import('../scripts/prepare-sparkle-appcast.mjs')
   const { signature } = signing()
-  const notes = '# 更新\n\nA & B <tag> "quotes" and ]]>.'
-  const xml = renderSparkleAppcast({ version: '0.5.1', url: 'https://example.com/archive.zip?a=1&b=2',
-    length: 42, signature, notes, rollout: 35, date: '2026-11-01T00:00:00Z' })
-  const parsed = JSON.parse(execFileSync('python3', ['-c', `import sys,json,xml.etree.ElementTree as E
-r=E.fromstring(sys.stdin.read()); i=r.find('channel/item'); ns='{http://www.andymatuschak.org/xml-namespaces/sparkle}'
-print(json.dumps({'notes':i.find('description').text,'format':i.find('description').get(ns+'format'),'signature':i.find('enclosure').get(ns+'edSignature'),'url':i.find('enclosure').get('url'),'rollout':i.find('{https://vestry.app/xml-namespaces/updates}rolloutPercentage').text}))`], { input: xml, encoding: 'utf8' }))
-  assert.deepEqual(parsed, { notes, format: 'markdown', signature, url: 'https://example.com/archive.zip?a=1&b=2', rollout: '35' })
-  assert.throws(() => renderSparkleAppcast({ version: '0.5.1', length: 42, signature, rollout: 101 }), /rollout/)
+  const base = releaseItem('0.5.1', 35)
+  const enclosures = `<description sparkle:format="markdown"><![CDATA[# A & B]]></description>
+    <enclosure url="https://example.com/app.zip" sparkle:edSignature="${signature}" length="100"/>
+    <sparkle:deltas><enclosure url="https://example.com/patch.delta" sparkle:deltaFrom="0.5.0" sparkle:edSignature="${signature}" length="10"/></sparkle:deltas>`
+  const xml = base.replace('</item>', enclosures + '</item>')
+  assert.equal(releaseEnclosures(xml, '0.5.1', 35, '# A & B').length, 2)
+  const local = localUpdateFeed(xml, 'http://localhost:1234/')
+  assert.deepEqual([...local.deltas], [['0.5.0', 'patch.delta']])
+  const entries = releaseEnclosures(local.xml, '0.5.1', 100, '# A & B')
+  assert.deepEqual(entries.map(entry => entry.getAttribute('url')), ['http://localhost:1234/app.zip', 'http://localhost:1234/patch.delta'])
+  assert.ok(entries.every(entry => entry.getAttribute('sparkle:edSignature') === signature))
+  assert.throws(() => releaseEnclosures(xml, '0.5.0', 35), /expected release/)
+  assert.throws(() => releaseEnclosures(xml, '0.5.1', 10), /rollout/)
+  assert.throws(() => releaseEnclosures(xml, '0.5.1', 35, 'missing'), /release notes/)
+  assert.throws(() => releaseItem('0.5.1', 101), /rollout/)
+  assert.equal(localUpdateFeed(base, 'http://localhost:1234/').deltas.size, 0)
 })
 
 test('archive verification rejects changed bytes and a mismatched embedded public key', async () => {

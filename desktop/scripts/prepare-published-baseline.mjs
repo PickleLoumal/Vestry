@@ -32,7 +32,9 @@ export async function preparePublishedBaseline(version, probe, explicitBaseline)
   fs.mkdirSync(artifacts, { recursive: true })
   const publishedCache = await fetchPublishedZip(`${releases}/v${oldVersion}/${oldZip}`, path.join(artifacts, oldZip),
     path.join(releaseRoot, 'cache', 'upgrade-baselines'), oldEntry)
-  return { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache }
+  const baseline = { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache }
+  fs.writeFileSync(path.join(probe, 'baseline.json'), JSON.stringify(baseline))
+  return baseline
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

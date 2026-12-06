@@ -1,12 +1,12 @@
 // Release gate: install the unchanged previously published ZIP, then let its
 // production updater install the exact candidate ZIP before channel publication.
+import { preparePublishedBaseline } from './prepare-published-baseline.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import crypto from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { preparePublishedBaseline } from './prepare-published-baseline.mjs'
 
 const [candidateDirectory, version, probeDirectory, explicitBaseline] = process.argv.slice(2)
 const releaseRoot = process.env.VESTRY_RELEASE_ROOT
@@ -17,8 +17,11 @@ if (Buffer.byteLength(path.join(probe, 'home', 'backend.sock')) >= 104) throw ne
 if (execFileSync('ps', ['-axo', 'args='], { encoding: 'utf8' }).split('\n').some(line => /\/Contents\/MacOS\/Vestry(?:\s|$)/.test(line))) {
   throw new Error('Close other packaged Vestry processes before running the published-app drill')
 }
+const receipt = path.join(probe, 'baseline.json')
 const { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache } =
-  await preparePublishedBaseline(version, probe, explicitBaseline)
+  fs.existsSync(receipt) && !explicitBaseline
+    ? JSON.parse(fs.readFileSync(receipt, 'utf8'))
+    : await preparePublishedBaseline(version, probe, explicitBaseline)
 const zip = `Vestry-${version}-arm64.zip`
 const digest = async file => {
   const hash = crypto.createHash('sha512')
@@ -28,7 +31,8 @@ const digest = async file => {
 const oldMap = oldZip + '.blockmap'
 execFileSync('curl', ['-fsSL', '--retry', '3', '--max-time', '90', '-o', path.join(artifacts, oldMap),
   `${releases}/v${oldVersion}/${oldMap}`], { stdio: 'inherit' })
-for (const name of [zip, `${zip}.blockmap`, 'appcast.xml']) fs.copyFileSync(path.join(candidateDirectory, name), path.join(artifacts, name), fs.constants.COPYFILE_FICLONE)
+const deltas = fs.readdirSync(candidateDirectory).filter(name => name.endsWith('.delta'))
+for (const name of [zip, `${zip}.blockmap`, 'appcast.xml', ...deltas]) fs.copyFileSync(path.join(candidateDirectory, name), path.join(artifacts, name), fs.constants.COPYFILE_FICLONE)
 const internalInstall = process.env.VESTRY_UPGRADE_INTERNAL_INSTALL === 'true'
 let applications
 if (internalInstall) {

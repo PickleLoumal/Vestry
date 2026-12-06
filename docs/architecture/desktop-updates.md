@@ -50,10 +50,8 @@ production `SUPublicEDKey`, feed URL and initial defaults. The signing scan cove
 Sparkle's nested XPC bundles as well as its framework and native executables.
 
 The release workflow requires `SPARKLE_PUBLIC_KEY` and `SPARKLE_PRIVATE_KEY`.
-The private key is passed to Sparkle's official `sign_update` tool over stdin.
-`prepare-sparkle-appcast.mjs` independently verifies the resulting archive
-signature against the key embedded in the candidate app before writing
-`appcast.xml`. The appcast uses immutable versioned ZIP URLs and native Markdown
+Sparkle's official `generate_appcast` reads the private key from stdin, the verified published ZIP and the new signed ZIP. It generates a delta for the previous eligible version and retains the full ZIP for other installations.
+`prepare-sparkle-appcast.mjs` verifies each enclosure's size and signature against the embedded public key. The appcast uses immutable versioned URLs and native Markdown
 release notes. It is uploaded to both the version release and `channel-beta` or
 `channel-stable`, with read-back verification.
 
@@ -68,8 +66,7 @@ Squirrel clients. This is the named compatibility consumer; remove those assets
 and the legacy feed tests only when support for all pre-Sparkle versions ends.
 The published-baseline drill detects the baseline engine: legacy clients must
 still demonstrate their differential download; Sparkle clients must install the
-signed ZIP. Both paths verify installed version, Apple signature, ledger/upload
-retention and healthy-boot receipt. Sparkle delta generation is not enabled.
+advertised delta when their version matches, otherwise the signed ZIP. The report records the asset and transfer size. Both paths verify installed version, Apple signature, ledger/upload retention and healthy-boot receipt.
 
 Native syntax checks and adapter tests do not establish Electron native-module
 loading, rendered windows, signing/notarization or installed upgrades. A signed
@@ -119,7 +116,7 @@ Use a `com.vestry.upgradeprobe.*` bundle identifier and a signed test-only entry
 that restores the isolated home after native relaunch. Configure an explicit
 fixture API credential; the product does not enable development bearer fallback.
 The drill uses an isolated data home and a loopback appcast with the unchanged
-signed candidate archive. Legacy baselines also isolate their electron-updater
+signed candidate archives. Legacy baselines also isolate their electron-updater
 cache. Reserve space on both the bundle volume and system temporary volume.
 It verifies automatic readiness, both exit modes, preserved ledger/upload data,
 checksums and application signature integrity. Legacy baselines additionally
