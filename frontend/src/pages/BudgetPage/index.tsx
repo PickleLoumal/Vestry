@@ -1,4 +1,5 @@
-import { BudgetSection, LandingNav } from '@/components/landing'
+import { BudgetSection } from '@/components/landing/feature-sections/budget/BudgetSection'
+import { LandingNav } from '@/components/landing/LandingNav'
 import { DEMO_LOOKUP_DATA } from '@/components/landing/mockData'
 import { ToolPermissionCardLookupDataProvider } from '@/components/tool-permission/ToolPermissionCard'
 
