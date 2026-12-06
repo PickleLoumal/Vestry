@@ -3,6 +3,7 @@
 // installation prepared under the external probe root, or an explicitly allowed
 // fresh internal Applications directory. Ledger data and reports stay external;
 // native updater state belongs to the isolated application container.
+import { waitForBaseline } from './upgrade-readiness.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -135,7 +136,6 @@ async function until(predicate, label, ms = 120_000) {
   const deadline = Date.now() + ms
   while (Date.now() < deadline) {
     if (await predicate()) return
-    if (label === 'old installed app' && (child.exitCode !== null || child.signalCode !== null)) throw new Error('Baseline exited before readiness; inspect full-electron.log and home/logs/vestry-backend.log')
     await delay(300)
   }
   throw new Error(`Timed out: ${label}`)
@@ -155,7 +155,7 @@ const report = { action, baseline, oldVersion, newVersion, oldAsarDigest,
   appPath, home, checks: [] }
 const startedAt = Date.now()
 try {
-  await until(async () => (await ready())?.desktop_build_id === oldVersion, 'old installed app')
+  await waitForBaseline({ ready, version: oldVersion, child, logFile: path.join(home, 'logs/vestry-backend.log') })
   report.initialBootSeconds = (Date.now() - startedAt) / 1000
   await api('/accounts/', { name: `Full updater canary ${crypto.randomUUID()}`, account_type: 'asset', currency_code: 'HKD', opening_balance: '234.56' })
   const before = await api('/accounts/')
