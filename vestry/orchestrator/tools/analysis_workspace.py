@@ -736,6 +736,8 @@ def make_analysis_tool_defs(
             "$VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, "
             "relative_path (from outputs), and mime_type.\n"
             "Use vql_query for ledger reads and calculations and vql_describe for their contracts.\n"
+            "Network access from this workspace is separate from provider-native tools. "
+            "Use the relevant provider tool directly for external research.\n"
             "If status is running, poll execution_id with analysis_write. On failure, inspect "
             "the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later "
             "script failure."
@@ -751,6 +753,7 @@ def make_analysis_tool_defs(
             group="analysis",
             capability_kind="command",
             search_hint="Run code, calculations, simulations, tables, and files.",
+            model_activity_title=True,
             result_kind="artifact_ref",
         ),
         evidence=evidence_spec,

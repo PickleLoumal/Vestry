@@ -271,14 +271,17 @@ async def test_agentic_route_honors_external_sequence_owner() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", [None, "agent", "verification", "cancel"])
-async def test_evidence_checking_owns_only_final_verification(failure):
+@pytest.mark.parametrize("failure", [None, "agent", "draft_check", "verification", "cancel"])
+async def test_evidence_checking_spans_review_through_publication(failure):
     import asyncio
+    from unittest.mock import AsyncMock
 
     from vestry.runtime.loop.models import TurnStatus
+    from vestry.runtime.loop.source_evidence import TurnEvidenceReview
 
     run_id = "checking-lifecycle"
     base = _Agent(run_id)
+    release_check = asyncio.Event()
 
     async def agent(context):
         assert not any(
@@ -287,6 +290,17 @@ async def test_evidence_checking_owns_only_final_verification(failure):
         )
         if failure == "agent":
             raise RuntimeError("Agent failed")
+        async def reload_skill():
+            await release_check.wait()
+            if failure == "draft_check":
+                raise RuntimeError("Draft check failed")
+            return "Check the sources."
+
+        review = TurnEvidenceReview(
+            AttributionRun.from_snapshot(base.snapshot), None, None, AsyncMock(),
+            reload_skill, context.start_evidence_checking,
+        )
+        await review.review("你好", {}, allow_revision=True)
         return await base(context)
 
     async def verify(context, outcome):
@@ -309,7 +323,7 @@ async def test_evidence_checking_owns_only_final_verification(failure):
         ),
         provider_registry=_ProviderRegistry(),
     )
-    outcome = await loop.invoke(
+    handle = loop.start(
         TurnRequest(
             run_id=run_id,
             query="你好",
@@ -317,6 +331,19 @@ async def test_evidence_checking_owns_only_final_verification(failure):
             session_id="session-1",
         )
     )
+    if failure != "agent":
+        async def wait_for_start():
+            async for event in handle.events():
+                if isinstance(event, WorkActivityEvent) and event.activity_key == "checking_evidence":
+                    return event
+            pytest.fail("Run ended before emitting the start of evidence review")
+
+        try:
+            started = await asyncio.wait_for(wait_for_start(), timeout=5)
+            assert started.status == "started"
+        finally:
+            release_check.set()
+    outcome = await handle.result()
     checking = [
         e
         for e in outcome.events

@@ -17,6 +17,7 @@ from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     ToolRegistry,
     is_discoverable_tool_admitted,
+    is_tool_admitted,
 )
 
 SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
@@ -84,6 +85,7 @@ class CapabilitySearchIndex:
                     tool
                     for tool in registry.tool_defs
                     if tool.catalog.exposure == "searchable"
+                    or (tool.is_native and tool.catalog.exposure == "direct")
                 ),
                 key=lambda tool: (tool.catalog.namespace, tool.name),
             )
@@ -148,9 +150,11 @@ class CapabilitySearchIndex:
             scoped_refs = matches if scoped_refs is None else scoped_refs & matches
 
         def available(tool: ToolDef) -> bool:
-            return (
-                scoped_refs is None or tool.tool_ref in scoped_refs
-            ) and is_discoverable_tool_admitted(tool, request)
+            return (scoped_refs is None or tool.tool_ref in scoped_refs) and (
+                is_tool_admitted(tool, request)
+                if tool.is_native
+                else is_discoverable_tool_admitted(tool, request)
+            )
 
         known_name = exact or query
         exact_match = self.registry.resolve_ref(known_name) or self.registry.get(
@@ -320,6 +324,7 @@ class CapabilitySearchHandler:
                 else confidence,
             }
             for _, tool_def in matches
+            if tool_def.catalog.exposure == "searchable"
         ]
         status = "partial" if omitted else "ready"
         return {
@@ -384,6 +389,11 @@ def tool_search_result_payload(
         "name": tool_def.name,
         "namespace": tool_def.catalog.namespace,
         "description": tool_def.render_description(),
+        **(
+            {"execution": "provider_native", "already_available": True}
+            if tool_def.is_native
+            else {}
+        ),
         "schema_digest": tool_def.schema_digest,
         "readiness": tool_def.catalog.readiness,
         "permission_class": tool_def.catalog.permission_class,

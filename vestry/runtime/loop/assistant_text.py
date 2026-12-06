@@ -6,7 +6,20 @@ Only an unfinished JSON escape or citation/control delimiter remains pending.
 
 from __future__ import annotations
 
+import json
+import re
 import unicodedata
+
+# Some providers return literal layout whitespace in the final answer string.
+# It has the same Markdown meaning as its JSON escape. Other raw controls are invalid.
+_NON_LAYOUT_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def decode_answer_json(raw: str) -> object:
+    invalid = _NON_LAYOUT_CONTROL.search(raw)
+    if invalid:
+        raise json.JSONDecodeError("Invalid control character", raw, invalid.start())
+    return json.loads(raw, strict=False)
 
 CONTROL_PREFIXES = (
     "<|dsml|",
@@ -99,7 +112,9 @@ class MarkdownFieldDecoder:
                         self.key = "".join(self.key_parts)
                         self.key_parts.clear()
                         self.expect_key = False
-                elif ord(char) < 32 or self.high_surrogate is not None:
+                elif self.high_surrogate is not None or (
+                    ord(char) < 32 and char not in "\t\r\n"
+                ):
                     self.invalid = True
                 else:
                     decoded(char)

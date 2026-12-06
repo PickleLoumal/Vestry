@@ -264,6 +264,7 @@ class TurnExecutionContext:
     rollout_response_items: tuple[Mapping[str, JsonValue], ...] = ()
     final_response_identity: FinalResponseIdentity | None = None
     pending_input_source: PendingTurnInputSource | None = None
+    start_evidence_checking: Callable[[], None] | None = None
 
     def __post_init__(self) -> None:
         if self.tool_runtime_state is not None:
@@ -314,7 +315,8 @@ class ModelAnswer(BaseModel):
     markdown: str = Field(
         description=(
             "Complete user-facing Markdown answer, with evidence links, card "
-            "references and memory citations. Compose this field first."
+            "references and memory citations. Place a retrieved page link or its citation "
+            "at the supported clause for web claims. Compose this field first."
         )
     )
     suggested_actions: list[FollowUpQuestion] = Field(

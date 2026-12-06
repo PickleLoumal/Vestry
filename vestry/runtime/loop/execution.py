@@ -208,8 +208,8 @@ from vestry.runtime.loop.models import (
     thaw_json_object,
 )
 from vestry.runtime.loop.source_evidence import (
+    TurnEvidenceReview,
     current_turn_evidence_sources,
-    native_search_evidence_sources,
     persist_and_ingest_current_turn_evidence,
 )
 from vestry.runtime.providers.contracts import ProviderName, ResolvedProvider
@@ -3330,7 +3330,24 @@ class AgentTurnExecutor:
             tool_runtime_state.bind_financial_mission(mission_planning_gate.binding)
         from vestry.prompts.receipts import record_usage
 
+        async def reload_citation_skill() -> str | None:
+            from vestry.runtime.skills.skill_tool import skill_tool_handler
+
+            result = await skill_tool_handler({"skill": "citation", "args": "reload"})
+            if not result.get("protocol_markdown"):
+                return None
+            revision = await skill_tool_handler({"skill": "citation", "resource": "revision.md"})
+            return revision.get("protocol_markdown")
+
         loop = ModelToolLoop(
+            evidence_review=TurnEvidenceReview(
+                start_checking=context.start_evidence_checking,
+                run=attribution.run, user_id=checkpoint_user_id,
+                ledger_id=turn_context.active_ledger_id, snapshot_sink=attribution.source_snapshots.persist,
+                reload_citation_skill=reload_citation_skill if any(
+                    tool.name == SKILL_TOOL_NAME for tool in tool_registry.exposed_tool_defs
+                ) else None,
+            ),
             client=context.provider.client,
             on_context_window_exceeded=(
                 lambda model: self._chat_turn_control.append_context_window_exceeded(
@@ -3492,21 +3509,6 @@ class AgentTurnExecutor:
             ),
             recommended_skill_ids=recommended_skill_ids,
         )
-        web_sources = native_search_evidence_sources(
-            collected.rollout_response_items, run_id=context.request.run_id
-        )
-        if web_sources:
-            if checkpoint_user_id is None:
-                raise AttributionContractError(
-                    "Web evidence requires an authenticated proof owner"
-                )
-            await persist_and_ingest_current_turn_evidence(
-                attribution_run=attribution.run,
-                user_id=checkpoint_user_id,
-                ledger_id=turn_context.active_ledger_id,
-                sources=web_sources,
-                snapshot_sink=attribution.source_snapshots.persist,
-            )
         persisted_tool_state = (
             tool_runtime_state.to_dict()
             if tool_runtime_state.has_persisted_state
@@ -4177,29 +4179,15 @@ class AgentTurnExecutor:
             ),
             environment=_derive_session_environment(turn_context),
         )
+        if any(tool.name == "web_search" for tool in execution_snapshot.exposed_tool_defs):
+            base_prompt += (
+                "\n\nUse the built-in web search directly for current news and explicit web "
+                "research requests. Carry out the search before delivering a final answer."
+            )
         automation_sections = await _automation_prompt_sections(
             execution_snapshot=execution_snapshot, turn_context=turn_context
         )
         prompt = _append_prompt_sections(base_prompt, automation_sections)
-        if execution_snapshot.request.automation_id is None:
-            prompt += (
-                "\n\nIn the answer's Markdown: "
-                "Build the answer around the user's question, selecting the relevant "
-                "facts from the analysis. Use the supplied cell links for quantities, "
-                "dates and source text in prose, lists and tables. Printing a VQL cell "
-                "retains its display and source link; cell.value is for selection "
-                "and data export. For a paraphrase, place [cite:<ref>] next "
-                "to the supported statement using the relevant cell's ref. "
-                "For a web claim, cite the URL returned by the search tool at the "
-                "end of the supported sentence. "
-                "Use ordinary URL links for navigation. "
-                "For rounded figures, percentages or scaled amounts, use cell.format() "
-                "to produce the corresponding source-preserving link. "
-                "A table's answer_token displays all rows and default columns of "
-                "that result. For a focused table, select its rows and columns in a "
-                "VQL view; Program.reuse continues from an existing result_id. "
-                "Keep each figure's units, period and scenario."
-            )
         if (
             get_settings().financial_missions_enabled
             and execution_snapshot.request.mode == _FINANCIAL_MISSION_MODE
@@ -4309,9 +4297,11 @@ def _verification_from_report(answer, report, authoring_issues):
         record=VerificationRecord(
             status=status,
             summary=(
-                "Attributed answer passed deterministic validation."
-                if status == "passed"
-                else "Answer delivered with claim-level verification flags."
+                "Answer delivered with claim-level verification flags."
+                if status == "flagged"
+                else "No source bindings or exact values were available to check."
+                if not answer.attribution.edges
+                else "Attributed answer passed deterministic validation."
             ),
             graph_hash=answer.attribution.graph_hash,
             issues=combined_issues,

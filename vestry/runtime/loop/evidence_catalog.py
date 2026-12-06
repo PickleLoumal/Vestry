@@ -249,17 +249,10 @@ def project_evidence_catalog(
         lines.append((line, (item.evidence_id,)))
     if not lines:
         return EvidenceCatalogProjection(text="", evidence_ids=frozenset())
-    prelude = ["## AVAILABLE ATTRIBUTION EVIDENCE"]
-    if record_candidates:
-        prelude.append(
-            "Producer record fields keep their own vN refs. When presenting a "
-            "record, keep its scoped fields together and author every visible "
-            "quantity with its supplied value_marker, including counts. The "
-            "marker is the complete value occurrence; do not repeat its value "
-            "as neighboring prose. Use citation_marker for a paraphrase."
-        )
     return EvidenceCatalogProjection(
-        text="\n".join((*prelude, *(line for line, _ids in lines))),
+        text="\n".join(
+            ("## AVAILABLE ATTRIBUTION EVIDENCE", *(line for line, _ids in lines))
+        ),
         evidence_ids=frozenset(
             evidence_id
             for _line, line_evidence_ids in lines

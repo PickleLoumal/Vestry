@@ -77,6 +77,8 @@ from vestry.attribution.references import (
     ModelEvidenceReferenceIndex,
 )
 
+from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
+
 _CLAIM_BOUNDARY_RE = re.compile(
     # CJK prose normally has no whitespace after sentence punctuation. Latin
     # punctuation keeps the whitespace/end guard so decimal points and dotted
@@ -300,6 +302,18 @@ class AnswerAttributor:
                 document_text=plain_text,
             )
         )
+        web_evidence_ids = {
+            item.evidence_id for item in evidence.evidence
+            if item.source == "web" and item.origin_run_id == evidence.run_id
+        }
+        if state.claims and web_evidence_ids and not any(
+            binding.evidence_id in web_evidence_ids
+            for edge in state.edges for binding in edge.bindings
+        ):
+            state.issues.append(AttributionIssue(
+                code="UNBOUND_WEB_RESEARCH", severity="warning",
+                message="No claim in the draft is linked to the retrieved web sources.",
+            ))
         graph = AttributionGraphSnapshot.from_records(
             graph_id=f"{resolved_document_id}:attribution:1",
             run_id=evidence.run_id,
@@ -368,11 +382,7 @@ class _MarkdownAttributionCompiler:
     ) -> None:
         self.state = _CompilationState(snapshot=snapshot)
         self.pending_proposals = dict.fromkeys(proposal_group_ids)
-        self.web_sources: dict[str, list[str]] = defaultdict(list)
-        for item in snapshot.evidence:
-            url = item.metadata.get("url")
-            if item.source == "web" and isinstance(url, str) and url:
-                self.web_sources[url].append(item.evidence_id)
+        self.web_sources = WebSourceIndex(snapshot.evidence)
 
     def compile_blocks(self, raw_markdown: str) -> tuple[AnswerBlock, ...]:
         return self.compile_tokens(self.parse(raw_markdown))
@@ -1100,8 +1110,9 @@ class _MarkdownAttributionCompiler:
         return result
 
     def _claim_sentences(self, raw: list[_RawInline]) -> list[list[_RawInline]]:
+        raw = self._web_references(raw)
         sentences = _segment_sentences(raw)
-        if not self.web_sources:
+        if not self.web_sources.pages:
             return sentences
         result: list[list[_RawInline]] = []
         for sentence in sentences:
@@ -1112,6 +1123,56 @@ class _MarkdownAttributionCompiler:
                 result[-1].extend(suffix)
             else:
                 result.append(sentence)
+        return result
+
+    def _web_references(self, raw: list[_RawInline]) -> list[_RawInline]:
+        """Resolve explicit source links before sentence/claim segmentation."""
+        result: list[_RawInline] = []
+        raw = raw.copy()
+        for index, item in enumerate(raw):
+            if item.type == "link" and item.text.strip().casefold() in {
+                "原文", "来源", "來源", "source", "original", "original article",
+            } and _raw_segment_has_claim_content(result):
+                following = raw[index + 1] if index + 1 < len(raw) else None
+                # A link inside a sentence can be ordinary navigation. Only
+                # source labels at the end of a clause denote attribution.
+                tail = following.text.lstrip() if following and following.type == "text" else ""
+                if not tail or tail[0] in "）)。.，,、;；!！?？【[":
+                    explicit = following.evidence_ids if following and following.type == "citation" else ()
+                    evidence_id = self.web_sources.resolve(item.href or "", explicit)
+                    if evidence_id:
+                        if result[-1].type == "text" and following and following.type == "text":
+                            lead = re.search(r"[（(][^（）()\n]{0,60}?[，,]\s*$", result[-1].text)
+                            close = re.match(r"\s*[）)]", following.text)
+                            if lead and close:
+                                result[-1] = replace(result[-1], text=result[-1].text[:lead.start()])
+                                raw[index + 1] = replace(following, text=following.text[close.end():])
+                        result.append(_RawInline(type="citation", evidence_ids=(evidence_id,)))
+                        continue
+                    if self.web_sources.pages:
+                        self.state.issues.append(AttributionIssue(
+                            code="UNRESOLVED_WEB_CITATION", severity="warning",
+                            message=f"No unique captured source supports the citation link {item.href!r}.",
+                        ))
+            if item.type == "text" and "code" not in item.marks:
+                matches = list(WEB_REFERENCE_MARKER.finditer(item.text))
+                if matches:
+                    previous = next((node for node in reversed(result) if node.type != "text" or node.text.strip()), None)
+                    cursor = 0
+                    bound = previous is not None and previous.type == "citation"
+                    for marker in matches:
+                        if item.text[cursor:marker.start()].strip():
+                            bound = False
+                        if not bound:
+                            self.state.issues.append(AttributionIssue(
+                                code="UNRESOLVED_WEB_CITATION", severity="warning",
+                                message="A provider reference has no captured page binding.",
+                            ))
+                            break
+                        cursor = marker.end()
+                    item = replace(item, text=WEB_REFERENCE_MARKER.sub("", item.text))
+            if item.type != "text" or item.text:
+                result.append(item)
         return result
 
     def _web_source_suffix(self, sentence: list[_RawInline]) -> list[_RawInline] | None:
@@ -1134,11 +1195,10 @@ class _MarkdownAttributionCompiler:
             if item.type == "citation":
                 citations.append(item)
             elif item.type == "link":
-                candidates = self.web_sources.get(item.href or "", [])
-                chosen = [eid for eid in candidates if eid in explicit] or candidates
-                if len(chosen) != 1:
+                evidence_id = self.web_sources.resolve(item.href or "", explicit)
+                if evidence_id is None:
                     return None
-                citations.append(_RawInline(type="citation", evidence_ids=(chosen[0],)))
+                citations.append(_RawInline(type="citation", evidence_ids=(evidence_id,)))
             else:
                 return None
         return citations

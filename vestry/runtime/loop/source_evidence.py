@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Literal
 
-from vestry.attribution.contracts import EvidenceDraft
+from vestry.attribution.anchors import citation_anchor, value_anchor
+from vestry.attribution.contracts import EvidenceDraft, EvidenceItem
+from vestry.attribution.quantity_parser import parse_visible_quantities
+from vestry.attribution.references import model_evidence_cell, model_references_in
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.source_snapshot import (
@@ -23,6 +28,9 @@ from vestry.attribution.user_evidence import (
     user_quantity_evidence,
     user_query_source_payload,
 )
+from vestry.attribution.verification import check_citation_draft, is_local_citation_defect
+from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
+from vestry.runtime.loop.assistant_text import MarkdownFieldDecoder, decode_answer_json
 
 CurrentTurnSourceSnapshotSink = Callable[
     [ToolResultSnapshot],
@@ -146,6 +154,108 @@ def current_turn_evidence_sources(
     return tuple(_bind_source_payload(source) for source in sources)
 
 
+def _markdown_offsets(raw: str, markdown: str, positions: set[int]) -> dict[int, int]:
+    if raw.strip() == markdown.strip():
+        shift = len(raw) - len(raw.lstrip()) - (len(markdown) - len(markdown.lstrip()))
+        return {p: p - shift for p in positions if 0 <= p - shift <= len(markdown)}
+    # Structured provider output uses offsets in the JSON string, including escapes.
+    try:
+        parsed = decode_answer_json(raw)
+    except ValueError:
+        return {}
+    if not isinstance(parsed, dict) or parsed.get("markdown") != markdown:
+        return {}
+    decoder = MarkdownFieldDecoder()
+    offsets: dict[int, int] = {}
+    previous = decoded_length = 0
+    for position in sorted(p for p in positions if 0 <= p <= len(raw)):
+        decoded_length += len(decoder.push(raw[previous:position]))
+        previous = position
+        if (
+            decoder.in_string
+            and decoder.string_kind == "markdown"
+            and not decoder.escape
+            and decoder.unicode_digits is None
+            and decoder.high_surrogate is None
+            and not decoder.invalid
+        ):
+            offsets[position] = decoded_length
+    return offsets
+
+
+def bind_native_web_citations(
+    markdown: str,
+    *,
+    identity: Mapping[str, Any],
+    evidence: tuple[EvidenceItem, ...],
+    run_id: str,
+) -> str:
+    """Use only the selected assistant item's annotations and its admitted sources."""
+    message = identity.get("provider_item") or {}
+    if not identity.get("response_id") or message.get("id") != identity.get("item_id"):
+        return markdown
+    parts = [p for p in message.get("content", ()) if p.get("type") == "output_text"]
+    ranges = []
+    offset = 0
+    for part in parts:
+        text = part.get("text", "")
+        for annotation in part.get("annotations") or ():
+            start, end = annotation.get("start_index"), annotation.get("end_index")
+            if (
+                annotation.get("type") == "url_citation"
+                and type(start) is int
+                and type(end) is int
+                and 0 <= start < end <= len(text)
+                and isinstance(annotation.get("url"), str)
+            ):
+                ranges.append((offset + start, offset + end, annotation["url"]))
+        offset += len(text)
+    if not ranges:
+        return markdown
+    current_web = tuple(
+        item
+        for item in evidence
+        if item.origin_run_id == run_id and item.source == "web"
+    )
+    run_index = WebSourceIndex(current_web)
+    response_index = WebSourceIndex(
+        item
+        for item in current_web
+        if item.metadata.get("web_response_id") == identity["response_id"]
+    )
+    offsets = _markdown_offsets(
+        "".join(p.get("text", "") for p in parts),
+        markdown,
+        {n for start, end, _ in ranges for n in (start, end)},
+    )
+    # Keep the claim text. Replace provider-generated citation glyphs at their
+    # exact positions; several sources at one occurrence share one citation.
+    edits: dict[int, tuple[int, list[str]]] = {}
+    for start, end, url in ranges:
+        # A continuation may cite a page from an earlier search in the same turn.
+        # Prefer an unambiguous passage, then disambiguate using this response.
+        ref = run_index.resolve(url) or response_index.resolve(url)
+        if ref is None or start not in offsets or end not in offsets:
+            continue
+        left, right = offsets[start], offsets[end]
+        selected = markdown[left:right]
+        placeholder = WEB_REFERENCE_MARKER.fullmatch(selected) or re.fullmatch(
+            r"\[\[?\d+\]?\]\(" + re.escape(url) + r"\)", selected
+        )
+        cut, refs = edits.setdefault(right, (left if placeholder else right, []))
+        edits[right] = (min(cut, left if placeholder else right), refs)
+        if ref not in refs:
+            refs.append(ref)
+    pieces = []
+    cursor = 0
+    for end, (start, refs) in sorted(edits.items()):
+        pieces.extend(
+            (markdown[cursor : max(cursor, start)], citation_anchor(tuple(refs)))
+        )
+        cursor = end
+    return "".join((*pieces, markdown[cursor:]))
+
+
 def native_search_evidence_sources(
     rollout_items: tuple[dict[str, Any], ...], *, run_id: str
 ) -> tuple[CurrentTurnEvidenceSource, ...]:
@@ -222,6 +332,7 @@ def native_search_evidence_sources(
                     scope=action.get("query"),
                     metadata={
                         "trust": "external_untrusted",
+                        "web_response_id": response_id,
                         "source_title": source.get("title") or source["url"],
                         **{
                             key: source[key]
@@ -245,6 +356,157 @@ def native_search_evidence_sources(
                 )
             )
     return tuple(evidence)
+
+
+@dataclass(frozen=True, slots=True)
+class DraftReview:
+    markdown: str
+    action: Literal["publish", "continue", "revise"] = "publish"
+    feedback: str = ""
+
+
+@dataclass
+class TurnEvidenceReview:
+    """Admit native receipts before local tools and review the selected draft."""
+    run: AttributionRun
+    user_id: str | None
+    ledger_id: str | None
+    snapshot_sink: CurrentTurnSourceSnapshotSink
+    reload_citation_skill: Callable[[], Awaitable[str | None]] | None = None
+    start_checking: Callable[[], None] | None = None
+    _citation_guidance: str | None = field(default=None, init=False, repr=False)
+
+    async def admit(self, items: tuple[dict[str, Any], ...]) -> None:
+        sources = native_search_evidence_sources(items, run_id=self.run.run_id)
+        if not sources:
+            return
+        known = {
+            i.origin_call_id
+            for i in self.run.evidence_since(0)
+            if i.origin_run_id == self.run.run_id and i.source == "web"
+        }
+        fresh = tuple(s for s in sources if s.call_id not in known)
+        if not fresh:
+            return
+        if not self.user_id:
+            raise ValueError("Web evidence requires an authenticated proof owner")
+        await persist_and_ingest_current_turn_evidence(
+            attribution_run=self.run,
+            user_id=self.user_id,
+            ledger_id=self.ledger_id,
+            sources=fresh,
+            snapshot_sink=self.snapshot_sink,
+        )
+
+    async def review(
+        self, draft: str, identity: Mapping[str, Any], *, allow_revision: bool, structured: bool = True
+    ) -> DraftReview:
+        if self.start_checking:
+            self.start_checking()
+        evidence = self.run.evidence_since(0)
+        web = [i for i in evidence if i.source == "web"]
+        markdown = (
+            bind_native_web_citations(
+                draft, identity=identity, run_id=self.run.run_id, evidence=evidence
+            )
+            if web
+            else draft
+        )
+        if self.reload_citation_skill and self._citation_guidance is None:
+            self._citation_guidance = await self.reload_citation_skill() or ""
+        current_research = any(
+            i.origin_run_id == self.run.run_id and i.source not in {"user", "document"}
+            for i in evidence
+        )
+        if not (
+            web
+            or WEB_REFERENCE_MARKER.search(draft)
+            or current_research
+        ):
+            return DraftReview(markdown)
+        report = await asyncio.to_thread(
+            check_citation_draft, markdown, self.run.freeze()
+        )
+        defects = [issue for issue in report["issues"] if is_local_citation_defect(issue)]
+        if not defects:
+            grounded = report["checked_citation_groups"] or report["checked_values"]
+            if "UNBOUND_WEB_RESEARCH" in report["issue_counts"] or (
+                current_research and not structured and not grounded
+            ):
+                return DraftReview(markdown, "continue")
+            return DraftReview(markdown)
+        if not allow_revision:
+            return DraftReview(markdown)
+
+        # Receipts from the latest action precede earlier lookups. Keep the
+        # producer's field and call identity even when several values coincide.
+        current = [
+            item
+            for item in reversed(evidence)
+            if item.origin_run_id == self.run.run_id and item.source != "web"
+        ]
+        # Retain the existing draft's value bindings ahead of unrelated ledger
+        # rows, even if a later tool queried a different account.
+        cited_refs = model_references_in(markdown)
+        affected_text = " ".join(issue["claim"] or issue["detail"] for issue in defects)
+        amounts = {q.decimal_value for q in parse_visible_quantities(affected_text)}
+        current.sort(key=lambda item: (
+            not (item.quantity and item.quantity.decimal_value in amounts),
+            self.run.handle_for_id(item.evidence_id).model_reference not in cited_refs,
+        ))
+        pages = sorted(
+            (item for item in web if isinstance(item.metadata.get("url"), str)),
+            key=lambda item: (
+                item.metadata.get("url", "") not in affected_text,
+                item.metadata.get("url", "") not in markdown,
+                item.locator.endswith(("/url", "/title")),
+                item.origin_run_id != self.run.run_id,
+            ),
+        )
+
+        def bounded_cells(items, budget):
+            cells = []
+            for item in items:
+                reference = self.run.handle_for_id(item.evidence_id).model_reference
+                cell = model_evidence_cell(
+                    reference,
+                    item.model_dump(
+                        mode="json",
+                        include={
+                            "label",
+                            "kind",
+                            "display_value",
+                            "quantity",
+                            "literal",
+                        },
+                    ),
+                )
+                if "value_marker" in cell:
+                    cell["value_marker"] = value_anchor(reference)
+                    cell["value"] = item.display_value
+                cell.update(
+                    tool=item.tool_name, field=item.locator, call=item.origin_call_id
+                )
+                if item.source == "web":
+                    cell.update(
+                        url=item.metadata.get("url"), value=item.display_value[:1200]
+                    )
+                size = len(json.dumps(cell, ensure_ascii=False))
+                if size <= budget:
+                    cells.append(cell)
+                    budget -= size
+                if budget < 64:
+                    break
+            return cells
+
+        # A mixed-source answer needs space for both the ledger and web evidence.
+        budget = 6000 if current and pages else 12000
+        feedback = {
+            "draft": markdown,
+            "issues": defects[:16],
+            "evidence": bounded_cells(current, budget) + bounded_cells(pages, budget),
+        }
+        return DraftReview(markdown, "revise", (self._citation_guidance or "") + "\n\n" + json.dumps(feedback, ensure_ascii=False))
 
 
 async def persist_and_ingest_current_turn_evidence(

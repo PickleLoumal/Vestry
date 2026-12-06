@@ -442,6 +442,8 @@ class ToolRuntimeSpec:
     execution_mode: ExecutionMode = ExecutionMode.READ
     logical_identity_builder: ToolLogicalIdentityBuilder | None = None
     prepare_arguments: ToolRuntimeArgumentPreparer | None = None
+    # Tools reading the complete response evidence must wait for native tool receipts.
+    requires_committed_response: bool = False
     # A typed preparer may own validation instead of the generic schema gate.
     # It must reject invalid input with ToolInputContractError before dispatch.
     input_validation: Literal["schema", "preparation"] = "schema"
@@ -749,6 +751,7 @@ class ToolDef:
                     if self.runtime.input_validation == "preparation"
                     else {}
                 ),
+                **({"requires_committed_response": True} if self.runtime.requires_committed_response else {}),
                 "execution_mode": self.runtime.execution_mode,
                 "logical_identity_builder": callable_contract_digest(
                     self.runtime.logical_identity_builder

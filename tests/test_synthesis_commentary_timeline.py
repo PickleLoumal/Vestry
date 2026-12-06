@@ -7,6 +7,7 @@ import pytest
 from vestry.orchestrator.tool_contract import ExecutionMode, ToolDef, ToolDisplaySpec
 from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_pool import ToolRegistry, compile_tool_execution_snapshot
+from vestry.runtime.loop.model_loop import ModelToolLoop
 
 
 def _final_identity(response_id: str) -> dict[str, object]:
@@ -296,10 +297,7 @@ async def test_agent_turn_ignores_legacy_revision_state_and_runs_one_normal_loop
 
     captured_run_kwargs: dict[str, object] = {}
 
-    class _FakeModelToolLoop:
-        def __init__(self, **_kwargs: object) -> None:
-            return None
-
+    class _FakeModelToolLoop(ModelToolLoop):
         async def run(self, **kwargs: object):
             captured_run_kwargs.update(kwargs)
             yield RuntimeTextDelta(text="Lydia appears frequently.")
@@ -363,10 +361,7 @@ async def test_agent_turn_projects_runtime_work_update_as_distinct_public_event(
         RuntimeWorkUpdate,
     )
 
-    class _FakeModelToolLoop:
-        def __init__(self, **_kwargs: object) -> None:
-            return None
-
+    class _FakeModelToolLoop(ModelToolLoop):
         async def run(self, **_kwargs: object):
             yield RuntimeWorkUpdate(
                 item_id="run-commentary-node:work:provider-turn:0",
@@ -435,10 +430,7 @@ async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_
         RuntimeToolStart,
     )
 
-    class _FakeModelToolLoop:
-        def __init__(self, **_kwargs: object) -> None:
-            return None
-
+    class _FakeModelToolLoop(ModelToolLoop):
         async def run(self, **_kwargs: object):
             first_output = {
                 "summary": "First check complete",
@@ -679,10 +671,7 @@ async def test_analysis_exec_wait_repeated_terminal_merges_artifact_lineage_once
         ),
     )
 
-    class _FakeModelToolLoop:
-        def __init__(self, **_kwargs: object) -> None:
-            return None
-
+    class _FakeModelToolLoop(ModelToolLoop):
         async def run(self, **_kwargs: object):
             for index, (tool_name, artifact) in enumerate(terminal_outputs, start=1):
                 output = {"status": "succeeded", "_artifacts": [artifact]}
