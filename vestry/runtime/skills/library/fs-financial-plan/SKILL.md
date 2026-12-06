@@ -2,8 +2,8 @@
 name: fs-financial-plan
 display_name: Financial plan
 domain: finance
-version: "7"
-priority: 80
+version: "9"
+priority: 91
 description: "Build an evidence-backed household financial plan from canonical ledger, budget, goal, and market reads with transparent Python projections."
 when_to_use: "Use for comprehensive planning, retirement or education funding, cash-flow projections, goal trade-offs, insurance gaps, and plan reviews."
 allowed_tools:
@@ -18,7 +18,9 @@ allowed_tools:
 
 # Financial plan
 
-Establish one household scope: actor and ledger, as-of date, timezone,
+For a focused choice, state which option funds the goal by its deadline and the assumption that would change that result. Use the user’s cash needs and timing for a reserve threshold; label an illustrative assumption as such. When the user requests a qualitative comparison, the stated facts may suffice.
+
+For a comprehensive household plan, establish its scope: actor and ledger, as-of date, timezone,
 reporting currency, planning horizon, included people and accounts, tax
 jurisdiction, goals, and transaction exclusions. Use `vql_query` for balances, cash flow, budget and goal funding within that scope. Establish which
 household assets and obligations the ledger covers. Keep missing accounts, benefit

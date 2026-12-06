@@ -1518,23 +1518,22 @@ def _skill_prompt_section(
     execution_snapshot: ToolExecutionSnapshot,
     recommended_skill_ids: Iterable[str],
 ) -> str:
-    skill_tool_available = any(
+    if not any(
         tool_def.name == SKILL_TOOL_NAME
         for tool_def in execution_snapshot.exposed_tool_defs
-    )
-    catalog_markdown = (
-        format_skill_catalog_markdown(
-            get_skill_registry(),
-            context_window_tokens=None,
-            allowed_skill_ids=turn_context.allowed_skill_ids_for_turn(),
-        )
-        if skill_tool_available
-        else ""
-    )
+    ):
+        return ""
+    registry = get_skill_registry()
+    allowed = turn_context.allowed_skill_ids_for_turn()
     return build_skill_runtime_section(
-        catalog_markdown=catalog_markdown,
+        catalog_markdown=format_skill_catalog_markdown(
+            registry,
+            context_window_tokens=None,
+            allowed_skill_ids=allowed,
+        ),
         recommended_ids=recommended_skill_ids,
-        skill_tool_available=skill_tool_available,
+        citation_available=registry.is_available("citation")
+        and (allowed is None or "citation" in allowed),
     )
 
 

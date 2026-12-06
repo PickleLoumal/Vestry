@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-# About 1% of a 200k context, using the 4 chars/token heuristic from
-# Claude Code's SkillTool prompt implementation.
-DEFAULT_SKILL_LISTING_CHAR_BUDGET = 8_000
-MAX_LISTING_ENTRY_CHARS = 250
-# Minimum useful description length before using a bounded discovery subset.
-MIN_LISTING_DESC_CHARS = 20
+# Show the highest-priority triggers at admission; Skill search covers the rest.
+DEFAULT_SKILL_LISTING_CHAR_BUDGET = 2_800
+MAX_LISTING_ENTRY_CHARS = 96
 MAX_SKILL_BODY_BYTES = 96_000
 MAX_SKILL_BODY_CHARS = 48_000
 

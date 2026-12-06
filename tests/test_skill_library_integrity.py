@@ -1,5 +1,7 @@
 """Library failures must not turn mandatory protocols into unknown skills."""
 
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -23,7 +25,9 @@ def _write_skill(root: Path, skill_id: str, *, extra: str = "") -> Path:
     return path
 
 
-@pytest.mark.parametrize("extra", ["enabled_by_default: true\n", "paths: ['/overview']\n"])
+@pytest.mark.parametrize(
+    "extra", ["enabled_by_default: true\n", "paths: ['/overview']\n"]
+)
 def test_invalid_builtin_cannot_be_silently_omitted(tmp_path, monkeypatch, extra):
     _write_skill(tmp_path, "valid")
     invalid = _write_skill(tmp_path, "invalid", extra=extra)
@@ -142,3 +146,30 @@ async def test_catalog_api_and_source_api_share_the_loaded_protocol():
     assert subscription.domain == "personal_finance"
     # The API's shared schema trims surrounding string whitespace.
     assert loaded["protocol_markdown"].rstrip().endswith(source.markdown)
+
+
+@pytest.mark.asyncio
+async def test_bookkeeping_payment_example_uses_the_active_command_contract():
+    from pydantic import ValidationError
+
+    from vestry.application.services.ledger_commands.approval_catalog import (
+        resolve_proposal_command,
+    )
+    from vestry.application.services.ledger_commands.catalog import resolve_command
+
+    entry = await skill_tool_handler({"skill": "bookkeeping"})
+    assert "payments.md" in entry["available_resources"]
+    resource = SkillRegistry.default().load_source_file_markdown(
+        "bookkeeping", "payments.md"
+    )
+    (example,) = re.findall(r"```json\n(.*?)\n```", resource, re.S)
+    parameters = json.loads(example)
+    direct = resolve_command("payment", "pay_statement").parameters
+    approval = resolve_proposal_command("payment", "pay_statement").parameters
+    assert direct.model_validate(parameters).funding_amount == 626
+    bound = {**parameters, "source_result_id": "sample-payment-options"}
+    assert approval.model_validate(bound).custom_amount == 80
+    with pytest.raises(ValidationError):
+        approval.model_validate(parameters)
+    with pytest.raises(ValidationError):
+        direct.model_validate(bound)

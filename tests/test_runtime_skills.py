@@ -98,37 +98,11 @@ def test_format_skill_catalog_respects_budget() -> None:
     }
     registry = SkillRegistry(manifests)
     out = format_skill_catalog_markdown(registry, context_window_tokens=None)
-    # Adaptive budgeting trims descriptions but never drops a skill: every id
-    # must still be discoverable (matches Claude Code formatCommandsWithinBudget).
-    for skill_id in manifests:
-        assert f"`{skill_id}`" in out
+    assert len(out) <= 2800
+    assert out.startswith("- `s0`: yyy")
     assert "xxx" not in out
-    assert "yyy" in out
-    assert "(additional skills omitted" not in out
-    assert len(out) <= 9000
-
-
-def test_format_skill_catalog_names_only_fallback() -> None:
-    # Many skills + a tiny budget forces per-entry desc below MIN_LISTING_DESC_CHARS,
-    # so the catalog degrades to names-only — but still lists every skill.
-    manifests = {
-        f"skill-{i:03d}": SkillManifest(
-            id=f"skill-{i:03d}",
-            display_name=f"Skill {i}",
-            description="d" * 200,
-            when_to_use="w" * 200,
-            priority=10,
-        )
-        for i in range(400)
-    }
-    registry = SkillRegistry(manifests)
-    out = format_skill_catalog_markdown(registry, context_window_tokens=None)
-    listed = [line for line in out.splitlines() if line.startswith("- ")]
-    assert len(listed) == len(manifests)
-    for skill_id in manifests:
-        assert f"`{skill_id}`" in out
-    # Names-only: no entry carries a description separator.
-    assert all(": " not in line for line in listed)
+    assert 'action="search"' in out
+    assert "`s29`" not in out
 
 
 def test_financial_method_scopes_survive_full_installed_catalog_budget() -> None:
@@ -141,7 +115,12 @@ def test_financial_method_scopes_survive_full_installed_catalog_budget() -> None
     ):
         manifest = registry.get(skill_id)
         assert manifest is not None
-        assert f"- `{skill_id}`: {manifest.when_to_use}" in catalog
+        if f"`{skill_id}`" in catalog:
+            assert f"- `{skill_id}`: {manifest.when_to_use}" in catalog
+        else:
+            matches, _ = registry.search(skill_id, offset=0, limit=1)
+            assert matches == (manifest,)
+            assert matches[0].when_to_use
 
 
 def test_skill_runtime_section_without_skill_tool_omits_discovery_mandate() -> None:
@@ -159,11 +138,10 @@ def test_skill_runtime_section_without_skill_tool_omits_discovery_mandate() -> N
 
 
 def test_skill_runtime_section_injects_recommended_ids() -> None:
-    # Layer 3 remains responsible only for domain skills. The required
-    # fact-citation protocol is already present independently of this list.
     section = skill_runtime_section(
         catalog_markdown="- `demo`: demo skill",
         recommended_ids=["inv-stock-eval", "fs-dcf-model"],
+        citation_available=True,
     )
     assert "Recommended for this turn" in section
     assert "inv-stock-eval" in section
@@ -171,7 +149,7 @@ def test_skill_runtime_section_injects_recommended_ids() -> None:
     recommended_block = section.split("Recommended for this turn", 1)[1]
     assert "candidates" in recommended_block
     assert "BLOCKING REQUIREMENT" not in recommended_block
-    assert "fact-citation" not in recommended_block
+    assert "citation" not in recommended_block
 
 
 def test_skill_runtime_section_ignores_empty_recommendations() -> None:
@@ -429,11 +407,14 @@ async def test_skill_tool_denies_skill_outside_turn_assignment() -> None:
     assert len(state.invoked_skills) == 0
 
 
-def test_runtime_skills_do_not_inject_a_second_answer_contract():
+def test_discovery_routes_to_the_citation_skill_without_inlining_its_contract():
     registry = SkillRegistry.default()
     assert registry.get("fact-citation") is None
-    section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
-    assert "user-visible conclusions" in section
-    assert "fact-citation" not in section
-    assert "[value:" not in section
-    assert "[fact:" not in section
+    catalog = format_skill_catalog_markdown(registry)
+    manifest = registry.get("citation")
+    assert manifest is not None
+    assert f"- `citation`: {manifest.when_to_use}" in catalog
+    section = skill_runtime_section(catalog_markdown=catalog, citation_available=True)
+    assert 'skill="citation"' in section
+    for syntax in ("[cite:", "(value:", "[value:", "[fact:", "cell.format()"):
+        assert syntax not in section

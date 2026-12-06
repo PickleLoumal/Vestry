@@ -1,7 +1,15 @@
 skills:
+  - id: bookkeeping
+    purpose: Record or change ledger transactions and settle payments.
+    source: ../runtime/skills/library/bookkeeping/SKILL.md
+    status: active
   - id: budget-reallocation
     purpose: Diagnostics-backed budget reallocation workflow.
     source: ../runtime/skills/library/budget-reallocation/SKILL.md
+    status: active
+  - id: vestry-help
+    purpose: Answer questions about Vestry features and controls.
+    source: ../runtime/skills/library/vestry-help/SKILL.md
     status: active
   - id: chain-of-thought
     purpose: Runtime chain-of-thought handling protocol.

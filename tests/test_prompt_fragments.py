@@ -50,7 +50,7 @@ def test_permissions_fragment_lists_ask_gated_and_propose_hint():
         )
     )
     assert s is not None
-    assert "batch input" in s
+    assert "Batch related changes" in s
     assert "separate approval decisions" in s
     assert "propose_transaction" in s
     assert "approval" in s.lower()  # "遇审批暂停是正常的"语义
@@ -109,7 +109,7 @@ def test_unlimited_changes_command_transport_not_financial_identity():
     normal = SystemPromptInputs(permissions=PermissionSummary(has_propose_tools=True))
     unlimited = SystemPromptInputs(permissions=PermissionSummary(unlimited=True))
     assert identity_fragment(normal) == identity_fragment(unlimited)
-    assert "fs-financial-plan" in identity_fragment(unlimited)
+    assert "personal wealth adviser" in identity_fragment(unlimited)
     assert "vql_write" in render_permissions_fragment(unlimited)
     assert "answer_token" not in identity_fragment(unlimited)
 
@@ -126,8 +126,9 @@ def test_deferred_proposals_use_canonical_admission_in_permission_summary():
     summary = _derive_permission_summary(snapshot)
     assert summary.has_propose_tools
     prompt = render_permissions_fragment(SystemPromptInputs(permissions=summary))
-    assert "transaction.defaults" in prompt
-    assert "Approve for me" in prompt
+    assert "transaction.defaults" not in prompt
+    assert "vql_propose" in prompt
+    assert "approval card" in prompt
 
     for request in (
         replace(snapshot.request, disabled_tool_names=frozenset({"vql_propose"})),

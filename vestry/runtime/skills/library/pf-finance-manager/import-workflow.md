@@ -2,6 +2,8 @@
 
 ## Normalize and retain the source
 
+For one emailed purchase, use the requested dates and sender, matching the merchant and card suffix/currency when unique. A message ID can identify one purchase; assign distinct stable source IDs to purchases on a statement and reuse them on retry.
+
 For email batches, group notifications and statements by economic occurrence.
 A bill can corroborate a payment; count a separate payment only when supported.
 Pass normalized payments as native `rows` to VQL. Preserve the payment date separately from the notice arrival date.
@@ -74,11 +76,7 @@ mode's command transport. Preserve original occurrence IDs across batches and
 retries. Check current proposal state before continuing a batch and keep further
 batches scoped to the user's request.
 
-Report completion from the committed receipt or live proposal state. Use cadence,
-amount and purpose to identify possible recurring charges, retain candidates in
-import state, and offer future schedule creation after the import completes.
-Use the subscription skill for confirmed future schedules. The imported records
-already represent historical charges. Schedule setup is an optional next action.
+For recurring-charge analysis, retain candidates identified by cadence, amount and purpose. If the user requests a future schedule, use the subscription skill.
 Investigate balances on request or for a concrete discrepancy, checking actual
 snapshots and postings before attributing a cause.
 

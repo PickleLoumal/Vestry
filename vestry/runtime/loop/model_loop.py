@@ -934,9 +934,25 @@ class ModelToolLoop:
         if not self._execution_snapshot.wire_tools:
             return None
         discovered = tuple(self._tool_runtime_state.discovered_capabilities)
-        key = (id(self._execution_snapshot), *discovered)
+        active_skills = tuple(self._tool_runtime_state.active_skills)
+        key = (id(self._execution_snapshot), active_skills, discovered)
         if key != self._prepared_tools_key:
-            prepared = self._execution_snapshot.prepared_provider_tools(discovered)
+            # Loading a skill discovers its declared dependencies through the
+            # same permission-filtered, size-bounded view as exact tool search.
+            from vestry.runtime.skills.registry import get_skill_registry
+
+            skill_tools = []
+            if active_skills:
+                skills = get_skill_registry()
+                for skill_id in active_skills:
+                    manifest = skills.get(skill_id)
+                    if manifest is None or not skills.is_available(skill_id):
+                        continue
+                    for name in manifest.allowed_tools:
+                        tool = self._execution_snapshot.registry.get(name)
+                        if tool is not None and tool.catalog.exposure == "searchable":
+                            skill_tools.append(tool.tool_ref)
+            prepared = self._execution_snapshot.prepared_provider_tools((*skill_tools, *discovered))
             if not prepared:
                 raise RuntimeError(
                     "Tool snapshot has wire declarations without provider request tools"

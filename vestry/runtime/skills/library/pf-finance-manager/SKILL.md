@@ -2,10 +2,10 @@
 name: pf-finance-manager
 display_name: Finance manager
 domain: personal_finance
-version: "25"
-priority: 80
+version: "27"
+priority: 91
 description: "Analyze personal spending, budget variance, cash-flow reconciliation and payment coverage from canonical ledger facts."
-when_to_use: "Cash flow, budgets, bills and transaction imports."
+when_to_use: "Load before querying spending, comparing budgets, forecasting cash or reconciling bills."
 allowed_tools:
   - vql_query
   - vql_describe
@@ -15,17 +15,13 @@ allowed_tools:
 
 # Finance manager
 
-For statement, CSV and multi-email payment imports, read [import-workflow.md](import-workflow.md) with
-`Skill(resource="import-workflow.md")` after loading this entry point. Use that companion for the import workflow.
+For transaction imports from a file or email, read [import-workflow.md](import-workflow.md).
 
 Use `vql_query` for the requested accounts, period and currency.
 `vql` relation `budget.default` already includes allocations, spending and remaining
 amounts. Read the plan separately only when changing it or comparing another plan.
 Use transaction details for causes that aggregates cannot establish. Compute new
 metrics in the same query graph using named relations, quantities and units.
-
-Scope the review to the current question. Rank recommendations by measured effect
-and feasibility, with the conditions needed to act.
 
 ## Choose the measure
 
@@ -40,20 +36,28 @@ and feasibility, with the conditions needed to act.
 - Account balances, accessible cash and money assigned to a goal are distinct.
   Use the account type and actual goal funding settings to establish availability.
 
-## Compare spending and budgets
+## Answer the financial question
 
-Use the requested dates and preserve uncategorized amounts. Reconcile categories
-to the scoped total. Explain a change with its separate income and expense bridge.
-Use transaction details to test possible causes. Treat uncertain recurrence as a
-scenario and describe missing activity according to the returned coverage.
+For a spending lookup, total the posted rows for the requested category path, dates,
+currency and inclusion rules. For all expenses, filter `transaction_type=expense`.
+The narrower `entry_kind=expense` drops foreign purchases. Group by currency or use
+the reporting amount. Get the total and count before narrowing to examples. Name a purchase if it explains the total. For example, “这周买菜花了
+186 港元，其中 120 港元用来买鱼。” Use the actual cells for both figures.
+Once the scoped total is established, finish the lookup.
 
-For a current month, show posted expense, remaining scheduled charges and an
-explicit assumption for other spending. Count each payment once across posted
-records, schedules and historical baselines. Compare full-month category estimates
-with their allocations.
+For a comparison, align the two periods and measures. Give the difference, then
+identify the records that account for it. Check the direction of each claimed driver against the signed
+difference. Keep uncategorized amounts in the bridge.
+If payment timing or incomplete coverage changes the interpretation, explain how.
+A booking date establishes when the charge posted. Establish the travel or service date from the itinerary before attributing a difference to timing. For example, “两个月的会费一样，差额来自这次续费加租的储物柜。”
 
-Recommend specific review priorities and conditional spending changes. Show which allocation would fund a reallocation and
-whether that change covers the estimated gap. Keep any remaining gap visible.
+For a forecast, place the estimate alongside the assumption that drives it. Build
+from posted amounts, remaining scheduled charges and an explicit basis for other
+spending. Count each payment once. For a proposed cut, specify the period, what
+spending would change and what income stays fixed. If the user supplies a baseline,
+calculate their scenario on that basis. Label any alternative drawn from different dates. Show another case when it changes
+the decision. Compare projected spending with allocations when assessing a budget;
+for a reallocation, identify the funding category and any gap left.
 
 ## Credit-card and installment payments
 
@@ -79,6 +83,12 @@ State the missing calendar, payment allocation or accessible-funds fact and the
 next action it changes. A conclusion of coverage needs both payment and cash scope.
 
 ## Reconciliation
+
+Identify the two independent sources first. A statement calculated from those same
+transactions checks the arithmetic within the ledger. To confirm a bank match,
+obtain the issuer's line. Give the match or open difference, identify any exceptions
+and name the missing evidence once. For recurrence, report the pattern in the
+observed period. For example, “账本里只找到这一次扣款。还缺银行结单上的商户名，暂时只能核到账本这一侧。”
 
 For payment notices, exhaust the relevant message pages in the requested date window.
 Compare each notice with all posted candidates for its business date, amount, currency
