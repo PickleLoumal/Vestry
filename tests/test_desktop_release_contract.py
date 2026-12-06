@@ -117,6 +117,12 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
     for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         (repo / notice).write_text("test distribution notice\n")
     runtime = repo / "desktop/resources/python"
+    (runtime / "bin").mkdir(parents=True)
+    (runtime / "bin/python3").symlink_to(sys.executable)
+    (scripts / "compile-ledger-bootstrap.py").write_text(
+        "import sys\nfrom pathlib import Path\n"
+        "Path(sys.argv[1], 'ledger-bootstrap.sql').write_text('SELECT 1;')\n"
+    )
     package = runtime / "lib/python3.12/site-packages/demo"
     cache = package / "__pycache__"
     cache.mkdir(parents=True)
@@ -135,6 +141,7 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
         check=True,
     )
 
+    assert (repo / "desktop/resources/backend/ledger-bootstrap.sql").read_text() == "SELECT 1;"
     assert source.read_text() == "VALUE = 1\n"
     assert not list(runtime.rglob("*.pyc"))
     assert not list(runtime.rglob("*.pyo"))
