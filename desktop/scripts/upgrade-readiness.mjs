@@ -7,11 +7,12 @@ export async function waitForBaseline({ ready, version, child, logFile, idleMs =
   let milestone = 'launch'
   let deadline = performance.now() + idleMs
   let logSize = 0
-  while (performance.now() < deadline) {
-    if ((await ready())?.desktop_build_id === version) return
+  while (true) {
+    const status = await ready()
     if (child.exitCode !== null || child.signalCode !== null) {
       throw new Error(`Baseline exited during ${milestone}; inspect full-electron.log and home/logs/vestry-backend.log`)
     }
+    if (status?.desktop_build_id === version) return
     const size = fs.statSync(logFile, { throwIfNoEntry: false })?.size ?? 0
     if (size !== logSize) {
       logSize = size
@@ -24,7 +25,9 @@ export async function waitForBaseline({ ready, version, child, logFile, idleMs =
         deadline = performance.now() + idleMs
       }
     }
+    if (performance.now() >= deadline) {
+      throw new Error(`Baseline ${version} did not become ready; last startup milestone: ${milestone}`)
+    }
     await delay(pollMs)
   }
-  throw new Error(`Baseline ${version} did not become ready; last startup milestone: ${milestone}`)
 }
