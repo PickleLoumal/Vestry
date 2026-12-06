@@ -363,6 +363,7 @@ export default function ChatPage({
     isSessionHistoryLoading,
     sessionHistoryError,
     retrySessionHistory,
+    hasConversation,
     isEmptySession,
     isEditingMessage,
     composerFocusKey,
@@ -1156,6 +1157,7 @@ export default function ChatPage({
   return (
     <FollowUpContext.Provider value={followUpContext}>
       <ChatCsvPreviewProvider
+        showConversationActions={hasConversation}
         sessionId={sessionId}
         files={workspaceFiles}
         sessionTokens={sessionId ? sessionUsage?.total_tokens : 0}

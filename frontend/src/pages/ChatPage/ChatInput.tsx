@@ -661,7 +661,7 @@ export const ChatInput = memo(function ChatInput({
                       icon={PlusSignIcon}
                       size={16}
                       strokeWidth={1.5}
-                      className="transition-opacity"
+                      className="composer-mention-plus"
                       aria-hidden
                     />
                   </button>

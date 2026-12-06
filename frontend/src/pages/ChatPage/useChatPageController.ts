@@ -1223,13 +1223,12 @@ export function useChatPageController({
     [applyProposalGroupFromApi, tryRefreshProposalGroupFromServer]
   )
 
-  const isEmptySession =
-    !isSessionHistoryLoading &&
-    !sessionHistoryError &&
-    (chatHistory.length === 0 ||
-      (chatHistory.length === 1 &&
-        chatHistory[0].role === 'strategist' &&
-        chatHistory[0].ref?.startsWith('SYS-')))
+  const hasConversation = chatHistory.length > 0 && !(
+    chatHistory.length === 1 &&
+    chatHistory[0].role === 'strategist' &&
+    chatHistory[0].ref?.startsWith('SYS-')
+  )
+  const isEmptySession = !isSessionHistoryLoading && !sessionHistoryError && !hasConversation
 
   return {
     transcriptStore: store,
@@ -1258,6 +1257,7 @@ export function useChatPageController({
     isSessionHistoryLoading,
     sessionHistoryError,
     retrySessionHistory,
+    hasConversation,
     isEmptySession,
     abortActiveStream: handleStopGeneration,
     handleSteerQueuedTurn,

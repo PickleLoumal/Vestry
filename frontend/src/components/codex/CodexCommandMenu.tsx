@@ -1,5 +1,7 @@
 import './CodexCommandMenu.css'
 import { cn } from '@/lib/utils'
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
+import { motion, useIsPresent, type HTMLMotionProps } from 'motion/react'
 import {
   type CSSProperties,
   type ComponentPropsWithoutRef,
@@ -13,7 +15,8 @@ import {
 
 export const CODEX_COMMAND_MENU_MAX_HEIGHT_PX = 320
 
-type CodexCommandMenuProps = ComponentPropsWithoutRef<'div'> & {
+type CodexCommandMenuProps = HTMLMotionProps<'div'> & {
+  placement?: 'above' | 'below'
   maxHeight?: number
 }
 
@@ -23,15 +26,25 @@ type CodexCommandMenuProps = ComponentPropsWithoutRef<'div'> & {
  * above it, and uses one full-width column of compact suggestion rows.
  */
 export const CodexCommandMenu = forwardRef<HTMLDivElement, CodexCommandMenuProps>(
-  ({ className, maxHeight = CODEX_COMMAND_MENU_MAX_HEIGHT_PX, style, ...props }, ref) => {
+  ({ className, maxHeight = CODEX_COMMAND_MENU_MAX_HEIGHT_PX, placement = 'below', style, ...props }, ref) => {
+    const present = useIsPresent()
+    const reduceMotion = usePrefersReducedMotion()
+    const folded = { opacity: 0, transform: `translateY(${placement === 'above' ? 4 : -4}px) scale(0.985)` }
     const menuStyle = {
       ...style,
+      transformOrigin: placement === 'above' ? 'left bottom' : 'left top',
       '--codex-command-menu-max-height': `${maxHeight}px`,
     } as CSSProperties
 
     return (
-      <div
+      <motion.div
         ref={ref}
+        initial={reduceMotion ? false : folded}
+        animate={{ opacity: 1, transform: 'translateY(0px) scale(1)' }}
+        exit={{ ...folded, transition: { duration: reduceMotion ? 0 : 0.14, ease: 'easeOut' } }}
+        transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.22, 0.68, 0.22, 1] }}
+        aria-hidden={!present || undefined}
+        inert={!present}
         role="listbox"
         tabIndex={-1}
         className={cn('relative codex-command-menu', className)}

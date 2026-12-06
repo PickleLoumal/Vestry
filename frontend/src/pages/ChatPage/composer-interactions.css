@@ -1,3 +1,15 @@
+.composer-mention-plus {
+  transform: rotate(0);
+  transform-origin: center;
+  transition: transform 240ms cubic-bezier(.22, .68, .22, 1);
+}
+[data-mention-trigger][aria-expanded="true"] .composer-mention-plus {
+  transform: rotate(45deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-mention-plus { transition: none; }
+}
+
 /* MIT (c) 2026 Caho1. AttachmentCard.tsx and cds-theme.css, revision 2834bc1. */
 .composer-attachment {
   animation: file-thumbnail-grow-in 250ms cubic-bezier(.165, .84, .44, 1);

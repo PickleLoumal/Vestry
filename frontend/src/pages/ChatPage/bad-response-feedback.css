@@ -81,14 +81,14 @@
     transform: scale(1) rotate(0deg);
   }
   28% {
-    transform: scale(1.4) rotate(-2deg);
+    transform: scale(1.4) rotate(2deg);
   }
   42%,
   58% {
-    transform: scale(1.4) rotate(-14deg);
+    transform: scale(1.4) rotate(14deg);
   }
   84% {
-    transform: scale(1.08) rotate(2deg);
+    transform: scale(1.08) rotate(-2deg);
   }
 }
 
