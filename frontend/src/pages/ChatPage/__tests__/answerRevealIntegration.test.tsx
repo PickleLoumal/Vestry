@@ -260,9 +260,41 @@ describe('live answer reveal integration', () => {
     vi.restoreAllMocks()
   })
 
+  it('shows verification inside Working through the answer preview and completed replay', () => {
+    const activity = {kind: 'work_activity', activityKey: 'checking_evidence', itemId: 'verify'} as const
+    const msg: ChatMessage = {
+      id: 1, role: 'strategist', content: 'Report preview', timestamp: '2026-12-05T00:00:00Z',
+      isLoading: true, streamComplete: false, answerItemSequence: 4, latestWorkItemSequence: 2,
+      runTimeline: [{...activity, status: 'started', metadata: {}}],
+    }
+    const client = new QueryClient()
+    const view = (message: ChatMessage) => <QueryClientProvider client={client}>
+      <StructuredStrategistRow msg={message} onToolPermissionDecision={vi.fn()} />
+    </QueryClientProvider>
+    const {container, rerender} = render(view(msg))
+    const check = screen.getByText('Checking evidence').closest('[data-evidence-check]')!
+    expect(check.closest('[data-work-phase]')).toHaveAttribute('data-work-phase', 'verifying')
+    expect(check.closest('[inert]')).toBeNull()
+    const receipt = {...activity, status: 'completed' as const, metadata: {checked_mention_count: 34, total_mention_count: 34}}
+    rerender(view({...msg, runTimeline: [receipt]}))
+    expect(check).toHaveTextContent('Checking evidence 34/34')
+    expect(check).toHaveAttribute('data-evidence-check', 'started')
+    const published = formattedAnswer()
+    rerender(view({...msg, ...published, answerItemId: ANSWER_ITEM_ID, runTimeline: [receipt]}))
+    expect(check).toHaveAttribute('data-evidence-check', 'completed')
+    expect(container.querySelector('[data-answer-source]')).toHaveTextContent('Cash runway')
+    rerender(view({...msg, ...published, answerItemId: ANSWER_ITEM_ID, streamComplete: true, isLoading: false, durationMs: 2000, runTimeline: [receipt]}))
+    expect(container.querySelectorAll('[data-evidence-check]')).toHaveLength(1)
+    expect(check.closest('[inert]')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', {name: /^Worked for/}))
+    expect(check.closest('[inert]')).toBeNull()
+    expect(check.closest('[aria-label="Work timeline"]')).not.toBeNull()
+    expect(check).toHaveTextContent('Evidence checked 34/34')
+  })
+
   it.each([false, true])(
-    'preserves live work disclosure through repeated preview retractions (user collapsed: %s)',
-    async (userCollapsed) => {
+    'preserves the tool disclosure through repeated preview retractions (user opened: %s)',
+    async (userOpened) => {
       vi.useFakeTimers()
       const store = new ChatTranscriptStore()
       store.ingestCanonical(
@@ -273,6 +305,7 @@ describe('live answer reveal integration', () => {
           turn: {
             ...completedTurn.turn,
             status: 'inProgress',
+            startedAt: Math.floor(Date.now() / 1000) - 1,
             completedAt: null,
             durationMs: null,
           },
@@ -286,7 +319,7 @@ describe('live answer reveal integration', () => {
           threadId: SESSION_ID,
           turnId: RUN_ID,
           startedAtMs: 2,
-          item: { type: 'agentMessage', id: 'work', text: '', phase: 'commentary' },
+          item: { type: 'reasoning', id: 'work', summary: [], content: [] },
         },
         2
       )
@@ -298,14 +331,18 @@ describe('live answer reveal integration', () => {
           turnId: RUN_ID,
           completedAtMs: 3,
           item: {
-            type: 'agentMessage',
+            type: 'reasoning',
             id: 'work',
-            text: 'Reviewing your question.',
-            phase: 'commentary',
+            summary: ['Reviewing your question.'],
+            content: [],
           },
         },
         3
       )
+      const command = { type: 'commandExecution' as const, id: 'calculation', command: 'check totals', cwd: '/',
+        status: 'completed' as const, durationMs: 10, exitCode: 0, aggregatedOutput: 'Balanced.' }
+      store.ingestCanonical(SESSION_ID, {type:'item/completed', threadId:SESSION_ID, turnId:RUN_ID,
+        completedAtMs:4, item:command}, 4)
       const getSnapshot = () => store.getSnapshot(SESSION_ID)
       const AnswerSurface = () => {
         const snapshot = useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
@@ -320,11 +357,12 @@ describe('live answer reveal integration', () => {
         </QueryClientProvider>
       )
       await act(async () => vi.advanceTimersByTime(100))
-      if (userCollapsed) fireEvent.click(screen.getByRole('button', { name: /^Working/ }))
+      const toolButton = container.querySelector<HTMLButtonElement>('[data-run-timeline-item="tool"] button')!
+      if (userOpened) fireEvent.click(toolButton)
 
       for (let attempt = 0; attempt < 2; attempt += 1) {
         const itemId = `draft-${attempt}`
-        const seq = 4 + attempt * 3
+        const seq = 5 + attempt * 3
         act(() => {
           store.ingestCanonical(
             SESSION_ID,
@@ -350,6 +388,12 @@ describe('live answer reveal integration', () => {
           )
         })
         await act(async () => vi.advanceTimersByTime(100))
+        const answeringPanel = container.querySelector('[data-thinking-panel]')
+        expect(answeringPanel).toHaveAttribute('data-work-phase', 'answering')
+        const outer = screen.getByRole('button', { name: /^Worked for/ })
+        if (attempt === 0 && userOpened) fireEvent.click(outer)
+        expect(outer).toHaveAttribute('aria-expanded', String(userOpened))
+        expect(store.getSnapshot(SESSION_ID).messages[0]?.document).toBeNull()
         act(() =>
           store.ingestCanonical(
             SESSION_ID,
@@ -376,14 +420,16 @@ describe('live answer reveal integration', () => {
           isLoading: true,
           streamComplete: false,
         })
-        expect(container.querySelector('[data-thinking-summary]')).toHaveTextContent(/^Working/)
-        expect(container.querySelector('[aria-controls]')).toHaveAttribute(
-          'aria-expanded',
-          String(!userCollapsed)
-        )
+        expect(container.querySelector('[data-thinking-summary]')).toBeNull()
+        expect(answeringPanel).toHaveAttribute('data-work-phase', 'working')
+        expect(container.querySelector('[data-run-timeline-item="tool"] button')).toBe(toolButton)
+        expect(toolButton).toHaveAttribute('aria-expanded', String(userOpened))
+        const detail = document.getElementById(toolButton.getAttribute('aria-controls')!)
+        if (userOpened) expect(detail).toBeVisible()
+        else expect(detail).toBeNull()
         expect(
           container.querySelector('[aria-label="Work timeline"]')?.closest('.vcw-disclosure')
-        ).toHaveAttribute('aria-hidden', String(userCollapsed))
+        ).toHaveAttribute('aria-hidden', 'false')
       }
       const answer = attributedAnswerFixture('Verified calculation', {
         runId: RUN_ID,
@@ -391,7 +437,7 @@ describe('live answer reveal integration', () => {
       })
       act(() =>
         store.ingestSidecarEnvelope(SESSION_ID, {
-          globalSeq: 10,
+          globalSeq: 11,
           event: {
             event: 'answer_document',
             run_id: RUN_ID,
@@ -410,11 +456,235 @@ describe('live answer reveal integration', () => {
         })
       )
       await act(async () => vi.advanceTimersByTime(100))
-      expect(container.querySelector('[aria-controls]')).toHaveAttribute('aria-expanded', 'false')
-      expect(container.querySelector('[data-thinking-summary]')).toHaveTextContent(/^Worked/)
+      const completedWork = screen.getByRole('button', { name: /^Worked for/ })
+      expect(completedWork).toHaveAttribute('aria-expanded', String(userOpened))
       expect(container.querySelector('[data-answer-item]')?.textContent?.length).toBeGreaterThan(0)
+      if (!userOpened) fireEvent.click(completedWork)
+      expect(container.querySelector('[data-run-timeline-item="tool"] button')).toBe(toolButton)
+      expect(toolButton).toHaveAttribute('aria-expanded', String(userOpened))
+      if (!userOpened) fireEvent.click(toolButton)
+      expect(screen.queryByText('Reviewing your question.')).toBeNull()
+      expect(screen.queryByText('Thought')).toBeNull()
     }
   )
+
+  it('uses original item order for an answer, subsequent work and an interrupted replay', async () => {
+    vi.useFakeTimers()
+    const store = new ChatTranscriptStore()
+    const frames: Parameters<ChatTranscriptStore['ingestCanonical']>[1][] = []
+    const emit = (item: (typeof frames)[number]) => {
+      frames.push(item)
+      act(() => store.ingestCanonical(SESSION_ID, item, frames.length))
+    }
+    const itemEvent = { threadId: SESSION_ID, turnId: RUN_ID }
+    const getSnapshot = () => store.getSnapshot(SESSION_ID)
+    const Row = () => {
+      const snapshot = useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
+      const msg = snapshot.messages.find((row) => row.role === 'strategist')
+      return msg ? <StructuredStrategistRow msg={msg} onToolPermissionDecision={vi.fn()} /> : null
+    }
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Row />
+      </QueryClientProvider>
+    )
+    const tick = () => act(async () => vi.advanceTimersByTime(64))
+    const phase = () =>
+      container.querySelector('[data-thinking-panel]')?.getAttribute('data-work-phase')
+    const start = (id: string, text: string, phase: 'final_answer' | null) =>
+      emit({
+        ...itemEvent,
+        type: 'item/started',
+        startedAtMs: frames.length,
+        item: { type: 'agentMessage', id, text, phase },
+      })
+    const delta = (itemId: string, text: string) =>
+      emit({ ...itemEvent, type: 'item/agentMessage/delta', itemId, delta: text })
+    const reason = { type: 'reasoning' as const, id: 'first-thought', content: [], summary: [] }
+    emit({
+      type: 'turn/started',
+      threadId: SESSION_ID,
+      turn: { ...completedTurn.turn, status: 'inProgress', completedAt: null, durationMs: null },
+    })
+    emit({ ...itemEvent, type: 'item/started', startedAtMs: 1, item: reason })
+    start('unresolved', 'Draft without a phase', null)
+    await tick()
+    expect(phase()).toBe('working')
+    start('final', ' ', 'final_answer')
+    await tick()
+    expect(phase()).toBe('working')
+    delta('final', 'Three rows matched.')
+    await tick()
+    expect(getSnapshot().messages[0]?.answerItemSequence).toBe(4)
+    // This completing snapshot belongs to the earlier reasoning window.
+    emit({
+      ...itemEvent,
+      type: 'item/completed',
+      completedAtMs: 5,
+      item: { ...reason, summary: ['Checking totals.'] },
+    })
+    await tick()
+    expect(phase()).toBeUndefined()
+    expect(container).toHaveTextContent('Three rows matched.')
+    expect(getSnapshot().messages[0]?.latestWorkItemSequence).toBe(2)
+    const call = {
+      type: 'dynamicToolCall' as const,
+      id: 'second-query',
+      callId: 'second-query',
+      namespace: null,
+      tool: 'vql_query',
+      arguments: { query: { domain: 'account' } },
+      status: 'inProgress' as const,
+      success: null,
+      output: null,
+      contentItems: null,
+      durationMs: null,
+    }
+    emit({ ...itemEvent, type: 'item/started', startedAtMs: 6, item: call })
+    delta('final', ' More text from the same candidate.')
+    await tick()
+    expect(phase()).toBe('working')
+    expect(getSnapshot().messages[0]?.latestWorkItemSequence).toBe(7)
+    expect(getSnapshot().messages[0]?.document).toBeNull()
+    emit({ ...completedTurn, turn: { ...completedTurn.turn, status: 'interrupted' } })
+    await tick()
+    expect(phase()).toBe('interrupted')
+    expect(screen.queryByRole('button', { name: /^Worked for/ })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Work timeline' }).closest('.vcw-disclosure')).toHaveAttribute(
+      'aria-hidden',
+      'false'
+    )
+    expect(getSnapshot().messages[0]?.runTimeline?.map((item) => item.kind)).toEqual([
+      'tool',
+    ])
+    const fresh = new ChatTranscriptStore()
+    fresh.beginReplay(SESSION_ID)
+    frames.forEach((frame, index) => fresh.ingestCanonical(SESSION_ID, frame, index + 1))
+    fresh.completeReplay(SESSION_ID, frames.length)
+    expect(fresh.getSnapshot(SESSION_ID).messages[0]).toMatchObject({
+      turnOutcome: 'interrupted',
+      answerItemSequence: 4,
+      latestWorkItemSequence: 7,
+    })
+  })
+
+  it.each(['permission', 'ask_question'] as const)(
+    'keeps a pending %s accessible when a later answer is shown',
+    (kind) => {
+      const client = new QueryClient()
+      const base: ChatMessage = {
+        id: 1,
+        role: 'strategist',
+        content: 'Initial result',
+        timestamp: '2026-09-17T01:07:19Z',
+        isLoading: true,
+        streamComplete: false,
+        thinkingStartTime: Date.now() - 2_000,
+        answerItemId: 'result',
+        answerItemSequence: 8,
+        latestWorkItemSequence: 2,
+        runTimeline: [
+          { kind: 'context_compaction', itemId: 'compaction', status: 'completed', source: 'automatic' },
+        ],
+      }
+      const surface = (msg: ChatMessage) => (
+        <QueryClientProvider client={client}>
+          <StructuredStrategistRow msg={msg} onToolPermissionDecision={vi.fn()} />
+        </QueryClientProvider>
+      )
+      const { rerender } = render(surface(base))
+      const header = screen.getByRole('button', { name: 'Work details' })
+      fireEvent.click(header)
+      fireEvent.click(header)
+      expect(header).toHaveAttribute('aria-expanded', 'false')
+      const permission = {
+        callId: 'decision',
+        toolName: kind === 'permission' ? 'ledger_write' : 'ask_user_question',
+        reason: 'Confirm the account.',
+        arguments: {},
+        status: 'pending' as const,
+        decision: 'ask' as const,
+      }
+      rerender(surface({
+        ...base,
+        toolPermissions: [permission],
+        runTimeline: [...base.runTimeline!, { kind, callId: permission.callId, permission }],
+      }))
+      expect(header).not.toBeInTheDocument()
+      const work = screen.getByRole('region', { name: 'Work timeline' })
+      expect(work.closest('.vcw-disclosure')).toHaveAttribute('aria-hidden', 'false')
+      expect(work).toHaveTextContent(kind === 'permission' ? /ledger write/i : /question/i)
+    }
+  )
+
+  it('returns to work as soon as a later user instruction is accepted', async () => {
+    vi.useFakeTimers()
+    const store = new ChatTranscriptStore()
+    const client = new QueryClient()
+    store.startLocalTurn(SESSION_ID, { requestId: 'first-user', query: 'Compare accounts.' })
+    let sequence = 0
+    const emit = (frame: Parameters<ChatTranscriptStore['ingestCanonical']>[1]) =>
+      store.ingestCanonical(SESSION_ID, frame, ++sequence)
+    const ids = { threadId: SESSION_ID, turnId: RUN_ID }
+    const thought = { type: 'reasoning' as const, id: 'early-thought', summary: [], content: [] }
+    emit({
+      type: 'turn/started',
+      threadId: SESSION_ID,
+      turn: { ...completedTurn.turn, status: 'inProgress', completedAt: null, durationMs: null },
+    })
+    emit({ ...ids, type: 'item/started', startedAtMs: 2, item: thought })
+    emit({
+      ...ids,
+      type: 'item/started',
+      startedAtMs: 3,
+      item: { type: 'agentMessage', id: 'comment', phase: 'commentary', text: 'Comparing accounts.' },
+    })
+    emit({
+      ...ids,
+      type: 'item/started',
+      startedAtMs: 4,
+      item: { type: 'agentMessage', id: 'draft', phase: 'final_answer', text: 'Found two accounts.' },
+    })
+    await act(async () => vi.advanceTimersByTime(64))
+    const message = () => store.getSnapshot(SESSION_ID).messages.find((row) => row.role === 'strategist')!
+    const surface = () => (
+      <QueryClientProvider client={client}>
+        <StructuredStrategistRow msg={message()} onToolPermissionDecision={vi.fn()} />
+      </QueryClientProvider>
+    )
+    const { container, rerender } = render(surface())
+    const phase = () => container.querySelector('[data-thinking-panel]')?.getAttribute('data-work-phase')
+    expect(phase()).toBe('answering')
+    emit({
+      ...ids,
+      type: 'item/started',
+      startedAtMs: 5,
+      item: {
+        type: 'userMessage',
+        id: 'steer',
+        clientId: 'second-user',
+        content: [{ type: 'text', text: 'Only compare savings accounts.' }],
+      },
+    })
+    rerender(surface())
+    expect(phase()).toBe('working')
+    expect(screen.getByText('Only compare savings accounts.')).toBeVisible()
+    emit({
+      ...ids,
+      type: 'item/completed',
+      completedAtMs: 6,
+      item: { ...thought, summary: ['Checking account types.'] },
+    })
+    emit({ ...ids, type: 'item/agentMessage/delta', itemId: 'draft', delta: ' More from the same draft.' })
+    await act(async () => vi.advanceTimersByTime(64))
+    rerender(surface())
+    expect(phase()).toBe('working')
+    expect(message().latestWorkItemSequence).toBe(5)
+    expect(message().runTimeline?.map(item => item.kind)).toEqual([
+      'commentary',
+      'steering_user_message',
+    ])
+  })
 
   it('keeps the mounted reveal cursor from provisional deltas through canonical seal', async () => {
     vi.useFakeTimers()
@@ -524,7 +794,7 @@ describe('live answer reveal integration', () => {
     store.clearAll()
   })
 
-  it('paints fast preview deltas while work stays active until canonical publication', async () => {
+  it('paints fast preview deltas while preserving the work panel through canonical publication', async () => {
     vi.useFakeTimers()
     const client = new QueryClient()
     const message: ChatMessage = {
@@ -551,7 +821,9 @@ describe('live answer reveal integration', () => {
       </QueryClientProvider>
     )
     const { container, rerender } = render(surface(message))
-    expect(container.querySelector('[aria-controls]')).toHaveAttribute('aria-expanded', 'true')
+    const work = screen.getByRole('region', { name: 'Work timeline' })
+    expect(work).toHaveTextContent('Reviewing your question.')
+    expect(screen.queryByRole('button', { name: /^Working/ })).not.toBeInTheDocument()
 
     for (let tick = 1; tick <= 125; tick += 1) {
       rerender(
@@ -570,11 +842,14 @@ describe('live answer reveal integration', () => {
       }
     }
 
-    expect(container.querySelector('[aria-controls]')).toHaveAttribute('aria-expanded', 'true')
+    expect(container.querySelector('[aria-label="Work timeline"]')).toBe(work)
     expect(container.querySelector('[data-answer-item]')?.textContent?.length).toBeGreaterThan(0)
     const answer = attributedAnswerFixture('The answer is ready. '.repeat(125))
     rerender(surface({ ...message, answerItemId: ANSWER_ITEM_ID, ...answer }))
-    expect(container.querySelector('[aria-controls]')).toHaveAttribute('aria-expanded', 'false')
+    const history = screen.getByRole('button', { name: /^Worked for/ })
+    expect(history).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(history)
+    expect(screen.getByRole('region', { name: 'Work timeline' })).toBe(work)
   })
 
   it('paints a completed live answer in place after remount', async () => {
@@ -713,7 +988,7 @@ describe('live answer reveal integration', () => {
       streamComplete: true,
     })
     expect(article).toHaveAttribute('data-answer-source', 'canonical')
-    expect(article).toHaveTextContent('')
+    expect(article?.textContent).toBe(answerText.slice(0, 12))
     expect(article).not.toHaveTextContent(answerText)
 
     await act(async () => {

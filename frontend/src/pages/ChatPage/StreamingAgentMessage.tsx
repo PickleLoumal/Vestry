@@ -6,6 +6,7 @@ import {
 import {
   LIVE_EVIDENCE_MARKER,
   type ParsedMarkdownBlock,
+  type ParsedStreamingMarkdown,
   remarkParsedAnswer,
   splitStreamingMarkdown,
 } from '@/components/widgets/answerMarkdown'
@@ -14,7 +15,9 @@ import {
   createLiveEvidenceIndex,
   resolveLiveEvidenceReferences,
 } from '@/components/widgets/liveEvidenceReferences'
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
+import type { Element } from 'hast'
 import {
   Children,
   type ReactNode,
@@ -22,6 +25,7 @@ import {
   memo,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -82,15 +86,12 @@ const remarkLiveEvidence = () => (tree: MarkdownAstNode) => {
   visit(tree)
 }
 
-type MarkdownAnimationState = {
-  active: boolean
-  settledKeys: Set<string>
-}
-
-const MarkdownAnimationContext = createContext<MarkdownAnimationState>({
-  active: false,
-  settledKeys: new Set(),
+const NO_APPEND = Number.POSITIVE_INFINITY
+const MarkdownAnimationContext = createContext<{ live: boolean; words: Set<string> | null }>({
+  live: false,
+  words: null,
 })
+const MarkdownAppendFromContext = createContext(NO_APPEND)
 const MarkdownChunkKeyContext = createContext('0')
 const LiveEvidenceContext = createContext<ReadonlyMap<string, MaterializedToolEvidence>>(new Map())
 
@@ -99,8 +100,6 @@ const WORD_SEGMENTER =
     ? new Intl.Segmenter(undefined, { granularity: 'word' })
     : null
 
-// Codex's word-segmentation cache is bounded and skips long text.
-// Keep Vestry's existing segment boundaries and keys: they own animation identity.
 const SEGMENT_CACHE_LIMIT = 500
 const SEGMENT_CACHE_MAX_TEXT_LENGTH = 4096
 const textSegmentsCache = new Map<string, readonly string[]>()
@@ -124,54 +123,92 @@ const splitTextSegments = (text: string): readonly string[] => {
   return segments
 }
 
-const FadeSegment = memo(({ segmentId, children }: { segmentId: string; children: ReactNode }) => {
-  const animation = useContext(MarkdownAnimationContext)
-  const [settled, setSettled] = useState(
-    () => !animation.active || animation.settledKeys.has(segmentId)
-  )
+const WORD_FADE_CLASS = 'vestry-markdown-fade-in'
 
-  useEffect(() => {
-    if (!animation.active && !settled) {
-      animation.settledKeys.add(segmentId)
-      setSettled(true)
+function wordSegment(id: string, content: ReactNode, fresh: boolean, revealed: Set<string> | null) {
+  // Only newly appended words install a ref. Settling is a paint change on
+  // that DOM node and does not schedule a React update for the paragraph.
+  const enter = fresh && revealed && !revealed.has(id)
+    ? (node: HTMLSpanElement | null) => {
+        if (node && !revealed.has(id)) {
+          revealed.add(id)
+          node.classList.add(WORD_FADE_CLASS)
+        }
+      }
+    : undefined
+  return <span key={id} ref={enter} data-markdown-segment={id}>{content}</span>
+}
+
+function textFragments(text: string, offset: number, unchanged: number) {
+  const split = Math.max(0, Math.min(unchanged - offset, text.length))
+  const parts: { offset: number; text: string; fresh: boolean }[] = []
+  let start = offset
+  for (const [portion, fresh] of [
+    [text.slice(0, split), false],
+    [text.slice(split), true],
+  ] as const) {
+    for (const segment of splitTextSegments(portion)) {
+      parts.push({ offset: start, text: segment, fresh })
+      start += segment.length
     }
-  }, [animation, segmentId, settled])
+  }
+  return parts
+}
 
-  return (
-    <span
-      className={animation.active && !settled ? 'vestry-markdown-fade-in' : undefined}
-      data-markdown-segment={segmentId}
-      onAnimationEnd={() => {
-        animation.settledKeys.add(segmentId)
-        setSettled(true)
-      }}
-    >
-      {children}
-    </span>
-  )
-})
+function AnimatedText({
+  text,
+  id,
+  sourceStart,
+  sourceEnd,
+}: {
+  text: string
+  id: string
+  sourceStart: number
+  sourceEnd: number
+}) {
+  const { live, words } = useContext(MarkdownAnimationContext)
+  const appendFrom = useContext(MarkdownAppendFromContext)
+  const unchanged = appendFrom >= sourceEnd ? text.length : Math.max(0, appendFrom - sourceStart)
+  const committed = useRef<{ text: string; prefix: string; parts: ReturnType<typeof textFragments> } | null>(null)
+  let display = committed.current
+  if (!display || display.text !== text) {
+    // Preserve the selected text node even when only half a word has arrived.
+    const append = words && display && text.startsWith(display.text) ? display : null
+    display = {
+      text,
+      prefix: append?.prefix ?? (live ? '' : text),
+      parts: append
+        ? [...append.parts, ...textFragments(text.slice(append.text.length), append.text.length, unchanged)]
+        : live ? textFragments(text, 0, unchanged) : [],
+    }
+  }
+  useLayoutEffect(() => { committed.current = display }, [display])
+  return <>{display.prefix || null}{display.parts.map(part => wordSegment(`${id}:${part.offset}`, part.text, part.fresh, words))}</>
+}
 
 const AnimatedChildren = memo(
   ({
     children,
-    nodeKey,
+    node,
   }: {
     children: ReactNode
-    nodeKey: string
+    node?: Element
   }) => {
     const chunkKey = useContext(MarkdownChunkKeyContext)
     return (
       <>
         {Children.map(children, (child, childIndex) => {
           if (typeof child !== 'string') return child
-          return splitTextSegments(child).map((segment, segmentIndex) => {
-            const segmentId = `${chunkKey}:${nodeKey}:${childIndex}:${segmentIndex}`
-            return (
-              <FadeSegment key={segmentId} segmentId={segmentId}>
-                {segment}
-              </FadeSegment>
-            )
-          })
+          const position = node?.children[childIndex]?.position ?? node?.position
+          const start = position?.start.offset ?? 0
+          return (
+            <AnimatedText
+              text={child}
+              id={`${chunkKey}:${markdownNodeKey(node?.tagName ?? 'text', node)}:${childIndex}`}
+              sourceStart={start}
+              sourceEnd={position?.end.offset ?? start + child.length}
+            />
+          )
         })}
       </>
     )
@@ -186,42 +223,44 @@ const markdownNodeKey = (
 const MARKDOWN_COMPONENTS: Components = {
   p: ({ children, node }) => (
     <p className={answerPresentation.paragraph}>
-      <AnimatedChildren nodeKey={markdownNodeKey('p', node)}>{children}</AnimatedChildren>
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
     </p>
   ),
   h1: ({ children, node }) => (
     <h1 className={answerPresentation.heading1}>
-      <AnimatedChildren nodeKey={markdownNodeKey('h1', node)}>{children}</AnimatedChildren>
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
     </h1>
   ),
   h2: ({ children, node }) => (
     <h2 className={answerPresentation.heading2}>
-      <AnimatedChildren nodeKey={markdownNodeKey('h2', node)}>{children}</AnimatedChildren>
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
     </h2>
   ),
   h3: ({ children, node }) => (
     <h3 className={answerPresentation.heading3}>
-      <AnimatedChildren nodeKey={markdownNodeKey('h3', node)}>{children}</AnimatedChildren>
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
     </h3>
   ),
   h4: ({ children, node }) => (
     <h4 className={answerPresentation.heading4}>
-      <AnimatedChildren nodeKey={markdownNodeKey('h4', node)}>{children}</AnimatedChildren>
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
     </h4>
   ),
   h5: ({ children, node }) => (
     <h5 className={answerPresentation.heading4}>
-      <AnimatedChildren nodeKey={markdownNodeKey('h5', node)}>{children}</AnimatedChildren>
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
     </h5>
   ),
   h6: ({ children, node }) => (
     <h6 className={answerPresentation.heading4}>
-      <AnimatedChildren nodeKey={markdownNodeKey('h6', node)}>{children}</AnimatedChildren>
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
     </h6>
   ),
   a: ({ children, href, node }) => {
     const liveEvidence = useContext(LiveEvidenceContext)
     const chunkKey = useContext(MarkdownChunkKeyContext)
+    const appendFrom = useContext(MarkdownAppendFromContext)
+    const { words } = useContext(MarkdownAnimationContext)
     if (href?.toLowerCase().startsWith('value:')) {
       const references = resolveLiveEvidenceReferences(href.slice(6), liveEvidence)
       const text = Children.toArray(children).join('')
@@ -234,10 +273,11 @@ const MARKDOWN_COMPONENTS: Components = {
       const rawReferences = marker.slice(separator + 1)
       const references = resolveLiveEvidenceReferences(rawReferences ?? '', liveEvidence)
       if ((kind === 'fact' || kind === 'value' || kind === 'cite') && references.length > 0) {
-        return (
-          <FadeSegment segmentId={`${chunkKey}:${markdownNodeKey(`evidence-${kind}`, node)}`}>
-            <LiveEvidenceInline kind={kind} references={references} />
-          </FadeSegment>
+        return wordSegment(
+          `${chunkKey}:${markdownNodeKey(`evidence-${kind}`, node)}`,
+          <LiveEvidenceInline kind={kind} references={references} />,
+          (node?.position?.start.offset ?? 0) >= appendFrom,
+          words
         )
       }
       return null
@@ -249,14 +289,19 @@ const MARKDOWN_COMPONENTS: Components = {
         rel={href?.startsWith('http') ? 'noreferrer' : undefined}
         className={answerPresentation.link}
       >
-        <AnimatedChildren nodeKey={markdownNodeKey('a', node)}>{children}</AnimatedChildren>
+        <AnimatedChildren node={node}>{children}</AnimatedChildren>
       </a>
     )
   },
   strong: ({ children, node }) => (
     <strong className="font-semibold text-foreground">
-      <AnimatedChildren nodeKey={markdownNodeKey('strong', node)}>{children}</AnimatedChildren>
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
     </strong>
+  ),
+  em: ({ children, node }) => (
+    <em>
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
+    </em>
   ),
   code: ({ children, className }) => (
     <code className={className || answerPresentation.inlineCode}>{children}</code>
@@ -274,7 +319,7 @@ const MARKDOWN_COMPONENTS: Components = {
   ul: ({ children }) => <ul className={`${answerPresentation.list} list-disc`}>{children}</ul>,
   li: ({ children, node }) => (
     <li className={answerPresentation.listItem}>
-      <AnimatedChildren nodeKey={markdownNodeKey('li', node)}>{children}</AnimatedChildren>
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
     </li>
   ),
   table: ({ children }) => (
@@ -286,38 +331,50 @@ const MARKDOWN_COMPONENTS: Components = {
   ),
   thead: ({ children }) => <thead>{children}</thead>,
   tr: ({ children }) => <tr>{children}</tr>,
-  th: ({ children, style }) => (
+  th: ({ children, style, node }) => (
     <th className={answerPresentation.tableHeadCell} style={style}>
-      {children}
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
     </th>
   ),
-  td: ({ children, style }) => (
+  td: ({ children, style, node }) => (
     <td className={answerPresentation.tableBodyCell} style={style}>
-      {children}
+      <AnimatedChildren node={node}>{children}</AnimatedChildren>
     </td>
   ),
 }
 
 const MarkdownChunk = memo(
-  ({ block, chunkKey }: { block: ParsedMarkdownBlock; chunkKey: string }) => (
+  ({
+    block,
+    chunkKey,
+    appendFrom,
+  }: {
+    block: ParsedMarkdownBlock
+    chunkKey: string
+    appendFrom: number
+  }) => (
     <MarkdownChunkKeyContext.Provider value={chunkKey}>
-      <ReactMarkdown
-        remarkPlugins={[[remarkParsedAnswer, block.tree], remarkLiveEvidence]}
-        rehypePlugins={[rehypeKatex]}
-        components={MARKDOWN_COMPONENTS}
-        skipHtml
-        urlTransform={(url) =>
-          url.startsWith(LIVE_EVIDENCE_PROTOCOL) || url.toLowerCase().startsWith('value:')
-            ? url
-            : defaultUrlTransform(url)
-        }
-      >
-        {block.markdown}
-      </ReactMarkdown>
+      <MarkdownAppendFromContext.Provider value={appendFrom}>
+        <ReactMarkdown
+          remarkPlugins={[[remarkParsedAnswer, block.tree], remarkLiveEvidence]}
+          rehypePlugins={[rehypeKatex]}
+          components={MARKDOWN_COMPONENTS}
+          skipHtml
+          urlTransform={(url) =>
+            url.startsWith(LIVE_EVIDENCE_PROTOCOL) || url.toLowerCase().startsWith('value:')
+              ? url
+              : defaultUrlTransform(url)
+          }
+        >
+          {block.markdown}
+        </ReactMarkdown>
+      </MarkdownAppendFromContext.Provider>
     </MarkdownChunkKeyContext.Provider>
   ),
   (previous, next) =>
-    previous.block.markdown === next.block.markdown && previous.chunkKey === next.chunkKey
+    previous.block === next.block &&
+    previous.chunkKey === next.chunkKey &&
+    previous.appendFrom === next.appendFrom
 )
 
 MarkdownChunk.displayName = 'MarkdownChunk'
@@ -333,42 +390,39 @@ const STREAM_REVEAL_TARGET_FRAMES = 45
  * hundreds of deltas in a few hundred milliseconds. Preserve the exact target
  * text while draining append-only bursts over animation-sized frames.
  */
-const useSmoothStreamingText = (
-  target: string,
-  enabled = true
-): { markdown: string; isComplete: boolean } => {
-  const [markdown, setMarkdown] = useState(target)
+const useSmoothStreamingText = (target: string, enabled: boolean): string => {
+  const committed = useRef({ shown: target, target })
+  const [step, setStep] = useState<{ from: string; to: string } | null>(null)
+  const from = committed.current.shown
+  const next = step?.from === from && target.startsWith(step.to) ? step.to : from
+  // The transcript can batch several provider deltas into one update. If the
+  // batch fits in one frame, display it now. A queued burst keeps its cadence.
+  const smallAppend = from === committed.current.target
+    && target.length - from.length <= STREAM_REVEAL_MAX_CHARS
+  const shown = enabled && !smallAppend && target.startsWith(from) ? next : target
+  const hasBacklog = enabled && shown !== target
+
+  useLayoutEffect(() => {
+    committed.current = { shown, target }
+  }, [shown, target])
 
   useEffect(() => {
-    if (!enabled) {
-      setMarkdown(target)
-      return undefined
-    }
-    if (markdown === target) return undefined
-    if (!target.startsWith(markdown)) {
-      // Retractions and canonical rewrites are not stream deltas. Applying
-      // those atomically avoids revealing text that is no longer authoritative.
-      setMarkdown(target)
-      return undefined
-    }
-
-    const remaining = target.length - markdown.length
-    const step = Math.min(
-      STREAM_REVEAL_MAX_CHARS,
-      Math.max(STREAM_REVEAL_MIN_CHARS, Math.ceil(remaining / STREAM_REVEAL_TARGET_FRAMES))
-    )
+    if (!hasBacklog) return
+    // Keep the scheduled frame when several deltas arrive before it. A
+    // correction or a disabled reveal has already painted the new text.
     const timer = window.setTimeout(() => {
-      setMarkdown((current) =>
-        target.startsWith(current)
-          ? target.slice(0, Math.min(target.length, current.length + step))
-          : target
+      const latest = committed.current
+      if (latest.shown !== shown || !latest.target.startsWith(shown)) return
+      const count = Math.min(
+        STREAM_REVEAL_MAX_CHARS,
+        Math.max(STREAM_REVEAL_MIN_CHARS, Math.ceil((latest.target.length - shown.length) / STREAM_REVEAL_TARGET_FRAMES))
       )
+      setStep({ from: shown, to: latest.target.slice(0, shown.length + count) })
     }, STREAM_REVEAL_FRAME_MS)
-
     return () => window.clearTimeout(timer)
-  }, [enabled, markdown, target])
+  }, [hasBacklog, shown])
 
-  return { markdown, isComplete: markdown === target }
+  return shown
 }
 
 export { splitStreamingMarkdown } from '@/components/widgets/answerMarkdown'
@@ -377,46 +431,70 @@ export const StreamingAgentMessage = memo(
   ({
     markdown,
     isStreaming = true,
+    paceBursts = true,
     liveEvidence = EMPTY_LIVE_EVIDENCE,
   }: {
     markdown: string
     isStreaming?: boolean
+    paceBursts?: boolean
     liveEvidence?: MaterializedToolEvidence[]
   }) => {
-    const revealed = useSmoothStreamingText(markdown, isStreaming)
-    const chunks = useMemo(
-      () => splitStreamingMarkdown(prepareEvidencePreview(revealed.markdown)),
-      [revealed.markdown]
+    const reducedMotion = usePrefersReducedMotion()
+    const live = isStreaming && !reducedMotion
+    const revealed = useSmoothStreamingText(markdown, live && paceBursts)
+    const preview = useMemo(() => prepareEvidencePreview(revealed), [revealed])
+    const committedFrame = useRef({ text: preview, appendFrom: NO_APPEND })
+    const previous = committedFrame.current
+    const frame = preview === previous.text ? previous : {
+      text: preview,
+      appendFrom: live && preview.startsWith(previous.text) ? previous.text.length : NO_APPEND,
+    }
+    useLayoutEffect(() => { committedFrame.current = frame }, [frame])
+    const articleRef = useRef<HTMLElement>(null)
+    const [revealedWords] = useState(() => new Set<string>())
+    const animate = live && frame.appendFrom !== NO_APPEND
+    const wordAnimation = useMemo(() => ({ live, words: animate ? revealedWords : null }), [live, animate, revealedWords])
+    useLayoutEffect(() => {
+      if (!animate && revealedWords.size) {
+        articleRef.current?.querySelectorAll(`.${WORD_FADE_CLASS}`).forEach(node => node.classList.remove(WORD_FADE_CLASS))
+      }
+    }, [animate, revealedWords])
+    const priorParse = useRef<ParsedStreamingMarkdown>(undefined)
+    const parsed = useMemo(
+      () => splitStreamingMarkdown(preview, isStreaming ? priorParse.current : undefined),
+      [preview, isStreaming]
     )
-    const settledKeys = useRef(new Set<string>())
-    const animation = useMemo(
-      () => ({ active: isStreaming, settledKeys: settledKeys.current }),
-      [isStreaming]
-    )
+    useLayoutEffect(() => {
+      priorParse.current = isStreaming ? parsed : undefined
+    }, [parsed, isStreaming])
+    const chunks = parsed.pending ? [...parsed.completed, parsed.pending] : parsed.completed
     const evidenceByReference = useMemo(() => createLiveEvidenceIndex(liveEvidence), [liveEvidence])
     const content = (
-      <MarkdownAnimationContext.Provider value={animation}>
+      <MarkdownAnimationContext.Provider value={wordAnimation}>
         <LiveEvidenceContext.Provider value={evidenceByReference}>
-          {chunks.completed.map((chunk, index) => (
+          {chunks.map((block) => (
             <MarkdownChunk
-              key={`stream-block-${index}`}
-              chunkKey={`stream-block-${index}`}
-              block={chunk}
+              key={block.start}
+              chunkKey={`stream-block-${block.start}`}
+              block={block}
+              appendFrom={
+                frame.appendFrom >= block.start + block.markdown.length
+                  ? NO_APPEND
+                  : Math.max(0, frame.appendFrom - block.start)
+              }
             />
           ))}
-          {chunks.pending ? (
-            <MarkdownChunk
-              key={`stream-block-${chunks.completed.length}`}
-              chunkKey={`stream-block-${chunks.completed.length}`}
-              block={chunks.pending}
-            />
-          ) : null}
         </LiveEvidenceContext.Provider>
       </MarkdownAnimationContext.Provider>
     )
     return (
       <article
+        ref={articleRef}
         className={answerPresentation.article}
+        onAnimationEnd={(event) => {
+          if (event.target instanceof HTMLElement && event.target.hasAttribute('data-markdown-segment'))
+            event.target.classList.remove(WORD_FADE_CLASS)
+        }}
         data-agent-message
         data-streaming-agent-message={isStreaming ? 'true' : undefined}
         aria-busy={isStreaming}

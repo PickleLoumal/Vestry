@@ -524,7 +524,8 @@ describe('AttributedAnswerRenderer', () => {
 
     const article = container.querySelector('article')
     expect(article).toHaveAttribute('data-answer-source', 'canonical')
-    expect(article).toHaveTextContent('')
+    expect(article).toHaveTextContent('Cash runway')
+    expect(article?.textContent?.length).toBeLessThanOrEqual(12)
 
     await act(async () => {
       vi.advanceTimersByTime(16)
@@ -550,6 +551,28 @@ describe('AttributedAnswerRenderer', () => {
     expect(screen.getByRole('cell', { name: 'b' })).toHaveStyle({ textAlign: 'right' })
     expect(screen.getByRole('table').parentElement).toHaveClass('vestry-data-table-shell', 'vestry-chat-table-shell')
     expect(screen.getByRole('link', { name: 'Reference' })).toHaveAttribute('href', 'https://example.com/guide')
+  })
+
+  it('renders cached blocks and table rows identically to a fresh preview after every append', () => {
+    const preview = (markdown: string) => <AttributedAnswerRenderer source={{
+      kind: 'preview', itemId: 'incremental', revealOrigin: 'immediate', markdown, liveEvidence: [],
+    }} />
+    let markdown = 'See [guide][ref].\n\n- [x] Ready\n- [ ] Waiting\n\n' +
+      '| Left | Right |\n| :--- | ---: |\n| a | **b** |\n|  | c |'
+    const stream = render(preview(markdown))
+    const paragraph = stream.container.querySelector('p')
+    const firstRow = stream.container.querySelector('tbody tr')
+    for (const delta of ['\n| d | ', '`e` |', '\n\nNext paragraph.', '\n\n[ref]: https://example.com/']) {
+      markdown += delta
+      stream.rerender(preview(markdown))
+      const fresh = render(preview(markdown))
+      const body = (node: HTMLElement) => node.querySelector('article')?.innerHTML
+      expect(body(stream.container)).toBe(body(fresh.container))
+      expect(stream.container.querySelector('p')).toBe(paragraph)
+      expect(stream.container.querySelector('tbody tr')).toBe(firstRow)
+      fresh.unmount()
+    }
+    expect(within(stream.container).getByRole('link', { name: 'guide' })).toHaveAttribute('href', 'https://example.com/')
   })
 
   it('continues the same reveal cursor when canonical text extends a partial preview', async () => {
@@ -1681,7 +1704,8 @@ it('reuses the validated canonical graph through terminal and reveals the same f
   const now = vi.spyOn(performance, 'now').mockReturnValue(0)
   const view = render(<AttributedAnswerRenderer source={source} />)
   const article = view.container.querySelector('article')!
-  expect(article.textContent).toBe('')
+  expect(article).toHaveTextContent('Cash runway')
+  expect(article.textContent!.length).toBeLessThanOrEqual(12)
   await act(async () => vi.advanceTimersByTime(16))
   const partial = article.textContent!
   expect(partial.length).toBeGreaterThan(0)
