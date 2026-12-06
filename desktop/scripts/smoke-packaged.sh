@@ -52,7 +52,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$backend_root" ]] || { echo "pass --app <Vestry.app> or --resources <dir>" >&2; exit 2; }
-for path in "$backend_root/vestry" "$backend_root/alembic.ini" "$pg_bin/initdb" "$python_bin"; do
+for path in "$backend_root/vestry" "$backend_root/alembic.ini" "$backend_root/ledger-bootstrap.sql" "$pg_bin/initdb" "$python_bin"; do
   [[ -e "$path" ]] || { echo "missing packaged runtime piece: $path" >&2; exit 1; }
 done
 for var in SMOKE_EMAIL SMOKE_PASSWORD SMOKE_SUPABASE_URL SMOKE_SUPABASE_KEY; do
@@ -81,7 +81,7 @@ env \
   VESTRY_DESKTOP_STARTUP_TOKEN="$startup_token" \
   SUPABASE_URL="$SMOKE_SUPABASE_URL" \
   CORS_ALLOWED_ORIGINS="[\"http://127.0.0.1:${smoke_port}\"]" \
-  "$python_bin" -m vestry.desktop.serve \
+  "$python_bin" -P -m vestry.desktop.serve \
   --home "$smoke_home" \
   --port "$smoke_port" \
   --static "$static_dir" \
