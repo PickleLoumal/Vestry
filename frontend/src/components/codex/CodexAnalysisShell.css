@@ -1,14 +1,7 @@
-.cw-command-shell {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
-  padding-bottom: 4px;
-}
-
 .cw-terminal-block {
   display: flex;
   flex-direction: column;
+  margin-block-end: 4px;
   overflow: hidden;
   border: 1px solid var(--color-border-heavy);
   border-radius: 10px;

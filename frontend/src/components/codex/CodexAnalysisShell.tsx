@@ -6,7 +6,8 @@ type TerminalStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknow
 
 export type CodexAnalysisShellProps = {
   command: string
-  output: string
+  output: ReactNode
+  prompt?: string
   status: TerminalStatus
   exitCode: number | null
   validationMessage?: string | null
@@ -299,20 +300,21 @@ export const CodexAnalysisShell = ({
   status,
   exitCode,
   validationMessage = null,
+  prompt = '$',
 }: CodexAnalysisShellProps) => {
-  const visibleOutput = output.trim().length > 0 ? output : status === 'running' ? '' : 'No output'
+  const visibleOutput = typeof output === 'string' && !output.trim() && status !== 'running' ? 'No output' : output
   return (
-    <div className="cw-command-shell" data-analysis-command-surface>
-      <div className="cw-terminal-block">
-        <div aria-label={`$ ${command}`} className="cw-terminal-command">
-          <span className="cw-terminal-prompt">$</span>
-          <AnsiCode>{command}</AnsiCode>
-        </div>
-        <div className="cw-terminal-output" data-analysis-command-output>
-          <AnsiCode className="cw-terminal-output-inner">{visibleOutput}</AnsiCode>
-        </div>
-        <div className="cw-terminal-footer">{terminalFooter(status, exitCode, validationMessage)}</div>
+    <div className="cw-terminal-block" data-analysis-command-surface>
+      <div aria-label={`${prompt} ${command}`} className="cw-terminal-command">
+        <span className="cw-terminal-prompt">{prompt}</span>
+        <AnsiCode>{command}</AnsiCode>
       </div>
+      <div className="cw-terminal-output" data-analysis-command-output>
+        {typeof visibleOutput === 'string'
+          ? <AnsiCode className="cw-terminal-output-inner">{visibleOutput}</AnsiCode>
+          : <code className="cw-terminal-output-inner">{visibleOutput}</code>}
+      </div>
+      <div className="cw-terminal-footer">{terminalFooter(status, exitCode, validationMessage)}</div>
     </div>
   )
 }

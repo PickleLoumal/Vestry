@@ -1,7 +1,8 @@
-import {render, screen, within, waitFor} from '@testing-library/react'
+import {act, render, screen, within, waitFor} from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import {it, expect} from 'vitest'
+import {it, expect, vi} from 'vitest'
 import {AnalysisActivity} from '../AnalysisActivity'
+import {ChatScrollLayoutProvider} from '../ChatScrollLayoutContext'
 
 it.each([['gte','lte'], ['ge','le']])('renders completed activity with inclusive date predicates %s/%s', (lower, upper) => {
   render(<AnalysisActivity isActive={false} details={{
@@ -123,4 +124,32 @@ it('keeps a later Python failure visible after a handled ledger error', async ()
   await user.click(screen.getByRole('button'))
   await waitFor(() => expect(screen.getByText(/SomeOtherVQLError: Invalid VQL plan/)).toBeVisible())
   expect(screen.queryByText('Command stderr')).toBeNull()
+})
+
+it('keeps the command output when reopening a result during its collapse', async () => {
+  const user = userEvent.setup()
+  const coordinator = {beginLayoutChange: vi.fn(), finishLayoutChange: vi.fn()}
+  render(<ChatScrollLayoutProvider coordinator={coordinator}>
+    <AnalysisActivity isActive={false} details={{status: 'success', arguments: {cmd: 'python report.py'},
+      output: {status: 'completed', stdout: {text: 'report ready'}}}} />
+  </ChatScrollLayoutProvider>)
+  const toggle = screen.getByRole('button')
+  await user.click(toggle)
+  const output = await screen.findByText('report ready')
+  const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!
+  const settle: Array<() => void> = []
+  Object.defineProperty(panel, 'getAnimations', {value: () => [
+    {finished: new Promise<void>(resolve => settle.push(resolve))},
+  ]})
+
+  await user.click(toggle)
+  expect(panel).toHaveAttribute('inert')
+  await user.click(toggle)
+  expect(panel).not.toHaveAttribute('inert')
+  const [finishClose, finishOpen] = settle
+  await act(async () => finishClose())
+  expect(screen.getByText('report ready')).toBe(output)
+  expect(coordinator.finishLayoutChange).toHaveBeenCalledTimes(1)
+  await act(async () => finishOpen())
+  expect(coordinator.finishLayoutChange).toHaveBeenCalledTimes(2)
 })

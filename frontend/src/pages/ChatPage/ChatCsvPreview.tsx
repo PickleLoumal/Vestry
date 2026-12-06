@@ -30,6 +30,7 @@ import { GMAIL_PRESENTATION } from '@/lib/pluginPresentation'
 import { gmailPreviewFromUrl, preferGmailPreview, type GmailAttachmentPreview } from '@/lib/gmailPreview'
 import { ChatSourceLinkContext } from '@/components/chat/ChatSourceLink'
 import { previewAttachmentPluginsGmailSessionsSessionIdAttachmentsPost } from '@/shared/api/generated/endpoints/gmail-connection/gmail-connection'
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { useQueryClient } from '@tanstack/react-query'
 import { File01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -40,7 +41,6 @@ import {
   motion,
   useMotionValue,
   useMotionValueEvent,
-  useReducedMotion,
   useTransform,
 } from 'framer-motion'
 import {
@@ -190,12 +190,14 @@ type WorkspaceTab = { id: string; file?: ChatWorkspaceFile; source?: ChatSourceB
 export function ChatCsvPreviewProvider({
   sessionId,
   children,
+  showConversationActions = true,
   files = EMPTY_FILES,
   sourceEntries,
   sessionTokens,
 }: {
   sessionId: string | undefined
   children: ReactNode
+  showConversationActions?: boolean
   files?: ChatWorkspaceFile[]
   sourceEntries?: ChatSourceBrowseEntry[]
   sessionTokens?: number
@@ -208,6 +210,7 @@ export function ChatCsvPreviewProvider({
         sessionId,
         children,
         files,
+        showConversationActions,
         sourceEntries,
         sessionTokens,
       }}
@@ -215,6 +218,7 @@ export function ChatCsvPreviewProvider({
   )
 }
 function ChatWorkspace({
+  showConversationActions,
   sessionId,
   children,
   files,
@@ -230,6 +234,7 @@ function ChatWorkspace({
   const [activeId, setActiveId] = useState<string | null>(null)
   const [visible, setVisible] = useState(false)
   const [paneMounted, setPaneMounted] = useState(false)
+  const [closingTab, setClosingTab] = useState<WorkspaceTab | null>(null)
   const [resizing, setResizing] = useState(false)
   const [full, setFull] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
@@ -258,8 +263,10 @@ function ChatWorkspace({
   })
   const tabsRef = useRef(resolvedTabs)
   tabsRef.current = resolvedTabs
-  const active = resolvedTabs.find((tab) => tab.id === activeId)
-  const proposalTabs = resolvedTabs.filter((tab) => tab.file && 'proposals' in tab.file)
+  const exiting = !visible && paneMounted && !resolvedTabs.length ? closingTab : null
+  const displayedTabs = exiting ? [exiting] : resolvedTabs
+  const active = exiting ?? resolvedTabs.find((tab) => tab.id === activeId)
+  const proposalTabs = displayedTabs.filter((tab) => tab.file && 'proposals' in tab.file)
   const open = useCallback((file: ChatWorkspaceFile) => {
     lastOpener.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -351,14 +358,19 @@ function ChatWorkspace({
     setActiveId((current) =>
       current === id ? (remaining[Math.min(index, remaining.length - 1)]?.id ?? null) : current
     )
-    if (!remaining.length) hide()
+    if (!remaining.length) {
+      setClosingTab(currentTabs[index] ?? null)
+      hide()
+    }
   }
   // Codex zL/chi → PL, rNa and ZMa/QOa: animate the clip width while
   // retaining the pane's layout width, so its contents do not squeeze on entry.
-  const reducedMotion = useReducedMotion()
+  const reducedMotion = usePrefersReducedMotion()
   // One layout snapshot owns all non-animated dimensions. Only panel ratios
   // and visibility progress belong to Motion; controls never animate their slot.
   const [layout, setLayout] = useState({ width: 0, height: 0, controlsWidth: 0 })
+  // Below two minimum-width panes there is no split travel to animate.
+  const immediate = reducedMotion || layout.width < 640 || resizing
   // Browsing sources and reading files have independent resize preferences.
   const sourcePaneRatio = useMotionValue<number | null>(null)
   const filePaneRatio = useMotionValue<number | null>(null)
@@ -383,6 +395,7 @@ function ChatWorkspace({
     : 320 + ratio * (maximumPaneWidth - 320))
   const openProgress = useMotionValue(0)
   const fullProgress = useMotionValue(0)
+  const chatOpacity = useMotionValue(1)
   // rNa: explicit inputs, shared by pane layout, clip, and divider. No second
   // size calculation in pointer handlers or a CSS compensation layer.
   const paneWidth = useTransform([splitPaneWidth, fullProgress], ([split, progress]: number[]) =>
@@ -441,34 +454,61 @@ function ChatWorkspace({
   }, [layoutObserver])
   useLayoutEffect(() => {
     openProgress.stop()
-    if (visible) setPaneMounted(true)
-    if (reducedMotion) {
-      openProgress.jump(Number(visible))
+    const finish = () => {
       if (!visible) setPaneMounted(false)
+      setClosingTab(null)
+    }
+    if (visible) setPaneMounted(true)
+    if (immediate || openProgress.get() === Number(visible)) {
+      openProgress.jump(Number(visible))
+      finish()
       return
     }
-    const transition = { type: 'spring', duration: 0.5, bounce: 0.1 } as const
     const opening = animate(openProgress, Number(visible), {
-      ...transition,
-      onComplete: () => {
-        if (!visible) setPaneMounted(false)
-      },
+      type: 'spring',
+      stiffness: 1000,
+      damping: 40,
+      mass: 0.1,
+      onComplete: finish,
     })
     return () => opening.stop()
-  }, [visible, reducedMotion, openProgress])
+  }, [visible, immediate, openProgress])
   useLayoutEffect(() => {
-    fullProgress.stop()
-    if (reducedMotion) {
+    if (immediate || !visible) {
       fullProgress.jump(Number(full))
+      chatOpacity.jump(Number(!full))
       return
     }
-    const expanding = animate(fullProgress, Number(full), {
-      type: 'spring',
-      duration: 0.5,
-      bounce: 0.1,
+    const resize = () => animate(fullProgress, Number(full), {
+      type: 'spring', duration: 0.5, bounce: 0.1,
     })
-    return () => expanding.stop()
-  }, [full, reducedMotion, fullProgress])
+    const fade = (opacity: number) => animate(chatOpacity, opacity, { duration: 0.08 })
+    if (full) {
+      if (chatOpacity.get() > 0) {
+        animate(chatOpacity, 0, { duration: 0.08, onComplete: resize })
+      } else resize()
+    } else if (fullProgress.get() > 0.05) {
+      const unsubscribe = fullProgress.on('change', progress => {
+        if (progress <= 0.05) {
+          unsubscribe()
+          fade(1)
+        }
+      })
+      resize()
+      return () => {
+        unsubscribe()
+        fullProgress.stop()
+        chatOpacity.stop()
+      }
+    } else {
+      fullProgress.jump(0)
+      if (chatOpacity.get() < 1) fade(1)
+    }
+    return () => {
+      fullProgress.stop()
+      chatOpacity.stop()
+    }
+  }, [full, visible, immediate, fullProgress, chatOpacity])
   // bRi completes visibility before changing split/full layout. Letting both
   // springs run together multiplies their widths and produces a different path.
   const changeFull = useCallback((next: boolean) => {
@@ -594,12 +634,12 @@ function ChatWorkspace({
   )
   const tabStrip = (visible || paneMounted) && (
     <WorkspaceFileTabs
-      tabs={resolvedTabs.map((tab) => ({
+      tabs={displayedTabs.map((tab) => ({
         id: tab.id,
         title: tab.file?.name ?? tab.source?.title ?? 'Artifacts',
         icon: tab.file ? workspaceFileIcon(tab.file) : tab.source?.kind === 'gmail' ? 'gmail' : tab.source?.kind === 'memory' || tab.source?.kind === 'skill' ? 'memory' : 'link',
       }))}
-      activeId={activeId}
+      activeId={active?.id ?? null}
       scrollPosition={tabScrollPosition}
       onActivate={setActiveId}
       onClose={(id) => void closeTab(id)}
@@ -656,28 +696,30 @@ function ChatWorkspace({
       />
       <div className="cw-workspace" data-chat-workspace>
         <div ref={attachWorkspace} className="cw-split" data-open={visible}>
-          <header className="cw-chat-header" data-chat-workspace-toolbar>
-            <div className="cw-header-context">{!full && toolbar}</div>
-            <motion.div
-              className="cw-header-slot"
-              style={{ width: full ? layout.controlsWidth : paneAnimatedWidth }}
-            >
-              {panelActions}
-            </motion.div>
-          </header>
-          <div className="cw-chat" inert={full && visible}>
+          {(showConversationActions || visible || paneMounted) && (
+            <header className="cw-chat-header" data-chat-workspace-toolbar>
+              <div className="cw-header-context">{showConversationActions && !full && toolbar}</div>
+              <motion.div
+                className="cw-header-slot"
+                style={{ width: full ? layout.controlsWidth : paneAnimatedWidth }}
+              >
+                {panelActions}
+              </motion.div>
+            </header>
+          )}
+          <motion.div className="cw-chat" style={{ opacity: chatOpacity }} inert={full && visible}>
             <motion.div className="cw-chat-frame" style={{ width: chatFrameWidth }}>
               <div className="cw-chat-content">
                 {children}
-                <WorkspaceSummary open={summaryOpen} fullWidth={full}>
+                <WorkspaceSummary open={Boolean(showConversationActions && summaryOpen)} fullWidth={full}>
                   {summary}
                 </WorkspaceSummary>
               </div>
             </motion.div>
-          </div>
+          </motion.div>
           {(visible || paneMounted || resizing || proposalTabs.length > 0) && (
             <motion.aside
-              style={{ width: paneAnimatedWidth }}
+              style={{ width: paneAnimatedWidth, opacity: openProgress }}
               aria-hidden={!visible}
               inert={!visible && !resizing}
               className="cw-chrome cw-panel"
@@ -708,7 +750,7 @@ function ChatWorkspace({
                       className="flex min-h-0 flex-1 flex-col overflow-hidden"
                     >
                       {proposalTabs.map((tab) => (
-                        <div key={tab.id} className="min-h-0 flex-1 flex-col" style={{ display: tab.id === activeId ? 'flex' : 'none' }}>
+                        <div key={tab.id} className="min-h-0 flex-1 flex-col" style={{ display: tab.id === active?.id ? 'flex' : 'none' }}>
                           <FilePreview file={tab.file!} active={visible && tab.id === activeId} />
                         </div>
                       ))}
