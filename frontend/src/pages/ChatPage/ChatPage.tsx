@@ -380,6 +380,7 @@ export default function ChatPage({
     handleRegenerate,
     handleScroll,
     handleUserScrollIntent,
+    onHistoryOffsetChange,
     beginLayoutChange,
     finishLayoutChange,
     handleSessionDeleted,
@@ -865,7 +866,7 @@ export default function ChatPage({
       return turnId
     })
   }, [turnMessages])
-  const transcriptViewport = useMemo(() => new ChatTranscriptViewport(), [sessionId])
+  const transcriptViewport = useMemo(() => new ChatTranscriptViewport(onHistoryOffsetChange), [sessionId, onHistoryOffsetChange])
   const attachTranscriptViewport = useCallback(
     (node: HTMLDivElement | null) => {
       scrollContainerRef.current = node

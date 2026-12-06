@@ -1320,8 +1320,9 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     const tailSpacer = document.createElement('div')
     const viewportContent = document.createElement('div')
     const oldTurnTrigger = document.createElement('button')
-    oldTurnTrigger.setAttribute('aria-controls', 'old-turn-working-panel')
-    document.body.append(oldTurnTrigger)
+    oldTurnTrigger.setAttribute('aria-controls', 'old-turn-working-panel steering-work-panel')
+    container.append(oldTurnTrigger)
+    document.body.append(container)
 
     vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({
       top: 0,
@@ -1399,7 +1400,9 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       result.current.finishLayoutChange()
     })
 
-    await waitFor(() => expect(viewportContent.style.minHeight).toBe(''))
+    // Keep the latest bubble reachable while the older disclosure stays at its clicked position.
+    await waitFor(() => expect(viewportContent.style.minHeight).toBe('2052px'))
+    expect(oldTurnTrigger.getBoundingClientRect().top).toBe(100)
     expect(container.scrollTop).toBe(900)
 
     scrollTo.mockClear()
@@ -1412,7 +1415,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
 
     expect(scrollTo).not.toHaveBeenCalled()
     expect(container.scrollTop).toBe(900)
-    oldTurnTrigger.remove()
+    container.remove()
   })
 
   it('settles overlapping layout changes through one self-healing release window', async () => {
@@ -2018,37 +2021,29 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     nowSpy.mockRestore()
   })
 
-  it('scrolls the transcript to the bottom after restoring history', () => {
+  it('restores the history bottom once and respects a subsequent wheel gesture', () => {
     vi.useFakeTimers()
-
-    const scrollTo = vi.fn()
-    const container = document.createElement('div')
-    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
-
-    const { result } = renderHook(() =>
-      useChatScroll({
-        chatHistory: [],
-        isProcessing: false,
+    try {
+      const container = document.createElement('div')
+      setScrollMetrics(container, { scrollHeight: 1800, clientHeight: 600, scrollTop: 0 })
+      container.scrollTo = vi.fn((options: ScrollToOptions) => {
+        container.scrollTop = options.top ?? 0
       })
-    )
-
-    assignRef(result.current.scrollContainerRef, container)
-
-    act(() => {
-      result.current.scrollTranscriptToBottom()
-      vi.advanceTimersByTime(99)
-    })
-
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-
-    act(() => {
-      vi.advanceTimersByTime(1)
-    })
-
-    expect(scrollTo).toHaveBeenCalledTimes(2)
-    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'auto' })
-
-    vi.useRealTimers()
+      const { result } = renderHook(() => useChatScroll({ chatHistory: [], isProcessing: false }))
+      assignRef(result.current.scrollContainerRef, container)
+      act(() => result.current.scrollTranscriptToBottom())
+      expect(container.scrollTop).toBe(1200)
+      act(() => {
+        result.current.handleUserScrollIntent({ type: 'wheel', deltaY: -300 })
+        container.scrollTop -= 300
+        result.current.handleScroll()
+        vi.advanceTimersByTime(200)
+      })
+      expect(container.scrollTop).toBe(900)
+      expect(container.scrollTo).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('re-establishes the anchor bound for a restored transcript without an isProcessing edge', () => {

@@ -57,7 +57,9 @@ const setupTranscript = () => {
   vi.spyOn(viewportContent, 'getBoundingClientRect').mockImplementation(() =>
     rect(-container.scrollTop, container.scrollHeight)
   )
-  vi.spyOn(content, 'getBoundingClientRect').mockImplementation(() => rect(0, naturalHeight))
+  vi.spyOn(content, 'getBoundingClientRect').mockImplementation(() =>
+    rect(-container.scrollTop, naturalHeight)
+  )
 
   const { result, rerender, unmount } = renderHook(
     ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: false }),
@@ -98,7 +100,8 @@ describe('chat layout settlement', () => {
       resize(1000)
       result.current.finishLayoutChange()
     })
-    expect(viewportContent.style.minHeight).toBe('1800px')
+    expect(viewportContent.style.minHeight).toBe('900px')
+    expect(container.scrollHeight).toBe(1000)
 
     // The answer reveals new lines more often than the 80 ms settling window.
     for (let frame = 1; frame <= 4; frame++) {
@@ -148,6 +151,39 @@ describe('chat layout settlement', () => {
 
     expect(container.scrollTop).toBe(1000)
     expect(container.scrollHeight).toBe(1600)
+    act(() => resize(1010))
+    expect(container.scrollTop).toBe(1000)
+    act(() => scroll(750))
+    expect(container.scrollHeight).toBe(1350)
+    expect(container.scrollTop).toBe(750)
+    unmount()
+  })
+
+  it('settles after both nested panels finish even when their animations end far apart', () => {
+    const { result, container, resize, scroll, unmount } = setupTranscript()
+    act(() => {
+      scroll(1000)
+      result.current.beginLayoutChange({
+        source: 'working',
+        action: 'auto-collapse',
+        targetId: 'outer',
+      })
+      result.current.beginLayoutChange({
+        source: 'tool-row',
+        action: 'auto-collapse',
+        targetId: 'inner',
+      })
+      resize(1000)
+      result.current.finishLayoutChange('inner')
+      vi.advanceTimersByTime(180)
+    })
+    expect(container.scrollTop).toBe(1000)
+    act(() => {
+      result.current.finishLayoutChange('outer')
+      vi.advanceTimersByTime(80)
+    })
+    expect(container.scrollTop).toBe(400)
+    expect(container.scrollHeight).toBe(1000)
     unmount()
   })
 
