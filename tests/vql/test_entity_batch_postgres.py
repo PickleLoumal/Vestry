@@ -37,18 +37,22 @@ async def test_account_set_is_one_write_with_native_table_evidence(card_case):
     try:
         result = await executor.execute(
             {
-                "domain": "account",
-                "action": "insert",
-                "parameters": {
-                    "rows": [
-                        {
-                            "name": f"Account {i}",
-                            "currency_code": "HKD",
-                            "opening_balance": "100.01",
-                        }
-                        for i in range(100)
-                    ]
-                },
+                "commands": [
+                    {
+                        "domain": "account",
+                        "action": "insert",
+                        "parameters": {
+                            "rows": [
+                                {
+                                    "name": f"Account {i}",
+                                    "currency_code": "HKD",
+                                    "opening_balance": "100.01",
+                                }
+                                for i in range(100)
+                            ]
+                        },
+                    }
+                ]
             }
         )
     finally:
@@ -83,20 +87,24 @@ async def test_account_write_receipt_and_both_read_paths_share_fields(
     )
     result = await commands.execute(
         {
-            "domain": "account",
-            "action": "insert",
-            "parameters": {
-                "rows": [
-                    {
-                        "name": "EUR test wallet",
-                        "account_type": "asset",
-                        "currency_code": "EUR",
-                        "opening_balance": "123.45",
-                        "opening_balance_as_of": "2026-10-01",
-                        "notes": "receipt only",
-                    }
-                ]
-            },
+            "commands": [
+                {
+                    "domain": "account",
+                    "action": "insert",
+                    "parameters": {
+                        "rows": [
+                            {
+                                "name": "EUR test wallet",
+                                "account_type": "asset",
+                                "currency_code": "EUR",
+                                "opening_balance": "123.45",
+                                "opening_balance_as_of": "2026-10-01",
+                                "notes": "receipt only",
+                            }
+                        ]
+                    },
+                }
+            ]
         }
     )
     receipt = scalar_datasets(result)["written"]
@@ -151,7 +159,7 @@ async def test_category_sets_preserve_hierarchy_and_rollback_together(card_case)
 
     async def insert(rows):
         return await executor.execute(
-            {"domain": "category", "action": "insert", "parameters": {"rows": rows}}
+            {"commands": [{"domain": "category", "action": "insert", "parameters": {"rows": rows}}]}
         )
 
     root = await insert([{"name": "Food"}, {"name": "Travel"}])
@@ -193,11 +201,15 @@ async def test_entity_evidence_failure_rolls_back_native_write(card_case):
     with pytest.raises(ValueError, match="Cannot construct evidence"):
         await executor.execute(
             {
-                "domain": "account",
-                "action": "insert",
-                "parameters": {
-                    "rows": [{"name": "Rolled back", "currency_code": "USD"}]
-                },
+                "commands": [
+                    {
+                        "domain": "account",
+                        "action": "insert",
+                        "parameters": {
+                            "rows": [{"name": "Rolled back", "currency_code": "USD"}]
+                        },
+                    }
+                ]
             }
         )
     async with session_scope() as session:
@@ -218,14 +230,18 @@ async def test_category_identity_includes_type_and_parent(card_case):
     executor = build_command_executor(card_case["transactions"]._market_data_provider)
     result = await executor.execute(
         {
-            "domain": "category",
-            "action": "insert",
-            "parameters": {
-                "rows": [
-                    {"name": "Settlement", "category_type": "income"},
-                    {"name": "Settlement", "category_type": "expense"},
-                ]
-            },
+            "commands": [
+                {
+                    "domain": "category",
+                    "action": "insert",
+                    "parameters": {
+                        "rows": [
+                            {"name": "Settlement", "category_type": "income"},
+                            {"name": "Settlement", "category_type": "expense"},
+                        ]
+                    },
+                }
+            ]
         }
     )
     rows = result["sources"][0]["data"]["items"]

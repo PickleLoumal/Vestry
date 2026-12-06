@@ -516,12 +516,16 @@ async def test_native_vql_history_repair_uses_domain_transaction_without_approva
     with command_request_scope(session_id=str(uuid4()), actor=case["owner"]):
         result = await build_command_executor(provider).execute(
             {
-                "domain": "ledger",
-                "action": "repair_history",
-                "parameters": {
-                    "as_of": DAY.isoformat(),
-                    "coverage_start": "2026-09-01",
-                },
+                "commands": [
+                    {
+                        "domain": "ledger",
+                        "action": "repair_history",
+                        "parameters": {
+                            "as_of": DAY.isoformat(),
+                            "coverage_start": "2026-09-01",
+                        },
+                    }
+                ]
             }
         )
     assert result["committed"] and result["observations"]

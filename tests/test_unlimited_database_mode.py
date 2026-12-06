@@ -219,7 +219,7 @@ def test_unlimited_prompt_preserves_skills_and_overrides_mutation_transport():
     assert "vql_propose" not in prompt
     assert "For expense proposals" not in prompt
     assert "Do not reimplement ledger semantics" not in prompt
-    assert "vql_query" in prompt
+    assert "transaction.defaults" not in prompt
     assert "database_sql" not in prompt
     assert "catalog={}" not in prompt
     assert "catalog.domain" not in prompt

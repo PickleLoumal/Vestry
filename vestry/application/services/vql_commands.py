@@ -409,6 +409,15 @@ def build_command_executor(market_data_provider, *, catalog=None):
         )
         receipt_rows = result_rows if record else None
         receipt_columns = columns
+        evidence_rows = result_rows if record else None
+        evidence_columns = columns
+        if (domain, action) == ("transaction", "void"):
+            # Keep the field/value relation and existing bindings while giving
+            # the returned posted amount the same currency basis as the journal.
+            evidence_rows = "results.*.result"
+            evidence_columns = {
+                "amount": {"currency_field": "currency", "measure": "cash_flow_amount"}
+            }
         if domain == "payment":
             # A write confirms the affected bill and payment. Per-transaction
             # statement activity belongs to a later analysis query, not to the
@@ -470,9 +479,9 @@ def build_command_executor(market_data_provider, *, catalog=None):
                 extractors=(
                     partial(
                         receipt_evidence,
-                        columns=columns,
+                        columns=evidence_columns,
                         column_paths=column_paths,
-                        rows=result_rows if record else None,
+                        rows=evidence_rows,
                     ),
                 ),
                 rows=result_rows,

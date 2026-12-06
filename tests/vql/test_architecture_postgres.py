@@ -32,17 +32,21 @@ async def test_native_account_read_preserves_database_money(card_case):
     writer = build_command_executor(provider)
     result = await writer.execute(
         {
-            "domain": "account",
-            "action": "insert",
-            "parameters": {
-                "rows": [
-                    {
-                        "name": "Architecture decimal probe",
-                        "currency_code": "HKD",
-                        "opening_balance": str(expected),
-                    }
-                ]
-            },
+            "commands": [
+                {
+                    "domain": "account",
+                    "action": "insert",
+                    "parameters": {
+                        "rows": [
+                            {
+                                "name": "Architecture decimal probe",
+                                "currency_code": "HKD",
+                                "opening_balance": str(expected),
+                            }
+                        ]
+                    },
+                }
+            ]
         }
     )
     row = result["sources"][0]["data"]["accounts"][0]
@@ -91,29 +95,33 @@ async def test_subscription_command_uses_set_io(card_case):
             ):
                 bundle = await writer.execute(
                     {
-                        "domain": "subscription",
-                        "action": "change",
-                        "parameters": {
-                            "as_of": TODAY.isoformat(),
-                            "changes": [
-                                {
-                                    "action": "create",
-                                    "name": f"Review generic plan {count}-{i}",
-                                    "amount": "10.25",
-                                    "currency": "HKD",
-                                    "account_id": card_case["cash"],
-                                    "category_id": None,
-                                    "tags": [],
-                                    "auto_post": False,
-                                    "schedule": {
-                                        "frequency": "monthly",
-                                        "subscription_date": TODAY.isoformat(),
-                                        "timezone": "Asia/Hong_Kong",
-                                    },
-                                }
-                                for i in range(count)
-                            ],
-                        },
+                        "commands": [
+                            {
+                                "domain": "subscription",
+                                "action": "change",
+                                "parameters": {
+                                    "as_of": TODAY.isoformat(),
+                                    "changes": [
+                                        {
+                                            "action": "create",
+                                            "name": f"Review generic plan {count}-{i}",
+                                            "amount": "10.25",
+                                            "currency": "HKD",
+                                            "account_id": card_case["cash"],
+                                            "category_id": None,
+                                            "tags": [],
+                                            "auto_post": False,
+                                            "schedule": {
+                                                "frequency": "monthly",
+                                                "subscription_date": TODAY.isoformat(),
+                                                "timezone": "Asia/Hong_Kong",
+                                            },
+                                        }
+                                        for i in range(count)
+                                    ],
+                                },
+                            }
+                        ]
                     }
                 )
                 assert bundle["committed"]

@@ -709,3 +709,17 @@ def test_payment_proposal_amounts_are_revision_scoped_and_model_visible():
         assert cell["proposal_revision_id"] == "rev-2"
         assert cell["proposal_status"] == "pending"
         assert "2026-10-06" in cell["label"]
+
+
+def test_pending_card_returns_next_user_action_even_when_part_of_a_batch_committed():
+    from vestry.orchestrator.tool_result_store import project_model_output
+
+    group = {"group_id": "test", "status": "pending", "items": [
+        {"status": "approved"}, {"status": "pending"}
+    ]}
+    state = project_model_output({"proposal_group": group}, "interaction_ref")["proposal_state"]
+    assert state["next_action"] == "await_card_approval"
+    assert state["item_statuses"] == ["approved", "pending"]
+    assert "next_action" not in project_model_output(
+        {"proposal_group": {"status": "approved"}}, "interaction_ref"
+    )["proposal_state"]

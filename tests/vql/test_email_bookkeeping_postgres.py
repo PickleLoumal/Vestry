@@ -105,7 +105,7 @@ async def test_one_notification_one_lunch(card_case, tmp_path, monkeypatch, mode
         "description": "秋田冰室 早餐",
         "sources": [{"provider": "gmail", "external_id": "breakfast-notice"}],
     }
-    await executor.execute({**command, "parameters": {"rows": [breakfast]}})
+    await executor.execute({"commands": [{**command, "parameters": {"rows": [breakfast]}}]})
 
     async def purchases():
         async with session_scope() as db:
@@ -140,10 +140,10 @@ async def test_one_notification_one_lunch(card_case, tmp_path, monkeypatch, mode
     else:
         runtime = NativeRuntime(session_id="lunch")
 
-        receipt = await runtime.write(command, executor)
+        receipt = await runtime.write({"commands": [command]}, executor)
         assert receipt["committed"]
         # Repeating a bank notice after a lost reply uses its source identity.
-        await runtime.write(command, executor)
+        await runtime.write({"commands": [command]}, executor)
         assert len(runtime.proofs) == 2
 
     assert sorted((entry.description, entry.amount) for entry in await purchases()) == [

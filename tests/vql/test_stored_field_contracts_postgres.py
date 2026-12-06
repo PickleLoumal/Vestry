@@ -101,7 +101,7 @@ async def test_all_stored_fields_keep_one_source_and_exact_values(
             session_id="stored-field-contracts", actor=card_case["owner"]
         ):
             await writer.execute(
-                {"domain": domain, "action": action, "parameters": parameters}
+                {"commands": [{"domain": domain, "action": action, "parameters": parameters}]}
             )
 
     service = build_domain_engine(provider)

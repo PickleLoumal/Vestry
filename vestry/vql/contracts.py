@@ -12,7 +12,6 @@ from pydantic import (
     ConfigDict,
     Discriminator,
     Field,
-    RootModel,
     Tag,
     ValidationError,
     ValidationInfo,
@@ -653,7 +652,7 @@ class Write(Contract):
             value = resolve_reference(reference)
             try:
                 JsonPointer(pointer).set(values, value)
-            except JsonPointerException as exc:
+            except (JsonPointerException, ValueError) as exc:
                 raise CommandInputError(
                     f"Invalid binding target {pointer!r} within VQL parameters"
                 ) from exc
@@ -672,7 +671,3 @@ class MutationProgram(Contract):
         if len(set(names)) != len(names):
             raise ValueError("Mutation command names must be unique")
         return self
-
-
-class WriteRequest(RootModel[Write | MutationProgram]):
-    """The native write endpoint accepts a command or an atomic command graph."""

@@ -57,7 +57,7 @@ async def test_match_relation_uses_scoped_source_identity_and_all_financial_cand
     }
     rows = [row, breakfast, transfer, foreign]
     await build_command_executor(PROVIDER).execute(
-        {"domain": "transaction", "action": "insert", "parameters": {"rows": rows}}
+        {"commands": [{"domain": "transaction", "action": "insert", "parameters": {"rows": rows}}]}
     )
 
     inputs = [

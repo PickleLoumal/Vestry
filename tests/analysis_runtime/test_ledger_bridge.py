@@ -387,7 +387,7 @@ async def test_coding_bridge_reuses_read_sources_until_a_native_write():
         assert len(calls) == 1
         assert runtime.bundles[0]["reads"]["reused"] == 1
         response = await runtime.write(
-            {"domain": "transaction", "action": "insert", "parameters": {}}, commands
+            {"commands": [{"domain": "transaction", "action": "insert", "parameters": {}}]}, commands
         )
         assert response["committed"] is True
         await service.execute(plan)
@@ -401,14 +401,14 @@ async def test_failed_command_is_not_retried_or_published():
 
     commands = SimpleNamespace(
         commands={},
-        execute=AsyncMock(side_effect=ValueError("transaction rolled back")),
+        execute_program=AsyncMock(side_effect=ValueError("transaction rolled back")),
     )
     runtime = NativeRuntime()
     with pytest.raises(ValueError, match="transaction rolled back"):
         await runtime.write(
-            {"domain": "transaction", "action": "insert", "parameters": {}}, commands
+            {"commands": [{"domain": "transaction", "action": "insert", "parameters": {}}]}, commands
         )
-    commands.execute.assert_awaited_once()
+    commands.execute_program.assert_awaited_once()
     assert runtime.proofs == []
 
 

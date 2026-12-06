@@ -6,7 +6,7 @@ from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 from vestry.query_session import remember_results, writing_scope
-from vestry.vql.contracts import CommandInputError, MutationProgram, Write, WriteRequest
+from vestry.vql.contracts import CommandInputError, MutationProgram
 from vestry.vql.coordinates import RESULT_POINTER_PATTERN
 from vestry.vql.results import CapturedSource, scalar_value, seal_result
 
@@ -51,12 +51,7 @@ class CommandExecutor:
         )
 
     async def execute(self, arguments, *, resolve_reference=None):
-        request = WriteRequest.model_validate(arguments).root
-        program = (
-            MutationProgram(commands=[request])
-            if isinstance(request, Write)
-            else request
-        )
+        program = MutationProgram.model_validate(arguments)
         return await self.execute_program(program, resolve_reference=resolve_reference)
 
     @staticmethod
@@ -115,7 +110,7 @@ class CommandExecutor:
                     "rows": selected,
                 }
 
-    async def execute_program(self, program, *, resolve_reference=None):
+    async def execute_program(self, program: MutationProgram, *, resolve_reference=None):
         steps = {step.name: step for step in program.commands}
         owners = {}
         for step in program.commands:

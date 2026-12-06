@@ -54,7 +54,7 @@ async def test_payment_receipt_does_not_republish_statement_activity(
     )
     with command_request_scope(session_id="chat", actor="owner"):
         bundle = await vql_commands.build_command_executor(None).execute(
-            {"domain": "payment", "action": action, "parameters": parameters}
+            {"commands": [{"domain": "payment", "action": action, "parameters": parameters}]}
         )
     data = bundle["sources"][0]["data"]
     captured = data["results"][0]["result"]
@@ -110,18 +110,22 @@ async def test_installment_receipt_uses_contract_values_without_duplicate_schedu
     with command_request_scope(session_id="chat", actor="owner"):
         bundle = await vql_commands.build_command_executor(None).execute(
             {
-                "domain": "installment",
-                "action": "create",
-                "parameters": {
-                    "name": "Laptop",
-                    "amount_basis": "principal_total",
-                    "amount": 1200,
-                    "currency": "HKD",
-                    "frequency": "monthly",
-                    "installments_total": 12,
-                    "start_date": "2026-11-06",
-                    "account_id": "card",
-                },
+                "commands": [
+                    {
+                        "domain": "installment",
+                        "action": "create",
+                        "parameters": {
+                            "name": "Laptop",
+                            "amount_basis": "principal_total",
+                            "amount": 1200,
+                            "currency": "HKD",
+                            "frequency": "monthly",
+                            "installments_total": 12,
+                            "start_date": "2026-11-06",
+                            "account_id": "card",
+                        },
+                    }
+                ]
             }
         )
     assert len(bundle["items"]["written"]["rows"]) == 1
@@ -151,3 +155,58 @@ def test_reconciliation_modes_share_duplicate_account_validation():
     ):
         with pytest.raises(ValueError, match="only once"):
             definition.parameters.model_validate({"items": [row, row]})
+
+
+async def test_void_confirmation_publishes_without_internal_fields(monkeypatch):
+    from tests.support.vql_publication import NativeRuntime
+    from vestry.agents.guardian.agent import GuardianAgent
+
+    transaction_id = "00000000-0000-4000-8000-000000000001"
+    monkeypatch.setattr(
+        vql_commands.LedgerCommandExecutor,
+        "transaction_void",
+        AsyncMock(
+            return_value={
+                "transaction_id": transaction_id,
+                "voided": True,
+                "description": "Hotel",
+                "amount": Decimal("123.45"),
+                "currency": "HKD",
+            }
+        ),
+    )
+
+    @asynccontextmanager
+    async def scope():
+        yield SimpleNamespace()
+
+    monkeypatch.setattr(vql_commands, "session_scope", scope)
+    runtime = NativeRuntime()
+    with command_request_scope(session_id="chat", actor="owner"):
+        receipt = await runtime.write(
+            {
+                "commands": [
+                    {
+                        "domain": "transaction",
+                        "action": "void",
+                        "parameters": {"transaction_id": transaction_id},
+                    }
+                ]
+            },
+            vql_commands.build_command_executor(None),
+        )
+    cells = {
+        row["field"]["value"]: row["value"]
+        for row in receipt["items"]["written"]["rows"]
+    }
+    amount = cells["result.amount"]["answer_token"]
+    status = cells["result.voided"]["ref"]
+    answer = _compile_answer_for_delivery(
+        draft=f"已作废「Hotel」的 {amount} 支出。[cite:{status}]",
+        snapshot=runtime.run.freeze(),
+        visibility="user",
+    )
+    assert not GuardianAgent().validate(answer).issues
+    assert "123.45 HKD" in answer.document.plain_text
+    assert "true" not in answer.document.plain_text
+    assert transaction_id not in answer.document.plain_text

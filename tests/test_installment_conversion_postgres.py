@@ -310,13 +310,17 @@ async def test_conversion_and_all_twelve_statements(
                 ):
                     receipt = await build_command_executor(MARKET).execute(
                         {
-                            "domain": "installment",
-                            "action": "create",
-                            "parameters": {
-                                key: value
-                                for key, value in payload.items()
-                                if key != "idempotency_key"
-                            },
+                            "commands": [
+                                {
+                                    "domain": "installment",
+                                    "action": "create",
+                                    "parameters": {
+                                        key: value
+                                        for key, value in payload.items()
+                                        if key != "idempotency_key"
+                                    },
+                                }
+                            ]
                         }
                     )
                 assert receipt["committed"] is True

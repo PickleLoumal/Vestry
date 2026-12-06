@@ -36,20 +36,24 @@ async def test_native_account_balance_keeps_its_basis_through_net_worth_and_evid
     with command_request_scope(session_id="balance-basis", actor=case["owner"]):
         await build_command_executor(provider).execute(
             {
-                "domain": "installment",
-                "action": "create",
-                "parameters": {
-                    "name": "Balance basis installment",
-                    "amount_basis": "principal_total",
-                    "amount": "120",
-                    "fee_basis": "none",
-                    "currency": "HKD",
-                    "frequency": "monthly",
-                    "installments_total": 12,
-                    "start_date": TODAY.isoformat(),
-                    "adjustment_date": TODAY.isoformat(),
-                    "account_id": case["card"],
-                },
+                "commands": [
+                    {
+                        "domain": "installment",
+                        "action": "create",
+                        "parameters": {
+                            "name": "Balance basis installment",
+                            "amount_basis": "principal_total",
+                            "amount": "120",
+                            "fee_basis": "none",
+                            "currency": "HKD",
+                            "frequency": "monthly",
+                            "installments_total": 12,
+                            "start_date": TODAY.isoformat(),
+                            "adjustment_date": TODAY.isoformat(),
+                            "account_id": case["card"],
+                        },
+                    }
+                ]
             }
         )
     service = build_domain_engine(provider)

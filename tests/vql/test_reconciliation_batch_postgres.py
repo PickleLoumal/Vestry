@@ -208,22 +208,26 @@ async def test_native_reconciliation_receipt_retains_evidence(card_case):
     with command_request_scope(session_id="native-reconciliation", actor=case["owner"]):
         result = await build_command_executor(PROVIDER).execute(
             {
-                "domain": "account",
-                "action": "reconcile",
-                "parameters": {
-                    "items": [
-                        {
-                            "account_id": case["cash"],
-                            "target_balance": "4321.50",
-                            "date": TODAY.isoformat(),
+                "commands": [
+                    {
+                        "domain": "account",
+                        "action": "reconcile",
+                        "parameters": {
+                            "items": [
+                                {
+                                    "account_id": case["cash"],
+                                    "target_balance": "4321.50",
+                                    "date": TODAY.isoformat(),
+                                },
+                                {
+                                    "account_id": case["card"],
+                                    "target_balance": "-2345.67",
+                                    "date": TODAY.isoformat(),
+                                },
+                            ]
                         },
-                        {
-                            "account_id": case["card"],
-                            "target_balance": "-2345.67",
-                            "date": TODAY.isoformat(),
-                        },
-                    ]
-                },
+                    }
+                ]
             }
         )
     snapshot, model = materialize(result, tool_name="vql_write", call_id="reconcile")
@@ -290,17 +294,21 @@ async def test_native_reconciliation_preserves_decimal_precision(card_case):
     ):
         result = await build_command_executor(PROVIDER).execute(
             {
-                "domain": "account",
-                "action": "reconcile",
-                "parameters": {
-                    "items": [
-                        {
-                            "account_id": card_case["cash"],
-                            "target_balance": str(amount),
-                            "date": TODAY.isoformat(),
-                        }
-                    ]
-                },
+                "commands": [
+                    {
+                        "domain": "account",
+                        "action": "reconcile",
+                        "parameters": {
+                            "items": [
+                                {
+                                    "account_id": card_case["cash"],
+                                    "target_balance": str(amount),
+                                    "date": TODAY.isoformat(),
+                                }
+                            ]
+                        },
+                    }
+                ]
             }
         )
     row = result["sources"][0]["data"]["items"][0]["reconciliation"]

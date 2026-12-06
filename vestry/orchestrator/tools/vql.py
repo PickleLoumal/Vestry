@@ -122,9 +122,19 @@ def make_vql_read_tools(engine, commands):
             commands.commands.values() if arguments["unlimited"] else PROPOSAL_COMMANDS
         )
         try:
-            return describe_catalog(engine.catalog, available, **selectors)
+            description = describe_catalog(engine.catalog, available, **selectors)
         except ValueError as exc:
             raise ToolInputRepairError(str(exc)) from exc
+        # The catalog describes VQL independently of its host. The chat tool
+        # supplies the transport for each kind of operation in this mode.
+        description["tools"] = {}
+        if description["relations"]:
+            description["tools"]["relations"] = "vql_query"
+        if description["commands"]:
+            description["tools"]["commands"] = (
+                "vql_write" if arguments["unlimited"] else "vql_propose"
+            )
+        return description
 
     return (
         ToolDef(
@@ -190,22 +200,16 @@ def make_vql_write_tool(commands):
         write_reference_value,
     )
     from vestry.vql.catalog import parameter_schema
-    from vestry.vql.contracts import MutationProgram, WriteRequest
+    from vestry.vql.contracts import MutationProgram
 
-    single = command_schema(commands.commands.values())
-    batch = parameter_schema(MutationProgram)
-    schema = {
-        "type": "object",
-        "additionalProperties": False,
-        "$defs": batch["$defs"],
-        "properties": {**single["properties"], **batch["properties"]},
-    }
+    schema = parameter_schema(MutationProgram)
+    schema["$defs"]["Write"] = command_schema(commands.commands.values())
 
     async def prepare(arguments, context):
         if not context.invocation.unlimited:
             raise ToolInputRepairError("Direct ledger writes require Unlimited mode")
         try:
-            request = WriteRequest.model_validate(arguments)
+            request = MutationProgram.model_validate(arguments)
         except ValidationError as exc:
             raise ToolInputContractError("vql_write", cause=exc) from exc
         return PreparedToolArguments(
@@ -219,7 +223,7 @@ def make_vql_write_tool(commands):
 
     async def write(arguments):
         context = arguments["context"]
-        bundle = await commands.execute(
+        bundle = await commands.execute_program(
             arguments["request"],
             resolve_reference=lambda ref: write_reference_value(ref, context),
         )
@@ -231,9 +235,9 @@ def make_vql_write_tool(commands):
         handler=write,
         input_schema=schema,
         description_builder=(
-            "Commit a ledger command in Unlimited mode. Pass domain, action and parameters, "
-            "or commands and optional outputs for an atomic batch. Use vql_describe for "
-            "the selected command. The receipt identifies committed rows."
+            "Commit ledger changes in Unlimited mode. Pass a nonempty commands array, "
+            "with one element per named command in the same transaction. Use vql_describe for "
+            "the selected command. Read the returned rows for the actual effect."
         ),
         runtime=ToolRuntimeSpec(
             execution_mode=ExecutionMode.EXTERNAL_WRITE,
@@ -254,8 +258,6 @@ def make_vql_write_tool(commands):
             namespace="ledger",
             permission_class="write",
             open_input_schema_paths=(
-                "$.properties.parameters",
-                "$.properties.bindings",
                 "$.$defs.Write.properties.parameters",
                 "$.$defs.Write.properties.bindings",
             ),
@@ -347,8 +349,8 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
         input_schema=command_schema(PROPOSAL_COMMANDS),
         description_builder=(
             "Prepare a VQL domain command in the existing proposal card. "
-            "Manual mode waits for card approval; Approve for me uses the saved "
-            "approval preference. Domain and action select the command contract."
+            "The card displays the proposed changes. Use the saved "
+            "approval preference and check proposal_state for the outcome."
         ),
         runtime=ToolRuntimeSpec(
             execution_mode=ExecutionMode.EXTERNAL_WRITE,
