@@ -182,6 +182,7 @@ class RuntimeReasoningDelta:
     chunk_seq: int
     text: str
     elapsed_ms: int
+    summary_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -3039,6 +3040,7 @@ class ModelToolLoop:
                             provider_turn=turn_index,
                             chunk_seq=reasoning_chunk_seq,
                             text=item.text,
+                            summary_index=item.summary_index,
                             elapsed_ms=int(
                                 (time.perf_counter() - provider_started_at) * 1000
                             ),

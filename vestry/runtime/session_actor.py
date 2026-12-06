@@ -41,6 +41,7 @@ from vestry.runtime.chat_protocol import (
     ProjectionRejection,
     fold_protocol_items,
     protocol_record_notification,
+    reasoning_delta_channel,
 )
 from vestry.runtime.chat_run_events import (
     ATTENTION_RUNTIME_EVENTS,
@@ -380,18 +381,21 @@ class _TransientText:
     length: int = 0
 
     def notification(self, thread_id: str, *, text: str, offset: int) -> dict[str, Any]:
-        assistant = isinstance(self.event, AssistantMessageDeltaEvent)
+        if isinstance(self.event, AssistantMessageDeltaEvent):
+            method, index = "item/agentMessage/delta", {}
+            item_id = self.event.item_id
+        else:
+            method, index = reasoning_delta_channel(self.event.summary_index)
+            item_id = self.event.window_id
         return {
-            "method": "item/agentMessage/delta"
-            if assistant
-            else "item/reasoning/textDelta",
+            "method": method,
             "params": {
                 "threadId": thread_id,
                 "turnId": self.event.run_id,
-                "itemId": self.event.item_id if assistant else self.event.window_id,
+                "itemId": item_id,
                 "delta": text,
                 "textOffset": offset,
-                **({} if assistant else {"contentIndex": 0}),
+                **index,
             },
         }
 
@@ -534,7 +538,9 @@ class SessionActor:
         self._intent_cancel_requested_run_id: str | None = None
         self._workspace_stop: tuple[str, asyncio.Task[None]] | None = None
         self._pending: list[RuntimeStreamEvent] = []
-        self._transient_text: dict[tuple[str, str], _TransientText] = {}
+        self._transient_text: dict[
+            tuple[str, str], dict[int | None, _TransientText]
+        ] = {}
         from vestry.infrastructure.clients.openai_responses import (
             OpenAIResponsesTransport,
         )
@@ -889,6 +895,7 @@ class SessionActor:
             user_id=self.owner_user_id,
             thread_id=thread_id or self.session_id,
             turn_ids=tuple(turn.id for turn in turns),
+            include_context=False,
         )
         by_turn: dict[str, list[ChatProtocolRecord]] = {}
         for record in records:
@@ -2851,7 +2858,8 @@ class SessionActor:
         """
         return tuple(
             item.notification(self.session_id, text="".join(item.chunks), offset=0)
-            for item in self._transient_text.values()
+            for parts in self._transient_text.values()
+            for item in parts.values()
         )
 
     async def _enqueue_event(self, event: RuntimeStreamEvent) -> None:
@@ -2862,10 +2870,14 @@ class SessionActor:
                 else event.window_id
             )
             key = (event.run_id, item_id)
-            item = self._transient_text.get(key)
+            parts = self._transient_text.setdefault(key, {})
+            index = (
+                event.summary_index if isinstance(event, ReasoningDeltaEvent) else None
+            )
+            item = parts.get(index)
             if item is None:
                 item = _TransientText(event=event)
-                self._transient_text[key] = item
+                parts[index] = item
             offset = item.length
             item.event = event
             item.chunks.append(event.delta)
@@ -2879,9 +2891,24 @@ class SessionActor:
             return
 
         if isinstance(event, ReasoningWindowCompletedEvent):
-            item = self._transient_text.get((event.run_id, event.window_id))
-            if item is not None:
-                event = event.model_copy(update={"text": "".join(item.chunks)})
+            key = (event.run_id, event.window_id)
+            parts = self._transient_text.get(key)
+            if event.finish_reason == "content_filter":
+                # A subscriber reconnecting while the seal is being persisted
+                # must not receive a provider-withdrawn draft.
+                self._transient_text.pop(key, None)
+                event = event.model_copy(update={"text": "", "summary_parts": ()})
+            elif parts:
+                content = parts.get(None)
+                event = event.model_copy(
+                    update={
+                        "text": "".join(content.chunks) if content else "",
+                        "summary_parts": tuple(
+                            (index, "".join(parts[index].chunks))
+                            for index in sorted(i for i in parts if i is not None)
+                        ),
+                    }
+                )
         self._pending.append(event)
         # Item/lifecycle facts remain durable before publication. Text deltas
         # above are resident notifications, never database transactions.
@@ -2891,13 +2918,14 @@ class SessionActor:
         """Keep interrupted/unclosed items as one full-text durable snapshot."""
         keys = [key for key in self._transient_text if key[0] == run_id]
         snapshots = [
-            self._transient_text[key].event.model_copy(
+            part.event.model_copy(
                 update={
-                    "delta": "".join(self._transient_text[key].chunks),
+                    "delta": "".join(part.chunks),
                     "text_offset": 0,
                 }
             )
             for key in keys
+            for part in self._transient_text[key].values()
         ]
         self._pending.extend(sorted(snapshots, key=lambda event: event.sequence))
         for key in keys:

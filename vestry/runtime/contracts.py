@@ -1054,6 +1054,7 @@ class ReasoningDeltaEvent(RuntimeEventBase):
     provider_response_id: str | None = Field(default=None, min_length=1)
     chunk_seq: int = Field(ge=0)
     delta: PreservedText
+    summary_index: int | None = Field(default=None, ge=0)
     text_offset: int | None = Field(default=None, ge=0)
     elapsed_ms: int | None = Field(
         default=None,
@@ -1074,6 +1075,8 @@ class ReasoningWindowCompletedEvent(RuntimeEventBase):
     finish_reason: str | None = Field(default=None, min_length=1)
     status: Literal["completed", "truncated", "error", "cancelled"]
     text: PreservedText | None = None
+    # Original indices survive interruptions and independently resumable parts.
+    summary_parts: tuple[tuple[Annotated[int, Field(ge=0)], PreservedText], ...] = ()
 
 
 class AssistantMessageStartedEvent(RuntimeEventBase):

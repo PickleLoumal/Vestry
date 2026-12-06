@@ -13,6 +13,7 @@ from vestry.infrastructure.clients.response_turn_adapter import extract_response
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseCompleted,
+    ResponseReasoningDelta,
     ResponseToolCall,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
@@ -279,6 +280,65 @@ def client(handler, **kwargs):
         **kwargs,
         http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
     )
+
+
+@pytest.mark.asyncio
+async def test_public_summary_deltas_and_terminal_items_share_part_identity():
+    first = {
+        "id": "rs-a",
+        "type": "reasoning",
+        "summary": [
+            {"type": "summary_text", "text": "Reading the totals."},
+            {"type": "summary_text", "text": "Checking the dates."},
+        ],
+    }
+    second = {
+        "id": "rs-b",
+        "type": "reasoning",
+        "summary": [{"type": "summary_text", "text": "Comparing both."}],
+        "encrypted_content": "opaque-continuation",
+        "content": [{"type": "reasoning_text", "text": "private-trace"}],
+    }
+    same_part = {"item_id": "rs-a", "output_index": 0, "summary_index": 0}
+    events = [
+        {
+            "type": "response.reasoning_summary_text.delta",
+            "delta": "Reading",
+            **same_part,
+        },
+        {
+            "type": "response.reasoning_summary_text.done",
+            "text": "Reading the totals.",
+            **same_part,
+        },
+        {
+            "type": "response.reasoning_summary_part.done",
+            "part": first["summary"][0],
+            **same_part,
+        },
+        {"type": "response.output_item.done", "output_index": 0, "item": first},
+        terminal([first, second, message()]),
+    ]
+
+    def transport(request):
+        assert json.loads(request.content)["reasoning"]["summary"] == "auto"
+        return httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, stream=Fragments(events)
+        )
+
+    adapter = client(transport)
+    try:
+        stream = await adapter.create(model=MODEL, input="test", stream=True)
+        observed = [e async for e in stream]
+    finally:
+        await adapter.close()
+    assert [e for e in observed if isinstance(e, ResponseReasoningDelta)] == [
+        ResponseReasoningDelta(text="Reading", summary_index=0),
+        ResponseReasoningDelta(text=" the totals.", summary_index=0),
+        ResponseReasoningDelta(text="Checking the dates.", summary_index=1),
+        ResponseReasoningDelta(text="Comparing both.", summary_index=2),
+    ]
+    assert isinstance(observed[-1], ResponseCompleted)
 
 
 @pytest.mark.asyncio

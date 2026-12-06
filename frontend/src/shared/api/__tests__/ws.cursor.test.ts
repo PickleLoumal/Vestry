@@ -151,7 +151,11 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     socket.receive({ method: 'vestry/replay/completed', params: { seq: 10 } })
     socket.receive({ method: 'item/agentMessage/delta', params: { threadId: 's1', turnId: 'turn', itemId: 'answer', delta: 'text', textOffset: 0 } })
     socket.receive({ method: 'item/reasoning/textDelta', params: { threadId: 's1', turnId: 'turn', itemId: 'reasoning', delta: 'thought', contentIndex: 0, textOffset: 0 } })
-    expect(onTransientNotification).toHaveBeenCalledTimes(2)
+    socket.receive({ method: 'item/reasoning/summaryTextDelta', params: { threadId: 's1', turnId: 'turn', itemId: 'reasoning', delta: 'summary', summaryIndex: 1, textOffset: 0 } })
+    expect(onTransientNotification).toHaveBeenCalledTimes(3)
+    expect(onTransientNotification).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: 'item/reasoning/summaryTextDelta', summaryIndex: 1, textOffset: 0,
+    }))
     expect(onCanonicalNotification).not.toHaveBeenCalled()
     expect(client.getLastSeq()).toBe(10)
     socket.receive({ method: 'item/agentMessage/delta', seq: 11, params: { threadId: 's1', turnId: 'turn', itemId: 'answer', delta: 'old durable history', textOffset: 4 } })

@@ -29,13 +29,15 @@ from vestry.infrastructure.clients.inference_transport import (
     inference_unavailable_error,
 )
 from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
+from vestry.infrastructure.clients.responses_summary import ResponsesSummaryStream
 from vestry.infrastructure.clients.responses_types import (
+    UnexpectedAnswerToolCall,
+    native_message_phase,
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
     ResponseAssistantMessageStart,
     ResponseCompleted,
-    ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseStreamEvent,
     ResponseToolCall,
@@ -158,6 +160,10 @@ class _DeepSeekStreamProtocolError(RuntimeError):
     def __init__(self, message: str, *, usage_recorded: bool = False) -> None:
         self.usage_recorded = usage_recorded
         super().__init__(message)
+
+
+class _UnexpectedAnswerToolCall(_DeepSeekStreamProtocolError, UnexpectedAnswerToolCall):
+    pass
 
 
 @dataclass
@@ -374,7 +380,8 @@ def _validate_function_call_identity(
         tool_policy.selection in {"none", "specific"}
         and name not in tool_policy.allowed_names
     ):
-        raise _DeepSeekStreamProtocolError(
+        error = _UnexpectedAnswerToolCall if tool_policy.selection == "none" else _DeepSeekStreamProtocolError
+        raise error(
             f"DeepSeek emitted undeclared function call {name!r}",
             usage_recorded=usage_recorded,
         )
@@ -625,7 +632,8 @@ _DEEPSEEK_STREAM_EVENT_HANDLERS = {
     "response.output_item.added": "_on_output_item_added",
     "response.output_text.delta": "_on_output_text_delta",
     "response.output_text.done": "_on_output_text_done",
-    "response.reasoning_text.delta": "_on_reasoning_text_delta",
+    "response.reasoning_text.delta": "_on_reasoning_text",
+    "response.reasoning_text.done": "_on_reasoning_text",
     "response.function_call_arguments.delta": "_on_function_arguments_delta",
     "response.function_call_arguments.done": "_on_function_arguments_done",
     "response.web_search_call.in_progress": "_on_web_search_event",
@@ -644,14 +652,16 @@ class _DeepSeekStreamAssembler:
     """Assemble one native Responses stream behind a small event interface."""
 
     tool_policy: ProviderToolPolicy
-    structured_response: StructuredResponseTransport | None = None
+    structured_output: StructuredResponseTransport | None = None
     assistant_items: dict[str, _AssistantItem] = field(default_factory=dict)
     tool_items: dict[str, _ToolItem] = field(default_factory=dict)
     function_item_ids_by_call_id: dict[str, str] = field(default_factory=dict)
     web_search_items: dict[str, _WebSearchItem] = field(default_factory=dict)
     terminal_response: Mapping[str, Any] | None = None
     terminal_type: str | None = None
+    content_filtered: bool = False
     reasoning_started: bool = False
+    thoughts: ResponsesSummaryStream = field(default_factory=ResponsesSummaryStream)
     last_event_type: str | None = None
     received_output_event: bool = False
 
@@ -703,6 +713,27 @@ class _DeepSeekStreamAssembler:
         handler = getattr(self, handler_name)
         return handler(data)
 
+    def _message_item(
+        self, item_id: str, output_index: int, item: Mapping[str, Any] | None = None
+    ) -> _AssistantItem:
+        tracked = self.assistant_items.setdefault(
+            item_id, _AssistantItem(item_id=item_id, output_index=output_index)
+        )
+        # The reserved response-schema function fixes its semantic role at start.
+        if self.structured_output and item_id in self.structured_output.item_ids:
+            phase: AssistantMessagePhase = "final_answer"
+        else:
+            phase = native_message_phase(item.get("phase"), status=item.get("status")) if item else None
+            if self.structured_output and phase == "final_answer":
+                # This closes an ordinary message on the wire. The reserved
+                # submission call owns the answer in this transport.
+                phase = None
+        if phase is not None:
+            if tracked.phase is not None and tracked.phase != phase:
+                raise _DeepSeekStreamProtocolError("Assistant message phase changed")
+            tracked.phase = phase
+        return tracked
+
     def _on_output_item_added(
         self,
         data: Mapping[str, Any],
@@ -717,14 +748,7 @@ class _DeepSeekStreamAssembler:
         output_index = _event_output_index(data.get("output_index"))
         item_type = item.get("type")
         if item_type == "message":
-            tracked = _AssistantItem(
-                item_id=item_id,
-                output_index=output_index,
-                phase=self.structured_response.phase(item_id)
-                if self.structured_response is not None
-                else None,
-            )
-            self.assistant_items[item_id] = tracked
+            tracked = self._message_item(item_id, output_index, item)
             started = _assistant_message_start(tracked)
             return [started] if started is not None else []
         if item_type == "reasoning":
@@ -774,16 +798,7 @@ class _DeepSeekStreamAssembler:
             return []
         if not delta:
             return []
-        tracked = self.assistant_items.setdefault(
-            item_id,
-            _AssistantItem(
-                item_id=item_id,
-                output_index=_event_output_index(data.get("output_index")),
-                phase=self.structured_response.phase(item_id)
-                if self.structured_response is not None
-                else None,
-            ),
-        )
+        tracked = self._message_item(item_id, _event_output_index(data.get("output_index")))
         events: list[ResponseStreamEvent] = []
         started = _assistant_message_start(tracked)
         if started is not None:
@@ -813,18 +828,47 @@ class _DeepSeekStreamAssembler:
         reconciled = _reconcile_message_text(tracked, text)
         return [reconciled] if reconciled is not None else []
 
-    def _on_reasoning_text_delta(
+    def _on_reasoning_text(
         self,
         data: Mapping[str, Any],
     ) -> list[ResponseStreamEvent]:
-        delta = data.get("delta")
-        if not isinstance(delta, str) or not delta:
+        snapshot = (
+            data.get("type") or data.get("event")
+        ) == "response.reasoning_text.done"
+        return self._thought_part(
+            data.get("item_id"),
+            data.get("content_index", 0),
+            data.get("text" if snapshot else "delta"),
+            snapshot=snapshot,
+        )
+
+    def _thought_part(
+        self, item_id: object, index: object, text: object, *, snapshot: bool
+    ) -> list[ResponseStreamEvent]:
+        # DeepSeek's chat protocol designates its thinking block for display.
+        # Other Responses providers require their own public summary field.
+        events: list[ResponseStreamEvent] = list(
+            self.thoughts.append_part(item_id, index, text, snapshot=snapshot)
+        )
+        if events and not self.reasoning_started:
+            self.reasoning_started = True
+            events.insert(0, ResponseReasoningUpdate(reasoning_tokens=0))
+        return events
+
+    def _complete_thought_item(
+        self, item: Mapping[str, Any]
+    ) -> list[ResponseStreamEvent]:
+        content = item.get("content")
+        if not isinstance(content, list):
             return []
         events: list[ResponseStreamEvent] = []
-        if not self.reasoning_started:
-            self.reasoning_started = True
-            events.append(ResponseReasoningUpdate(reasoning_tokens=0))
-        events.append(ResponseReasoningDelta(text=delta))
+        for index, part in enumerate(content):
+            if isinstance(part, Mapping) and part.get("type") == "reasoning_text":
+                events.extend(
+                    self._thought_part(
+                        item.get("id"), index, part.get("text"), snapshot=True
+                    )
+                )
         return events
 
     def _on_function_arguments_delta(
@@ -911,6 +955,8 @@ class _DeepSeekStreamAssembler:
         item_type = item.get("type")
         if item_type == "message":
             return self._complete_message_item(item_id, item, data)
+        if item_type == "reasoning":
+            return self._complete_thought_item(item)
         if item_type == "function_call":
             return self._complete_function_item(item_id, item, data)
         if item_type == "web_search_call":
@@ -923,29 +969,7 @@ class _DeepSeekStreamAssembler:
         item: Mapping[str, Any],
         data: Mapping[str, Any],
     ) -> list[ResponseStreamEvent]:
-        tracked = self.assistant_items.setdefault(
-            item_id,
-            _AssistantItem(
-                item_id=item_id,
-                output_index=_event_output_index(data.get("output_index")),
-                phase=self.structured_response.phase(item_id)
-                if self.structured_response is not None
-                else None,
-            ),
-        )
-        if self.structured_response is not None and tracked.phase is None:
-            # A native message may precede a response-format call. Resolve its
-            # phase from the complete output before completing its lifecycle.
-            events = []
-            started = _assistant_message_start(tracked)
-            if started is not None:
-                events.append(started)
-            delta = _reconcile_message_text(
-                tracked, _message_text(item) or tracked.text
-            )
-            if delta is not None:
-                events.append(delta)
-            return events
+        tracked = self._message_item(item_id, _event_output_index(data.get("output_index")), item)
         return list(
             _assistant_message_done(tracked, _message_text(item) or tracked.text)
         )
@@ -1021,6 +1045,15 @@ class _DeepSeekStreamAssembler:
             raise _DeepSeekStreamProtocolError(
                 "DeepSeek terminal event disagreed with its response status"
             )
+        self.content_filtered = (
+            expected_status == "incomplete"
+            and _incomplete_finish_reason(response) == "content_filter"
+        )
+        if self.content_filtered:
+            response = {
+                **response,
+                "output": _refused_response_output(response.get("output")),
+            }
         self.terminal_response = response
         self.terminal_type = event_type
         return []
@@ -1039,6 +1072,14 @@ class _DeepSeekStreamAssembler:
         raise failure
 
     def terminal_events(self, response_output: object) -> list[ResponseStreamEvent]:
+        if self.content_filtered and isinstance(response_output, list):
+            # The provider withdrew provisional text and calls. A refusal part
+            # stays on the terminal receipt; only executed web activity replays.
+            response_output = [
+                item
+                for item in response_output
+                if item.get("type") == "web_search_call"
+            ]
         used_tool = _validate_response_output(
             response_output,
             tool_policy=self.tool_policy,
@@ -1055,7 +1096,8 @@ class _DeepSeekStreamAssembler:
                 usage_recorded=True,
             )
         events, terminal_function_ids = self._terminal_output_events(response_output)
-        self._validate_terminal_function_set(terminal_function_ids)
+        if not self.content_filtered:
+            self._validate_terminal_function_set(terminal_function_ids)
         events.extend(self._failed_web_search_events())
         return events
 
@@ -1074,7 +1116,9 @@ class _DeepSeekStreamAssembler:
             if not isinstance(item_id, str) or not item_id:
                 continue
             item_type = item.get("type")
-            if item_type == "message":
+            if item_type == "reasoning":
+                events.extend(self._complete_thought_item(item))
+            elif item_type == "message":
                 events.extend(
                     self._terminal_message_events(item_id, item, output_index)
                 )
@@ -1095,18 +1139,7 @@ class _DeepSeekStreamAssembler:
         item: Mapping[str, Any],
         output_index: int,
     ) -> list[ResponseStreamEvent]:
-        tracked = self.assistant_items.setdefault(
-            item_id,
-            _AssistantItem(
-                item_id=item_id,
-                output_index=output_index,
-                phase=self.structured_response.phase(item_id)
-                if self.structured_response is not None
-                else None,
-            ),
-        )
-        if self.structured_response is not None and tracked.phase is None:
-            tracked.phase = self.structured_response.phase(item_id)
+        tracked = self._message_item(item_id, output_index, item)
         return list(
             _assistant_message_done(
                 tracked,
@@ -1363,6 +1396,27 @@ def _incomplete_finish_reason(response: Mapping[str, Any]) -> str:
     return "incomplete"
 
 
+def _refused_response_output(output: object) -> list[Mapping[str, Any]]:
+    """DeepSeek retains executed searches and optional input-refusal explanations."""
+    if not isinstance(output, list):
+        return []
+    retained: list[Mapping[str, Any]] = []
+    for item in output:
+        if not isinstance(item, Mapping):
+            continue
+        if item.get("type") == "web_search_call":
+            retained.append(item)
+        elif item.get("type") == "message" and isinstance(item.get("content"), list):
+            refusals = [
+                p
+                for p in item["content"]
+                if isinstance(p, Mapping) and p.get("type") == "refusal"
+            ]
+            if refusals:
+                retained.append({**item, "content": refusals})
+    return retained
+
+
 def _message_text(item: Mapping[str, Any]) -> str:
     parts: list[str] = []
     content = item.get("content")
@@ -1583,6 +1637,7 @@ def _deepseek_completed_event(
     continuation: Mapping[str, Any],
     terminal_response: Mapping[str, Any],
     terminal_type: str,
+    structured: StructuredResponseTransport | None,
 ) -> ResponseCompleted:
     return ResponseCompleted(
         response_id=response_id,
@@ -1594,6 +1649,13 @@ def _deepseek_completed_event(
         active_context_tokens=reported_active_context_tokens(raw_usage),
         continuation_state=continuation,
         provider_output=tuple(terminal_response.get("output") or ()),
+        submitted_answer_item_ids=(
+            frozenset(
+                item["id"] for item in terminal_response.get("output") or ()
+                if item.get("id") in structured.item_ids
+                and item.get("status", "completed") == "completed"
+            ) if structured else None
+        ),
         finish_reason=(
             _incomplete_finish_reason(terminal_response)
             if terminal_type == "response.incomplete"
@@ -2105,9 +2167,7 @@ class DeepSeekResponsesClient:
         if "tools" in body:
             wire_body["tools"] = list(body["tools"])
         structured = StructuredResponseTransport.configure(wire_body)
-        assembler = _DeepSeekStreamAssembler(
-            tool_policy=tool_policy, structured_response=structured
-        )
+        assembler = _DeepSeekStreamAssembler(tool_policy=tool_policy, structured_output=structured)
         run_id = run_id_from_metadata(metadata)
         logger.info(
             "deepseek_responses_stream_start",
@@ -2193,6 +2253,7 @@ class DeepSeekResponsesClient:
             continuation=continuation,
             terminal_response=terminal_response,
             terminal_type=terminal_type,
+            structured=structured,
         )
         logger.info(
             "deepseek_responses_stream_end",

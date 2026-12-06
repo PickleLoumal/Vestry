@@ -1173,6 +1173,7 @@ class _RuntimeEventCollector:
             provider_turn=event.provider_turn,
             chunk_seq=event.chunk_seq,
             delta=event.text,
+            summary_index=event.summary_index,
             elapsed_ms=event.elapsed_ms,
         )
 

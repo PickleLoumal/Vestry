@@ -643,6 +643,7 @@ export const ReasoningDeltaEventSchema = RuntimeEventBaseSchema.extend({
   provider_response_id: NonBlankStringSchema.nullable().optional().default(null),
   chunk_seq: z.number().int().min(0),
   delta: PreservedStringSchema,
+  summary_index: z.number().int().nonnegative().nullable().optional(),
   elapsed_ms: z.number().int().min(0).nullable().optional().default(null),
 })
 
@@ -655,6 +656,7 @@ export const ReasoningWindowCompletedEventSchema = RuntimeEventBaseSchema.extend
   reasoning_tokens: z.number().int().min(0).default(0),
   finish_reason: NonBlankStringSchema.nullable().optional().default(null),
   status: z.enum(['completed', 'truncated', 'error', 'cancelled']),
+  summary_parts: z.array(z.tuple([z.number().int().nonnegative(), PreservedStringSchema])).optional(),
 })
 
 /** One assistant item; null is provisional until the provider resolves its phase. */

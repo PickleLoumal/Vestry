@@ -19,7 +19,9 @@ from vestry.infrastructure.clients.inference_transport import (
     inference_http_client,
     inference_unavailable_error,
 )
+from vestry.infrastructure.clients.responses_summary import ResponsesSummaryStream
 from vestry.infrastructure.clients.responses_types import (
+    native_message_phase,
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -76,19 +78,6 @@ def _continuation_output_items(value: Any) -> list[Any]:
     # unencrypted reasoning item's empty summary is required on the next turn.
     # Keep its complete shape for both live continuation and checkpoint resume.
     return copy.deepcopy(value)
-
-
-def _native_assistant_message_phase(value: Any) -> AssistantMessagePhase | None:
-    if value == "commentary":
-        return "commentary"
-    if value == "final_answer":
-        return "final_answer"
-    return None
-
-
-def _assistant_message_phase(value: Any) -> AssistantMessagePhase:
-    """Preserve the optional provider phase without semantic inference."""
-    return _native_assistant_message_phase(value)
 
 
 def _event_output_index(value: Any) -> int | None:
@@ -373,6 +362,7 @@ class XAIResponsesClient:
         started_web_search_ids: set[str] = set()
         completed_web_search_ids: set[str] = set()
         buffered_turn_events: list[ResponseStreamEvent] = []
+        summaries = ResponsesSummaryStream()
         reasoning_started = False
         usage_recorded = False
 
@@ -437,6 +427,7 @@ class XAIResponsesClient:
                         web_search_items,
                         started_web_search_ids,
                         completed_web_search_ids,
+                        summaries=summaries,
                         request_input=body.get("input"),
                         request_instructions=(
                             body.get("instructions")
@@ -485,7 +476,7 @@ class XAIResponsesClient:
                                         buffered_event.item_id,
                                         {},
                                     )
-                                    phase = _native_assistant_message_phase(
+                                    phase = native_message_phase(
                                         stored.get("phase")
                                     )
                                     yield replace(buffered_event, phase=phase)
@@ -504,10 +495,11 @@ class XAIResponsesClient:
         started_web_search_ids: set[str],
         completed_web_search_ids: set[str],
         *,
+        summaries: ResponsesSummaryStream,
         request_input: Any = None,
         request_instructions: str | None = None,
     ) -> list[ResponseStreamEvent]:
-        results: list[ResponseStreamEvent] = []
+        results: list[ResponseStreamEvent] = list(summaries.event(data))
 
         if evt == "response.output_item.added":
             item = data.get("item") or {}
@@ -515,7 +507,7 @@ class XAIResponsesClient:
                 item_id = item.get("id")
                 output_index = _event_output_index(data.get("output_index"))
                 if isinstance(item_id, str) and item_id and output_index is not None:
-                    native_phase = _native_assistant_message_phase(item.get("phase"))
+                    native_phase = native_message_phase(item.get("phase"), status=item.get("status"))
                     assistant_messages[item_id] = {
                         "phase": native_phase,
                         "output_index": output_index,
@@ -523,7 +515,7 @@ class XAIResponsesClient:
                     results.append(
                         ResponseAssistantMessageStart(
                             item_id=item_id,
-                            phase=_assistant_message_phase(native_phase),
+                            phase=native_phase,
                             output_index=output_index,
                         )
                     )
@@ -566,10 +558,10 @@ class XAIResponsesClient:
                 output_index = _event_output_index(data.get("output_index"))
                 if output_index is None:
                     output_index = _event_output_index(stored.get("output_index"))
-                native_phase = _native_assistant_message_phase(item.get("phase"))
+                native_phase = native_message_phase(item.get("phase"), status=item.get("status"))
                 if native_phase is None:
-                    native_phase = _native_assistant_message_phase(stored.get("phase"))
-                phase = _assistant_message_phase(native_phase)
+                    native_phase = native_message_phase(stored.get("phase"))
+                phase = native_phase
                 if isinstance(item_id, str) and item_id and output_index is not None:
                     assistant_messages[item_id] = {
                         "phase": native_phase,
@@ -660,7 +652,7 @@ class XAIResponsesClient:
             output_index = _event_output_index(data.get("output_index"))
             if output_index is None:
                 output_index = _event_output_index(stored.get("output_index"))
-            phase = _assistant_message_phase(stored.get("phase"))
+            phase = native_message_phase(stored.get("phase"))
             if (
                 isinstance(item_id, str)
                 and item_id
@@ -677,10 +669,7 @@ class XAIResponsesClient:
                     )
                 )
 
-        elif evt in (
-            "response.reasoning_summary_text.delta",
-            "response.reasoning_text.delta",
-        ):
+        elif evt == "response.reasoning_text.delta":
             if isinstance(data.get("delta"), str) and data["delta"]:
                 results.append(ResponseReasoningUpdate(reasoning_tokens=0))
 
@@ -714,6 +703,7 @@ class XAIResponsesClient:
             response = data.get("response") or {}
 
             for item in response.get("output") or []:
+                results.extend(summaries.item(item))
                 if not isinstance(item, dict) or item.get("type") != "web_search_call":
                     continue
                 item_id = item.get("id")

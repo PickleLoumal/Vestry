@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import re
 import time
 import uuid
 from collections.abc import AsyncGenerator, Iterable, Mapping
@@ -36,6 +37,7 @@ from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_openai_chat,
 )
 from vestry.infrastructure.clients.responses_types import (
+    native_message_phase,
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -226,8 +228,8 @@ def _native_assistant_phase(
         content = delta.get("content")
         if not isinstance(content, str) or not content:
             continue
-        phase = delta.get("phase") or choice.get("phase")
-        if phase in {"commentary", "final_answer"}:
+        phase = native_message_phase(delta.get("phase") or choice.get("phase"))
+        if phase is not None:
             return phase
     return None
 
@@ -380,6 +382,7 @@ class _GLMStreamAssembler:
     response_id: str
     tool_policy: ProviderToolPolicy
     search_sources: dict[str, ResponseWebSearchSource] = field(default_factory=dict)
+    search_references: dict[str, set[str]] = field(default_factory=dict)
     assistant_content: str = ""
     assistant_reasoning_content: str = ""
     reasoning_started: bool = False
@@ -406,7 +409,11 @@ class _GLMStreamAssembler:
                     url=result.get("link"),
                     title=result.get("title"),
                     snippet=result.get("content"),
+                    source=result.get("media"), published_at=result.get("publish_date"),
                 )
+                ref, url = result.get("refer"), result.get("link")
+                if isinstance(ref, str) and isinstance(url, str) and url in self.search_sources:
+                    self.search_references.setdefault(ref, set()).add(url)
         self.finish_reason = _finish_reason(data) or self.finish_reason
         self._accept_usage(data.get("usage"))
         events = self._reasoning_events(data)
@@ -532,6 +539,19 @@ class _GLMStreamAssembler:
         )
         self._validate_terminal_content(tool_calls)
         return events, self._assistant_message(tool_calls)
+
+    def annotated_message(self) -> tuple[dict, ...]:
+        annotations = []
+        for match in re.finditer(r"\[(?:(?:来源|來源|source)\s*[:：]\s*)?(ref_\d+)\]", self.assistant_content, re.I):
+            urls = self.search_references.get(match[1], ())
+            if len(urls) == 1:
+                annotations.append(dict(type="url_citation", url=next(iter(urls)),
+                                        start_index=match.start(), end_index=match.end()))
+        if not annotations:
+            return ()
+        return ({"type": "message", "role": "assistant", "id": self.assistant_item_id,
+                 "content": [{"type": "output_text", "text": self.assistant_content,
+                              "annotations": annotations}]},)
 
     def _assistant_done_events(self) -> list[ResponseStreamEvent]:
         if not self.assistant_message_started:
@@ -1193,6 +1213,7 @@ class GLMResponsesClient:
             active_context_tokens=assembler.active_context_tokens,
             continuation_state=state.to_continuation_state(),
             finish_reason=assembler.finish_reason,
+            provider_output=assembler.annotated_message(),
         )
 
     async def close(self) -> None:

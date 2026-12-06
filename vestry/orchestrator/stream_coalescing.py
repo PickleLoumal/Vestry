@@ -24,7 +24,7 @@ DEFAULT_DELTA_COALESCE_SECONDS = 0.020
 
 def _channel(event: ResponseStreamEvent) -> tuple[object, ...] | None:
     if isinstance(event, ResponseReasoningDelta):
-        return (ResponseReasoningDelta,)
+        return (ResponseReasoningDelta, event.summary_index)
     if isinstance(event, ResponseAssistantMessageDelta):
         return (
             ResponseAssistantMessageDelta,

@@ -957,3 +957,21 @@ async def test_glm_stream_parses_optional_space_and_rejects_missing_usage() -> N
     assert "omitted required" in str(error.value)
     assert not any(isinstance(event, ResponseCompleted) for event in events)
     await client.close()
+
+
+def test_glm_resolves_only_unambiguous_search_result_references():
+    from vestry.infrastructure.clients.glm_responses import _GLMStreamAssembler
+    from vestry.runtime.provider_tool_projection import resolve_provider_tool_policy
+
+    assembler = _GLMStreamAssembler("resp", resolve_provider_tool_policy("glm", (), None))
+    assembler.accept({"web_search": [
+        {"refer": "ref_1", "link": "https://example.org/one", "title": "First"},
+        {"refer": "ref_2", "link": "https://example.org/two", "title": "Second"},
+        {"refer": "ref_2", "link": "https://example.org/other", "title": "Other"},
+    ]})
+    text = "市场消息[来源：ref_1]，另一条[ref_2]。"
+    assembler.accept({"choices": [{"delta": {"content": text}}]})
+    (message,) = assembler.annotated_message()
+    (annotation,) = message["content"][0]["annotations"]
+    assert annotation["url"] == "https://example.org/one"
+    assert text[annotation["start_index"]:annotation["end_index"]] == "[来源：ref_1]"
