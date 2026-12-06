@@ -668,6 +668,15 @@ jobs:
           SMOKE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           SMOKE_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
+          # Sparkle's launchd helper uses the release account's system cache even
+          # when the previous app and its test home live on the external drive.
+          staging="$HOME/Library/Caches/com.vestry.desktop/org.sparkle-project.Sparkle/Installation"
+          image="$VESTRY_RELEASE_PROBE_ROOT/sparkle-installation.sparseimage"
+          mkdir -p "$staging"
+          [[ ! -L "$staging" && -z "$(ls -A "$staging")" ]]
+          hdiutil create -size 12g -type SPARSE -fs APFS -volname VestryUpgrade "$image"
+          hdiutil attach -nobrowse -mountpoint "$staging" "$image"
+          trap 'hdiutil detach "$staging" && rm -f "$image"' EXIT
           node desktop/scripts/verify-published-upgrade.mjs \
             desktop/release "$RELEASE_VERSION" \
             "${VESTRY_RELEASE_PROBE_ROOT}/u"
