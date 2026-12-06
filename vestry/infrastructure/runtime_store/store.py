@@ -3072,12 +3072,12 @@ class RuntimeStore:
             else None
         )
         document_json = (
-            json_lib.dumps(interaction.document.model_dump(mode="json"))
+            interaction.document.model_dump_json()
             if interaction.document is not None
             else None
         )
         attribution_json = (
-            json_lib.dumps(interaction.attribution.model_dump(mode="json"))
+            interaction.attribution.model_dump_json()
             if interaction.attribution is not None
             else None
         )
@@ -3468,6 +3468,7 @@ class RuntimeStore:
             ToolCallEvent,
             ToolResultEvent,
         )
+        from vestry.runtime.interaction_history import interaction_history_steps
 
         owner = user_id or self._default_user_id
         async with self._connection() as conn:
@@ -3546,11 +3547,7 @@ class RuntimeStore:
             response_summary=terminal.output.document.plain_text,
             tools_used=tools_used,
             output_schema="attributed_answer_v3",
-            thinking_steps=[
-                record.event
-                for record in records
-                if record.event["event"] != "evidence_frontier_updated"
-            ],
+            thinking_steps=interaction_history_steps(events),
             reasoning_text=reasoning_text or None,
             document=terminal.output.document,
             attribution=terminal.output.attribution,

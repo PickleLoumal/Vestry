@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import { useQueryClient } from '@tanstack/react-query'
 import { type CSSProperties, useEffect, useMemo, useState } from 'react'
-import { OverviewAutomationPreview, OverviewExpertTeam } from './OverviewAutomationPreview'
+import { OverviewBudgetHero, OverviewExpertTeam } from './OverviewAutomationPreview'
 import { OverviewKpiRow } from './OverviewKpiRow'
 import { WeeklySummary } from './WeeklySummary'
 import { OverviewSidebar } from './OverviewSidebar'
@@ -104,8 +104,7 @@ export function OverviewPage() {
           className={cn(WORKSPACE_PAGE_CONTAINER_CLASS, 'overflow-x-hidden pb-8')}
           aria-label="Overview"
         >
-          <OverviewAutomationPreview
-            showExpertTeam={false}
+          <OverviewBudgetHero
             kpiRow={
               <div className="flex min-w-0 flex-col gap-8">
                 <OverviewKpiRow

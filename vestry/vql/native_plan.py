@@ -19,6 +19,7 @@ from vestry.canonical_json import canonical_json_bytes
 from vestry.postgres_decimal import decimal_quotient
 from vestry.postgres_relations import PostgresRelations
 from vestry.relational import DatabaseSelection, filter_relation
+from vestry.vql import VqlQueryError
 from vestry.vql.catalog import qualified_columns
 from vestry.vql.contracts import SetUnion, TextSimilarity, View
 from vestry.vql.metric_expression import ColumnExpression
@@ -525,7 +526,7 @@ class NativePlan:
                 {field: node.quantity_parameters[field] for field in dimensions}
             )
             if node.row_count is not None and node.row_count > 1:
-                raise ValueError(
+                raise VqlQueryError(
                     f"Metric input requires one row from {operand.source!r}"
                 )
             if scalar_relations:
@@ -668,7 +669,7 @@ class NativePlan:
         elif shape.get("currency"):
             currency = ibis.literal(shape["currency"])
         else:
-            raise ValueError(
+            raise VqlQueryError(
                 "convert_currency requires a currency-valued input; "
                 f"{operation.field!r} has unit {shape.get('unit')!r} "
                 "and no source currency"
@@ -776,7 +777,7 @@ class NativePlan:
                     TextSimilarity,
                 ),
             ):
-                raise ValueError(
+                raise VqlQueryError(
                     "Quantity expressions require source-owned unit bindings"
                 )
             column = f"__derived_{len(self.nodes)}_{index}"
@@ -1207,7 +1208,7 @@ class NativePlan:
             ]
         for name, side in self.constraints:
             if rows[f"cardinality_{name}_{side}"]:
-                raise ValueError(f"Join {side} keys violate declared cardinality")
+                raise VqlQueryError(f"Join {side} keys violate declared cardinality")
         return rows
 
     async def bind(

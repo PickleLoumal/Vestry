@@ -20,6 +20,7 @@ import { SchoolTieIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useQueryClient } from '@tanstack/react-query'
+import { AnimatePresence } from 'motion/react'
 import {
   $createTextNode,
   $getNodeByKey,
@@ -167,11 +168,9 @@ function $readTypedMentionTrigger(): TypedTriggerState | null {
 export function $insertChatMentionAtTrigger(
   trigger: TypedTriggerState,
   mention: ChatMention
-): boolean {
+): NodeKey | null {
   const node = $getNodeByKey(trigger.nodeKey)
-  if (!$isTextNode(node)) {
-    return false
-  }
+  if (!$isTextNode(node)) return null
 
   const text = node.getTextContent()
   const before = text.slice(0, trigger.startOffset)
@@ -190,20 +189,20 @@ export function $insertChatMentionAtTrigger(
   mentionNode.insertAfter(trailingNode)
   const caretOffset = trailingText.startsWith(' ') ? 1 : 0
   trailingNode.select(caretOffset, caretOffset)
-  return true
+  return mentionNode.getKey()
 }
 
 // Lexical helper naming convention uses a `$` prefix for editor-state mutations.
 // biome-ignore lint/style/useNamingConvention: Match Lexical helper naming.
-function $insertChatMentionAtSelection(mention: ChatMention): boolean {
+function $insertChatMentionAtSelection(mention: ChatMention): NodeKey | null {
   const selection = $getSelection()
-  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return false
+  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return null
 
   const mentionNode = $createAccountMentionNode(mention)
   const trailingNode = $createTextNode(' ')
   selection.insertNodes([mentionNode, trailingNode])
   trailingNode.select(1, 1)
-  return true
+  return mentionNode.getKey()
 }
 
 export function ChatMentionPlugin({
@@ -273,9 +272,10 @@ export function ChatMentionPlugin({
     })
   }, [disabled, editor, openRequestKey])
 
-  useEffect(() => {
-    onOpenChange?.(Boolean(trigger))
-  }, [onOpenChange, trigger])
+  const open = Boolean(trigger) && !disabled
+  useLayoutEffect(() => {
+    onOpenChange?.(open)
+  }, [onOpenChange, open])
 
   const accountCandidates = useMemo(() => {
     const needle = trigger?.query.trim().toLowerCase() ?? ''
@@ -389,10 +389,7 @@ export function ChatMentionPlugin({
   }, [dismissMenu, editor, trigger])
 
   useLayoutEffect(() => {
-    if (!trigger || disabled) {
-      setMenuPosition({ left: 0, top: 0, width: 0, maxHeight: CODEX_COMMAND_MENU_MAX_HEIGHT_PX })
-      return
-    }
+    if (!trigger || disabled) return
 
     const measureMenuPosition = () => {
       const root = editor.getRootElement()
@@ -476,35 +473,40 @@ export function ChatMentionPlugin({
     return unregister
   }, [disabled, editor])
 
-  const insertAccount = useCallback(
-    (account: AccountResponse) => {
-      if (!trigger) return
-      const mention = mentionFromAccount(account)
-      editor.update(() => {
-        if (trigger.kind === 'typed') $insertChatMentionAtTrigger(trigger, mention)
-        else $insertChatMentionAtSelection(mention)
-      })
-      void queryClient.prefetchQuery({
-        queryKey: accountPreviewQueryKey(account.id),
-        queryFn: () => fetchAccountPreview(account.id),
-      })
-      setTrigger(null)
-    },
-    [editor, queryClient, trigger]
-  )
+  const insertMention = useCallback((mention: ChatMention) => {
+    if (!trigger) return
+    let insertedKey: NodeKey | null = null
+    editor.update(() => {
+      insertedKey = trigger.kind === 'typed'
+        ? $insertChatMentionAtTrigger(trigger, mention)
+        : $insertChatMentionAtSelection(mention)
+    }, {
+      onUpdate: () => {
+        if (!insertedKey || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+        // Keep inline text legible from its first frame. Animate only the node
+        // inserted by this gesture, after Lexical has committed its final line box.
+        editor.getElementByKey(insertedKey)?.animate?.(
+          [
+            { transform: 'scale(0.96)', transformOrigin: 'center' },
+            { transform: 'scale(1)', transformOrigin: 'center' },
+          ],
+          { duration: 160, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
+        )
+      },
+    })
+    setTrigger(null)
+  }, [editor, trigger])
 
-  const insertPlugin = useCallback(
-    (plugin: VestryPlugin) => {
-      if (!trigger) return
-      editor.update(() => {
-        const mention = mentionFromPlugin(plugin)
-        if (trigger.kind === 'typed') $insertChatMentionAtTrigger(trigger, mention)
-        else $insertChatMentionAtSelection(mention)
-      })
-      setTrigger(null)
-    },
-    [editor, trigger]
-  )
+  const insertAccount = useCallback((account: AccountResponse) => {
+    insertMention(mentionFromAccount(account))
+    void queryClient.prefetchQuery({
+      queryKey: accountPreviewQueryKey(account.id),
+      queryFn: () => fetchAccountPreview(account.id),
+    })
+  }, [insertMention, queryClient])
+  const insertPlugin = useCallback((plugin: VestryPlugin) => {
+    insertMention(mentionFromPlugin(plugin))
+  }, [insertMention])
 
   const insertCandidate = useCallback(
     (candidate: MentionCandidate) => {
@@ -540,10 +542,9 @@ export function ChatMentionPlugin({
     )
   }, [activeIndex, candidates, dismissMenu, editor, insertCandidate, trigger])
 
-  if (!trigger || disabled) return null
-
-  return (
+  const menu = trigger && !disabled ? (
     <CodexCommandMenu
+      placement={dropUp ? 'above' : 'below'}
       ref={menuRef}
       id={menuId}
       maxHeight={menuPosition.maxHeight}
@@ -553,7 +554,7 @@ export function ChatMentionPlugin({
         left: menuPosition.left,
         top: menuPosition.top,
         width: menuPosition.width || undefined,
-        transform: dropUp ? 'translateY(-100%)' : undefined,
+        translate: dropUp ? '0 -100%' : undefined,
       }}
     >
       <CodexCommandMenuList>
@@ -678,5 +679,7 @@ export function ChatMentionPlugin({
         ) : null}
       </CodexCommandMenuList>
     </CodexCommandMenu>
-  )
+  ) : null
+
+  return <AnimatePresence>{menu}</AnimatePresence>
 }

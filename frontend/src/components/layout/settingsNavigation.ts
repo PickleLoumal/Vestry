@@ -4,6 +4,7 @@ import type { ModelSlotApi } from '@/components/settings/modelPreferences'
 import { isModelSettingsSlot } from '@/components/settings/modelPreferences'
 import {
   AiBrain01Icon,
+  Moon02Icon,
   AiChat02Icon,
   Analytics01Icon,
   Archive03Icon,
@@ -76,6 +77,12 @@ export const SETTINGS_PAGES = {
     href: '/settings/memory',
     icon: 'ui_book_open',
     classicIcon: BookOpen02Icon,
+  },
+  dream: {
+    text: 'Dream',
+    href: '/settings/memory/dream',
+    icon: 'moon_crescent',
+    classicIcon: Moon02Icon,
   },
   models: {
     text: 'AI models',

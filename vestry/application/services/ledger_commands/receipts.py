@@ -100,7 +100,9 @@ def receipt_evidence(payload, *, columns=None, column_paths=None, rows=None):
             "label": field["field"],
             "locator": field["source_locator"],
             "metadata": {
-                "source_record_key": str(record["id"])
+                "source_record_key": str(
+                    record["id"] if "id" in record else record["transaction_id"]
+                )
                 if record is not None
                 else field["source_locator"],
                 "command": command,

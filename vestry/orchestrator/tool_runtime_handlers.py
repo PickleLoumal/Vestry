@@ -345,6 +345,16 @@ def _tool_failure_outcome(
     execution_mode: ExecutionMode,
     arguments: dict[str, Any] | None = None,
 ) -> ToolOutcome:
+    from vestry.vql import VqlQueryError
+
+    if isinstance(exc, VqlQueryError) and execution_mode == ExecutionMode.READ:
+        return ToolOutcome.repairable_handler_failure(
+            tool_name=tool_name,
+            error_type=type(exc).__name__,
+            error_code="vql_query_invalid",
+            summary=str(exc),
+            details={"error_type": "vql_query_invalid"},
+        )
     if isinstance(exc, ToolPermissionPreparationError):
         return ToolOutcome.preparation_failed(tool_name=tool_name, error=exc)
     if isinstance(exc, ToolInputRepairError):

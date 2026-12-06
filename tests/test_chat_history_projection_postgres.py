@@ -1,5 +1,6 @@
 """History checkpoint parity through the production schema and SQL adapter."""
 
+import json
 import os
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -111,6 +112,162 @@ async def read(memory, **kwargs):
     ]
 
 
+async def test_legacy_windows_bind_only_owned_displayable_terminal_parts(case):
+    control, memory = case
+    writes = []
+    async with memory._connection() as conn:
+        for provider_turn, window in enumerate(
+            (
+                "openai",
+                "deepseek",
+                "filtered",
+                "wrong-id",
+                "wrong-response",
+                "wrong-turn",
+                "not-complete",
+                "other-provider",
+                "modern-empty",
+                "private",
+            )
+        ):
+            receipt = {
+                "event": "reasoning_window_completed",
+                "window_id": window,
+                "provider_response_id": window,
+                "provider_turn": provider_turn,
+                "status": "completed",
+                "text": "untyped",
+            }
+            if window == "filtered":
+                receipt["finish_reason"] = "content_filter"
+            if window == "modern-empty":
+                receipt["summary_parts"] = []
+            source = await conn.fetchval(
+                """INSERT INTO chat_run_events (user_id,session_id,run_id,seq,event)
+                   VALUES ('owner','thread','turn',$1,$2::jsonb)
+                   RETURNING global_seq""",
+                provider_turn,
+                json.dumps(receipt),
+            )
+            seal = ChatProtocolRecordWrite(
+                f"seal-{window}",
+                source,
+                "item_completed",
+                {
+                    "item": {
+                        "type": "reasoning",
+                        "id": window,
+                        "summary": [],
+                        "content": ["untyped"],
+                    }
+                },
+            )
+            writes.append(seal)
+            provider = {
+                "openai": "chatgpt",
+                "private": "openai",
+                "other-provider": "opaque",
+            }.get(window, "deepseek")
+            for position in (1, 0) if window == "openai" else (0,):
+                native_id = f"{window}-{position}"
+                native_item = {
+                    "type": "reasoning",
+                    "id": native_id,
+                    "status": "in_progress"
+                    if window == "not-complete"
+                    else "completed",
+                    "content": [{"type": "reasoning_text", "text": "DS visible"}],
+                    "summary": [
+                        {"type": "summary_text", "text": f" OA {position}\n"},
+                        {"type": "reasoning_text", "text": "never visible"},
+                    ]
+                    if window != "private"
+                    else [],
+                }
+                marker = {
+                    "type": "reasoning",
+                    "run_id": "turn",
+                    "native_provider": provider,
+                    "provider_item": native_item,
+                    "item_id": "different" if window == "wrong-id" else native_id,
+                    "response_id": "different"
+                    if window == "wrong-response"
+                    else window,
+                    "provider_turn": -1 if window == "wrong-turn" else provider_turn,
+                    "output_index": position,
+                }
+                writes.append(
+                    ChatProtocolRecordWrite(
+                        f"native-{native_id}",
+                        0,
+                        "context_marker",
+                        {"markerKind": "response_item", "item": marker},
+                        context_only=True,
+                    )
+                )
+
+    writes.append(
+        ChatProtocolRecordWrite(
+            "terminal",
+            0,
+            "turn_completed",
+            {"turn": {"id": "turn", "status": "completed"}},
+        )
+    )
+    await control.append_protocol_records(
+        user_id="owner", thread_id="thread", turn_id="turn", records=writes
+    )
+    # Even an identical turn/window ID from a different actor cannot see the value.
+    await control.append_protocol_records(
+        user_id="other", thread_id="thread", turn_id="turn", records=writes
+    )
+    async with memory._connection() as conn:
+        await conn.execute("UPDATE chat_turn_history SET projector_version=2")
+
+    def summaries(records):
+        return {
+            r.payload["item"]["id"]: r.payload["item"]["summary"]
+            for r in records
+            if r.record_kind == "item_completed" and r.payload["item"]["summary"]
+        }
+
+    expected = {"openai": [" OA 0\n", " OA 1\n"], "deepseek": ["DS visible"]}
+    assert summaries(await read(memory, page_size=3)) == expected
+    assert (
+        summaries(
+            await control.protocol_records(
+                user_id="owner",
+                thread_id="thread",
+                turn_ids=("turn",),
+                include_context=False,
+            )
+        )
+        == expected
+    )
+    assert (
+        summaries(
+            await control.protocol_records(
+                user_id="other",
+                thread_id="thread",
+                turn_ids=("turn",),
+                include_context=False,
+            )
+        )
+        == {}
+    )
+    async with memory._connection() as conn:
+        version = await conn.fetchval(
+            "SELECT max(projector_version) FROM chat_turn_history"
+        )
+        rewritten = await conn.fetchval(
+            """SELECT count(*) FROM chat_protocol_records
+               WHERE record_kind='item_completed'
+                 AND payload#>'{item,summary}' != '[]'::jsonb"""
+        )
+        assert version == 2
+        assert rewritten == 0
+
+
 async def test_inherited_answer_scope_is_owned_snapshot_not_source_lookup(case):
     from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
     from vestry.runtime.chat_protocol import protocol_record_notification
@@ -177,6 +334,93 @@ async def test_inherited_answer_scope_is_owned_snapshot_not_source_lookup(case):
         await conn.execute("DELETE FROM chat_thread_forks WHERE thread_id='fork'")
     inherited = await control.protocol_records(user_id="owner", thread_id="nested")
     assert protocol_record_notification(inherited[0])["params"]["attribution"] == payload["attribution"]
+
+
+async def test_stream_size_does_not_multiply_rows_in_either_chat_journal(case):
+    from tests.test_session_actor_rollout_items import _FakeCoordinator
+    from vestry.runtime.chat_run_events import ChatRunEventStore
+    from vestry.runtime.contracts import (
+        AssistantMessageDeltaEvent,
+        AssistantMessageEvent,
+        AssistantMessageStartedEvent,
+        ReasoningDeltaEvent,
+        ReasoningWindowCompletedEvent,
+        ReasoningWindowStartedEvent,
+    )
+    from vestry.runtime.session_actor import SessionActor
+
+    control, memory = case
+    async with memory._connection() as conn:
+        await conn.execute(
+            "UPDATE chat_turns SET status='inProgress', completed_at=NULL "
+            "WHERE user_id='owner' AND session_id='thread' AND turn_id='turn'"
+        )
+    actor = SessionActor(
+        "thread",
+        owner_user_id="owner",
+        coordinator=_FakeCoordinator(),
+        event_store=ChatRunEventStore(memory=memory),
+    )
+    message = dict(run_id="turn", item_id="message", phase="commentary", output_index=0)
+    reasoning = dict(run_id="turn", window_id="window", provider_turn=0)
+    try:
+        await actor._enqueue_event(ReasoningWindowStartedEvent(sequence=0, **reasoning))
+        await actor._enqueue_event(AssistantMessageStartedEvent(sequence=1, **message))
+        for index in range(1000):
+            await actor._enqueue_event(
+                ReasoningDeltaEvent(
+                    sequence=2 + 2 * index,
+                    chunk_seq=index,
+                    summary_index=0,
+                    delta="算",
+                    **reasoning,
+                )
+            )
+            await actor._enqueue_event(
+                AssistantMessageDeltaEvent(
+                    sequence=3 + 2 * index,
+                    delta="📊",
+                    **message,
+                )
+            )
+        await actor._enqueue_event(
+            ReasoningWindowCompletedEvent(
+                sequence=2002,
+                duration_ms=10,
+                status="completed",
+                **reasoning,
+            )
+        )
+        await actor._enqueue_event(
+            AssistantMessageEvent(
+                sequence=2003,
+                text="📊" * 1000,
+                **message,
+            )
+        )
+    finally:
+        await actor.close()
+
+    async with memory._connection() as conn:
+        raw_events = await conn.fetch(
+            "SELECT event->>'event' AS name FROM chat_run_events WHERE user_id='owner' "
+            "AND session_id='thread' AND run_id='turn' ORDER BY global_seq"
+        )
+    assert [r["name"] for r in raw_events] == [
+        "reasoning_window_started",
+        "assistant_message_started",
+        "reasoning_window_completed",
+        "assistant_message",
+    ]
+    saved = await control.protocol_records(user_id="owner", thread_id="thread")
+    assert [r.record_kind for r in saved] == [
+        "item_started",
+        "item_started",
+        "item_completed",
+        "item_completed",
+    ]
+    assert saved[2].payload["item"]["summary"] == ["算" * 1000]
+    assert saved[3].payload["item"]["text"] == "📊" * 1000
 
 
 async def test_checkpoint_atomic_append_cold_warm_late_tail_and_restart(case):

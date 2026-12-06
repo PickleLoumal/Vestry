@@ -7,6 +7,21 @@ from typing import Literal
 AssistantMessagePhase = Literal["commentary", "final_answer"] | None
 
 
+class UnexpectedAnswerToolCall(RuntimeError):
+    """A provider requested an executable tool during text-only submission."""
+
+
+def native_message_phase(value: object, *, status: object = None) -> AssistantMessagePhase:
+    """Decode only an explicit phase carried by the provider."""
+    if value == "commentary":
+        return "commentary"
+    # A provider may finish an in-progress answer candidate as commentary.
+    # The runtime can stream its text while the semantic phase is pending.
+    if value == "final_answer" and status != "in_progress":
+        return "final_answer"
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class ResponseAssistantMessageStart:
     """A provider assistant-message output item entered the response stream."""
@@ -288,6 +303,8 @@ def response_web_search_activity_from_item(
 @dataclass(frozen=True, slots=True)
 class ResponseReasoningDelta:
     text: str
+    # Set only for a provider-designated displayable summary or thinking part.
+    summary_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,6 +335,9 @@ class ResponseCompleted:
     # Native output is distinct from the verified/public answer projection.
     # Keep opaque reasoning and provider item metadata for exact next-turn replay.
     provider_output: tuple[Mapping[str, object], ...] = ()
+    # When the wire contract has a dedicated submission operation, only those
+    # items may end the user turn. An empty set still commits ordinary work.
+    submitted_answer_item_ids: frozenset[str] | None = None
 
 
 _ERROR_FINISH_REASONS = frozenset(

@@ -150,12 +150,6 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         if qualified:
             message += "; qualify the field: {available}"
             context["available"] = ", ".join(qualified)
-        elif (
-            isinstance(relation, Query)
-            and (declared := f"{relation.domain}_{name}") in schema
-        ):
-            message += "; this relation declares {declared}"
-            context["declared"] = repr(declared)
         elif (owner, scope) not in described_scopes:
             described_scopes.add((owner, scope))
             message += "; available: {available}"

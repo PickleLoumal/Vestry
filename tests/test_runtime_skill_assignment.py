@@ -81,8 +81,14 @@ def test_restored_turn_catalog_depends_only_on_explicit_assignment(
         m.id for m in visible_skill_manifests(registry, allowed_skill_ids=allowed)
     } == expected
     catalog = format_skill_catalog_markdown(registry, allowed_skill_ids=allowed)
-    for manifest in registry.manifests_in_listing_order():
-        assert (f"`{manifest.id}`" in catalog) == (manifest.id in expected)
+    listed = {
+        m.id for m in registry.manifests_in_listing_order() if f"`{m.id}`" in catalog
+    }
+    if allowed is None:
+        assert listed < expected
+        assert 'action="search"' in catalog
+    else:
+        assert listed == expected
 
 
 @pytest.mark.asyncio

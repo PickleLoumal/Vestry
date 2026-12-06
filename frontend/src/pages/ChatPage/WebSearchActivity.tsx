@@ -15,13 +15,7 @@ export function webToolAction(name: string | null | undefined, args: unknown): '
     ? 'open_page' : 'search'
 }
 
-/** Search action and sources share one disclosure; there is no generic tool wrapper. */
-export function WebSearchActivity({ item, active }: { item: WorkActivityItem; active: boolean }) {
-  const [expanded, setExpanded] = useState(false)
-  const [showAllSources, setShowAllSources] = useState(false)
-  const panelId = useId()
-  const layout = useChatScrollLayoutChange()
-  const details = item.details
+export function webActivityLabel(details: WorkActivityItem['details'], status: WorkActivityItem['status']) {
   const queries = [
     ...new Set(
       [details?.query, ...(details?.queries ?? [])].filter((query): query is string =>
@@ -31,20 +25,30 @@ export function WebSearchActivity({ item, active }: { item: WorkActivityItem; ac
   ]
   const target = queries.join(' · ') || details?.url || 'the web'
   const verb =
-    item.status === 'failed'
+    status === 'failed'
       ? details?.action === 'open_page' ? 'Could not read' : 'Search failed'
       : details?.action === 'open_page'
-        ? item.status === 'started'
+        ? status === 'started'
           ? 'Reading'
           : 'Read'
         : details?.action === 'find_in_page'
-          ? item.status === 'started'
+          ? status === 'started'
             ? 'Finding'
             : 'Found'
-          : item.status === 'started'
+          : status === 'started'
             ? 'Searching'
             : 'Searched'
-  const label = `${verb} ${details?.pattern || target}`
+  return `${verb} ${details?.pattern || target}`
+}
+
+/** Search action and sources share one disclosure; there is no generic tool wrapper. */
+export function WebSearchActivity({ item, active }: { item: WorkActivityItem; active: boolean }) {
+  const [expanded, setExpanded] = useState(false)
+  const [showAllSources, setShowAllSources] = useState(false)
+  const panelId = useId()
+  const layout = useChatScrollLayoutChange()
+  const details = item.details
+  const label = webActivityLabel(details, item.status)
   const sources = [
     ...new Map((details?.sources ?? []).map((source) => [source.url, source])).values(),
   ]
@@ -52,14 +56,7 @@ export function WebSearchActivity({ item, active }: { item: WorkActivityItem; ac
   const contents = (
     <>
       <CommentaryGlobeIcon className="vcw-activity-icon" />
-      {active && item.status === 'started' ? (
-        <Shimmer as="span" cadenced>
-          {verb}
-        </Shimmer>
-      ) : (
-        <span className="shrink-0">{verb}</span>
-      )}
-      <span className="min-w-0 truncate text-strong">{details?.pattern || target}</span>
+      <Shimmer as="span" cadenced className="min-w-0 truncate" active={active && item.status === 'started'}>{label}</Shimmer>
       {hasDetails && (
         <ChevronRightIcon className={`size-3 shrink-0 ${expanded ? 'rotate-90' : ''}`} />
       )}
@@ -114,7 +111,7 @@ export function WebSearchActivity({ item, active }: { item: WorkActivityItem; ac
                       <SourceFavicon domain={href ?? host} className="shrink-0" />
                       {href ? (
                         <a
-                          className="min-w-0 truncate text-strong hover:underline"
+                          className="min-w-0 truncate vcw-source-name"
                           href={href}
                           target="_blank"
                           rel="noopener noreferrer"

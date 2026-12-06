@@ -5,7 +5,7 @@ import json
 import re
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -13,7 +13,7 @@ from typing import Any, Literal
 from vestry.attribution.references import (
     model_evidence_cell,
 )
-from vestry.orchestrator.tool_contract import ToolDef
+from vestry.orchestrator.tool_contract import ReferencePreviewProjector, ToolDef
 from vestry.orchestrator.tool_runtime_state import ToolResultRef, ToolRuntimeState
 
 # Character heuristic, not an exact provider token count. Full typed payloads
@@ -216,6 +216,8 @@ class FileToolResultStore:
         fetch_tool_name: str | None,
         reference_id: str | None = None,
         serialized_output: str | None = None,
+        preview_projector: ReferencePreviewProjector | None = None,
+        payload_budget: int | None = None,
     ) -> ToolResultRef:
         if serialized_output is None:
             serialized_output = _serialize_json(output)
@@ -226,7 +228,6 @@ class FileToolResultStore:
         session_dir = self._base_dir / _safe_path_segment(session_id)
         session_dir.mkdir(parents=True, exist_ok=True)
         path = session_dir / f"{resolved_reference_id}.json"
-        preview = build_tool_result_preview(output, summary=summary)
         reference = ToolResultRef(
             reference_id=resolved_reference_id,
             session_id=session_id,
@@ -235,10 +236,20 @@ class FileToolResultStore:
             size_bytes=len(serialized_output.encode("utf-8")),
             created_at=created_at,
             summary=summary,
-            preview=preview,
+            preview={},
             reference_kind=reference_kind,
             fetch_tool_name=fetch_tool_name,
         )
+        if preview_projector is None:
+            preview = build_tool_result_preview(output, summary=summary)
+        else:
+            # Only the preview is variable. Account for the exact outer JSON.
+            budget = None
+            if payload_budget is not None:
+                overhead = len(_serialize_json(reference.to_payload())) - len("{}")
+                budget = max(0, payload_budget - overhead)
+            preview = preview_projector(output, budget)
+        reference = replace(reference, preview=preview)
         path.write_text(
             '{"reference":'
             + _serialize_json(reference.to_dict())
@@ -255,7 +266,7 @@ class FileToolResultStore:
         session_id: str,
         reference_id: str,
         view: ToolResultFetchView | None = None,
-        select_path: str | None = None,
+        select_path: str | list[str] | None = None,
         offset: int | None = None,
     ) -> dict[str, Any]:
         reference, output = self._load_reference_payload(
@@ -274,7 +285,21 @@ class FileToolResultStore:
             value = output
             if select_path is not None:
                 try:
-                    value = _select_json_path(value, select_path)
+                    if isinstance(select_path, str):
+                        value = _select_json_path(output, select_path)
+                    elif (
+                        isinstance(select_path, list)
+                        and select_path
+                        and all(isinstance(path, str) for path in select_path)
+                    ):
+                        value = {
+                            path: _select_json_path(output, path)
+                            for path in dict.fromkeys(select_path)
+                        }
+                    else:
+                        raise ValueError(
+                            "select_path requires a path or a nonempty list of paths"
+                        )
                 except JsonPathSelectionError as exc:
                     return {
                         "kind": "tool_result_fetch_path_unavailable",
@@ -419,6 +444,15 @@ def project_model_output(
                 for key in ("group_id", "status", "version", "automatic_approval_error")
                 if key in group
             }
+            if group.get("status") == "pending":
+                projected["proposal_state"]["next_action"] = "await_card_approval"
+            item_statuses = {
+                item["status"]
+                for item in (group.get("items") or ())
+                if isinstance(item, dict) and isinstance(item.get("status"), str)
+            }
+            if len(item_statuses) > 1:
+                projected["proposal_state"]["item_statuses"] = sorted(item_statuses)
         if output.get("evidence"):
             projected["evidence"] = output["evidence"]
         return _project_model_evidence(projected)
@@ -607,6 +641,17 @@ def prepare_tool_result(
             reference_kind=reference_kind,
             fetch_tool_name=fetch_tool_name,
             serialized_output=serialized_model,
+            preview_projector=(
+                results.preview_projector
+                if results
+                and not (isinstance(model_facing, dict) and model_facing.get("error"))
+                else None
+            ),
+            payload_budget=(
+                max(0, aggregate_budget_chars - current_turn_chars)
+                if aggregate_budget_chars is not None
+                else None
+            ),
         )
         payload = reference.to_payload()
         serialized_payload = _serialize_json(payload)

@@ -1,7 +1,8 @@
+import { VqlEvidenceReader } from '../vqlEvidence'
 import { vqlActivity } from '../vqlActivity'
 import { pluginActivityLabel } from '@/lib/pluginPresentation'
 import { WebSearchActivity } from '../WebSearchActivity'
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -11,8 +12,10 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
 }))
 
 import { RunActivityTimeline } from '../RunActivityTimeline'
+import { activePreparationLabel } from '../workActivity'
+import { mergeRunTimelineItems, runTimelineFromThinkingSteps } from '../chatStreamUtils'
 import type { RunTimelineRenderContext } from '../RunActivityTimeline'
-import { ToolActivityRow } from '../ThinkingBlock'
+import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
 import type { RunTimelineItem, WorkActivityItem } from '../types'
 
 it('does not rerender an unchanged timeline when its parent clock ticks', () => {
@@ -43,6 +46,27 @@ it('does not rerender an unchanged timeline when its parent clock ticks', () => 
     />
   )
   expect(renderItem).toHaveBeenCalledTimes(1)
+})
+
+it('uses an iconless group heading for reasoning and leaves no entry on replay', () => {
+  // Saved versions can still contain the old Markdown field.
+  const summary = { kind: 'reasoning_summary' as const, itemId: 'thought', text: '**Checking dates**', completedAtMs: null }
+  const view = (items: RunTimelineItem[], active: boolean) =>
+    <RunActivityTimeline items={items} active={active} messageScopeId="thought" renderItem={() => null} />
+  const {container, rerender} = render(view([summary], true))
+  const heading = screen.getByRole('status', {name: 'Thinking'})
+  expect(heading.closest('[data-work-entry]')).toHaveAttribute('data-work-enter')
+  expect(heading).not.toHaveAttribute('aria-controls')
+  expect(heading.querySelector('[data-tool-icon-slot]')).toHaveAttribute('data-has-icon', 'false')
+  expect(container).not.toHaveTextContent('Checking dates')
+  const commentary: RunTimelineItem = {kind: 'commentary', itemId: 'progress', phase: 'commentary',
+    text: 'Checking the statement.', completedAtMs: 2}
+  rerender(view([summary, commentary], true))
+  expect(screen.getByText('Checking the statement.')).toBeVisible()
+  expect(container.querySelector('.vcw-activity-group')).toBeNull()
+  rerender(view([summary, commentary, {...summary, itemId:'later', completedAtMs:3}], false))
+  expect(container.querySelectorAll('[data-run-timeline-item]')).toHaveLength(1)
+  expect(container).not.toHaveTextContent(/Thought|Thinking|Checking dates/)
 })
 
 it('rerenders only the changed tail of a long active timeline', () => {
@@ -145,6 +169,233 @@ const renderTimelineItem = (
     </div>
   ) : null
 
+it('fades a batched commentary and keeps the entering tool row when it becomes a group', () => {
+  const view = (items: RunTimelineItem[], active = true) => (
+    <RunActivityTimeline items={items} active={active} messageScopeId="entry" renderItem={renderTimelineItem} />
+  )
+  const message: RunTimelineItem = {
+    kind: 'commentary', itemId: 'update', phase: 'commentary', text: 'Checking balances.', completedAtMs: 1,
+  }
+  const skill = tool({ callId: 'plan', toolName: 'Skill', label: 'Learned financial planning', collapseKind: 'skill' })
+  const read = tool({ callId: 'balance', label: 'Reading balances', collapseKind: 'read', state: 'running' })
+  const live = render(view([]))
+  live.rerender(view([message, skill]))
+  const commentary = screen.getByText(message.text).closest('[data-run-timeline-item]')
+  const entry = screen.getByTestId('tool-row-plan').closest('[data-work-entry]')
+  expect(commentary).toHaveAttribute('data-work-enter')
+  expect(entry).toHaveAttribute('data-work-enter')
+
+  live.rerender(view([message, skill, read]))
+  expect(live.container.querySelector('[data-tool-activity-group]')).toBe(entry)
+  expect(screen.getByText(message.text).closest('[data-run-timeline-item]')).toBe(commentary)
+  expect(entry).toHaveAttribute('data-work-enter')
+  live.unmount()
+
+  const history = render(view([message, skill, read], false))
+  expect(history.container.querySelector('[data-work-enter], .vcw-step-enter')).toBeNull()
+})
+
+it('settles compaction in its open work group and preserves the following commentary boundary', () => {
+  const first = tool({ callId: 'read', label: 'Read ledger', collapseKind: 'read' })
+  const next = tool({ callId: 'follow-up', label: 'Search ledger', collapseKind: 'read' })
+  const compaction = { kind: 'context_compaction', itemId: 'compact', source: 'automatic' } as const
+  const commentary = { kind: 'commentary', itemId: 'update', phase: 'commentary',
+    text: 'Found the totals.', completedAtMs: 10 } as const
+  const view = (status: 'started' | 'completed', tail: RunTimelineItem[]) =>
+    <RunActivityTimeline items={[first, { ...compaction, status }, ...tail]} active messageScopeId="compaction"
+      renderItem={(item, context) => item.kind === 'context_compaction'
+        ? <span data-testid="compaction-receipt">{item.status}</span> : renderTimelineItem(item, context)} />
+  const { container, rerender } = render(view('started', []))
+  const group = container.querySelector('[data-tool-activity-group]')!
+  const toggle = within(group as HTMLElement).getByRole('button')
+  act(() => toggle.click())
+  const receipt = within(group as HTMLElement).getByTestId('compaction-receipt')
+  expect(receipt).toHaveTextContent('started')
+  rerender(view('completed', [commentary, next]))
+  expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(receipt).toHaveTextContent('completed')
+  const message = screen.getByText('Found the totals.').closest('[data-run-timeline-item]')
+  expect(group.nextElementSibling).toBe(message)
+  expect(message?.nextElementSibling).toHaveAttribute('data-step-call', 'follow-up')
+})
+
+it('carries phase identity across commentary and places overlapping calls after the message', async () => {
+  const phase = (callId: string, running: string, completed: string) => {
+    const item = tool({ callId, toolName: 'update_running_summary', label: null, collapseKind: 'default' })
+    item.display = { ...item.display!, hidden: true }
+    item.details = { status: 'success', arguments: { running, completed } }
+    return item
+  }
+  const call = (callId: string, completedAtMs: number) => {
+    const item = tool({ callId, label: callId, collapseKind: 'read' })
+    item.details = { status: 'success', completedAtMs, output: { ok: true } }
+    return item
+  }
+  const items = mergeRunTimelineItems([], [
+    phase('stage-a', 'Checking the ledger', 'Checked the ledger'),
+    call('read', 80),
+    { kind: 'reasoning_summary', itemId: 'public', completedAtMs: 85 },
+    call('pending', 180),
+    { kind: 'commentary', itemId: 'progress', text: 'I found the receipt.', phase: 'commentary', startedAtMs: 100, completedAtMs: 102 },
+    call('reconcile', 190),
+    phase('stage-b', 'Checking the ledger', 'Checked the ledger'),
+    call('audit', 200),
+  ])
+  const {container} = render(<RunActivityTimeline items={items} messageScopeId="phase-order" renderItem={renderTimelineItem} />)
+  const rows = [...container.querySelector('[data-run-activity-timeline]')!.children]
+  expect(rows).toHaveLength(4)
+  expect(rows[1]).toHaveTextContent('I found the receipt.')
+  const headers = screen.getAllByRole('button', { name: 'Checked the ledger' })
+  expect(headers).toEqual([rows[0], rows[2], rows[3]].map(row => row.querySelector('button')))
+  for (const header of headers) act(() => header.click())
+  await waitFor(() => expect(within(rows[0] as HTMLElement).getByTestId('tool-row-read')).toBeVisible())
+  expect(within(rows[0] as HTMLElement).queryByText('Thought')).toBeNull()
+  expect(within(rows[2] as HTMLElement).getAllByTestId(/tool-row-/).map(el => el.dataset.testid)).toEqual(['tool-row-pending','tool-row-reconcile'])
+  expect(within(rows[3] as HTMLElement).getByTestId('tool-row-audit')).toBeVisible()
+  expect(container.textContent).not.toContain('update_running_summary')
+})
+
+it('retains a live tool header through the pause and releases it when the next summary arrives', () => {
+  vi.useFakeTimers()
+  try {
+    const running = tool({ callId: 'wait', toolName: 'vql_query', label: null, collapseKind: 'read', state: 'running' })
+    running.details = { status: 'inProgress', arguments: { domain: 'account' } }
+    const done: ToolItem = {
+      ...running, display: { ...running.display!, state: 'success' },
+      details: { ...running.details, status: 'success', output: { items: { accounts: { rows: [{ name: 'Savings' }] } } } },
+    }
+    const view = (items: RunTimelineItem[]) => (
+      <RunActivityTimeline items={items} active messageScopeId="pause" renderItem={renderTimelineItem} />
+    )
+    const { container, rerender } = render(view([running]))
+    const header = container.querySelector('button')!
+    const originalLabel = header.getAttribute('aria-label')
+    expect(originalLabel).toMatch(/Querying/)
+    rerender(view([done]))
+    act(() => vi.advanceTimersByTime(4999))
+    expect(header).toHaveAttribute('aria-label', originalLabel)
+    act(() => vi.advanceTimersByTime(2100))
+    expect(container.querySelector('button')).toBe(header)
+    expect(header).toHaveAccessibleName('Thinking')
+    expect(container.querySelector('[data-run-waiting]')).toBeNull()
+    rerender(view([done, { kind: 'reasoning_summary', itemId: 'next', completedAtMs: null }]))
+    expect(screen.getByRole('button', { name: 'Thinking' })).toBe(header)
+    expect(header).toHaveAccessibleName('Thinking')
+    expect(screen.queryByRole('region', { name: 'Reasoning summary' })).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('uses one focusable heading across a query, a public summary and a calculation', () => {
+  vi.useFakeTimers()
+  try {
+    const query = tool({ callId: 'accounts', toolName: 'vql_query', label: null, collapseKind: 'read' })
+    query.details = { status: 'success', arguments: { domain: 'account' }, output: { items: { accounts: { columns: { name: {} }, rows: [{ name: 'Savings' }] } } } }
+    const summary: RunTimelineItem = { kind: 'reasoning_summary', itemId: 'review',
+      completedAtMs: null }
+    const calc = tool({ callId: 'calc', toolName: 'vql_query', label: null, collapseKind: 'read', state: 'running' })
+    calc.details = { status: 'inProgress', arguments: { program: { metrics: [{ name: 'net', expression: 'x - y' }], outputs: ['net'] } } }
+    const view = (items: RunTimelineItem[], active = true) =>
+      <RunActivityTimeline items={items} active={active} messageScopeId="handoff" renderItem={renderTimelineItem} />
+    const { container, rerender } = render(view([query]))
+    const header = container.querySelector('button')!
+    const ink = header.querySelector('[data-status-current]')
+    rerender(view([query, summary]))
+    expect(header).toHaveAccessibleName('Thinking')
+    expect(screen.queryByRole('region')).toBeNull()
+    header.focus()
+    const completed = { ...summary, completedAtMs: 1 }
+    rerender(view([query, completed, calc]))
+    act(() => vi.advanceTimersByTime(3550))
+    expect(screen.getByRole('button', { name: /net/i })).toBe(header)
+    expect(header.querySelector('[data-status-current]')).toBe(ink)
+    expect(header).toHaveFocus()
+    expect(header).toHaveAccessibleName(/net/i)
+    expect(screen.queryByRole('region')).toBeNull()
+    rerender(view([query, completed, calc], false))
+    expect(screen.queryByRole('button', { name: 'Thought' })).toBeNull()
+    act(() => header.click())
+    expect(screen.getAllByTestId(/tool-row-/).map(node => node.dataset.testid)).toEqual(['tool-row-accounts', 'tool-row-calc'])
+    expect(screen.queryByText('Thought')).toBeNull()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it.each([true, false])('keeps the current status on the group button while preserving its open state (%s)', async (open) => {
+  const phase = tool({callId:'phase', toolName:'update_running_summary', label:null, collapseKind:'default'})
+  phase.display = {...phase.display!, hidden:true}
+  phase.details = {status:'success', arguments:{running:'Reading preferences', completed:'Reviewed finances'}}
+  const call = (name: string, label: string) => {
+    const item = tool({callId:name, toolName:'vql_query', label, collapseKind:'read'})
+    item.display = {...item.display!, label_source:'model'}
+    item.details = {status:'success', arguments:{domain:'account'}}
+    return item
+  }
+  const calls = [phase,call('net','Checked net worth'),call('budget','Checked budgets')]
+  const view = (items: RunTimelineItem[], active = true) => <RunActivityTimeline items={items}
+    active={active} messageScopeId="phase-progress" renderItem={renderTimelineItem}/>
+  const {container,rerender} = render(view(calls))
+  const header = screen.getByRole('button',{name:'Checked budgets'})
+  if(open) await userEvent.click(header)
+  const first = screen.queryByTestId('tool-row-net')
+  const ink = header.querySelector('[data-status-current]')
+  header.focus()
+  const summary = {kind:'reasoning_summary' as const,itemId:'summary',text:'Reviewing the balance.',completedAtMs:null}
+  for(const text of [summary.text, summary.text + ' Comparing the budget.']){
+    const legacySummary = {...summary, text}
+    rerender(view([...calls,legacySummary]))
+    expect(screen.getByRole('button',{name:'Thinking'})).toBe(header)
+    expect(header.querySelector('[data-status-current]')).toBe(ink)
+    expect(header).toHaveFocus()
+    expect(header).toHaveAttribute('aria-expanded',String(open))
+    expect(screen.queryByTestId('tool-row-net')).toBe(first)
+    expect(screen.queryByText(text)).toBeNull()
+    expect(header.querySelector('[data-tool-icon-slot]')).toHaveAttribute('data-has-icon','false')
+    expect(container.querySelectorAll('[data-tool-activity-group]')).toHaveLength(1)
+  }
+  const final = [...calls,{...summary,completedAtMs:3},call('debt','Checked liabilities')]
+  rerender(view(final))
+  await waitFor(() => expect(header).toHaveAccessibleName('Checked liabilities'), { timeout: 1500 })
+  expect(screen.queryByTestId('tool-row-net')).toBe(first)
+  if (open) {
+    expect(first?.closest('[data-run-timeline-item]')).not.toHaveClass('vcw-step-enter')
+    expect(screen.getByTestId('tool-row-debt').closest('[data-run-timeline-item]')).toHaveClass('vcw-step-enter')
+  }
+  rerender(view(final,false))
+  expect(screen.getByRole('button',{name:'Reviewed finances'})).toBe(header)
+  expect(header).toHaveAttribute('aria-expanded',String(open))
+  if (!open) {
+    await userEvent.click(header)
+    await waitFor(() => expect(screen.getByTestId('tool-row-debt')).toBeVisible())
+    expect(container.querySelector('.vcw-step-enter')).toBeNull()
+  }
+})
+
+it('keeps a replayed completed tool visible during the wait and removes the waiting status at the terminal event', () => {
+  vi.useFakeTimers()
+  try {
+    const done = tool({ callId: 'replay', toolName: 'vql_query', label: null, collapseKind: 'read' })
+    done.details = { status: 'success', arguments: { domain: 'account' } }
+    const view = (active: boolean) => (
+      <RunActivityTimeline items={[done]} active={active} messageScopeId="replay-pause" renderItem={renderTimelineItem} />
+    )
+    const { container, rerender } = render(view(true))
+    const header = container.querySelector('button')!
+    act(() => vi.advanceTimersByTime(4999))
+    expect(container.querySelector('[data-run-waiting]')).toBeNull()
+    act(() => vi.advanceTimersByTime(1))
+    expect(container.querySelector('[data-run-waiting]')).toBeNull()
+    expect(header).toHaveAccessibleName('Thinking')
+    rerender(view(false))
+    expect(container.querySelector('[data-run-waiting]')).toBeNull()
+    expect(container.querySelector('button')).toBe(header)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 const webSearch = ({
   itemId,
   status,
@@ -169,7 +420,12 @@ const webSearch = ({
   activityKey: 'web_search',
   status,
   durationMs: status === 'started' ? null : 25,
-  metadata: {},
+  metadata: { display: {
+    schema_version: 2, user_facing_name: 'Web Search', group: 'web', capability_kind: 'search',
+    interaction_kind: 'none', activity_surface: 'work', result_surface: 'work',
+    collapse_kind: 'search', result_kind: 'table', transparent_wrapper: false, render_grouped: false,
+    state: status === 'started' ? 'running' : status === 'completed' ? 'success' : 'error',
+  } },
   details: {
     schema_version: 1,
     action,
@@ -251,8 +507,9 @@ describe('RunActivityTimeline tool groups', () => {
     expect(screen.queryByText('[value:v58]')).not.toBeInTheDocument()
   })
 
-  it('keeps parallel native searches standalone and preserves first-seen order', () => {
-    render(
+  it('groups native work without a model phase and preserves first-seen order', async () => {
+    const user = userEvent.setup()
+    const { container } = render(
       <RunActivityTimeline
         active
         messageScopeId="message-native-searches"
@@ -272,13 +529,19 @@ describe('RunActivityTimeline tool groups', () => {
       />
     )
 
-    expect(screen.queryByTestId('work-activity-group')).not.toBeInTheDocument()
-    expect(screen.getAllByTestId(/^web-search-/).map((row) => row.dataset.testid)).toEqual([
+    const group = container.querySelector('[data-tool-activity-group]')!
+    expect(group).toBeInTheDocument()
+    const heading = within(group as HTMLElement).getByRole('button', {name: 'Searching Hang Seng outlook'})
+    expect(heading).toHaveAttribute('aria-expanded', 'false')
+    await user.click(heading)
+    expect(within(group as HTMLElement).getAllByTestId(/^web-search-/).map((row) => row.dataset.testid)).toEqual([
       'web-search-search-1',
       'web-search-search-2',
     ])
-    expect(screen.getByText('market outlook')).toBeInTheDocument()
-    expect(screen.getByText('Hang Seng outlook')).toBeInTheDocument()
+    expect(screen.getByText('Searching market outlook')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(within(screen.getByTestId('web-search-search-2')).getByText('Searching Hang Seng outlook')).toBeVisible()
+    })
   })
 
   it('updates one native-search item in place from started to terminal', () => {
@@ -378,8 +641,7 @@ describe('RunActivityTimeline tool groups', () => {
         output: { url, title: 'Tax guidance', status_code: 200 }
       } }}
     />)
-    expect(screen.getByText(url)).toBeInTheDocument()
-    expect(screen.getByText('Read')).toBeInTheDocument()
+    expect(screen.getByText(`Read ${url}`)).toBeInTheDocument()
     expect(screen.queryByText(/HTTP None/)).not.toBeInTheDocument()
   })
 
@@ -448,7 +710,7 @@ describe('RunActivityTimeline tool groups', () => {
     )
     expect(screen.queryByText(/2026-08-23/)).not.toBeInTheDocument()
     expect(screen.getByText(/travel.example/)).toBeInTheDocument()
-    expect(screen.getByText('Hong Kong to Norway flights')).toBeInTheDocument()
+    expect(screen.getByText('Searched Hong Kong to Norway flights')).toBeInTheDocument()
     expect(screen.queryByText('Result details unavailable')).not.toBeInTheDocument()
   })
 
@@ -599,18 +861,297 @@ describe('RunActivityTimeline tool groups', () => {
 
 
 describe('mixed tool summaries', () => {
-  it('names native query selections, described relations and committed batch actions', () => {
-    const build = (toolName: string, args: Record<string, unknown>) => {
-      const entry = tool({ callId: toolName, toolName, state:'success', label:null, collapseKind:'default' })
-      entry.details = {status:'success', arguments: args, output: {}}
+  it.each(['live','saved'] as const)('opens the selected content of grouped native %s calls', async (mode) => {
+    const user = userEvent.setup()
+    const resultId = 'a'.repeat(32)
+    const values = { description:'Museum ticket', amount:'867.49 HKD', currency:'HKD', transaction_date:'2026-05-10', source_account:'Travel card', category:'旅行', 'reporting_amount.amount':'867.49 HKD', 'reporting_amount.currency':'HKD' }
+    const fields = {...values, source_id:'private id', notes:'null'}
+    const read = vi.fn(async (refs: string[]) => Object.fromEntries(refs.map(ref => [
+      ref, {item: {display_value: values[ref.split('/').pop() as keyof typeof values]}},
+    ])) as Record<string, MaterializedToolEvidence>)
+    const query = (id: string, name: string, args: unknown, output: unknown, error?: string) => {
+      const entry = tool({callId: id, toolName: name, label:null, collapseKind:'read', state:error ? 'error' : 'success'})
+      const summary = error ?? `Completed ${name}`
+      const status = error ? 'error' : 'success'
+      if (mode === 'saved') Object.assign(entry.step.metadata!, {arguments: args, output, summary, status})
+      else entry.details = {status, arguments: args, output, summary}
       return entry
     }
-    render(<RunActivityTimeline active={false} messageScopeId="native-vql" items={[
-      build('vql_query', {domain:'transaction', where: [{field:'transaction_date', value:'2026-12-02'}]}),
-      build('vql_describe', {domain:'transaction', view:'classification'}),
-      build('vql_write', {commands:[{domain:'account', action:'update'}, {domain:'transaction', action:'insert'}]}),
-    ]} renderItem={renderTimelineItem}/>)
-    expect(screen.getByRole('button', {name:/queried.*2026-12-02.*transactions.*read vql schema transactions classification.*executed vql accounts update, transactions insert/i})).toBeVisible()
+    const items = [
+      query('read','vql_query',{domain:'transaction',where:[{field:'description',op:'contains',value:'梵蒂冈'}]}, {
+        protocol:'vql/1',items:{selected:{result_id:resultId,columns:fields,row_count:{value:'1'}}}}),
+      query('empty','vql_query',{domain:'transaction',where:[{field:'description',op:'contains',value:'卢浮宫'}]},
+        {items:{selected:{columns:fields,row_count:0}}}),
+      query('schema','vql_describe',{domain:'transaction',action:'insert'}, {commands:{'transaction.insert':{
+        action:'insert', meaning:'Internal schema documentation',parameters:{properties:{rows:{type:'array',items:{$ref:'#/$defs/Row'}}},
+        $defs:{Row:{properties:{transaction_date:{},amount:{},currency:{},source_account_id:{}}}}}}}}),
+      query('failed','vql_query',{domain:'account'}, {}, "Invalid VQL plan: views.0.columns.1: Unknown VQL field 'account_type' in source (account.default); available: id, name; views.0.columns.2: Unknown VQL field 'default_currency' in source (account.default)"),
+    ]
+    const {container} = render(<VqlEvidenceReader.Provider value={{read, owner:read, version:1, awaitingFrontier:false}}><RunActivityTimeline items={items} active={false} messageScopeId="native"
+      renderItem={item => item.kind === 'tool' && <ToolActivityRow step={item.step} toolName={item.toolName} details={item.details} />} /></VqlEvidenceReader.Provider>)
+    const group = screen.getByRole('button', { name: 'Queried Transactions' })
+    expect(group).toHaveAttribute('aria-expanded', 'false')
+    expect(container.querySelector('[data-vql-activity]')).toBeNull()
+    expect(read).not.toHaveBeenCalled()
+    expect(screen.queryByText('No matches')).not.toBeInTheDocument()
+    await user.click(group)
+    await user.click(screen.getByRole('button',{name:'Queried Transactions matching “卢浮宫”'}))
+    await waitFor(() => expect(screen.getByText('No matches')).toBeVisible())
+    await user.click(screen.getByRole('button',{name:'Queried Transactions matching “梵蒂冈”'}))
+    await waitFor(() => expect(screen.getByText('Museum ticket')).toBeVisible())
+    expect(screen.getAllByText('867.49 HKD')).toHaveLength(1)
+    expect(read.mock.calls[0][0]).not.toContain(`vql://results/${resultId}#/rows/0/source_id`)
+    expect(screen.queryByText(/entry fields|unknown fields|account_type|default_currency/)).not.toBeInTheDocument()
+    expect(container.querySelectorAll('[data-vql-activity]')).toHaveLength(2)
+    expect(container.textContent).not.toMatch(/Completed vql|Internal schema|Invalid VQL|available:|Previous|Next|Rows 1|private id/)
+  })
+
+  it('renders calculated VQL outputs in one code card without a second relations table', async () => {
+    const metric = tool({callId: 'mixed', toolName: 'vql_query', label: null, collapseKind: 'read'})
+    const args = {program: {metrics: [{name: 'net', expression: 'income - cost'}, {name: 'share', expression: 'net / income'}],
+      outputs: ['share', 'net', 'accounts']}}
+    metric.details = {status: 'success', arguments: args, output: {items: {
+      net: {columns: {value: {}}, rows: [{value: '23 HKD'}]},
+      accounts: {columns: {name: {}}, rows: [{name: 'Cash account'}]},
+      share: {columns: {value: {}}, rows: [{value: '10%'}]},
+    }}}
+    const {container} = render(<RunActivityTimeline items={[metric]} messageScopeId="calculation"
+      renderItem={item => item.kind === 'tool' && <ToolActivityRow step={item.step} details={item.details} toolName={item.toolName} />} />)
+    await userEvent.click(screen.getByRole('button'))
+    const card = container.querySelector('[data-analysis-command-surface]')!
+    expect(card).toHaveTextContent('VQL')
+    expect(card).toHaveTextContent('net = income - cost')
+    expect(card).toHaveTextContent('share = net / income')
+    expect(card.querySelector('[data-analysis-command-output]')).toHaveTextContent('share = 10%net = 23 HKD')
+    expect(container.querySelectorAll('[data-analysis-command-surface]')).toHaveLength(1)
+    expect(screen.queryByText('Cash account')).toBeNull()
+    expect(container.querySelector('[data-vql-scroll]')).toBeNull()
+    expect(screen.queryByText('Value')).toBeNull()
+  })
+
+  it('keeps the focused header, selection and open result when a second query joins', async () => {
+    const user = userEvent.setup()
+    const accounts = tool({callId:'accounts', toolName:'vql_query', label:null, collapseKind:'read'})
+    accounts.details = {status:'success', arguments:{domain:'account'}, output:{items:{
+      listed:{columns:{name:{}}, rows:[{name:'Savings'}]},
+    }}}
+    const match = tool({callId:'booking', toolName:'vql_query', label:null, collapseKind:'read', state:'running'})
+    match.details = {status:'inProgress', arguments:{domain:'transaction', view:'defaults', parameters:{query:'Coffee'}}}
+    const view = (items: ToolItem[], active: boolean) => <RunActivityTimeline items={items} active={active}
+      messageScopeId="group-progress" renderItem={item => item.kind === 'tool' &&
+        <ToolActivityRow step={item.step} toolName={item.toolName} details={item.details} />} />
+    const {container, rerender} = render(view([accounts], true))
+    expect(container.querySelector('[data-tool-activity-group]')).toBeNull()
+    const single = screen.getByRole('button', {name:'Queried Accounts'})
+    await user.click(single)
+    await waitFor(() => expect(screen.getByText('Savings')).toBeVisible())
+    const result = screen.getByText('Savings')
+    expect(result.closest('.vcw-disclosure-content')?.parentElement?.closest('.vcw-disclosure-content')).toBeNull()
+    const range = document.createRange()
+    range.selectNodeContents(result)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const icon = single.querySelector('[data-tool-icon-slot] svg')
+    rerender(view([accounts, match], true))
+    const group = screen.getByRole('button', {name:'Matching “Coffee”'})
+    expect(group).toBe(single)
+    expect(group).toHaveFocus()
+    expect(group).toHaveAttribute('aria-expanded', 'true')
+    expect(group.querySelector('[data-tool-icon-slot] svg')).toBe(icon)
+    expect(screen.getByText('Savings')).toBe(result)
+    expect(selection.toString()).toBe('Savings')
+    selection.removeAllRanges()
+    group.focus()
+    await user.keyboard('{Enter}')
+    expect(group).toHaveAttribute('aria-expanded', 'false')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.getByRole('button', {name:'Queried Accounts'})).toBeVisible())
+    rerender(view([accounts, {...match, details:{...match.details, status:'success'}}], false))
+    expect(group).toHaveAttribute('aria-expanded', 'true')
+    expect(group).toHaveAccessibleName('Matched “Coffee”')
+    expect(within(group.parentElement!.querySelector<HTMLElement>('.vcw-activity-steps')!).getByText('Matched “Coffee”')).toBeVisible()
+  })
+
+  it.each([
+    { result: { columns: { name: {} }, rows: [{ name: 'Savings' }] }, text: 'Savings', failed: false },
+    { result: { availability: 'unavailable', columns: { name: {} }, row_count: 1 }, text: 'Result unavailable', failed: false },
+    { result: {}, text: 'Account lookup failed', failed: true },
+  ])('uses one disclosure gap for a direct query with $text', async ({ result, text, failed }) => {
+    const entry = tool({ callId: 'account', toolName: 'vql_query', label: null, collapseKind: 'read', state: failed ? 'error' : 'success' })
+    entry.details = {
+      status: failed ? 'error' : 'success', arguments: { domain: 'account' },
+      ...(failed ? { error: text } : { output: { items: { account: result } } }),
+    }
+    render(<RunActivityTimeline items={[entry]} messageScopeId="direct-result"
+      renderItem={item => item.kind === 'tool' && <ToolActivityRow step={item.step} toolName={item.toolName} details={item.details} />} />)
+    await userEvent.click(screen.getByRole('button', { name: failed ? 'Accounts · failed' : 'Queried Accounts' }))
+    const detail = (await screen.findByText(text)).closest('[data-vql-activity]')
+    expect(detail).toBeInTheDocument()
+    if ('rows' in result) {
+      expect(detail?.querySelector('table')).toBeInTheDocument()
+      expect(detail).not.toHaveClass('vcw-activity-detail-rail')
+    } else {
+      expect(detail).toHaveClass('vcw-activity-detail-rail')
+    }
+    let count = 0
+    for (let node = detail; node; node = node.parentElement) {
+      if (node.matches('.vcw-disclosure-content, [data-tool-result-open="true"]')) count++
+    }
+    expect(count).toBe(1)
+    if (!failed) {
+      expect(detail?.parentElement).toHaveAttribute('data-run-timeline-item', 'tool')
+      expect(detail).not.toHaveAttribute('data-tool-result-open')
+    }
+  })
+
+  it('uses a published activity title for a single query and command, and settles an interrupted query', async () => {
+    const first = tool({ callId: 'lookup', toolName: 'vql_query', label: 'Checking travel charges', state: 'running', collapseKind: 'read' })
+    first.display = { ...first.display!, label_source: 'model' }
+    first.details = { status: 'inProgress', arguments: { domain: 'transaction' } }
+    const command = tool({ callId: 'calculation', toolName: 'analysis_exec', label: null, state: 'running', collapseKind: 'default' })
+    command.details = { status: 'inProgress', arguments: { cmd: 'calculate' } }
+    const view = (items: ToolItem[], active: boolean) => <RunActivityTimeline active={active} items={items} messageScopeId="activity-title"
+      renderItem={item => item.kind === 'tool' && <ToolActivityRow step={item.step} toolName={item.toolName} details={item.details} />} />
+    const { container, rerender } = render(view([first], true))
+    const primary = container.querySelector('[data-tool-icon-slot]')!.closest('button')!
+    expect(primary).toHaveAccessibleName('Checking travel charges')
+    const complete = { ...first, display: { ...first.display, state: 'success' as const, label: 'Checked travel charges' },
+      details: { ...first.details, status: 'success' as const } }
+    rerender(view([complete, command], true))
+    expect(primary).toHaveAccessibleName('Running command')
+    expect(primary.textContent).not.toMatch(/analysis_exec/)
+    command.display = { ...command.display!, label_source: 'model', label: 'Checking the fare total' }
+    rerender(view([complete, command], true))
+    await waitFor(() => expect(primary).toHaveAccessibleName('Checking the fare total'), { timeout: 4000 })
+    rerender(view([first], false))
+    expect(primary).toHaveAccessibleName('Transactions · outcome unknown')
+    expect(primary.querySelector('[data-status-current]')).toHaveTextContent('Transactions · outcome unknown')
+  })
+
+  it('summarizes repeated queries by subject and keeps every selection available', async () => {
+    const user = userEvent.setup()
+    const categories = ['Rent', 'Transit', 'Groceries', 'Travel', 'Fuel']
+    const queries = categories.map(category => {
+      const item = tool({callId:category, toolName:'vql_query', label:null, collapseKind:'read'})
+      item.details = {status:'success', arguments:{domain:'transaction',
+        where:[{field:'category', op:'eq', value:category}]}, output:{items:{
+        matches:{columns:{name:{}}, rows:[{name:`Posted ${category}`}]},
+      }}}
+      return item
+    })
+    render(<RunActivityTimeline items={queries} messageScopeId="category-group"
+      renderItem={item => item.kind === 'tool' &&
+        <ToolActivityRow step={item.step} toolName={item.toolName} details={item.details}/>} />)
+    const header = screen.getByRole('button', {name:'Queried Transactions'})
+    expect(screen.getAllByRole('button')).toEqual([header])
+    await user.click(header)
+    for (const category of categories) {
+      await user.click(screen.getByRole('button', {name:`Queried Transactions (${category})`}))
+      await waitFor(() => expect(screen.getByText(`Posted ${category}`)).toBeVisible())
+    }
+  })
+
+  it('keeps approval actions and actionable query failures separate from adjacent reads', async () => {
+    const query = (id: string) => tool({callId:id, toolName:'vql_query', label:null, collapseKind:'read'})
+    const denied = query('denied')
+    denied.details = {status:'error', arguments:{domain:'account'}, error:'Account access was denied'}
+    const approval = tool({callId:'confirm', label:'Review change', collapseKind:'default'})
+    approval.display = {...approval.display!, interaction_kind:'permission', activity_surface:'interaction'}
+    const {container} = render(<RunActivityTimeline items={[query('a'), denied, query('b'), approval, query('c')]}
+      messageScopeId="tool-boundaries" renderItem={item => item.kind === 'tool' && (item.callId === 'denied'
+        ? <ToolActivityRow step={item.step} toolName={item.toolName} details={item.details} />
+        : <span>{item.callId}</span>)} />)
+    expect(container.querySelector('[data-tool-activity-group]')).toBeNull()
+    expect(screen.getByText('confirm')).toBeVisible()
+    await userEvent.click(screen.getByRole('button', {name:'Accounts · failed'}))
+    await waitFor(() => expect(screen.getByText('Account access was denied')).toBeVisible())
+  })
+
+  it('replaces a pending tool with its approval and keeps the denial once', () => {
+    const call = tool({callId:'mail', toolName:'gmail_search_emails', label:null, collapseKind:'search', state:'running'})
+    const request: Extract<RunTimelineItem, {kind:'permission'}> = {
+      kind:'permission', callId:call.callId,
+      permission:{callId:call.callId, toolName:call.toolName, arguments:{}, decision:'ask', status:'pending'},
+    }
+    const view = (items: RunTimelineItem[]) => <RunActivityTimeline items={items} active
+      messageScopeId="approval" renderItem={item => item.kind === 'permission'
+        ? <span>{item.permission.status}</span> : <span>tool result</span>} />
+    const { rerender } = render(view([call, request]))
+    expect(screen.getByText('pending')).toBeVisible()
+    expect(screen.queryByText('tool result')).not.toBeInTheDocument()
+    const denied: ToolItem = {...call, details:{status:'error', outcome:{
+      schema_version:2, kind:'blocked', error_code:'tool_permission_denied',
+      execution_state:'not_started', side_effect_state:'none', response_action:'continue_without_result',
+    }}}
+    rerender(view([denied, {...request, permission:{...request.permission, status:'denied', decision:'deny'}}]))
+    expect(screen.getByText('denied')).toBeVisible()
+    expect(screen.queryByText('tool result')).not.toBeInTheDocument()
+  })
+
+  it('uses the permission decision for a Gmail action that never executed', () => {
+    const mail = tool({callId:'denied-mail', toolName:'gmail_search_emails', state:'error',
+      label:null, collapseKind:'search', userFacingName:'Gmail search'})
+    render(<ToolActivityRow step={{...mail.step, metadata:{...mail.step.metadata,
+      display:{...mail.display, state:'deny', interaction_kind:'permission', result_kind:'approval'},
+    }}} />)
+    expect(screen.getByText('Denied Gmail search')).toBeVisible()
+    expect(screen.queryByText(/searched emails|failed to search emails/i)).not.toBeInTheDocument()
+  })
+
+  it('labels a historical native query without a recorded outcome', () => {
+    const query: ToolItem = {
+      kind:'tool', callId:'old', toolName:'vql_query',
+      step:{type:'log', agent:'orchestrator', action:'Lookup', metadata:{arguments:{domain:'account'}}},
+    }
+    const view = (items: ToolItem[]) => <RunActivityTimeline items={items} active={false}
+      messageScopeId="unknown-history" renderItem={item => item.kind === 'tool' &&
+        <ToolActivityRow step={item.step} toolName={item.toolName} details={item.details} />} />
+    const {rerender} = render(view([query]))
+    expect(screen.getByText('Accounts · outcome unknown')).toBeVisible()
+    rerender(view([query, {...query, callId:'old-tool', toolName:'other_tool'}]))
+    expect(screen.getByRole('button', {name:'Tool outcome unknown'})).toBeVisible()
+  })
+
+  it.each([['account', 'Accounts'], ['transaction', 'Transactions']])(
+    'updates the %s query title when the result arrives',
+    async (domain, subject) => {
+      const entry = tool({ callId: domain, toolName: 'vql_query', collapseKind: 'read', label: null })
+      const props = { toolName: entry.toolName, step: entry.step }
+      const args = { domain }
+      const { rerender } = render(<ToolActivityRow {...props} details={{ status: 'inProgress', arguments: args }} />)
+      expect(screen.getByText(`Querying ${subject}`)).toBeVisible()
+      const output = { items: { selected: { columns: { name: {} }, rows: [{ name: 'Sample record' }] } } }
+      rerender(<ToolActivityRow {...props} details={{ status: 'success', arguments: args, output }} />)
+      const header = screen.getByRole('button', { name: `Queried ${subject}` })
+      expect(header).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByText('Sample record')).not.toBeInTheDocument()
+      await userEvent.click(header)
+      await waitFor(() => expect(screen.getByText('Sample record')).toBeVisible())
+      rerender(<ToolActivityRow {...props} details={{ status: 'error', arguments: args, error: 'Query interrupted' }} />)
+      expect(screen.getByRole('button', { name: `${subject} · failed` })).toBeVisible()
+    }
+  )
+
+  it('names the match target once in the header and pairs each match with its confidence on expansion', async () => {
+    const entry = tool({callId:'suggest', toolName:'vql_query', label:null, collapseKind:'read'})
+    const row = {category_id:'20023d30-95e8-40cf-86c2-ded75e200aa7', category_path:'旅行', budget_tag:'Daily Expenses', top_category_confidence:'low', tag_confidence:'high'}
+    entry.details = {status:'success', arguments:{domain:'transaction',view:'defaults', parameters:{query:'卢浮宫门票', transaction_type:'expense'}},
+      output:{items:{selected:{row_count:{value:1},columns:Object.fromEntries(Object.keys(row).map(k => [k,{}])),rows:[row]}}}}
+    const {container, rerender} = render(<ToolActivityRow toolName={entry.toolName} step={entry.step}
+      details={{status:'inProgress', arguments:entry.details.arguments}} />)
+    expect(screen.getByText('Matching “卢浮宫门票”')).toBeVisible()
+    rerender(<ToolActivityRow toolName={entry.toolName} step={entry.step} details={entry.details}/>)
+    const header = screen.getByRole('button',{name:'Matched “卢浮宫门票”'})
+    expect(header).toHaveAttribute('aria-expanded','false')
+    expect(container.textContent).not.toMatch(/旅行|Daily Expenses|confidence/)
+    await userEvent.click(header)
+    await waitFor(() => expect(screen.getByText('Category')).toBeVisible())
+    expect(screen.getByText('旅行')).toContainElement(screen.getByLabelText('low confidence'))
+    expect(screen.getByText('Daily Expenses')).toContainElement(screen.getByLabelText('high confidence'))
+    expect(container.textContent).not.toMatch(/confidence|%/)
+    expect(container.textContent?.match(/卢浮宫门票/g)).toHaveLength(1)
+    expect(container.textContent).not.toContain(row.category_id)
   })
 
   it('counts failed calls without reporting a successful query or a Gmail request', () => {
@@ -622,7 +1163,7 @@ describe('mixed tool summaries', () => {
     expect(screen.getByRole('button', { name: '2 tool calls failed' })).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('keeps a completed read and a later command failure from the same tool call', () => {
+  it('shows the latest command in the header and retains the earlier failed call in the history', async () => {
     const report = tool({callId:'report', toolName:'analysis_exec', state:'error', label:null, collapseKind:'default'})
     report.details = {status:'error', output:{
       status:'failed', vql_activity:[
@@ -634,7 +1175,10 @@ describe('mixed tool summaries', () => {
     next.details = {status:'success',output:{status:'succeeded'}}
     render(<RunActivityTimeline active={false} messageScopeId="read-before-failure"
       items={[report,next]} renderItem={renderTimelineItem}/>)
-    expect(screen.getByRole('button',{name:'Queried Transactions, command failed, ran a command'})).toBeVisible()
+    const header = screen.getByRole('button',{name:'Ran command'})
+    await userEvent.click(header)
+    await waitFor(() => expect(screen.getByTestId('tool-row-report')).toBeVisible())
+    expect(screen.getByTestId('tool-row-inspect')).toBeVisible()
   })
 
   it('separates a successful read from a failed report in the same activity group', () => {
@@ -648,7 +1192,7 @@ describe('mixed tool summaries', () => {
     render(<RunActivityTimeline active={false} messageScopeId="partial-success"
       items={[command('read','succeeded','transaction'),command('report','failed','budget.definition')]}
       renderItem={renderTimelineItem}/>)
-    expect(screen.getByRole('button', { name: /queried .*transactions, command failed/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Failed command' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /queried .*budgets/i })).not.toBeInTheDocument()
   })
 
@@ -692,10 +1236,10 @@ describe('mixed tool summaries', () => {
     expect(header).toHaveTextContent(runningLabel)
 
     rerender(timeline('success'))
-    const label = `Queried Transactions defaults (八达通充值); Transactions suggested tags (八达通充值); Accounts, used ${name}`
+    const label = `Used ${name}`
     expect(screen.getByRole('button', { name: label })).toBe(header)
-    expect(header.textContent).toBe(label)
-    expect(header.querySelector('img')).toBeNull()
+    expect(header.querySelector('[data-status-current]')).toHaveTextContent(label)
+    expect(within(header).getByAltText(`${name} plugin icon`)).toBeVisible()
     expect(header).toHaveAttribute('aria-expanded', 'false')
 
     await user.click(header)
@@ -703,7 +1247,7 @@ describe('mixed tool summaries', () => {
     expect(screen.getAllByTestId(/^tool-row-/).map(row => row.dataset.testid)).toEqual([
       'tool-row-ledger', 'tool-row-plugin',
     ])
-    expect(screen.getAllByAltText(`${name} plugin icon`)).toHaveLength(1)
+    await waitFor(() => expect(within(header).getAllByAltText(`${name} plugin icon`)).toHaveLength(1))
   })
 
   it.each([
@@ -770,30 +1314,95 @@ it('keeps scheduler batches flat with stable rows in first-seen order', () => {
   const timeline = (items: RunTimelineItem[], active = false) => <RunActivityTimeline
     items={items} active={active} messageScopeId="schedule" renderItem={renderTimelineItem}/>
   const {container, rerender} = render(timeline([make('second', 1, 'running')], true))
-  const originalRow = screen.getByTestId('tool-row-second')
+  const originalRow = container.querySelector('[data-run-timeline-item="tool"]')
+  const originalLabel = originalRow?.querySelector('[data-status-current]')
   rerender(timeline([
     make('second', 1),
     {kind: 'commentary', itemId: 'between', phase: 'commentary', text: 'Checking the next source', completedAtMs: 1},
     make('first', 0),
   ]))
-  expect(screen.getByTestId('tool-row-second')).toBe(originalRow)
-  expect(screen.getAllByTestId(/^tool-row-/).map(row => row.dataset.testid)).toEqual(['tool-row-second', 'tool-row-first'])
+  expect(container.querySelector('[data-run-timeline-item="tool"]')).toBe(originalRow)
+  expect(originalRow?.querySelector('[data-status-current]')).toBe(originalLabel)
+  expect([...container.querySelectorAll('[data-run-timeline-item="tool"] [data-status-current]')].map(row => row.textContent)).toEqual(['second', 'first'])
   expect([...container.querySelectorAll('[data-run-timeline-item]')].map(row => row.getAttribute('data-run-timeline-item'))).toEqual(['tool', 'commentary', 'tool'])
   expect(container.querySelector('[data-parallel-tool-group]')).toBeNull()
   expect(screen.queryByText(/tasks completed/)).not.toBeInTheDocument()
   expect(screen.queryByRole('button')).not.toBeInTheDocument()
 })
 
-it('retains checking and failure activities but drops completed preparation scaffolding', () => {
-  const renderItem = vi.fn((item: Exclude<RunTimelineItem,{kind:'commentary'}>) => <span>{item.kind === 'work_activity' ? item.activityKey : item.kind}</span>)
-  render(<RunActivityTimeline messageScopeId="prep" renderItem={renderItem} items={[
-    {kind:'work_activity',itemId:'prep',activityKey:'preparing',status:'completed',durationMs:1,metadata:{}},
-    {kind:'work_activity',itemId:'check',activityKey:'checking_evidence',status:'completed',durationMs:1,metadata:{}},
-    {kind:'work_activity',itemId:'failure',activityKey:'assembling_context',status:'failed',durationMs:1,metadata:{}},
-  ]}/> )
-  expect(screen.queryByText('preparing')).not.toBeInTheDocument()
-  expect(screen.getByText('checking_evidence')).toBeInTheDocument()
-  expect(screen.getByText('assembling_context')).toBeInTheDocument()
+const stage = (activityKey: WorkActivityItem['activityKey'], status: WorkActivityItem['status']): WorkActivityItem =>
+  ({ kind: 'work_activity', itemId: activityKey, activityKey, status, metadata: {} })
+
+it('uses one noninteractive heading for startup and hands it directly to the first real work', () => {
+  const preparing = stage('preparing', 'completed')
+  const assembly = stage('assembling_context', 'started')
+  const verification = stage('preparing_verification', 'started')
+  const startTime = Date.now()
+  const view = (items: RunTimelineItem[]) =>
+    <ThinkingBlock steps={[]} runTimeline={items} startTime={startTime} isComplete={false} renderRunItem={renderTimelineItem} />
+  const { container, rerender } = render(view([preparing, assembly, verification]))
+  const heading = container.querySelector('[data-thinking-summary]')
+  expect(heading).toHaveTextContent('Assembling analysis context')
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  const finishedVerification = { ...verification, status: 'completed' } as const
+  rerender(view([preparing, assembly, finishedVerification]))
+  expect(container.querySelector('[data-thinking-summary]')).toBe(heading)
+  expect(heading).toHaveTextContent('Assembling analysis context')
+  const done = [preparing, { ...assembly, status: 'completed' } as const, finishedVerification, stage('starting_analysis', 'completed')]
+  rerender(view([...done, { kind: 'commentary', itemId: 'empty', phase: 'commentary', text: '', completedAtMs: 1 }]))
+  expect(heading).toHaveTextContent('Working')
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  rerender(view([...done, tool({ callId: 'query', toolName: 'vql_query', label: 'Querying transactions', collapseKind: 'read', state: 'running' })]))
+  expect(container.querySelector('[data-run-timeline-item="tool"] [data-status-current]')).toHaveTextContent(/Querying/)
+  expect(container.querySelector('[data-thinking-summary]')).toBeNull()
+})
+
+it('recognizes preparation from saved text logs without hiding a tool with the same display text', () => {
+  const log = (action: string, metadata?: Record<string, unknown>) => ({
+    type: 'log' as const, agent: 'orchestrator', action, metadata,
+  })
+  const items = runTimelineFromThinkingSteps([
+    log('Assembling analysis context'), log('Preparing source verification'),
+    log('Assembled analysis context'), log('Started model analysis'),
+    log('Started model analysis', { tool: 'ledger_accounts_read', call_id: 'accounts', status: 'success', output: { count: 3 } }),
+  ])
+  expect(activePreparationLabel(items.slice(0, 2))).toBe('Assembling analysis context')
+  expect(activePreparationLabel(items)).toBeUndefined()
+  const { container } = render(<RunActivityTimeline items={items} messageScopeId="history" renderItem={renderTimelineItem} />)
+  expect(screen.getByTestId('tool-row-accounts')).toBeVisible()
+  expect(container.querySelectorAll('[data-run-timeline-item]')).toHaveLength(1)
+})
+
+it.each([true, false])('keeps preparation out of the transcript and passes its actual failure through (live %s)', (active) => {
+  const prep = [stage('preparing', 'completed'), stage('assembling_context', 'started'), stage('starting_analysis', 'completed')]
+  const query = tool({ callId: 'query', toolName: 'vql_query', label: 'Querying transactions', collapseKind: 'read', state: 'running' })
+  const renderItem = vi.fn((item: RunTimelineItem) => <span>{item.kind === 'work_activity' ? item.activityKey : item.kind}</span>)
+  const view = (items: RunTimelineItem[]) => (
+    <RunActivityTimeline items={items} active={active} messageScopeId="prep" renderItem={renderItem} />
+  )
+  const { container, rerender } = render(view(prep))
+  expect(container).toBeEmptyDOMElement()
+  rerender(view([...prep, query]))
+  expect(container.querySelector('[data-run-timeline-item="tool"] [data-status-current]')).toHaveTextContent(active ? /Querying/ : /outcome unknown/)
+  expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  expect(container.querySelectorAll('[data-run-timeline-item]')).toHaveLength(1)
+  rerender(view([...prep, stage('reviewing_context', 'failed'), stage('checking_evidence', 'completed')]))
+  expect(screen.getByText('reviewing_context')).toBeVisible()
+  expect(screen.getByText('checking_evidence')).toBeVisible()
+  expect(screen.queryByText('starting_analysis')).not.toBeInTheDocument()
+})
+
+it.each(['running', 'inProgress', 'started'])('uses an explicit %s receipt to activate a legacy activity', (status) => {
+  const step = (itemId: string, metadata: Record<string, unknown>): RunTimelineItem => ({
+    kind: 'activity', itemId, step: { type: 'log', agent: 'orchestrator', action: 'Reviewing entries', metadata },
+  })
+  const renderItem = (item: RunTimelineItem, context: RunTimelineRenderContext) =>
+    item.kind === 'activity' && <span data-testid={item.itemId} data-active={context.isActive} />
+  render(<RunActivityTimeline items={[step('running', { status }), step('matched', {}), step('finished', { status: 'completed' })]}
+    active messageScopeId="legacy" renderItem={renderItem} />)
+  expect(screen.getByTestId('running')).toHaveAttribute('data-active', 'true')
+  expect(screen.getByTestId('matched')).toHaveAttribute('data-active', 'false')
+  expect(screen.getByTestId('finished')).toHaveAttribute('data-active', 'false')
 })
 
 it('summarizes actual actions without exposing scheduler counts', async () => {
@@ -803,7 +1412,7 @@ it('summarizes actual actions without exposing scheduler counts', async () => {
     tool({callId:'read',label:null,collapseKind:'read',capabilityKind:'read'}),
     tool({callId:'cmd',label:null,collapseKind:'default',capabilityKind:'command'}),
   ]}/>)
-  const toggle = screen.getByRole('button',{name:'Called a tool, read Tool read, ran a command'})
+  const toggle = screen.getByRole('button',{name:'Ran a command'})
   expect(toggle).toHaveAttribute('aria-expanded','false')
   expect(screen.queryByText(/tasks completed/)).not.toBeInTheDocument()
   await user.click(toggle)

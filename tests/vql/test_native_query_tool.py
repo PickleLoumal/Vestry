@@ -137,6 +137,48 @@ async def test_native_preview_preserves_complete_reuse_and_respects_turn_budget(
     assert len(reads) == 1
 
 
+def test_archived_metrics_share_space_with_large_detail_without_losing_citations():
+    from vestry.orchestrator.tools.vql import native_vql_reference_preview
+
+    def item(name, rows):
+        return {
+            "result_id": name,
+            "answer_token": f"[result:{name}]",
+            "row_count": {"value": str(len(rows))},
+            "availability": "available",
+            "coverage": "complete",
+            "scope": {"scope_kind": "named_metric", "inputs": ["x" * 9000]},
+            "rows": rows,
+            "relation": {},
+            "grain": [],
+            "columns": {"value": {}},
+        }
+
+    def cell(i):
+        return {
+            "value": {
+                "value": str(i),
+                "ref": f"v{i}",
+                "datatype": "decimal",
+                "answer_token": f"[{i}](value:v{i})",
+            }
+        }
+
+    detail = item("detail", [cell(i) for i in range(20)])
+    detail.update(
+        scope={"operators": [{"limit": 20}]}, relation={"domain": "transaction"}
+    )
+    metrics = {f"metric{i}": item(f"metric{i}", [cell(i)]) for i in range(16)}
+    output = {"protocol": "vql/1", "items": {"detail": detail, **metrics}}
+    preview = native_vql_reference_preview(output)
+    for name, metric in metrics.items():
+        assert preview["items"][name]["rows"] == metric["rows"]
+    selected = preview["items"]["detail"]
+    assert selected["scope"] == detail["scope"]
+    assert selected["fields"] == ["value"]
+    assert selected["rows"] == detail["rows"][: selected["rows_previewed"]]
+
+
 @pytest.mark.asyncio
 async def test_journal_seals_catalog_and_preview_and_stores_only_the_owned_proof():
     from vestry.orchestrator.tool_pool import ToolRegistry

@@ -11,6 +11,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDone,
     ResponseAssistantMessageStart,
     ResponseCompleted,
+    ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseToolCall,
     ResponseWebSearchActivity,
@@ -211,7 +212,7 @@ async def test_gemini_stream_preserves_optional_native_phase_on_tool_turn(
                     {
                         "content": {
                             "parts": [
-                                {"thought": True, "text": "private analysis"},
+                                {"thought": True, "text": "Reviewing the ledger."},
                                 visible_part,
                                 {
                                     "functionCall": {
@@ -248,7 +249,9 @@ async def test_gemini_stream_preserves_optional_native_phase_on_tool_turn(
     ]
 
     assert any(isinstance(event, ResponseReasoningUpdate) for event in events)
-    assert all(getattr(event, "text", None) != "private analysis" for event in events)
+    assert [e for e in events if isinstance(e, ResponseReasoningDelta)] == [
+        ResponseReasoningDelta(text="Reviewing the ledger.", summary_index=0)
+    ]
     output_events = [
         event
         for event in events
@@ -282,7 +285,8 @@ async def test_gemini_stream_preserves_optional_native_phase_on_tool_turn(
     assert tool_call.item_id != tool_call.call_id
     assert tool_call.output_index == 1
     assert all(
-        getattr(event, "text", None) != "private analysis" for event in output_events
+        getattr(event, "text", None) != "Reviewing the ledger."
+        for event in output_events
     )
 
 
@@ -358,7 +362,13 @@ async def test_gemini_client_supports_non_stream_structured_json_output() -> Non
 def test_gemini_structured_output_uses_native_memory_schema() -> None:
     schema = ExtractionOutput.model_json_schema()
     projected = GeminiResponsesClient._structured_response_schema(
-        {"format": {"type": "json_schema", "name": "memory_extraction", "schema": schema}}
+        {
+            "format": {
+                "type": "json_schema",
+                "name": "memory_extraction",
+                "schema": schema,
+            }
+        }
     )
     assert projected == schema
 
@@ -743,12 +753,14 @@ async def test_gemini_stream_preserves_text_part_thought_signature() -> None:
 
 
 @pytest.mark.asyncio
-async def test_gemini_fresh_client_replays_complete_private_thought_part() -> None:
-    private_thought = "raw private Gemini thought"
+async def test_gemini_publishes_summary_text_and_replays_complete_signed_parts() -> (
+    None
+):
+    summary_text = "Comparing the selected period."
     model_parts = [
         {
             "thought": True,
-            "text": private_thought,
+            "text": summary_text,
             "thoughtSignature": "thought-sig-1",
         },
         {
@@ -797,8 +809,12 @@ async def test_gemini_fresh_client_replays_complete_private_thought_part() -> No
         event for event in first_events if isinstance(event, ResponseCompleted)
     )
     assert any(isinstance(event, ResponseReasoningUpdate) for event in first_events)
-    assert all(
-        getattr(event, "text", None) != private_thought for event in first_events
+    assert [e for e in first_events if isinstance(e, ResponseReasoningDelta)] == [
+        ResponseReasoningDelta(text=summary_text, summary_index=0)
+    ]
+    assert not any(
+        getattr(event, "text", None) in {"thought-sig-1", "function-call-sig-1"}
+        for event in first_events
     )
     checkpoint = first_completed.continuation_state
 
@@ -984,6 +1000,10 @@ async def test_gemini_client_extracts_grounding_metadata_sources() -> None:
                     {
                         "content": {"parts": [{"text": "Tokyo budget summary."}]},
                         "groundingMetadata": {
+                            "groundingSupports": [{
+                                "segment": {"text": "budget", "startIndex": 6, "endIndex": 12},
+                                "groundingChunkIndices": [1],
+                            }],
                             "groundingChunks": [
                                 {
                                     "web": {
@@ -1039,4 +1059,25 @@ async def test_gemini_client_extracts_grounding_metadata_sources() -> None:
         "Tokyo Travel Costs",
         "Tokyo Hotels",
     ]
-    assert any(isinstance(event, ResponseCompleted) for event in events)
+    receipt = next(event for event in events if isinstance(event, ResponseCompleted))
+    part = receipt.provider_output[0]["content"][0]
+    assert part["annotations"] == [{
+        "type": "url_citation", "url": "https://example.com/hotels",
+        "start_index": 6, "end_index": 12,
+    }]
+
+
+def test_streamed_grounding_indices_include_prior_chunks_and_non_web_slots():
+    from vestry.infrastructure.clients.gemini_responses import _collect_grounding_sources, _WebSearchAggregate
+
+    aggregate = _WebSearchAggregate(sources={}, queries={})
+    _collect_grounding_sources({"groundingChunks": [{"image": {}}, {"web": {"uri": "https://one.example"}}]}, aggregate)
+    _collect_grounding_sources({"groundingChunks": [{"web": {"uri": "https://two.example"}}]}, aggregate)
+    _collect_grounding_sources({"groundingSupports": [{
+        "segment": {"startIndex": 3, "endIndex": 6, "text": "闻"},
+        "groundingChunkIndices": [2, 19],
+    }]}, aggregate)
+    (message,) = aggregate.annotated_message([{"text": "新"}, {"text": "闻。"}], "m")
+    assert message["content"][0]["annotations"] == [
+        {"type": "url_citation", "url": "https://two.example", "start_index": 1, "end_index": 2}
+    ]

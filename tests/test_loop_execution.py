@@ -297,7 +297,7 @@ async def test_system_prompt_does_not_duplicate_active_intent_contract() -> None
 
     prompt = await executor._build_system_prompt(_execution_context(query=query))
 
-    assert prompt.startswith("system\n\n")
+    assert prompt == "system"
     assert query not in prompt
 
 
@@ -364,8 +364,23 @@ async def test_available_skill_catalog_reaches_the_executor_in_each_approval_mod
     await executor._build_system_prompt(
         _execution_context(query="全面分析我的财务状况")
     )
-    assert "`pf-financial-analyst`" in captured["skill_runtime_section"]
-    assert "Available skills (discovery only)" in captured["skill_runtime_section"]
+    assert "`fs-financial-plan`" in captured["skill_runtime_section"]
+    assert 'action="search"' in captured["skill_runtime_section"]
+    assert 'skill="citation"' in captured["skill_runtime_section"]
+
+    assigned = _execution_context(
+        extra_metadata={
+            "automation_id": "budget-review",
+            "automation_skill_ids": ["budget-reallocation"],
+        }
+    )
+    section = execution._skill_prompt_section(
+        turn_context=TurnContextSnapshot.from_turn_request(assigned.request),
+        execution_snapshot=snapshot,
+        recommended_skill_ids=(),
+    )
+    assert "`budget-reallocation`" in section
+    assert "citation" not in section
 
 
 @pytest.mark.asyncio

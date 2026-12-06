@@ -29,7 +29,7 @@ from vestry.attribution.tool_evidence import (
 )
 from vestry.canonical_json import canonical_json_bytes
 from vestry.query_session import query_session_scope, read_source, remember_results
-from vestry.vql import VQL_DECIMAL_PRECISION
+from vestry.vql import VQL_DECIMAL_PRECISION, VqlQueryError
 from vestry.vql.catalog import Catalog, qualified_columns
 from vestry.vql.contracts import (
     Analytic,
@@ -343,7 +343,7 @@ class DomainQueryEngine:
                 errors.append(f"{operation.name}: {exc}")
                 unavailable.add(operation.name)
         if errors:
-            raise ValueError("VQL compilation errors:\n" + "\n".join(errors))
+            raise VqlQueryError("VQL compilation errors:\n" + "\n".join(errors))
         prepared = PreparedQuery(
             program, replace(compiled, reads=tuple(read for read, _ in reads)), {}, {}
         )

@@ -814,22 +814,40 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         ledger_id=None,
         expected_journal_entry_id: str | None = None,
     ) -> bool:
-        if session is not None:
-            resolved = ledger_id or await self._resolve_ledger_id(session)
-            return await self._void_in_session(
-                session=session,
-                ledger_id=resolved,
-                transaction_id=transaction_id,
-                expected_journal_entry_id=expected_journal_entry_id,
-            )
-        async with session_scope() as owned_session:
-            resolved = ledger_id or await self._resolve_ledger_id(owned_session)
-            return await self._void_in_session(
-                session=owned_session,
-                ledger_id=resolved,
-                transaction_id=transaction_id,
-                expected_journal_entry_id=expected_journal_entry_id,
-            )
+        if session is None:
+            async with session_scope() as owned_session:
+                return await self.void(
+                    transaction_id,
+                    session=owned_session,
+                    ledger_id=ledger_id,
+                    expected_journal_entry_id=expected_journal_entry_id,
+                )
+        receipt = await self.void_receipt(
+            transaction_id,
+            session=session,
+            ledger_id=ledger_id,
+            expected_journal_entry_id=expected_journal_entry_id,
+        )
+        return receipt["voided"]
+
+    async def void_receipt(
+        self,
+        transaction_id: str,
+        *,
+        session,
+        ledger_id=None,
+        expected_journal_entry_id=None,
+    ) -> dict:
+        resolved = ledger_id or await self._resolve_ledger_id(session)
+        receipt = await self._void_in_session(
+            session=session,
+            ledger_id=resolved,
+            transaction_id=transaction_id,
+            expected_journal_entry_id=expected_journal_entry_id,
+        )
+        if receipt is None:
+            return {"transaction_id": transaction_id, "voided": False}
+        return receipt
 
     async def void_many(
         self, *, expected_revisions: dict[str, str], session, ledger_id
@@ -1017,7 +1035,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         expected_journal_entry_id: str | None = None,
         installment_id: str | None = None,
         _batch: dict | None = None,
-    ) -> bool:
+    ) -> dict | None:
         aggregate = (
             _batch["aggregates"].get(self._coerce_uuid(transaction_id))
             if _batch is not None
@@ -1028,7 +1046,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             )
         )
         if aggregate is None or aggregate.ledger_id != ledger_id:
-            return False
+            return None
         current = (
             _batch["currents"].get(aggregate.id)
             if _batch is not None
@@ -1050,8 +1068,12 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                         )
                     )
                 ):
-                    return True
-            return False
+                    return {
+                        "voided": True,
+                        "transaction_id": transaction_id,
+                        "journal_entry_id": str(previous.id),
+                    }
+            return None
         if (
             expected_journal_entry_id is not None
             and str(current.journal_entry_id) != expected_journal_entry_id
@@ -1124,7 +1146,14 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         )
         if _batch is None:
             await session.flush()
-        return True
+        return {
+            "transaction_id": transaction_id,
+            "voided": True,
+            "description": current.description,
+            "amount": current.amount,
+            "currency": current.currency,
+            "journal_entry_id": str(current.journal_entry_id),
+        }
 
     async def get(
         self,

@@ -7617,4 +7617,22 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.45',
+    'December 6, 2026',
+    ['Chat', 'Accounts', 'Bookkeeping', 'Desktop'],
+    'Inspect ledger results as Chat works',
+    'Open a Chat tool result to see the ledger rows it returned. Follow-up questions retain the relevant conversation history, and expanding a result keeps your place in the conversation.',
+    [
+      group('Highlights', [
+        item('Inspect results across tables', 'When a ledger query returns several tables, the preview includes rows from each table. Expand the tool activity to inspect the result behind an answer.'),
+        item('Check balances in the account currency', 'Chat can read an account balance in its own currency even when a reporting-currency exchange rate is unavailable.'),
+        item('Open settings in the workspace', 'Settings now opens as a workspace tab, so you can switch back to the conversation or financial view you were using.'),
+      ]),
+      group('Fixed', [
+        item('Keep your desktop session across reloads', 'Your online session carries through a background service reload.'),
+        item('Continue an unfinished financial question', 'Chat can finish outstanding ledger work before checking and publishing the answer.'),
+      ]),
+    ]
+  ),
 ]

@@ -59,9 +59,7 @@ class DatabaseReader:
         if self.source_kind(parameters, fields) == "relation":
             result = await self.relation(
                 parameters,
-                fields=self.projected_fields(fields)
-                if self.column_paths and fields is not None
-                else fields,
+                fields=self.projected_fields(fields) if fields is not None else None,
                 selection=selection,
             )
         else:

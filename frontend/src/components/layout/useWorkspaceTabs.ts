@@ -45,6 +45,7 @@ export function useWorkspaceTabs(chatSessionId?: string) {
     dispatch({
       type: 'locationChanged',
       href: currentHref,
+      locationState: location.state,
       tabId: locationWorkspaceTabId(location.state),
     })
   }, [currentHref, location.state, dispatch])

@@ -128,11 +128,10 @@ def record_reader(domain, names, load, columns, column_paths):
 
     async def source(args, *, fields, selection):
         ledger_id = await LedgerRepositoryBase().resolved_ledger_id()
-        selected_fields = fields | fixed
         selected = [
             expr.label(name)
             for name, expr in expressions.items()
-            if name in selected_fields
+            if name in fields
         ]
         statement = (
             select(*selected).select_from(model).where(model.ledger_id == ledger_id)

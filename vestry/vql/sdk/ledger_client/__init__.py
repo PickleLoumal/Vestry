@@ -19,57 +19,8 @@ from .data import RuntimeOperation as RuntimeOperation
 from .data import RuntimeResult as RuntimeResult
 from .data import RuntimeTable as RuntimeTable
 from .data import RuntimeValueCell as RuntimeValueCell
-from .program import (
-    Aggregate as Aggregate,
-)
-from .program import (
-    Analytic as Analytic,
-)
-from .program import (
-    AssumptionInput as AssumptionInput,
-)
-from .program import (
-    DateBucket as DateBucket,
-)
-from .program import Derive as Derive
-from .program import Expression as Expression
-from .program import (
-    FactInput as FactInput,
-)
-from .program import Identifier as Identifier
-from .program import Inputs as Inputs
-from .program import (
-    Join as Join,
-)
-from .program import (
-    Metric as Metric,
-)
-from .program import (
-    Order as Order,
-)
-from .program import (
-    Predicate as Predicate,
-)
-from .program import PredicateGroup as PredicateGroup
-from .program import (
-    Program as Program,
-)
-from .program import QuantityUnit as QuantityUnit
-from .program import (
-    Query as Query,
-)
-from .program import (
-    Reuse as Reuse,
-)
-from .program import (
-    RowExpression as RowExpression,
-)
-from .program import SetUnion as SetUnion
-from .program import SourceAddress as SourceAddress
-from .program import (
-    View as View,
-)
-from .program import WindowField as WindowField
+from .program import *  # noqa: F403 -- the generated module defines the public request types.
+from .program import Program, View
 from .references import SourceReference as SourceReference
 from .references import reference as reference
 
@@ -100,8 +51,8 @@ def describe(
     """Return metadata as plain nested dictionaries without executing a query.
 
     Use describe('transaction', 'default')['relations']['transaction.default']
-    for its parameters, columns and selection (the JSON Schema for read() operators).
-    Omit view for names and meanings, or select a view for its executable contract.
+    for its parameters and columns. describe('account') lists default columns.
+    describe()['selection'] is the shared JSON Schema for read() operators.
     """
     return _request("vql_catalog", domain=domain, view=view)
 
@@ -135,7 +86,7 @@ def read(
     all_rows: bool = False,
     **selection,
 ) -> RuntimeTable:
-    """Read one relation with the selection keywords from describe(domain, view).
+    """Read one relation with the selection keywords from describe()['selection'].
 
     Omit limit for all matching rows, set limit for a preview, or explicitly
     request all_rows=True to export an entire detail source.

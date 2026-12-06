@@ -399,9 +399,9 @@ export function useChatPageController({
     scrollContentRef,
     handleScroll,
     handleUserScrollIntent,
+    onHistoryOffsetChange,
     beginLayoutChange,
     finishLayoutChange,
-    requestScrollToActiveMessage,
     scrollTranscriptToBottom,
   } = useChatScroll({
     chatHistory,
@@ -577,13 +577,12 @@ export function useChatPageController({
     prevProcessingRef.current = { sessionId, isProcessing }
     if (previous.sessionId !== sessionId) return
     if (!previous.isProcessing && isProcessing) {
-      requestScrollToActiveMessage()
       setSessionRefreshTrigger((p) => p + 1)
     } else if (previous.isProcessing && !isProcessing) {
       setSessionRefreshTrigger((p) => p + 1)
       onSessionSettled?.()
     }
-  }, [isProcessing, onSessionSettled, requestScrollToActiveMessage, sessionId])
+  }, [isProcessing, onSessionSettled, sessionId])
 
   const handleEditMessage = useCallback(
     async (messageId: number) => {
@@ -1224,13 +1223,12 @@ export function useChatPageController({
     [applyProposalGroupFromApi, tryRefreshProposalGroupFromServer]
   )
 
-  const isEmptySession =
-    !isSessionHistoryLoading &&
-    !sessionHistoryError &&
-    (chatHistory.length === 0 ||
-      (chatHistory.length === 1 &&
-        chatHistory[0].role === 'strategist' &&
-        chatHistory[0].ref?.startsWith('SYS-')))
+  const hasConversation = chatHistory.length > 0 && !(
+    chatHistory.length === 1 &&
+    chatHistory[0].role === 'strategist' &&
+    chatHistory[0].ref?.startsWith('SYS-')
+  )
+  const isEmptySession = !isSessionHistoryLoading && !sessionHistoryError && !hasConversation
 
   return {
     transcriptStore: store,
@@ -1259,6 +1257,7 @@ export function useChatPageController({
     isSessionHistoryLoading,
     sessionHistoryError,
     retrySessionHistory,
+    hasConversation,
     isEmptySession,
     abortActiveStream: handleStopGeneration,
     handleSteerQueuedTurn,
@@ -1274,6 +1273,7 @@ export function useChatPageController({
     handleRegenerate,
     handleScroll,
     handleUserScrollIntent,
+    onHistoryOffsetChange,
     beginLayoutChange,
     finishLayoutChange,
     handleSessionSelect,

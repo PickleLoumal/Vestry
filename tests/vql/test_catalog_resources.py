@@ -57,11 +57,12 @@ def test_all_native_contract_components_are_resolvable(catalog):
             assert reference.removeprefix("#/$defs/") in document["$defs"]
 
 
-def test_exact_read_describes_the_native_view_grammar(catalog):
+def test_catalog_describes_the_shared_selection_grammar(catalog):
     relation = describe_catalog(*catalog, domain="transaction", view="default")[
         "relations"
     ]["transaction.default"]
-    schema = relation["selection"]
+    assert "selection" not in relation
+    schema = describe_catalog(*catalog)["selection"]
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
     assert validator.is_valid({})
@@ -129,6 +130,8 @@ def test_shared_proposal_envelope_keeps_command_specific_validation():
         "amount": "10.00",
         "description": "Fixture",
         "transaction_date": "2026-11-17",
+        "category_id": "fixture-category",
+        "tags": ["Daily Expenses"],
         "source_account_id": "fixture-account",
     }
     command = {
@@ -152,6 +155,8 @@ def test_shared_proposal_envelope_keeps_command_specific_validation():
     service = LedgerCommandService(None)
     service.bind(Write.model_validate(command | {"bindings": {}}))
     for invalid in (
+        {**command, "parameters": {"rows": [{**row, "category_id": None}]}},
+        {**command, "parameters": {"rows": [{**row, "tags": []}]}},
         {**command, "domain": "missing"},
         {**command, "parameters": {"rows": [{**row, "unknown": True}]}},
     ):
@@ -323,7 +328,7 @@ def test_index_is_complete_and_selection_retains_the_same_operation_path(catalog
     index = describe_catalog(*catalog)
     assert "transaction.classification_unresolved" in index["relations"]
     assert "subscription.default" in index["relations"]
-    assert set(index) == {"protocol", "relations", "commands"}
+    assert set(index) == {"protocol", "relations", "commands", "selection"}
     # Discovery can enumerate every operation without constructing a field schema.
     for relation in catalog[0]:
         assert index["relations"][f"{relation.domain}.{relation.view}"] == {
@@ -338,12 +343,19 @@ def test_index_is_complete_and_selection_retains_the_same_operation_path(catalog
             "meaning": command.meaning,
         }
     selected = describe_catalog(*catalog, domain="transaction")
-    assert set(selected) == set(index)
+    assert set(selected) == {"protocol", "relations", "commands"}
     assert {entry["domain"] for entry in selected["relations"].values()} == {
         "transaction"
     }
     entry = selected["relations"]["transaction.classification_unresolved"]
-    assert entry == index["relations"]["transaction.classification_unresolved"]
+    assert entry == {
+        **index["relations"]["transaction.classification_unresolved"],
+        "default_columns": list(
+            catalog[0]
+            .resolve("transaction", "classification_unresolved")
+            .default_columns
+        ),
+    }
     assert (
         entry["meaning"]
         == catalog[0].resolve("transaction", "classification_unresolved").meaning

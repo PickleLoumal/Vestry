@@ -133,6 +133,35 @@ it('notifies only the changed message and keeps page selectors asleep during str
   expect(store.exportReplica(threadId).replaySeq).toBe(8)
 })
 
+it('avoids notifying either the message or the page on reasoning text deltas', () => {
+  vi.useFakeTimers()
+  const store = makeStore()
+  store.reset(threadId)
+  frames(0).slice(0, 2).forEach((frame, i) => store.ingestCanonical(threadId, frame, i + 1))
+  store.ingestCanonical(threadId, {
+    type: 'item/started', threadId, turnId: 'turn-0', startedAtMs: 2,
+    item: { type: 'reasoning', id: 'summary', summary: ['First'], content: [] },
+  }, 3)
+  vi.runAllTimers()
+  const id = store.getSnapshot(threadId).messages.at(-1)!.id
+  const page = store.getPageSnapshot(threadId)
+  const changed = vi.fn()
+  const rowChanged = vi.fn()
+  store.subscribeMessage(threadId, id, rowChanged)
+  store.subscribePage(threadId, changed)
+  store.ingestTransientCanonical(threadId, {
+    type: 'item/reasoning/summaryTextDelta', threadId, turnId: 'turn-0',
+    itemId: 'summary', summaryIndex: 0, textOffset: 5, delta: ' step',
+  })
+  vi.runAllTimers()
+  expect(changed).not.toHaveBeenCalled()
+  expect(store.getPageSnapshot(threadId)).toBe(page)
+  expect(store.getMessage(threadId, id)?.runTimeline).toContainEqual(
+    { kind: 'reasoning_summary', itemId: 'summary', completedAtMs: null }
+  )
+  expect(rowChanged).not.toHaveBeenCalled()
+})
+
 it('deduplicates overlapping UTF-16 snapshots and lets completed items repair lost transient text', () => {
   vi.useFakeTimers()
   const store = makeStore()

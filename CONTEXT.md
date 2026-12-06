@@ -68,7 +68,7 @@ server results with client-side filtering disabled.
 ## Unlimited database mode
 
 Manual review and automatic approval submit ledger changes through `vql_propose`.
-Unlimited admits `vql_write` for direct commands and atomic command batches.
+Unlimited admits `vql_write` with one nonempty `commands` array per ledger transaction. A single operation uses a one-element array.
 All three modes use `vql_query` for ledger reads, and share one domain command
 catalog, financial analysis methods and skill discovery protocol. A successful
 write publishes a committed receipt containing the changed records.

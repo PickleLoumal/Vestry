@@ -119,6 +119,7 @@ it('returns to the original collapsed baseline after repeated expand/collapse', 
     </BudgetOverviewPanels>
   )
   const row = container.firstElementChild as HTMLElement
+  act(() => resize(row))
   await waitFor(() => expect(row.style.height).toBe('400px'))
   expect(screen.getByRole('status').textContent).toBe('120')
   for (let index = 0; index < 4; index++) {
@@ -139,6 +140,7 @@ it('ignores animation height notifications but remeasures real width/wrapping ch
     </BudgetOverviewPanels>
   )
   const row = container.firstElementChild as HTMLElement
+  act(() => resize(row))
   await waitFor(() => expect(row.style.height).toBe('400px'))
   const reads = vi.mocked(HTMLElement.prototype.getBoundingClientRect)
   reads.mockClear()
@@ -160,6 +162,7 @@ it('keeps reduced-motion expansion immediate with the same endpoints', async () 
   spring.reduced = true
   const { container } = render(<BudgetOverviewPanels><Content /></BudgetOverviewPanels>)
   const row = container.firstElementChild as HTMLElement
+  act(() => resize(row))
   await waitFor(() => expect(row.style.height).toBe('400px'))
   fireEvent.click(screen.getByRole('button', { name: 'Toggle' }))
   await waitFor(() => expect(row.style.height).toBe('580px'))

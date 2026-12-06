@@ -6,7 +6,7 @@ ModelToolLoop can use either client transparently.
 
 Key differences from xAI:
 - Gemini API is stateless; multi-turn context is managed client-side.
-- Thinking text is streamed via `includeThoughts: true` (parts with `thought: true`).
+- With `includeThoughts: true`, text parts marked `thought: true` carry summaries.
 - Thought signatures must be preserved across tool-calling turns.
 """
 
@@ -17,7 +17,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncGenerator, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
@@ -36,11 +36,13 @@ from vestry.infrastructure.clients.response_turn_adapter import (
     responses_input_to_gemini,
 )
 from vestry.infrastructure.clients.responses_types import (
+    native_message_phase,
     AssistantMessagePhase,
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
     ResponseAssistantMessageStart,
     ResponseCompleted,
+    ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseStreamEvent,
     ResponseToolCall,
@@ -125,16 +127,16 @@ def _native_assistant_phase(data: dict[str, Any]) -> AssistantMessagePhase | Non
         content = candidate.get("content") or {}
         if not isinstance(content, dict):
             continue
-        content_phase = content.get("phase")
-        if content_phase in {"commentary", "final_answer"}:
+        content_phase = native_message_phase(content.get("phase"))
+        if content_phase is not None:
             return content_phase
         for part in content.get("parts") or []:
             if not isinstance(part, dict) or part.get("thought"):
                 continue
             if "text" not in part:
                 continue
-            part_phase = part.get("phase")
-            if part_phase in {"commentary", "final_answer"}:
+            part_phase = native_message_phase(part.get("phase"))
+            if part_phase is not None:
                 return part_phase
     return None
 
@@ -221,6 +223,55 @@ class _WebSearchAggregate:
     observed: bool = False
     started: bool = False
 
+    # Streaming grounding indices address the entire candidate, including
+    # non-web chunks and chunks delivered in earlier events.
+    chunk_urls: list[str | None] = field(default_factory=list)
+    supports: list[tuple[dict[str, Any], int]] = field(default_factory=list)
+
+    def annotated_message(self, parts: list[dict], item_id: str) -> tuple[dict, ...]:
+        visible = [part.get("text", "") if not part.get("thought") else "" for part in parts]
+        text = "".join(visible)
+        annotations = {}
+        for segment, chunk_index in self.supports:
+            if not 0 <= chunk_index < len(self.chunk_urls):
+                continue
+            url = self.chunk_urls[chunk_index]
+            if not url:
+                continue
+            start, end = segment.get("startIndex", 0), segment.get("endIndex")
+            index = segment.get("partIndex", 0)
+            if type(index) is not int or not 0 <= index < len(parts):
+                continue
+            if type(start) is not int or type(end) is not int or not 0 <= start < end:
+                continue
+            quote = segment.get("text")
+            # Offsets are UTF-8 byte offsets. Stream chunks can split one
+            # logical text part. Validate the quote before mapping across chunks.
+            candidates = [(visible[index], sum(map(len, visible[:index])))]
+            if index == 0 and quote and len(parts) > 1:
+                candidates.append((text, 0))
+            for value, offset in candidates:
+                data = value.encode("utf-8")
+                if end > len(data):
+                    continue
+                try:
+                    before = data[:start].decode("utf-8")
+                    selected = data[start:end].decode("utf-8")
+                except UnicodeDecodeError:
+                    continue
+                if quote is not None and quote != selected:
+                    continue
+                left = offset + len(before)
+                right = left + len(selected)
+                annotations[left, right, url] = dict(type="url_citation", url=url,
+                                                      start_index=left, end_index=right)
+                break
+        if not annotations:
+            return ()
+        return ({"type": "message", "id": item_id, "role": "assistant", "content": [
+            {"type": "output_text", "text": text, "annotations": list(annotations.values())}
+        ]},)
+
     def add_query(self, value: Any) -> None:
         self.observed = merge_web_search_query(self.queries, value) or self.observed
 
@@ -236,22 +287,23 @@ def _collect_grounding_sources(
         for query in queries:
             aggregate.add_query(query)
     chunks = grounding_metadata.get("groundingChunks")
-    if not isinstance(chunks, list):
-        return
-    for chunk in chunks:
-        if not isinstance(chunk, dict):
+    for chunk in chunks if isinstance(chunks, list) else ():
+        web = chunk.get("web") if isinstance(chunk, dict) else None
+        url = web.get("uri") or web.get("url") if isinstance(web, dict) else None
+        if isinstance(url, str):
+            captured = merge_web_search_source(aggregate.sources, url=url, title=web.get("title"))
+            aggregate.observed = aggregate.observed or captured
+        aggregate.chunk_urls.append(url if isinstance(url, str) and url in aggregate.sources else None)
+
+    for support in grounding_metadata.get("groundingSupports") or ():
+        if not isinstance(support, dict) or not isinstance(support.get("segment"), dict):
             continue
-        web = chunk.get("web")
-        if not isinstance(web, dict):
+        indices = support.get("groundingChunkIndices")
+        if not isinstance(indices, list):
             continue
-        aggregate.observed = (
-            merge_web_search_source(
-                aggregate.sources,
-                url=web.get("uri") or web.get("url"),
-                title=web.get("title"),
-            )
-            or aggregate.observed
-        )
+        for index in indices:
+            if type(index) is int and index >= 0:
+                aggregate.supports.append((support["segment"], index))
 
 
 class _ConversationState:
@@ -914,6 +966,7 @@ class GeminiResponsesClient:
             usage_reported=usage_reported,
             active_context_tokens=active_context_tokens,
             continuation_state=state.to_continuation_state(),
+            provider_output=web_search.annotated_message(model_parts, f"gemini_message_{response_id}_0"),
         )
 
     @staticmethod
@@ -941,9 +994,13 @@ class GeminiResponsesClient:
             for part in content.get("parts", []):
                 if part.get("thought"):
                     text = part.get("text", "")
-                    if text and not thinking_started:
-                        results.append(ResponseReasoningUpdate(reasoning_tokens=0))
-                        thinking_started = True
+                    if part["thought"] is True and isinstance(text, str) and text:
+                        if not thinking_started:
+                            results.append(ResponseReasoningUpdate(reasoning_tokens=0))
+                            thinking_started = True
+                        results.append(
+                            ResponseReasoningDelta(text=text, summary_index=0)
+                        )
                     model_parts.append(part)
 
                 elif "text" in part:

@@ -145,7 +145,7 @@ export interface ChatTurnWire {
   durationMs: number | null
 }
 
-export type ChatThreadItem =
+export type ChatThreadItem = { startedAtMs?: number | null } & (
   | {
       type: 'userMessage'
       id: string
@@ -160,7 +160,7 @@ export type ChatThreadItem =
       status?: 'completed' | 'retracted'
       memoryCitation?: MemoryCitation | null
     }
-  | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
+  | { type: 'reasoning'; id: string; summary: string[]; content: string[]; summaryRetracted?: boolean }
   | {
       type: 'contextCompaction'
       id: string
@@ -198,7 +198,6 @@ export type ChatThreadItem =
     }
   | {
       type: 'dynamicToolCall'
-      startedAtMs?: number | null
       id: string
       callId?: string | null
       namespace: string | null
@@ -215,6 +214,7 @@ export type ChatThreadItem =
       outcome?: ToolResultEvent['outcome']
       summary?: string | null
     }
+)
 
 export interface ItemStartedMessage {
   type: 'item/started'
@@ -411,7 +411,9 @@ const isChatThreadItem = (value: unknown): value is ChatThreadItem => {
           MemoryCitationSchema.safeParse(value.memoryCitation).success)
       )
     case 'reasoning':
-      return Array.isArray(value.summary) && Array.isArray(value.content)
+      return Array.isArray(value.summary) && value.summary.every((part) => typeof part === 'string') &&
+        Array.isArray(value.content) &&
+        (value.summaryRetracted === undefined || typeof value.summaryRetracted === 'boolean')
     case 'contextCompaction':
       return (
         (value.source === 'automatic' || value.source === 'manual') &&
@@ -823,7 +825,9 @@ export class ChatWsClient {
       return
     }
     const transient = message.seq === undefined &&
-      (message.method === 'item/agentMessage/delta' || message.method === 'item/reasoning/textDelta') &&
+      (message.method === 'item/agentMessage/delta' ||
+        message.method === 'item/reasoning/textDelta' ||
+        message.method === 'item/reasoning/summaryTextDelta') &&
       Number.isSafeInteger(params?.textOffset) && Number(params?.textOffset) >= 0
     let durableSeq: number | null = null
     if (message.method && !transient && !UNSEQUENCED_CONTROL_NOTIFICATION_METHODS.has(message.method)) {
@@ -1053,7 +1057,7 @@ export class ChatWsClient {
         if (
           (message.method === 'item/reasoning/summaryTextDelta' ||
             message.method === 'item/reasoning/summaryPartAdded') &&
-          typeof params.summaryIndex !== 'number'
+          (!Number.isSafeInteger(params.summaryIndex) || Number(params.summaryIndex) < 0)
         ) {
           reportCanonicalContractViolation(`Invalid ${message.method} contract`, params.turnId)
           return

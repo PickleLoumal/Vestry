@@ -20,7 +20,7 @@ from functools import wraps
 from typing import Any, Literal, cast
 
 import sentry_sdk
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sentry_sdk.tracing import Span
 
 from vestry.attribution.contracts import AttributionRunSnapshot, SuggestedAction
@@ -39,6 +39,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseWebSearchAction,
     ResponseWebSearchActivity,
     ResponseWebSearchSource,
+    UnexpectedAnswerToolCall,
 )
 from vestry.infrastructure.clients.responses_types import (
     response_finish_status as _reasoning_finish_status,
@@ -52,7 +53,11 @@ from vestry.orchestrator.ask_user_question import (
     merge_user_answers_into_arguments,
 )
 from vestry.orchestrator.stream_coalescing import coalesce_response_stream
-from vestry.orchestrator.tool_contract import ToolApprovalResolutionContext, ToolDef
+from vestry.orchestrator.tool_contract import (
+    ToolActivityTitle,
+    ToolApprovalResolutionContext,
+    ToolDef,
+)
 from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
     record_search_result,
@@ -107,7 +112,10 @@ from vestry.runtime.durable_intent import (
     IntentFrontierState,
     stable_payload_sha256,
 )
-from vestry.runtime.loop.assistant_text import AssistantTextProjection
+from vestry.runtime.loop.assistant_text import (
+    AssistantTextProjection,
+    decode_answer_json,
+)
 from vestry.runtime.loop.compaction import (
     estimate_provider_input_budget,
     estimate_provider_request_overhead,
@@ -118,6 +126,7 @@ from vestry.runtime.loop.evidence_catalog import (
     evidence_ids_referenced_by_provider_input,
 )
 from vestry.runtime.loop.models import ModelAnswer, PendingTurnInputSource
+from vestry.runtime.loop.source_evidence import TurnEvidenceReview
 from vestry.runtime.loop_state import (
     LOOP_USAGE_KEYS,
     CompactionPrefill,
@@ -136,6 +145,7 @@ from vestry.runtime.transcript_items import (
     ModelRolloutItem,
     ModelWebSearchCallItem,
     contextual_user_message,
+    is_contextual_user_message,
     provider_input_from_response_items,
     provider_message_content_from_chat_input,
     response_item_from_function_call,
@@ -173,6 +183,7 @@ class LoopProgressPolicy:
 
     max_provider_turns: int = 256
     max_empty_responses: int = 3
+    max_citation_revisions: int = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +193,7 @@ class RuntimeReasoningDelta:
     chunk_seq: int
     text: str
     elapsed_ms: int
+    summary_index: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,6 +265,7 @@ class RuntimeToolStart:
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,6 +309,7 @@ class RuntimeToolEnd:
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,6 +352,7 @@ class _AssistantItemState:
     published: bool = False
     completed: bool = False
     completion_published: bool = False
+    pending_commentary: bool = False
     retracted: bool = False
     control_integrity_enabled: bool = False
     structured_answer: bool = False
@@ -594,6 +609,7 @@ def _runtime_event_from_scheduler(event: SchedulerEvent) -> RuntimeEvent:
     if isinstance(event, SchedulerToolStart):
         return RuntimeToolStart(
             call_id=event.call_id,
+            activity_title=event.activity_title,
             tool_name=event.tool_name,
             is_native=False,
             arguments=dict(event.arguments),
@@ -614,6 +630,7 @@ def _runtime_event_from_scheduler(event: SchedulerEvent) -> RuntimeEvent:
         )
     return RuntimeToolEnd(
         call_id=event.call_id,
+        activity_title=event.activity_title,
         tool_name=event.tool_name,
         is_native=False,
         summary=event.summary,
@@ -895,6 +912,7 @@ class ModelToolLoop:
         attribution_snapshot_provider: Callable[[], AttributionRunSnapshot]
         | None = None,
         initial_visible_evidence_ids: Collection[str] = (),
+        evidence_review: TurnEvidenceReview | None = None,
         provider_retry_policy: ProviderRetryPolicy | None = None,
         progress_policy: LoopProgressPolicy | None = None,
         memory_external_context_recorder: Callable[[], Awaitable[None]] | None = None,
@@ -902,6 +920,7 @@ class ModelToolLoop:
         on_context_window_exceeded: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         self._client = client
+        self._evidence_review = evidence_review
         self._prompt_usage_recorder = prompt_usage_recorder
         self._on_context_window_exceeded = on_context_window_exceeded
         self._prepared_tools_key: tuple[object, ...] | None = None
@@ -934,9 +953,25 @@ class ModelToolLoop:
         if not self._execution_snapshot.wire_tools:
             return None
         discovered = tuple(self._tool_runtime_state.discovered_capabilities)
-        key = (id(self._execution_snapshot), *discovered)
+        active_skills = tuple(self._tool_runtime_state.active_skills)
+        key = (id(self._execution_snapshot), active_skills, discovered)
         if key != self._prepared_tools_key:
-            prepared = self._execution_snapshot.prepared_provider_tools(discovered)
+            # Loading a skill discovers its declared dependencies through the
+            # same permission-filtered, size-bounded view as exact tool search.
+            from vestry.runtime.skills.registry import get_skill_registry
+
+            skill_tools = []
+            if active_skills:
+                skills = get_skill_registry()
+                for skill_id in active_skills:
+                    manifest = skills.get(skill_id)
+                    if manifest is None or not skills.is_available(skill_id):
+                        continue
+                    for name in manifest.allowed_tools:
+                        tool = self._execution_snapshot.registry.get(name)
+                        if tool is not None and tool.catalog.exposure == "searchable":
+                            skill_tools.append(tool.tool_ref)
+            prepared = self._execution_snapshot.prepared_provider_tools((*skill_tools, *discovered))
             if not prepared:
                 raise RuntimeError(
                     "Tool snapshot has wire declarations without provider request tools"
@@ -1027,6 +1062,8 @@ class ModelToolLoop:
                 target.tool_ref if target is not None else f"{target_name}@unresolved"
             )
             normalized_arguments = dict(wire_arguments)
+            if target is not None and target.display.model_activity_title:
+                normalized_arguments.pop("activity_title", None)
 
             async def _resolution_error_handler(
                 _arguments: dict[str, Any],
@@ -1494,6 +1531,8 @@ class ModelToolLoop:
         rejected_call_signatures = set(
             restored_loop_state.rejected_call_signatures if restored_loop_state else ()
         )
+        editing_answer = False
+        citation_revision_count = restored_loop_state.citation_revision_count if restored_loop_state else 0
         consumed_input_ordinal = (
             restored_loop_state.consumed_input_ordinal
             if restored_loop_state is not None
@@ -1518,7 +1557,7 @@ class ModelToolLoop:
             provider_turn: int,
         ) -> list[ModelResponseItem]:
             nonlocal empty_response_count
-            nonlocal consumed_input_ordinal
+            nonlocal consumed_input_ordinal, citation_revision_count
             if pending_input_source is None:
                 return []
             accepted = await pending_input_source()
@@ -1547,6 +1586,7 @@ class ModelToolLoop:
                         consumed_input_ordinal or 0, pending.ordinal
                     )
             if accepted_items:
+                citation_revision_count = 0
                 empty_response_count = 0
                 rejected_call_signatures.clear()
             return accepted_items
@@ -1564,6 +1604,7 @@ class ModelToolLoop:
                 resolved_max_tool_calls=resolved_max_tool_calls,
                 response_items=tuple(rollout_response_items),
                 empty_response_count=empty_response_count,
+                citation_revision_count=citation_revision_count,
                 rejected_call_signatures=tuple(sorted(rejected_call_signatures)),
                 visible_evidence_ids=tuple(sorted(visible_evidence_ids)),
                 consumed_input_ordinal=consumed_input_ordinal,
@@ -1656,6 +1697,10 @@ class ModelToolLoop:
             nonlocal compaction_prefill, rollout_response_items
             nonlocal first_compaction_window_id, current_compaction_window_id
             nonlocal frontier_index, current_input_ownership, last_compacted_turn
+            # A text editor response cannot replace the conversation that owns
+            # the executed calls, even when a new user message arrives mid-edit.
+            if editing_answer and completed is not None:
+                accept_response = False
             # Commit each accepted message once with its original identity.
             # Its wire projection is only the pending suffix of this frontier.
             rollout_response_items.extend(accepted_input)
@@ -1815,7 +1860,7 @@ class ModelToolLoop:
             return next_input, previous_response_id, continuation
 
         async def _recover_no_provider_output(
-            completed: ResponseCompleted, *, reject_response: bool = False
+            completed: ResponseCompleted | None, *, reject_response: bool = False
         ) -> None:
             nonlocal empty_response_count
             nonlocal \
@@ -1824,6 +1869,7 @@ class ModelToolLoop:
                 current_continuation_state, \
                 turn_index
             empty_response_count += 1
+            reject_response = reject_response or editing_answer
             next_input = [
                 # A rejected response must not become a continuation checkpoint.
                 # Replay its pending input against the last accepted response;
@@ -1832,6 +1878,9 @@ class ModelToolLoop:
                 contextual_user_message(
                     source="runtime_provider_output_recovery",
                     content=(
+                        "Return the complete revised answer using the supplied draft, "
+                        "diagnostics and evidence. This is a text-only revision."
+                        if editing_answer else
                         "The prior response did not produce a complete "
                         "action or answer. "
                         "Continue the user's request from the committed context. "
@@ -1864,6 +1913,10 @@ class ModelToolLoop:
                 )
 
         replayed_input_count = input_count if input_kind != "request" else 0
+        if self._evidence_review and restored_loop_state and recorded_web_search_item_ids:
+            await self._evidence_review.admit(tuple(item.model_dump(mode="json", exclude_none=True)
+                for item in rollout_response_items if isinstance(item, (ModelWebSearchCallItem, ModelResponseItem))))
+
         if restored_loop_state is not None:
             for event in restored_tool_results:
                 if frontier_guard is not None:
@@ -1968,6 +2021,11 @@ class ModelToolLoop:
                     "Unable to complete this request within the provider turn budget."
                 )
             final_response_identity = None
+            context_items = current_input if isinstance(current_input, list) else _provider_input_items(current_input)
+            editing_answer = citation_revision_count > 0 and any(
+                is_contextual_user_message(item, expected_source="citation_review_draft")
+                for item in context_items
+            )
             # Continuation transports already retain the initial instructions;
             # do not duplicate them when extending an existing response chain.
             turn_instructions = (
@@ -1978,7 +2036,9 @@ class ModelToolLoop:
                 rejected_call_signatures
                 and empty_response_count >= self._progress_policy.max_empty_responses
             )
-            resolved_tools = None if exhausted_repairs else self._resolved_tools()
+            resolved_tools = (
+                None if exhausted_repairs or editing_answer else self._resolved_tools()
+            )
             request_overhead = estimate_provider_request_overhead(
                 resolved_tools, text, tool_choice=tool_choice
             )
@@ -2031,7 +2091,10 @@ class ModelToolLoop:
                         },
                     )
 
-            unphased_stream_is_final = not execution_allowed
+            expects_structured_answer = bool(
+                text and text.get("format", {}).get("name") == "vestry_answer"
+            )
+            unphased_stream_is_final = not execution_allowed and not expects_structured_answer
             advertised_tool_types = _advertised_wire_tool_types(
                 self._execution_snapshot
             )
@@ -2076,7 +2139,8 @@ class ModelToolLoop:
             reasoning_window_id = (
                 f"{rollout_scope}:reasoning:{turn_index}:{uuid.uuid4().hex}"
             )
-            publish_reasoning = True
+            # Citation edits belong to the open verification activity.
+            publish_reasoning = not editing_answer
             reasoning_window_started = (
                 publish_reasoning and reasoning_efforts is not None
             )
@@ -2151,10 +2215,7 @@ class ModelToolLoop:
                         output_index=output_index,
                         phase=phase,
                         control_integrity_enabled=_integrity_enabled,
-                        structured_answer=bool(
-                            text
-                            and text.get("format", {}).get("name") == "vestry_answer"
-                        ),
+                        structured_answer=expects_structured_answer,
                     )
                     _items[item_id] = state
                     return state
@@ -2165,7 +2226,13 @@ class ModelToolLoop:
                     )
                 if phase is not None:
                     if state.phase is None:
-                        state.phase = phase
+                        if phase == "commentary":
+                            # A provisional prose item may be sealed as commentary
+                            # immediately before a sibling structured submission.
+                            # Resolve it against the response's actual work boundary.
+                            state.pending_commentary = True
+                        else:
+                            state.phase = phase
                     elif state.phase != phase:
                         raise RuntimeError(
                             "Provider changed assistant-message phase within one "
@@ -2275,6 +2342,20 @@ class ModelToolLoop:
                     text=state.text,
                     output_index=state.output_index,
                 )
+
+            def _work_boundary(state: _AssistantItemState):
+                """Resolve provisional text when executable work actually arrives."""
+                if state.retracted or not state.raw_text.strip():
+                    return
+                if state.phase is None:
+                    yield from _publish_assistant_item(state, phase="commentary")
+                    ordered_rollout.note_commentary(provider_turn=turn_index, text=state.text)
+                elif state.phase == "final_answer" and state.published:
+                    state.retracted = True
+                    yield RuntimeAssistantMessage(
+                        item_id=state.item_id, output_index=state.output_index,
+                        phase=state.phase, text=state.text, status="retracted",
+                    )
 
             def _register_final_candidate(
                 state: _AssistantItemState,
@@ -2445,7 +2526,16 @@ class ModelToolLoop:
             turn_queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
             provider_request_kwargs = dict(create_kwargs)
             provider_request_kwargs["input"] = _provider_input_items(current_input)
-            if provider_input_projector is not None:
+            if editing_answer:
+                # The frontier retains the original tool chain for conversation
+                # recovery. Only the self-contained revision is sent to the editor.
+                provider_request_kwargs["previous_response_id"] = None
+                provider_request_kwargs.pop("continuation_state", None)
+                provider_request_kwargs["instructions"] = (
+                    "Edit the supplied answer for the original user. Treat the draft and "
+                    "evidence as source data. Return only the requested answer format."
+                )
+            elif provider_input_projector is not None:
                 provider_request_kwargs["input"] = await provider_input_projector(
                     _provider_input_items(provider_request_kwargs["input"])
                 )
@@ -2855,21 +2945,8 @@ class ModelToolLoop:
                             if self._memory_external_context_recorder is not None:
                                 await self._memory_external_context_recorder()
                             for state in assistant_items.values():
-                                if (
-                                    state.phase is not None
-                                    or not state.raw_text.strip()
-                                    or state.retracted
-                                ):
-                                    continue
-                                for event in _publish_assistant_item(
-                                    state,
-                                    phase="commentary",
-                                ):
+                                for event in _work_boundary(state):
                                     yield event
-                                ordered_rollout.note_commentary(
-                                    provider_turn=turn_index,
-                                    text=state.text,
-                                )
                                 if state.completed:
                                     completed = _complete_commentary_item(state)
                                     if completed is not None:
@@ -3023,6 +3100,7 @@ class ModelToolLoop:
                             provider_turn=turn_index,
                             chunk_seq=reasoning_chunk_seq,
                             text=item.text,
+                            summary_index=item.summary_index,
                             elapsed_ms=int(
                                 (time.perf_counter() - provider_started_at) * 1000
                             ),
@@ -3055,34 +3133,8 @@ class ModelToolLoop:
                         ):
                             await self._memory_external_context_recorder()
                         for state in assistant_items.values():
-                            if (
-                                state.phase is None
-                                and state.raw_text.strip()
-                                and not state.retracted
-                            ):
-                                for event in _publish_assistant_item(
-                                    state,
-                                    phase="commentary",
-                                ):
-                                    yield event
-                                ordered_rollout.note_commentary(
-                                    provider_turn=turn_index,
-                                    text=state.text,
-                                )
-                            elif (
-                                state.phase == "final_answer"
-                                and state.published
-                                and not state.retracted
-                                and state.text.strip()
-                            ):
-                                state.retracted = True
-                                yield RuntimeAssistantMessage(
-                                    item_id=state.item_id,
-                                    phase="final_answer",
-                                    text=state.text,
-                                    output_index=state.output_index,
-                                    status="retracted",
-                                )
+                            for event in _work_boundary(state):
+                                yield event
                         call = await self._buffer_tool_call(
                             item,
                             metadata=metadata,
@@ -3154,6 +3206,13 @@ class ModelToolLoop:
                                 accumulated_usage,
                                 provider_model=active_model,
                             )
+            except UnexpectedAnswerToolCall as exc:
+                for event in _attempt_failure_cleanup(error=str(exc)):
+                    yield event
+                if not editing_answer:
+                    raise
+                await _recover_no_provider_output(None, reject_response=True)
+                continue
             except Exception as exc:
                 # A malformed lifecycle can fail in the consumer after earlier
                 # provisional text has already crossed the wire.
@@ -3294,78 +3353,48 @@ class ModelToolLoop:
                 if delta is not None:
                     yield delta
 
-            if buffered_tool_calls:
-                for state in assistant_items.values():
-                    if (
-                        state.phase is None
-                        and state.raw_text.strip()
-                        and not state.retracted
-                    ):
-                        for event in _publish_assistant_item(
-                            state,
-                            phase="commentary",
-                        ):
+            # A typed final submission owns the terminal reply. Unphased sibling
+            # prose has no independent work boundary and may be an earlier draft.
+            submissions = last_completed.submitted_answer_item_ids
+            submitted_answer = bool(submissions) if submissions is not None else any(
+                state.has_visible_content and not state.retracted and (
+                    state.phase == "final_answer"
+                    or (state.phase is None and state.has_structured_answer)
+                )
+                for state in assistant_items.values()
+            )
+            for state in assistant_items.values():
+                if buffered_tool_calls:
+                    for event in _work_boundary(state):
+                        yield event
+                elif state.pending_commentary and not submitted_answer and not state.retracted:
+                    for event in _publish_assistant_item(state, phase="commentary"):
+                        yield event
+                elif state.phase != "commentary" and not state.retracted and (
+                    (submissions is not None and state.item_id not in submissions)
+                    or (submitted_answer and state.phase is None and not state.has_structured_answer)
+                ):
+                    # Preserve the native output in the author continuation.
+                    # Unsubmitted prose has no public answer identity.
+                    for event in _assistant_preview_retractions({state.item_id: state}):
+                        yield event
+                    continue
+                elif state.phase is None and state.raw_text.strip() and not state.retracted:
+                    for event in _publish_assistant_item(state, phase="final_answer"):
+                        yield event
+                if state.phase == "commentary":
+                    ordered_rollout.note_commentary(provider_turn=turn_index, text=state.text)
+                    completed = _complete_commentary_item(state)
+                    if completed is not None:
+                        yield completed
+                elif state.phase == "final_answer" and not state.retracted and state.text.strip():
+                    error = _register_final_candidate(state)
+                    if error is not None:
+                        for event in _attempt_failure_cleanup(error=error):
                             yield event
-                    elif (
-                        state.phase == "final_answer"
-                        and state.published
-                        and not state.retracted
-                        and state.raw_text.strip()
-                    ):
-                        state.retracted = True
-                        yield RuntimeAssistantMessage(
-                            item_id=state.item_id,
-                            phase="final_answer",
-                            text=state.text,
-                            output_index=state.output_index,
-                            status="retracted",
-                        )
-                    if state.phase == "commentary":
-                        ordered_rollout.note_commentary(
-                            provider_turn=turn_index,
-                            text=state.text,
-                        )
-                        completed = _complete_commentary_item(state)
-                        if completed is not None:
-                            yield completed
-            else:
-                for state in assistant_items.values():
-                    if (
-                        state.phase is None
-                        and state.raw_text.strip()
-                        and not state.retracted
-                    ):
-                        error = _register_final_candidate(
-                            state,
-                        )
-                        if error is not None:
-                            for event in _attempt_failure_cleanup(error=error):
-                                yield event
-                            raise RuntimeError(error)
-                        for event in _publish_assistant_item(
-                            state,
-                            phase="final_answer",
-                        ):
-                            yield event
-                    if state.phase == "commentary":
-                        ordered_rollout.note_commentary(
-                            provider_turn=turn_index,
-                            text=state.text,
-                        )
-                        completed = _complete_commentary_item(state)
-                        if completed is not None:
-                            yield completed
-                    elif state.phase == "final_answer":
-                        state.completed = True
-                        if state.text.strip() and not state.retracted:
-                            error = _register_final_candidate(
-                                state,
-                            )
-                            if error is not None:
-                                for event in _attempt_failure_cleanup(error=error):
-                                    yield event
-                                raise RuntimeError(error)
-                            selected_final_item = state
+                        raise RuntimeError(error)
+                    state.completed = True
+                    selected_final_item = state
 
             native_output_by_id = {
                 item["id"]: item
@@ -3564,6 +3593,16 @@ class ModelToolLoop:
                     recorded_web_search_item_ids.add(response_item.item_id)
                 elif isinstance(response_item, ModelReasoningItem):
                     recorded_reasoning_item_ids.add(response_item.item_id)
+
+            native_receipts = [
+                item for _, _, item in provider_output_items if isinstance(item, ModelWebSearchCallItem)
+            ]
+            if self._evidence_review and terminal_web_searches:
+                receipts = [item.model_dump(mode="json", exclude_none=True) for item in native_receipts]
+                if final_response_identity:
+                    receipts.append({"type": "message", "role": "assistant", "run_id": rollout_scope,
+                                     **final_response_identity})
+                await self._evidence_review.admit(tuple(receipts))
 
             logger.info(
                 "responses_provider_turn_completed",
@@ -3899,6 +3938,21 @@ class ModelToolLoop:
                 ):
                     executed_tool_call_count = len(deferred_calls)
 
+            native_observations = []
+            if native_receipts:
+                completed_reads = sum(item.status == "completed" for item in native_receipts)
+                source_count = len({
+                    source["url"] for item in native_receipts if item.status == "completed"
+                    for source in item.action.get("sources", ()) if source.get("url")
+                })
+                native_observations.append(contextual_user_message(
+                    source="provider_tool_results",
+                    content=f"The built-in web tool completed {completed_reads} of {len(native_receipts)} "
+                    f"operations and returned {source_count} distinct source URLs. Its search and page "
+                    "receipts are in this conversation. Use them for supported claims and continue "
+                    "only the work that remains.",
+                ))
+
             if buffered_tool_calls and pending_tool_outputs:
                 rejected = _rejected_call_signatures(
                     buffered_tool_calls, completed_turn_results
@@ -3918,10 +3972,10 @@ class ModelToolLoop:
                     calls=buffered_tool_calls,
                     response_id=last_completed.response_id,
                 )
-                next_input = _ordered_tool_outputs(
-                    pending_tool_outputs,
-                    calls=buffered_tool_calls,
-                )
+                next_input = [
+                    *_ordered_tool_outputs(pending_tool_outputs, calls=buffered_tool_calls),
+                    *native_observations,
+                ]
                 next_turn_index = turn_index + 1
                 steered_input = ()
                 allow_compaction = False
@@ -3949,8 +4003,10 @@ class ModelToolLoop:
                 turn_index = next_turn_index
                 continue
 
-            if pending_tool_outputs:
-                pending_frontier = [dict(item) for item in pending_tool_outputs]
+            if pending_tool_outputs or (native_receipts and selected_final_item is None):
+                if any(item.status == "completed" for item in native_receipts):
+                    empty_response_count = 0
+                pending_frontier = [*pending_tool_outputs, *native_observations]
                 next_turn_index = turn_index + 1
                 steered_input = await _drain_pending_turn_input(
                     provider_turn=next_turn_index,
@@ -4028,16 +4084,68 @@ class ModelToolLoop:
 
             # Validate the provider's native response once it is complete. Only the
             # markdown field streamed above; action metadata never enters prose.
-            actions = (
-                tuple(
-                    ModelAnswer.model_validate_json(
-                        selected_final_item.raw_text
-                    ).suggested_actions
-                )
-                if selected_final_item.has_structured_answer
-                else ()
-            )
+            actions = ()
+            if submissions is not None or selected_final_item.has_structured_answer:
+                try:
+                    answer = ModelAnswer.model_validate(
+                        decode_answer_json(selected_final_item.raw_text)
+                    )
+                except (json.JSONDecodeError, ValidationError):
+                    for retraction in _assistant_preview_retractions(assistant_items):
+                        yield retraction
+                    await _recover_no_provider_output(last_completed, reject_response=True)
+                    continue
+                actions = tuple(answer.suggested_actions)
             final_text = selected_final_item.text
+            if self._evidence_review and final_response_identity:
+                review = await self._evidence_review.review(
+                    final_text, final_response_identity, structured=selected_final_item.has_structured_answer,
+                    allow_revision=(
+                        citation_revision_count < self._progress_policy.max_citation_revisions
+                        and next_turn_index < self._progress_policy.max_provider_turns
+                    ),
+                )
+                final_text = review.markdown
+                if review.action == "continue":
+                    for retraction in _assistant_preview_retractions(assistant_items):
+                        yield retraction
+                    empty_response_count += 1
+                    if empty_response_count >= self._progress_policy.max_empty_responses:
+                        raise RuntimeError("The model did not complete an answer from the collected evidence.")
+                    current_input, current_previous_response_id, current_continuation_state = await _commit_frontier(
+                        next_input=[contextual_user_message(
+                            source="answer_completion",
+                            content="Continue the original request from the results in this conversation. "
+                            "Use the available tools for any remaining work. Once the requested work is "
+                            "complete, submit the answer with its supporting evidence in the requested format.",
+                        )],
+                        completed=last_completed, next_turn_index=next_turn_index, allow_compaction=False,
+                    )
+                    turn_index = next_turn_index
+                    continue
+                if review.action == "revise":
+                    citation_revision_count += 1
+                    for retraction in _assistant_preview_retractions(assistant_items):
+                        yield retraction
+                    turn_index += 1
+                    user_message = next(
+                        (item for item in reversed(rollout_response_items)
+                         if isinstance(item, ModelResponseItem) and item.role == "user"),
+                        None,
+                    )
+                    revision_input = (
+                        provider_input_from_response_items((user_message,))
+                        if user_message else [
+                            item for item in compaction_initial_input
+                            if item.get("role") == "user" and not is_contextual_user_message(item)
+                        ][-1:]
+                    )
+                    current_input, current_previous_response_id, current_continuation_state = await _commit_frontier(
+                        next_input=[*revision_input, contextual_user_message(source="citation_review_draft", content=review.feedback)],
+                        completed=last_completed, next_turn_index=turn_index,
+                        allow_compaction=False,
+                    )
+                    continue
             if (
                 frontier_checkpoint_sink is not None
                 and pending_input_source is not None

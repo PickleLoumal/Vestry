@@ -58,7 +58,6 @@ export function MostUsedCardsCarousel({ accounts }: { accounts: AccountResponse[
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     element.addEventListener('scroll', measure, { passive: true })
-    measure()
     return () => {
       observer.disconnect()
       element.removeEventListener('scroll', measure)

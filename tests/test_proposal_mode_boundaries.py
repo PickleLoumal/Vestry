@@ -86,25 +86,16 @@ async def test_mode_changes_apply_at_new_admission_and_revoke_old_auto_grants(
     assert bool(next_turn.auto_approval_grant) == (after == "approve_for_me")
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize("writable", [False, True])
-def test_runtime_catalog_describes_the_executable_transport(
-    monkeypatch, tmp_path, writable
-):
-    from vestry.presentation.dependencies import providers
-
-    monkeypatch.setattr(
-        "vestry.config.get_settings",
-        lambda: SimpleNamespace(
-            analysis_workspace_root=str(tmp_path),
-            analysis_terminate_grace_seconds=1,
-        ),
-    )
-    monkeypatch.setattr(providers, "get_market_data_engine", lambda: None)
-    workspace = providers.get_analysis_workspace_service.__wrapped__()
+async def test_runtime_catalog_describes_the_executable_transport(writable):
+    tool = _build_registry().get_tool_def("vql_describe")
+    context = SimpleNamespace(invocation=SimpleNamespace(unlimited=writable))
     for command in PROPOSAL_COMMANDS:
-        schema = workspace._domain_catalog(
-            writable=writable, domain=command.domain, action=command.action
+        prepared = tool.runtime.prepare_arguments(
+            {"domain": command.domain, "action": command.action}, context
         )
+        schema = await tool.handler(prepared.handler_arguments)
         actual = schema["commands"][f"{command.domain}.{command.action}"]
         assert actual["execution"] == ("direct_write" if writable else "proposal")
         if not writable:

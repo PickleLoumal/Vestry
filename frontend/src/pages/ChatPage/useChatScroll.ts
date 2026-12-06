@@ -25,12 +25,13 @@ interface UseChatScrollResult {
   scrollContentRef: RefCallback<HTMLDivElement>
   messagesEndRef: RefObject<HTMLDivElement | null>
   tailSpacerRef: RefObject<HTMLDivElement | null>
+  onHistoryOffsetChange: (container: HTMLElement, delta: number) => void
   handleScroll: () => void
   handleUserScrollIntent: (intent?: ScrollIntent) => void
   /** Pause follow and capture the viewport before an interactive height change. */
   beginLayoutChange: (change?: ChatScrollLayoutChange) => void
   /** Reconcile anchor geometry and restore the captured viewport after the change. */
-  finishLayoutChange: () => void
+  finishLayoutChange: (targetId?: string) => void
   /** ChatGPT-style: after send, pin the current user turn near the top. */
   requestScrollToActiveMessage: () => void
   scrollTranscriptToBottom: () => void
@@ -49,8 +50,6 @@ interface LayoutChangeSnapshot {
   restoreFollowMode: FollowMode
   /** Manual disclosures keep their trigger in place after the animation. */
   preserveViewportAfterChange: boolean
-  /** Inline min-height to restore after the layout transaction commits. */
-  viewportContentMinHeight: string
   /** User input cancels geometric restoration but not the in-flight animation. */
   userIntervened: boolean
 }
@@ -149,11 +148,11 @@ const isAtBottom = (container: HTMLElement) => {
   return maxScrollTop - Math.min(container.scrollTop, maxScrollTop) <= RESUME_SCROLL_THRESHOLD_PX
 }
 
-const disclosureTriggerFor = (targetId?: string): HTMLElement | null => {
+const disclosureTriggerFor = (container: HTMLElement, targetId?: string): HTMLElement | null => {
   if (!targetId) return null
   return (
-    [...document.querySelectorAll<HTMLElement>('[aria-controls]')].find(
-      (element) => element.getAttribute('aria-controls') === targetId
+    [...container.querySelectorAll<HTMLElement>('[aria-controls]')].find((element) =>
+      element.getAttribute('aria-controls')?.split(/\s+/).includes(targetId)
     ) ?? null
   )
 }
@@ -170,6 +169,16 @@ const viewportOffsetFor = (
 ): number | null => {
   if (!anchorElement?.isConnected) return null
   return anchorElement.getBoundingClientRect().top - container.getBoundingClientRect().top
+}
+
+const disclosureScrollTop = (container: HTMLElement, snapshot: LayoutChangeSnapshot) => {
+  const offset = viewportOffsetFor(container, snapshot.anchorElement)
+  return Math.max(
+    0,
+    offset !== null && snapshot.anchorOffset !== null
+      ? container.scrollTop + offset - snapshot.anchorOffset
+      : snapshot.scrollTop
+  )
 }
 
 interface AnchorScrollGeometry {
@@ -277,13 +286,15 @@ export function useChatScroll({
   const tailSpacerRef = useRef<HTMLDivElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const scrollContentNodeRef = useRef<HTMLDivElement | null>(null)
+  const contentBodyRef = useRef<HTMLDivElement | null>(null)
+  // Only the part of a manually preserved reading position beyond natural content.
+  const readingTopRef = useRef(0)
   const resizeObserverRef = useRef<ResizeObserver | null>(null)
   const followModeRef = useRef<FollowMode>('bottom')
   /**
    * True once a user turn has been anchored ("pinned near top"). While active,
-   * the viewport owns a stable CSS scroll-range floor. The tail spacer remains
-   * only as a fallback when the viewport ref is unavailable and as a temporary
-   * shield during explicit disclosure transactions.
+   * the viewport owns a stable CSS scroll-range floor. A standalone transcript
+   * with no viewport content node uses the tail spacer for that same range.
    */
   const anchorActiveRef = useRef(false)
   /** Id of the user turn the anchor currently belongs to (null = derive on next render). */
@@ -293,6 +304,7 @@ export function useChatScroll({
   const lastScrollIntentRef = useRef<ScrollIntent | null>(null)
   const lastObservedScrollTopRef = useRef<number | null>(null)
   const layoutChangeRef = useRef<LayoutChangeSnapshot | null>(null)
+  const animatingPanels = useRef(new Set<string>())
   const layoutChangeReleaseTimerRef = useRef<number | null>(null)
   const contentHeightRef = useRef<number | null>(null)
   const pendingContentHeightRef = useRef<number | null>(null)
@@ -321,6 +333,7 @@ export function useChatScroll({
       tailSpacerRef.current.style.height = '0px'
     }
     anchorRangeFloorRef.current = 0
+    readingTopRef.current = 0
     if (scrollContentNodeRef.current) {
       scrollContentNodeRef.current.style.minHeight = ''
     }
@@ -337,23 +350,6 @@ export function useChatScroll({
     (container: HTMLElement, top: number, behavior: ScrollBehavior) => {
       lastObservedScrollTopRef.current = top
       container.scrollTo({ top, behavior })
-    },
-    []
-  )
-
-  const restoreLayoutChangeViewport = useCallback(
-    (container: HTMLElement, snapshot: LayoutChangeSnapshot) => {
-      const currentAnchorOffset = viewportOffsetFor(container, snapshot.anchorElement)
-      const targetTop =
-        snapshot.anchorOffset !== null && currentAnchorOffset !== null
-          ? container.scrollTop + currentAnchorOffset - snapshot.anchorOffset
-          : snapshot.scrollTop
-      const finalTop = Math.max(0, targetTop)
-
-      lastObservedScrollTopRef.current = finalTop
-      // Direct assignment is intentional: this is geometric correction, not a
-      // navigation scroll, and must not enqueue or inherit smooth scrolling.
-      container.scrollTop = finalTop
     },
     []
   )
@@ -380,10 +376,9 @@ export function useChatScroll({
         // and scrollTo sees the real range before it targets the user-message pin.
         const anchorFloor = geometry.targetTop + container.clientHeight
         anchorRangeFloorRef.current = anchorFloor
-        const currentMinHeight = Number.parseFloat(viewportContent.style.minHeight)
-        const transactionFloor =
-          layoutChangeRef.current && Number.isFinite(currentMinHeight) ? currentMinHeight : 0
-        viewportContent.style.minHeight = `${Math.max(anchorFloor, transactionFloor)}px`
+        const readingFloor =
+          readingTopRef.current > 0 ? readingTopRef.current + container.clientHeight : 0
+        viewportContent.style.minHeight = `${Math.max(anchorFloor, readingFloor)}px`
         if (tailSpacer) {
           tailSpacer.style.height = '0px'
         }
@@ -413,32 +408,21 @@ export function useChatScroll({
     if (!snapshot || !container) return false
     if (snapshot.userIntervened) return true
 
-    const tailSpacer = tailSpacerRef.current
-    const currentTailSpacerHeight = tailSpacerHeightFor(tailSpacer)
-    const baseScrollHeight = container.scrollHeight - currentTailSpacerHeight
-    const activeMessage = activeMessageRef.current
-    const canonicalTailSpacerHeight = activeMessage
-      ? computeAnchorScrollGeometry(container, activeMessage, tailSpacer).requiredTailSpacerHeight
-      : 0
-    const currentAnchorOffset = viewportOffsetFor(container, snapshot.anchorElement)
-    const visualTargetTop =
-      snapshot.anchorOffset !== null && currentAnchorOffset !== null
-        ? container.scrollTop + currentAnchorOffset - snapshot.anchorOffset
-        : snapshot.scrollTop
-    const preservedViewportSpacerHeight = Math.max(
-      0,
-      visualTargetTop + container.clientHeight - baseScrollHeight
-    )
-    if (tailSpacer) {
-      tailSpacer.style.height = `${Math.max(
-        canonicalTailSpacerHeight,
-        preservedViewportSpacerHeight
-      )}px`
+    const target = disclosureScrollTop(container, snapshot)
+    const viewport = scrollContentNodeRef.current
+    if (viewport) {
+      viewport.style.minHeight = `${Math.max(anchorRangeFloorRef.current, target + container.clientHeight)}px`
+    } else if (tailSpacerRef.current) {
+      const tail = tailSpacerRef.current
+      const naturalHeight = container.scrollHeight - tailSpacerHeightFor(tail)
+      tail.style.height = `${Math.max(0, target + container.clientHeight - naturalHeight)}px`
     }
-
-    restoreLayoutChangeViewport(container, snapshot)
+    if (Math.abs(container.scrollTop - target) > 0.5) {
+      container.scrollTop = target
+      lastObservedScrollTopRef.current = container.scrollTop
+    }
     return true
-  }, [restoreLayoutChangeViewport])
+  }, [])
 
   /** Keep the active-turn scroll range consistent without moving the viewport. */
   const syncAnchorScrollRange = useCallback(() => {
@@ -531,6 +515,25 @@ export function useChatScroll({
     [clearPendingFollow, followCurrentMode]
   )
 
+  const onHistoryOffsetChange = useCallback(
+    (container: HTMLElement, delta: number) => {
+      if (scrollContainerRef.current !== container) return
+      const disclosure = layoutChangeRef.current
+      if (disclosure && !disclosure.userIntervened) {
+        // The clicked element already reflects the new layout. With no mounted
+        // trigger, advance the saved content coordinate by the history delta.
+        if (!disclosure.anchorElement?.isConnected) disclosure.scrollTop += delta
+        reconcileLayoutChange()
+      } else if (followModeRef.current === 'paused') {
+        container.scrollTop += delta
+        lastObservedScrollTopRef.current = container.scrollTop
+      } else {
+        scheduleFollow('auto')
+      }
+    },
+    [reconcileLayoutChange, scheduleFollow]
+  )
+
   const requestScrollToActiveMessage = useCallback(() => {
     followModeRef.current = 'active-turn'
     setAnchorActive(true)
@@ -566,16 +569,25 @@ export function useChatScroll({
         container.scrollTop - previousScrollTop > FOLLOW_SCROLL_EPSILON_PX
       lastObservedScrollTopRef.current = container.scrollTop
 
+      if (readingTopRef.current > container.scrollTop && scrollContentNodeRef.current) {
+        readingTopRef.current = container.scrollTop
+        const floor = Math.max(
+          anchorRangeFloorRef.current,
+          container.scrollTop + container.clientHeight
+        )
+        scrollContentNodeRef.current.style.minHeight = `${floor}px`
+      }
       // The active range floor can make the user-message pin the numeric max
       // scroll position. It is not the transcript's semantic bottom. During a
       // disclosure transaction the public follow mode is paused, so consult the
       // captured owner as well.
       const effectiveFollowMode = layoutChangeRef.current?.followMode ?? followModeRef.current
       const hasSyntheticAnchorBottom =
-        anchorActiveRef.current &&
-        (tailSpacerHeightFor(tailSpacerRef.current) > FOLLOW_SCROLL_EPSILON_PX ||
-          (anchorRangeFloorRef.current > 0 &&
-            container.scrollHeight <= anchorRangeFloorRef.current + FOLLOW_SCROLL_EPSILON_PX))
+        readingTopRef.current > 0 ||
+        (anchorActiveRef.current &&
+          (tailSpacerHeightFor(tailSpacerRef.current) > FOLLOW_SCROLL_EPSILON_PX ||
+            (anchorRangeFloorRef.current > 0 &&
+              container.scrollHeight <= anchorRangeFloorRef.current + FOLLOW_SCROLL_EPSILON_PX)))
       if (effectiveFollowMode === 'active-turn') {
         const intentType = lastScrollIntentRef.current?.type
         const hasNativeScrollIntent =
@@ -653,38 +665,36 @@ export function useChatScroll({
       return
     }
     cancelLayoutChangeRelease()
+    animatingPanels.current.clear()
 
-    const viewportContent = scrollContentNodeRef.current
-    if (viewportContent) {
-      // Hand the frozen height to the tail spacer before removing min-height.
-      // This guard exists only for this synchronous layout transaction: it
-      // keeps maxScrollTop above the captured viewport while the browser
-      // recalculates the natural transcript height. reconcileLayoutChange then
-      // subtracts the guard as part of the current spacer and replaces it with
-      // the exact canonical spacer, so no oversized blank range is painted.
-      const tailSpacer = tailSpacerRef.current
-      if (!snapshot.userIntervened && tailSpacer) {
-        const releaseGuard = viewportContent.getBoundingClientRect().height
-        tailSpacer.style.height = `${tailSpacerHeightFor(tailSpacer) + releaseGuard}px`
-      }
-      viewportContent.style.minHeight = snapshot.viewportContentMinHeight
-    }
-    if (snapshot.userIntervened || !snapshot.preserveViewportAfterChange) {
-      // An automatic collapse retires its old height. Keeping the captured
-      // scroll offset reachable here would turn removed work into blank space.
-      layoutChangeRef.current = null
-      if (anchorActiveRef.current) {
-        syncAnchorScrollRange()
-      } else {
-        clearAnchorScrollRange()
-      }
-      if (followModeRef.current === 'bottom') {
-        scrollContainerToBottom('auto')
-      }
-    } else {
-      reconcileLayoutChange()
-    }
+    const container = scrollContainerRef.current
+    const viewport = scrollContentNodeRef.current
+    const preserve = snapshot.preserveViewportAfterChange && !snapshot.userIntervened
+    if (preserve) reconcileLayoutChange()
     layoutChangeRef.current = null
+
+    if (container && viewport) {
+      const top = container.scrollTop
+      const body = contentBodyRef.current
+      // Measure the actual transcript, independently of the outer min-height.
+      const naturalHeight = body
+        ? body.getBoundingClientRect().bottom - viewport.getBoundingClientRect().top
+        : container.scrollHeight
+      readingTopRef.current =
+        (preserve || snapshot.userIntervened) && top + container.clientHeight > naturalHeight + 0.5
+          ? top
+          : 0
+      if (anchorActiveRef.current && activeMessageRef.current) {
+        applyAnchorScrollRange(container, activeMessageRef.current)
+      } else {
+        const readingFloor = readingTopRef.current > 0 ? top + container.clientHeight : 0
+        viewport.style.minHeight = readingFloor ? `${readingFloor}px` : ''
+        if (tailSpacerRef.current) tailSpacerRef.current.style.height = '0px'
+      }
+    } else if (!preserve) {
+      if (anchorActiveRef.current) syncAnchorScrollRange()
+      else clearAnchorScrollRange()
+    }
     if (!snapshot.userIntervened) {
       followModeRef.current = snapshot.restoreFollowMode
       if (snapshot.restoreFollowMode !== 'paused') {
@@ -692,11 +702,11 @@ export function useChatScroll({
       }
     }
   }, [
+    applyAnchorScrollRange,
     cancelLayoutChangeRelease,
     clearAnchorScrollRange,
     reconcileLayoutChange,
     scheduleFollow,
-    scrollContainerToBottom,
     syncAnchorScrollRange,
   ])
 
@@ -717,44 +727,36 @@ export function useChatScroll({
       if (!container) {
         return
       }
+      if (change?.targetId) animatingPanels.current.add(change.targetId)
       const containerTop = container.getBoundingClientRect().top
       const viewportContent = scrollContentNodeRef.current
       const previousSnapshot = layoutChangeRef.current
       const manualDisclosure = isManualDisclosureChange(change)
-      const viewportContentMinHeight =
-        previousSnapshot?.viewportContentMinHeight ?? viewportContent?.style.minHeight ?? ''
-
-      // Overlapping disclosures share one outer layout transaction. Each new
-      // transition extends the same freeze window instead of incrementing a
-      // counter whose missing completion could lock the transcript forever.
       if (viewportContent) {
-        const currentHeight = viewportContent.getBoundingClientRect().height
-        const existingMinHeight = Number.parseFloat(viewportContent.style.minHeight)
-        const frozenHeight = Math.max(
-          currentHeight,
-          Number.isFinite(existingMinHeight) ? existingMinHeight : 0
-        )
-        if (frozenHeight > 0) {
-          viewportContent.style.minHeight = `${frozenHeight}px`
-        }
+        // Reserve the visible viewport before the DOM shrinks. Freezing the entire
+        // expanded transcript makes already-collapsed content scrollable as blank space.
+        viewportContent.style.minHeight = `${Math.max(
+          anchorRangeFloorRef.current,
+          container.scrollTop + container.clientHeight
+        )}px`
       }
-      if (!previousSnapshot) {
-        const viewportAnchor = disclosureTriggerFor(change?.targetId) ?? activeMessageRef.current
+      if (!previousSnapshot || manualDisclosure) {
+        const viewportAnchor = manualDisclosure
+          ? disclosureTriggerFor(container, change?.targetId)
+          : followModeRef.current === 'paused'
+            ? null
+            : activeMessageRef.current
         layoutChangeRef.current = {
           scrollTop: container.scrollTop,
           anchorElement: viewportAnchor,
           anchorOffset: viewportAnchor
             ? viewportAnchor.getBoundingClientRect().top - containerTop
             : null,
-          followMode: followModeRef.current,
+          followMode: previousSnapshot?.followMode ?? followModeRef.current,
           restoreFollowMode: manualDisclosure ? 'paused' : followModeRef.current,
           preserveViewportAfterChange: !change || change.action === 'unknown' || manualDisclosure,
-          viewportContentMinHeight,
           userIntervened: false,
         }
-      } else if (manualDisclosure) {
-        previousSnapshot.restoreFollowMode = 'paused'
-        previousSnapshot.preserveViewportAfterChange = true
       }
       followModeRef.current = 'paused'
       clearPendingFollow()
@@ -763,15 +765,22 @@ export function useChatScroll({
     [clearPendingFollow, scheduleLayoutChangeRelease]
   )
 
-  const finishLayoutChange = useCallback(() => {
-    if (!layoutChangeRef.current) return
-    // Coalesce disclosure completions only. Answer reveal resizes must not
-    // extend this window and retain the expanded Working height indefinitely.
-    scheduleLayoutChangeRelease(LAYOUT_CHANGE_SETTLE_MS)
-  }, [scheduleLayoutChangeRelease])
+  const finishLayoutChange = useCallback(
+    (targetId?: string) => {
+      if (!layoutChangeRef.current) return
+      if (targetId) animatingPanels.current.delete(targetId)
+      if (targetId && animatingPanels.current.size > 0) return
+      // Allow the final ResizeObserver delivery to settle after the last panel.
+      scheduleLayoutChangeRelease(LAYOUT_CHANGE_SETTLE_MS)
+    },
+    [scheduleLayoutChangeRelease]
+  )
 
   const scrollTranscriptToBottom = useCallback(() => {
     followModeRef.current = 'bottom'
+    layoutChangeRef.current = null
+    animatingPanels.current.clear()
+    cancelLayoutChangeRelease()
     // Session switch / history restore: retire the current anchor. The declarative
     // layout effect re-derives it from whatever transcript renders next.
     setAnchorActive(false)
@@ -779,10 +788,13 @@ export function useChatScroll({
     clearPendingFollow()
     clearAnchorScrollRange()
     scrollContainerToBottom('auto')
-    window.setTimeout(() => {
-      scrollContainerToBottom('auto')
-    }, 100)
-  }, [clearAnchorScrollRange, clearPendingFollow, scrollContainerToBottom, setAnchorActive])
+  }, [
+    cancelLayoutChangeRelease,
+    clearAnchorScrollRange,
+    clearPendingFollow,
+    scrollContainerToBottom,
+    setAnchorActive,
+  ])
 
   const handleContentResize = useCallback(
     (height: number) => {
@@ -801,6 +813,18 @@ export function useChatScroll({
         return
       }
 
+      const body = contentBodyRef.current
+      const viewport = scrollContentNodeRef.current
+      if (
+        readingTopRef.current > 0 &&
+        body &&
+        viewport &&
+        body.getBoundingClientRect().bottom - viewport.getBoundingClientRect().top >=
+          readingTopRef.current + container.clientHeight
+      ) {
+        readingTopRef.current = 0
+        if (!layoutChangeRef.current && !anchorActiveRef.current) viewport.style.minHeight = ''
+      }
       if (followModeRef.current === 'bottom' || followModeRef.current === 'active-turn') {
         scheduleFollow('auto', FOLLOW_RETRY_FRAMES)
         return
@@ -820,6 +844,7 @@ export function useChatScroll({
 
   const scrollContentRef = useCallback<RefCallback<HTMLDivElement>>(
     (node) => {
+      contentBodyRef.current = node
       resizeObserverRef.current?.disconnect()
       resizeObserverRef.current = null
       contentHeightRef.current = null
@@ -881,20 +906,20 @@ export function useChatScroll({
     const latestTurn = latestUserTurnFor(chatHistory)
     if (latestTurn && latestTurn.key !== anchoredTurnKeyRef.current) {
       anchoredTurnKeyRef.current = latestTurn.key
-      setAnchorActive(true)
+      readingTopRef.current = 0
       if (latestTurn.inFlight) {
-        followModeRef.current = 'active-turn'
-      } else if (followModeRef.current === 'paused') {
-        followModeRef.current = 'bottom'
+        layoutChangeRef.current = null
+        animatingPanels.current.clear()
+        cancelLayoutChangeRelease()
+        requestScrollToActiveMessage()
+      } else {
+        setAnchorActive(true)
+        if (followModeRef.current === 'paused') followModeRef.current = 'bottom'
       }
     }
 
     if (followModeRef.current === 'paused') {
-      // An interactive disclosure owns the spacer until its height animation
-      // settles. Re-running the canonical anchor calculation in this same
-      // layout commit removes the collapse reservation before the first frame,
-      // so Chromium briefly scrolls the transcript upward and we only correct
-      // it in the following ResizeObserver callback.
+      // Preserve the clicked trigger while its disclosure is animating.
       if (layoutChangeRef.current) {
         reconcileLayoutChange()
         return
@@ -908,6 +933,8 @@ export function useChatScroll({
   }, [
     transcriptLayoutSignature,
     chatHistory,
+    requestScrollToActiveMessage,
+    cancelLayoutChangeRelease,
     scheduleFollow,
     setAnchorActive,
     syncAnchorScrollRange,
@@ -920,11 +947,6 @@ export function useChatScroll({
     () => () => {
       clearPendingFollow()
       cancelLayoutChangeRelease()
-      const snapshot = layoutChangeRef.current
-      const viewportContent = scrollContentNodeRef.current
-      if (snapshot && viewportContent) {
-        viewportContent.style.minHeight = snapshot.viewportContentMinHeight
-      }
       layoutChangeRef.current = null
       resizeObserverRef.current?.disconnect()
       resizeObserverRef.current = null
@@ -940,6 +962,7 @@ export function useChatScroll({
     messagesEndRef,
     tailSpacerRef,
     handleScroll,
+    onHistoryOffsetChange,
     handleUserScrollIntent: markUserScrollIntent,
     beginLayoutChange,
     finishLayoutChange,

@@ -28257,7 +28257,7 @@
           "runs"
         ],
         "title": "AutomationOverviewResponse",
-        "description": "Overview identities and their latest updated result, without full history."
+        "description": "Experts with at most one completed report and one current run per expert."
       },
       "AutomationResponse": {
         "properties": {
@@ -48530,45 +48530,20 @@
           "posted_balance": {
             "type": "number",
             "title": "Posted Balance",
-            "description": "Posted journal balance in currency_code, including the opening balance as of the observation date. This is the account position used for net worth. Positive credit-card balances are accounting credits; negative balances are liabilities. Unposted installment commitments and statement settlement amounts are separate measures."
+            "description": "Posted journal balance in currency_code, including the opening balance as of the observation date. This is the account position used for net worth. Positive credit-card balances are accounting credits; negative balances are liabilities. Unposted installment commitments and statement settlement amounts are separate measures.",
+            "currency_field": "currency_code"
           },
           "current_balance": {
             "type": "number",
             "title": "Current Balance",
-            "description": "Current balance in currency_code. For credit cards this is posted ledger balance minus unposted installment commitments: positive means overpayment, negative means accounting liability. It is not the statement amount due or the posted balance used by net-worth positions."
-          },
-          "statement_payment_status": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "payment_required",
-                  "forecast_only",
-                  "no_payment_required"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Statement Payment Status"
-          },
-          "installment_outstanding_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Installment Outstanding Amount",
-            "description": "Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities."
+            "description": "Current balance in currency_code. For credit cards this is posted ledger balance minus unposted installment commitments: positive means overpayment, negative means accounting liability. It is not the statement amount due or the posted balance used by net-worth positions.",
+            "currency_field": "currency_code"
           },
           "opening_balance_as_of": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "format": "date"
               },
               {
                 "type": "null"
@@ -48665,6 +48640,35 @@
               }
             ],
             "title": "Last Activity Date"
+          },
+          "statement_payment_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "payment_required",
+                  "forecast_only",
+                  "no_payment_required"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Payment Status"
+          },
+          "installment_outstanding_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Outstanding Amount",
+            "description": "Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities.",
+            "currency_field": "currency_code"
           }
         },
         "additionalProperties": false,
@@ -51032,7 +51036,18 @@
             "type": "number",
             "title": "Amount",
             "description": "Contract charge for one recurrence, in the contract currency.",
-            "label": "Contract charge per occurrence"
+            "currency_field": "currency",
+            "label": "Contract charge per occurrence",
+            "measure": "cash_flow_amount",
+            "per_unit_field": "frequency",
+            "per_unit_values": {
+              "annual": "year",
+              "daily": "day",
+              "monthly": "month",
+              "quarterly": "quarter",
+              "weekly": "week",
+              "yearly": "year"
+            }
           },
           "currency": {
             "type": "string",

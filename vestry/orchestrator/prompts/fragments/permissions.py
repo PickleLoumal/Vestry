@@ -18,5 +18,5 @@ def render_permissions_fragment(inputs: SystemPromptInputs) -> str | None:
         if not summary.has_propose_tools:
             return "\n\n".join(lines) or None
         workflow = "strategist/ledger-workflows-v1"
-    lines.extend((get_prompt("strategist/bookkeeping-v1"), get_prompt(workflow)))
+    lines.append(get_prompt(workflow))
     return "\n\n".join(lines)

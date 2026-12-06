@@ -1829,7 +1829,7 @@ class DurableIntentCheckpointStore:
         run_id: str,
         lease_id: str | None,
     ) -> bool:
-        async with self._memory._connection() as conn:
+        async with self._memory._connection() as conn, conn.transaction():
             result = await conn.execute(
                 """
                 UPDATE rag_intent_checkpoints
@@ -1851,6 +1851,22 @@ class DurableIntentCheckpointStore:
                 lease_id,
                 stable_payload_sha256({}),
             )
+            if status == "completed" and result.endswith(" 1"):
+                # Completion clears the checkpoint. A permission continuation
+                # may still reference the same immutable history window.
+                await conn.execute(
+                    """
+                    DELETE FROM rag_response_history_records AS history
+                    WHERE user_id=$1 AND session_id=$2 AND run_id=$3
+                      AND NOT EXISTS (
+                        SELECT 1 FROM rag_tool_continuations c
+                        WHERE c.user_id=history.user_id AND c.session_id=history.session_id
+                          AND c.run_id=history.run_id
+                          AND c.snapshot->'response_history'->>'window_id'=history.window_id
+                      )
+                    """,
+                    user_id, session_id, run_id,
+                )
         return result.endswith(" 1")
 
 

@@ -252,10 +252,10 @@ async def test_structured_tool_output_is_a_streamed_answer_and_clean_continuatio
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("structured", [False, True])
+@pytest.mark.parametrize("mode", ["plain", "submitted", "continue"])
 @pytest.mark.parametrize("terminal_only", [False, True])
-async def test_tool_output_transport_completes_native_or_structured_answer_once(
-    structured: bool,
+async def test_only_the_configured_submission_can_complete_a_tool_turn(
+    mode: str,
     terminal_only: bool,
 ) -> None:
     from tests.test_model_tool_loop import _runtime_tool_handler, _tool_snapshot
@@ -273,8 +273,11 @@ async def test_tool_output_transport_completes_native_or_structured_answer_once(
         "role": "assistant",
         "content": [{"type": "output_text", "text": "Proposal is ready."}],
     }
+    progress = {**native, "phase": "final_answer", "content": [
+        {"type": "output_text", "text": "I have the documents and will compare them."},
+    ]}
     output = [native]
-    if structured:
+    if mode != "plain":
         output.append(
             {
                 "id": "formatted",
@@ -289,6 +292,8 @@ async def test_tool_output_transport_completes_native_or_structured_answer_once(
 
     async def transport(request):
         requests.append(json.loads(await request.aread()))
+        unsubmitted = mode == "continue" and len(requests) == 1
+        message = progress if unsubmitted else native
         events = []
         if not terminal_only:
             events.extend(
@@ -296,18 +301,18 @@ async def test_tool_output_transport_completes_native_or_structured_answer_once(
                     {
                         "type": "response.output_item.added",
                         "output_index": 0,
-                        "item": {**native, "content": []},
+                        "item": {**message, "content": []},
                     },
                     {
                         "type": "response.output_text.delta",
                         "item_id": "native",
                         "output_index": 0,
-                        "delta": "Proposal is ready.",
+                        "delta": message["content"][0]["text"],
                     },
                     {
                         "type": "response.output_item.done",
                         "output_index": 0,
-                        "item": native,
+                        "item": message,
                     },
                 ]
             )
@@ -317,7 +322,7 @@ async def test_tool_output_transport_completes_native_or_structured_answer_once(
                 "response": {
                     "id": "answer",
                     "status": "completed",
-                    "output": output,
+                    "output": [message] if unsubmitted else output,
                     "usage": _usage(),
                 },
             }
@@ -339,12 +344,15 @@ async def test_tool_output_transport_completes_native_or_structured_answer_once(
                 model="deepseek-flash",
                 input="Report the pending proposal.",
                 metadata={"provider": "deepseek"},
-                text=ModelAnswer.response_format(),
+                text=None if mode == "plain" else ModelAnswer.response_format(),
             )
         ]
     finally:
         await client.close()
-    assert len(requests) == 1
+    assert len(requests) == (2 if mode == "continue" else 1)
+    if mode == "continue":
+        assert requests[1]["tools"] == requests[0]["tools"]
+        assert any(i.get("id") == "native" for i in requests[1]["input"])
     assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == [
         "Proposal is ready."
     ]
@@ -830,7 +838,9 @@ async def test_flash_vision_preserves_native_multimodal_input() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("initial_phase", ["commentary", "final_answer"])
 async def test_native_stream_projects_semantic_events_and_responses_request(
+    initial_phase: str,
     provider_usage_spy: dict[str, list[dict[str, Any]]],
 ) -> None:
     requests: list[tuple[str, dict[str, Any]]] = []
@@ -844,7 +854,7 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
             "id": "msg_1",
             "type": "message",
             "role": "assistant",
-            "phase": "final_answer",
+            "phase": "commentary",
             "content": [{"type": "output_text", "text": "I will inspect."}],
         },
         {
@@ -888,7 +898,8 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
                         "id": "msg_1",
                         "type": "message",
                         "role": "assistant",
-                        "phase": "commentary",
+                        "phase": initial_phase,
+                        "status": "in_progress",
                     },
                 },
                 {
@@ -972,11 +983,9 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
     assert "stream_options" not in body
     assert "parallel_tool_calls" not in body
     assert "max_tool_calls" not in body
-    assert any(
-        isinstance(event, ResponseReasoningDelta)
-        and event.text == "Inspect the ledger."
-        for event in events
-    )
+    assert [event for event in events if isinstance(event, ResponseReasoningDelta)] == [
+        ResponseReasoningDelta(text="Inspect the ledger.", summary_index=0)
+    ]
     assert any(isinstance(event, ResponseReasoningUpdate) for event in events)
     assistant_events = [
         event
@@ -993,18 +1002,18 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
     assert assistant_events == [
         ResponseAssistantMessageStart(
             item_id="msg_1",
-            phase=None,
+            phase="commentary" if initial_phase == "commentary" else None,
             output_index=1,
         ),
         ResponseAssistantMessageDelta(
             item_id="msg_1",
-            phase=None,
+            phase="commentary" if initial_phase == "commentary" else None,
             text="I will inspect.",
             output_index=1,
         ),
         ResponseAssistantMessageDone(
             item_id="msg_1",
-            phase=None,
+            phase="commentary",
             text="I will inspect.",
             output_index=1,
         ),
@@ -2075,6 +2084,215 @@ async def test_non_stream_uses_native_structured_output_and_byok(
 
 
 @pytest.mark.asyncio
+async def test_model_turn_reconciles_live_and_terminal_only_displayable_thoughts() -> (
+    None
+):
+    from tests.test_model_tool_loop import _tool_snapshot
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeCompleted,
+        RuntimeReasoningDelta,
+        RuntimeReasoningWindowCompleted,
+    )
+
+    first = {
+        "type": "reasoning",
+        "id": "rs_first",
+        "content": [
+            {"type": "reasoning_text", "text": "Checking the units."},
+            {"type": "reasoning_text", "text": "Comparing the volumes."},
+        ],
+    }
+    second = {
+        "type": "reasoning",
+        "id": "rs_second",
+        "content": [{"type": "reasoning_text", "text": "Verifying the sum."}],
+    }
+    answer = {
+        "type": "message",
+        "id": "msg_final",
+        "role": "assistant",
+        "content": [{"type": "output_text", "text": "1500"}],
+    }
+    response = {
+        "id": "resp_bottles",
+        "status": "completed",
+        "output": [first, second, answer],
+        "usage": _usage(reasoning_tokens=3),
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/responses"
+        return httpx.Response(
+            200,
+            content=_sse(
+                {
+                    "type": "response.reasoning_text.delta",
+                    "item_id": first["id"],
+                    "content_index": 0,
+                    "delta": "Checking",
+                },
+                {
+                    "type": "response.reasoning_text.done",
+                    "item_id": first["id"],
+                    "content_index": 0,
+                    "text": "Checking the units.",
+                },
+                {"type": "response.output_item.done", "output_index": 0, "item": first},
+                {"type": "response.completed", "response": response},
+            ),
+        )
+
+    client = _client(handler)
+    try:
+        events = [
+            event
+            async for event in ModelToolLoop(
+                client=client, tool_registry=_tool_snapshot({})
+            ).run(
+                model="deepseek-flash",
+                input=[{"role": "user", "content": "What is six times 250?"}],
+                instructions="Answer with an integer.",
+                metadata={"provider": "deepseek"},
+            )
+        ]
+    finally:
+        await client.close()
+
+    thoughts = [event for event in events if isinstance(event, RuntimeReasoningDelta)]
+    assert [(e.summary_index, e.text) for e in thoughts] == [
+        (0, "Checking"),
+        (0, " the units."),
+        (1, "Comparing the volumes."),
+        (2, "Verifying the sum."),
+    ]
+    [window] = [
+        event for event in events if isinstance(event, RuntimeReasoningWindowCompleted)
+    ]
+    assert window.status == "completed"
+    assert all(e.window_id == window.window_id for e in thoughts)
+    assert sum(isinstance(event, RuntimeCompleted) for event in events) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("input_refusal", [False, True])
+async def test_content_filter_retracts_thoughts_and_keeps_only_the_refusal_receipt(
+    input_refusal: bool,
+) -> None:
+    first = {
+        "type": "response.reasoning_text.delta",
+        "item_id": "rs",
+        "delta": "Provisional.",
+    }
+    refusal = {"type": "refusal", "refusal": "Image was declined."}
+    output = (
+        [
+            {
+                "id": "rs",
+                "type": "reasoning",
+                "content": [{"type": "reasoning_text", "text": "Withdrawn."}],
+            },
+            {
+                "id": "msg",
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "Withdrawn."}, refusal],
+            },
+        ]
+        if input_refusal
+        else []
+    )
+    response = {
+        "id": "resp_refused",
+        "status": "incomplete",
+        "incomplete_details": {"reason": "content_filter"},
+        "output": output,
+        "usage": _usage(),
+    }
+    client = _client(
+        lambda _: httpx.Response(
+            200,
+            content=_sse(first, {"type": "response.incomplete", "response": response}),
+        )
+    )
+    try:
+        events = [
+            event
+            async for event in await client.create(
+                model="deepseek-flash", input="Look at the shapes.", stream=True
+            )
+        ]
+    finally:
+        await client.close()
+
+    assert [e for e in events if isinstance(e, ResponseReasoningDelta)] == [
+        ResponseReasoningDelta(text="Provisional.", summary_index=0)
+    ]
+    assert not any(isinstance(e, ResponseAssistantMessageDelta) for e in events)
+    [completed] = [e for e in events if isinstance(e, ResponseCompleted)]
+    assert completed.finish_reason == "content_filter"
+    expected = (
+        ({"id": "msg", "type": "message", "role": "assistant", "content": [refusal]},)
+        if input_refusal
+        else ()
+    )
+    assert completed.provider_output == expected
+    assert "Withdrawn." not in json.dumps(completed.continuation_state)
+    assert "Provisional." not in json.dumps(completed.continuation_state)
+
+
+@pytest.mark.asyncio
+async def test_native_model_turn_retracts_its_refused_thought_window() -> None:
+    from tests.test_model_tool_loop import _tool_snapshot
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        ProviderGenerationError,
+        RuntimeCompleted,
+        RuntimeReasoningDelta,
+        RuntimeReasoningWindowCompleted,
+    )
+
+    frames = _sse(
+        {
+            "type": "response.reasoning_text.delta",
+            "item_id": "rs",
+            "delta": "Counting.",
+        },
+        {
+            "type": "response.incomplete",
+            "response": {
+                "id": "resp_refused",
+                "status": "incomplete",
+                "incomplete_details": {"reason": "content_filter"},
+                "output": [],
+                "usage": _usage(),
+            },
+        },
+    )
+    client = _client(lambda _: httpx.Response(200, content=frames))
+    events = []
+    try:
+        with pytest.raises(ProviderGenerationError, match="content_filter"):
+            async for event in ModelToolLoop(
+                client=client, tool_registry=_tool_snapshot({})
+            ).run(
+                model="deepseek-flash",
+                input=[{"role": "user", "content": "Count the shapes."}],
+                instructions="Report the total.",
+                metadata={"provider": "deepseek"},
+            ):
+                events.append(event)
+    finally:
+        await client.close()
+    [live] = [e for e in events if isinstance(e, RuntimeReasoningDelta)]
+    [end] = [e for e in events if isinstance(e, RuntimeReasoningWindowCompleted)]
+    assert live.summary_index == 0
+    assert live.window_id == end.window_id
+    assert end.finish_reason == "content_filter"
+    assert not any(isinstance(e, RuntimeCompleted) for e in events)
+
+
+@pytest.mark.asyncio
 async def test_incomplete_stream_maps_max_output_tokens_to_length() -> None:
     async def handler(_request: httpx.Request) -> httpx.Response:
         response = {
@@ -2670,3 +2888,18 @@ async def test_rejected_request_compacts_the_accepted_frontier_once(
     estimates = [e for e in context.emitter.events if e.event == "context_window_usage"]
     assert estimates and all(e.model_context_window == 917_504 for e in estimates)
     assert all(e.source == "request_estimate" for e in estimates)
+
+
+def test_answer_only_continuation_retains_submission_grammar_without_business_tools():
+    from vestry.infrastructure.clients.deepseek_output import StructuredResponseTransport
+    from vestry.runtime.loop.models import ModelAnswer
+
+    body = {"text": ModelAnswer.response_format(), "tool_choice": "none", "input": [
+        {"type": "function_call", "name": "vql_query"},
+        {"type": "function_call_output", "output": "prior account receipt"},
+    ]}
+    transport = StructuredResponseTransport.configure(body)
+    assert transport is not None
+    assert [t["name"] for t in body["tools"]] == ["vestry_structured_response"]
+    assert body["tool_choice"] == {"type": "function", "name": "vestry_structured_response"}
+    assert transport.item({"type":"function_call","name":"vestry_structured_response","id":"answer","arguments":"{}"})["phase"] == "final_answer"

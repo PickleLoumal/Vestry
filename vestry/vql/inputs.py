@@ -6,6 +6,7 @@ from vestry.attribution.financial_evidence import format_quantity
 from vestry.attribution.formula_semantics import declared_quantity_signature
 from vestry.attribution.semantic_context import quantity_context
 from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.vql import VqlQueryError
 from vestry.vql.contracts import AssumptionInput
 from vestry.vql.results import scalar_value, seal_result
 from vestry.vql.runtime_contract import literal_column
@@ -52,7 +53,7 @@ def bind_inputs(inputs, evidence):
         else:
             item = evidence[node.name]
             if item.metadata.get("vql_result"):
-                raise ValueError("A fact input requires a field, not a result table")
+                raise VqlQueryError("A fact input requires a field, not a result table")
             quantity = item.quantity
             fields = (
                 {

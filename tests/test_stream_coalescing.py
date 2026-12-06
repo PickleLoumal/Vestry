@@ -37,6 +37,25 @@ async def test_first_delta_is_immediate_and_following_burst_is_coalesced() -> No
 
 
 @pytest.mark.asyncio
+async def test_public_summary_parts_never_coalesce_with_one_another_or_private_text():
+    parts = [
+        ResponseReasoningDelta("internal"),
+        ResponseReasoningDelta("first", summary_index=0),
+        ResponseReasoningDelta("A", summary_index=0),
+        ResponseReasoningDelta("second", summary_index=1),
+        ResponseReasoningDelta("internal again"),
+        ResponseReasoningDelta("B", summary_index=0),
+    ]
+
+    async def source():
+        for part in parts:
+            yield part
+
+    received = [event async for event in coalesce_response_stream(source())]
+    assert received == parts
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("after_buffered_delta", [False, True])
 async def test_closing_coalescer_settles_reader_and_closes_provider_stream(
     after_buffered_delta: bool,

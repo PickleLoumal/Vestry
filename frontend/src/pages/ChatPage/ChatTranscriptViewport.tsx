@@ -76,10 +76,20 @@ export class ChatTranscriptViewport {
   private totalHeight = 0
   private snapshot: WindowSnapshot = EMPTY_WINDOW
   private visibleTurns: ReadonlySet<number> = new Set()
-  private anchor: { id: number; offset: number } | null = null
+  private anchor: { id: number; contentTop: number } | null = null
   private revealedId: number | null = null
   private scrollWidth = 0
   private contentOffset = 0
+
+  private readonly onHistoryOffsetChange: (scroll: HTMLElement, delta: number) => void
+
+  constructor(
+    onHistoryOffsetChange = (scroll: HTMLElement, delta: number) => {
+      scroll.scrollTop += delta
+    }
+  ) {
+    this.onHistoryOffsetChange = onHistoryOffsetChange
+  }
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -101,6 +111,7 @@ export class ChatTranscriptViewport {
     document.removeEventListener('selectionchange', this.onInteractionChange)
     if (this.frame !== null) cancelAnimationFrame(this.frame)
     this.frame = null
+    this.anchor = null
     this.scroll = scroll
     if (!scroll) return
     this.scrollWidth = scroll.clientWidth
@@ -190,11 +201,17 @@ export class ChatTranscriptViewport {
     )
   }
   private onScroll = () => {
+    const { start, end } = this.range()
     // Navigation retention lasts until scrolling reaches the destination.
     if (this.revealedId !== null) {
       const index = this.indexById.get(this.revealedId)
-      const range = this.range()
-      if (index === undefined || (index >= range.start && index < range.end)) this.revealedId = null
+      if (index === undefined || (index >= start && index < end)) this.revealedId = null
+    }
+    for (let index = start; index < end; index++) {
+      if (!this.cells.has(this.entries[index].id)) {
+        this.refreshWindow()
+        return
+      }
     }
     this.scheduleRefresh()
   }
@@ -291,18 +308,21 @@ export class ChatTranscriptViewport {
     if (entry)
       this.anchor = {
         id: entry.id,
-        offset: this.contentOffset + this.offsets[start] - this.scroll.scrollTop,
+        contentTop: this.contentOffset + this.offsets[start],
       }
   }
-  restoreAnchor = () => {
+  restoreAnchor = (committed: WindowSnapshot = this.snapshot) => {
+    if (committed !== this.snapshot) return
     const anchor = this.anchor
     this.anchor = null
     this.contentOffset = this.contentTop()
     if (!anchor || !this.scroll) return
     const index = this.indexById.get(anchor.id)
     if (index === undefined) return
-    const nextTop = this.contentOffset + this.offsets[index] - anchor.offset
-    if (Math.abs(nextTop - this.scroll.scrollTop) > 0.5) this.scroll.scrollTop = nextTop
+    // Report only layout movement above the row. Input may have changed scrollTop
+    // since capture, even when this measurement changed nothing above the reader.
+    const delta = this.contentOffset + this.offsets[index] - anchor.contentTop
+    if (Math.abs(delta) > 0.5) this.onHistoryOffsetChange(this.scroll, delta)
     this.refreshWindow()
   }
 
@@ -351,8 +371,7 @@ export function ChatVirtualTranscript({
 }) {
   const snapshot = useSyncExternalStore(viewport.subscribe, viewport.getWindow, viewport.getWindow)
   useLayoutEffect(() => viewport.setEntries(entries), [entries, viewport])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: compensate only after the new window geometry has committed to DOM.
-  useLayoutEffect(() => viewport.restoreAnchor(), [snapshot, viewport])
+  useLayoutEffect(() => viewport.restoreAnchor(snapshot), [snapshot, viewport])
   const children: ReactNode[] = []
   let previousBottom = 0
   for (const { entry, index, offset: top, height } of snapshot.cells) {

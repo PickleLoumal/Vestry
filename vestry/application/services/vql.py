@@ -65,9 +65,8 @@ from vestry.vql.native_plan import NativeSource
 def build_vql_engines(market_data_provider, workspace):
     from vestry.application.services.vql_commands import build_command_executor
 
-    return build_domain_engine(market_data_provider, workspace), build_command_executor(
-        market_data_provider
-    )
+    query = build_domain_engine(market_data_provider, workspace)
+    return query, build_command_executor(market_data_provider, catalog=query.catalog)
 
 
 def build_domain_engine(market_data_provider, workspace=None):
@@ -301,14 +300,16 @@ def build_catalog(market_data_provider, workspace=None):
         fields=None,
         column_paths=None,
     ):
+        column_paths = column_paths or {}
         columns = (
-            columns_for_model(model, schema_path, element=element) if model else {}
+            columns_for_model(
+                model, schema_path, element=element, column_paths=column_paths
+            )
+            if model
+            else {}
         )
         if fields is not None:
             columns = {name: columns[name] for name in fields}
-        column_paths = column_paths or {}
-        for name, path in column_paths.items():
-            columns[name] = columns.pop(path)
         columns.update({parent.name: dict(parent.schema) for parent in parents})
         temporal_basis = parameters.temporal_basis
         if producer == "subscriptions":
@@ -336,42 +337,6 @@ def build_catalog(market_data_provider, workspace=None):
                     if root in {"amount", "currency", "frequency", "schedule"}
                     else "current_entity_registry"
                 )
-        monetary = {
-            "account": (
-                "currency_code",
-                ("posted_balance", "current_balance", "installment_outstanding_amount"),
-            ),
-            "subscription": ("currency", ("amount",)),
-        }
-        if view == "default" and domain in monetary:
-            currency_field, names = monetary[domain]
-            for name in names:
-                if name in columns:
-                    columns[name] = {
-                        **columns[name],
-                        "type": "quantity",
-                        "currency_field": currency_field,
-                        **(
-                            {"measure": "cash_flow_amount"}
-                            if domain == "subscription"
-                            else {}
-                        ),
-                        **(
-                            {
-                                "per_unit_field": "frequency",
-                                "per_unit_values": {
-                                    "daily": "day",
-                                    "weekly": "week",
-                                    "monthly": "month",
-                                    "quarterly": "quarter",
-                                    "yearly": "year",
-                                    "annual": "year",
-                                },
-                            }
-                            if domain == "subscription"
-                            else {}
-                        ),
-                    }
         if view == "default" and domain in stored_fields:
             execute = record_reader(
                 domain, stored_fields[domain].split(), execute, columns, column_paths
@@ -441,8 +406,9 @@ def build_catalog(market_data_provider, workspace=None):
         "id",
         LedgerAccountsReadResponse,
         "accounts",
-        "name type posted_balance currency_code is_liquid",
+        "name account_type posted_balance currency_code is_liquid",
         "Current account stock; not period income or cash flow.",
+        column_paths={"account_type": "type"},
     )
     ranked_category = columns_for_model(BookkeepingDefaultsResult, "top_categories")
     ranked_tag = columns_for_model(

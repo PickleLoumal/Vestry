@@ -292,7 +292,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins(
     )
     handles = run.ingest_tool_result(
         call_id="call-goal-proof",
-        tool_name="vql",
+        tool_name="goal.default",
         drafts=drafts,
     )
     handles_by_locator = {
@@ -363,7 +363,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins(
         session_id="session-goal-proof",
         run_id="run-goal-proof",
         call_id="call-goal-proof",
-        tool_name="vql",
+        tool_name="goal.default",
         arguments={},
         payload=enriched,
         ledger_id="ledger-1",
@@ -613,7 +613,7 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
     )
     run.ingest_tool_result(
         call_id="call-goal",
-        tool_name="vql",
+        tool_name="goal.health",
         drafts=drafts,
     )
     snapshot = run.freeze()
@@ -906,7 +906,7 @@ def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) 
     )
     handles = run.ingest_tool_result(
         call_id="call-goal-funding-proof",
-        tool_name="vql",
+        tool_name="goal.default",
         drafts=drafts,
     )
     handles_by_locator = {
@@ -945,7 +945,7 @@ def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) 
         session_id="session-goal-funding-proof",
         run_id="run-goal-funding-proof",
         call_id="call-goal-funding-proof",
-        tool_name="vql",
+        tool_name="goal.default",
         arguments={"goal_id": "goal-1"},
         payload=attached,
         ledger_id="ledger-1",

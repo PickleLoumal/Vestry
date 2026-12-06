@@ -1,13 +1,16 @@
 import type { FormatCurrencyOptions } from '@/lib/utils'
 
+const minorUnitsByCurrency = new Map<string, number>()
+
 export function currencyMinorUnits(currency: string): number {
+  const code = currency.trim().toUpperCase()
+  const cached = minorUnitsByCurrency.get(code)
+  if (cached !== undefined) return cached
   try {
-    return (
-      new Intl.NumberFormat('en', {
-        style: 'currency',
-        currency: currency.trim().toUpperCase(),
-      }).resolvedOptions().maximumFractionDigits ?? 2
-    )
+    const digits = new Intl.NumberFormat('en', { style: 'currency', currency: code })
+      .resolvedOptions().maximumFractionDigits ?? 2
+    minorUnitsByCurrency.set(code, digits)
+    return digits
   } catch {
     return 2
   }

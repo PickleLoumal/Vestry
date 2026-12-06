@@ -537,6 +537,16 @@ async def test_persist_interaction_stores_reasoning_events_in_thinking_steps() -
 
     event_types = [step.get("event") for step in interaction.thinking_steps]
     assert event_types == ["answer_document", "run_completed"]
+    published, terminal = interaction.thinking_steps
+    assert published["document_id"] == events[2].document.document_id
+    assert published["revision"] == events[2].document.revision
+    assert published["graph_hash"] == events[2].attribution.graph_hash
+    assert {"document", "attribution"}.isdisjoint(published)
+    assert terminal["output"] == events[3].output.model_dump(
+        mode="json", exclude_none=True, exclude={"document", "attribution"},
+    )
+    assert interaction.document is output.document
+    assert interaction.attribution is output.attribution
     assert all(
         "delta" not in step or step.get("event") != "reasoning_delta"
         for step in interaction.thinking_steps

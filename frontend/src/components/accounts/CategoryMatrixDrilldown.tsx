@@ -7,7 +7,7 @@ import { useCategories } from '@/features/categories/hooks'
 import { formatCurrency } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { ArrowRight } from '@/components/icons/AppIcons'
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router'
 import type { SelectedMatrixCell } from './CategoryMatrixTable'
 
@@ -169,7 +169,11 @@ export function CategoryMatrixDrilldown({
   reportingCurrency,
   onClose,
 }: CategoryMatrixDrilldownProps) {
-  const range = selected ? monthRange(selected.period) : null
+  const lastSelection = useRef(selected)
+  useLayoutEffect(() => {
+    if (selected) lastSelection.current = selected
+  }, [selected])
+  const displayed = selected ?? lastSelection.current
 
   return (
     <Sheet
@@ -179,8 +183,8 @@ export function CategoryMatrixDrilldown({
       }}
     >
       <SheetContent className="p-0">
-        {selected && range ? (
-          <DrilldownBody selected={selected} range={range} reportingCurrency={reportingCurrency} />
+        {displayed ? (
+          <DrilldownBody selected={displayed} range={monthRange(displayed.period)} reportingCurrency={reportingCurrency} />
         ) : null}
       </SheetContent>
     </Sheet>

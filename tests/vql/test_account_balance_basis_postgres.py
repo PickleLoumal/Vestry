@@ -36,20 +36,24 @@ async def test_native_account_balance_keeps_its_basis_through_net_worth_and_evid
     with command_request_scope(session_id="balance-basis", actor=case["owner"]):
         await build_command_executor(provider).execute(
             {
-                "domain": "installment",
-                "action": "create",
-                "parameters": {
-                    "name": "Balance basis installment",
-                    "amount_basis": "principal_total",
-                    "amount": "120",
-                    "fee_basis": "none",
-                    "currency": "HKD",
-                    "frequency": "monthly",
-                    "installments_total": 12,
-                    "start_date": TODAY.isoformat(),
-                    "adjustment_date": TODAY.isoformat(),
-                    "account_id": case["card"],
-                },
+                "commands": [
+                    {
+                        "domain": "installment",
+                        "action": "create",
+                        "parameters": {
+                            "name": "Balance basis installment",
+                            "amount_basis": "principal_total",
+                            "amount": "120",
+                            "fee_basis": "none",
+                            "currency": "HKD",
+                            "frequency": "monthly",
+                            "installments_total": 12,
+                            "start_date": TODAY.isoformat(),
+                            "adjustment_date": TODAY.isoformat(),
+                            "account_id": case["card"],
+                        },
+                    }
+                ]
             }
         )
     service = build_domain_engine(provider)
@@ -75,7 +79,7 @@ async def test_native_account_balance_keeps_its_basis_through_net_worth_and_evid
                     "where": [{"field": "id", "op": "eq", "value": case["card"]}],
                     "columns": [
                         "id",
-                        "type",
+                        "account_type",
                         "posted_balance",
                         "current_balance",
                         "installment_outstanding_amount",
@@ -88,7 +92,7 @@ async def test_native_account_balance_keeps_its_basis_through_net_worth_and_evid
     )
     data = scalar_datasets(result)
     (row,) = data["card"]["rows"]
-    assert row["type"] == "credit_card"
+    assert row["account_type"] == "credit_card"
     # Conversion posts on adjustment_date. The account credit and separate
     # installment liability net to zero.
     commitment = Decimal(120) if as_of >= TODAY else Decimal(0)
@@ -149,7 +153,7 @@ async def test_declared_account_columns_are_present_with_owned_nulls(
             assert source is not None, field
             if cell.value is None:
                 assert source.literal.datatype == "null"
-        if row["type"].value != "credit_card":
+        if row["account_type"].value != "credit_card":
             assert row["installment_outstanding_amount"].value is None
             assert row["statement_payment_status"].value is None
         else:

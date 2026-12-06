@@ -198,6 +198,30 @@ describe('production transcript and render performance contracts', () => {
     expect(reads).toBe(33000)
   })
 
+  it('reuses unchanged activity positions across frames without sharing edits between snapshots', () => {
+    let oldKeyReads = 0
+    const prefix = Array.from({ length: 500 }, (_, index) => ({
+      ...commentary(index),
+      get itemId() { oldKeyReads++; return `c${index}` },
+    })) as RunTimelineItem[]
+    const original = mergeRunTimelineItems([], prefix)
+    let live = mergeRunTimelineItems(original, [commentary(500, 'first')])
+    const replay = mergeRunTimelineItems(original, [commentary(501, 'another turn')])
+    oldKeyReads = 0
+    for (let index = 0; index < 50; index++) {
+      live = mergeRunTimelineItems(live, [commentary(500, String(index))])
+    }
+    expect(oldKeyReads).toBe(0)
+    expect(live.at(-1)).toEqual(commentary(500, '49'))
+    const removed = mergeRunTimelineItems(live, [commentary(0, '')])
+    const corrected = mergeRunTimelineItems(removed, [commentary(499, 'correction')])
+    expect(corrected[498]).toEqual(commentary(499, 'correction'))
+    expect(replay).toHaveLength(501)
+    expect(replay[0]).toBe(prefix[0])
+    expect(replay.at(-1)).toEqual(commentary(501, 'another turn'))
+    expect(original).toHaveLength(500)
+  })
+
   it('keeps derivations stable for text-only updates and invalidates actual dependencies', () => {
     const select = createMessageProjection(['id', 'role', 'toolPermissions'] as const)
     const message = {

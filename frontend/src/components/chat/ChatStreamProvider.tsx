@@ -313,7 +313,9 @@ function ActorChatStreamProvider({ children, actorId }: { children: ReactNode; a
       resolveEvidence: (sessionId, runId, version, references) =>
         queryClient.fetchQuery({
           queryKey: ['chat-evidence', actorId, sessionId, runId, version, references],
-          staleTime: Infinity,
+          // Only a complete answer can satisfy this entire selection from cache.
+          staleTime: (query) => references.every((ref) => Object.hasOwn(query.state.data ?? {}, ref))
+            ? Infinity : 0,
           queryFn: async () => {
             const result = await resolveRunEvidenceAgentsSessionsSessionIdRunsRunIdEvidencePost(
               sessionId,

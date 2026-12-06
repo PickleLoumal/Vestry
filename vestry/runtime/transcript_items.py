@@ -490,7 +490,9 @@ def _is_valid_internal_context_source(source: str) -> bool:
     )
 
 
-def is_contextual_user_message(item: Mapping[str, object]) -> bool:
+def is_contextual_user_message(
+    item: Mapping[str, object], *, expected_source: str | None = None
+) -> bool:
     """Return whether a provider user-role item is runtime-owned context."""
 
     if item.get("role") != "user":
@@ -511,6 +513,7 @@ def is_contextual_user_message(item: Mapping[str, object]) -> bool:
     return bool(
         separator
         and _is_valid_internal_context_source(source)
+        and (expected_source is None or source == expected_source)
         and body_and_close.endswith(_CODEX_INTERNAL_CONTEXT_END)
     )
 

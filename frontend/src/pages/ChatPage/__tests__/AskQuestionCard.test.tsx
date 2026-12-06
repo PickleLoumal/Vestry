@@ -161,7 +161,7 @@ describe('AskQuestionCard', () => {
     expect(container.querySelectorAll('[data-evidence-id="ev_gap"]')).toHaveLength(2)
   })
 
-  it('renders evidence in the completed clarification result table', () => {
+  it('renders evidence in the expanded question and its answer', () => {
     render(
       <ToolActivityRow
         liveEvidence={[questionEvidence]}
@@ -180,10 +180,12 @@ describe('AskQuestionCard', () => {
         }}
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /Clarification$/ }))
-    const table = screen.getByRole('table', { name: 'Clarification answers' })
-    expect(table).not.toHaveTextContent('value:v179')
-    expect(table.querySelectorAll('[data-evidence-id="ev_gap"]')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Answered 1 question' }))
+    for (const role of ['term', 'definition']) {
+      const entry = screen.getByRole(role)
+      expect(entry).not.toHaveTextContent('value:v179')
+      expect(entry.querySelector('[data-evidence-id="ev_gap"]')).toHaveTextContent('89,672.96 HKD')
+    }
   })
 
   it('submits new question payloads by stable question_id', async () => {

@@ -45,15 +45,11 @@ def parameter_schema(model: type[BaseModel]):
 
 def schema_resource(document, name):
     """Distribute one complete Pydantic contract with local reusable $defs."""
-    document = _schema_without_titles(document)
-    resource = {
+    return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": SCHEMA_BASE + name,
-        **{key: value for key, value in document.items() if key != "$defs"},
+        **_schema_without_titles(document),
     }
-    if definitions := document.get("$defs"):
-        resource["$defs"] = definitions
-    return resource
 
 
 def _schema_without_titles(value):
@@ -163,12 +159,9 @@ class Relation(ResultShape):
         return schema
 
     def describe(self):
-        from vestry.vql.contracts import Selection
-
         return {
             "domain": self.domain,
             "view": self.view,
-            "selection": schema_resource(parameter_schema(Selection), "selection"),
             "effect": self.effect,
             **(
                 {"effect_when_present": self.effect_when_present}
@@ -316,6 +309,11 @@ def describe_catalog(
                 return result
         raise ValueError(f"Unknown VQL command: {domain}.{action}")
 
+    if domain is None:
+        from vestry.vql.contracts import Selection
+
+        result["selection"] = schema_resource(parameter_schema(Selection), "selection")
+
     domains = set()
     for kind, operations, selector in (
         ("relations", catalog, "view"),
@@ -332,6 +330,10 @@ def describe_catalog(
                 selector: name,
                 "meaning": operation.meaning,
             }
+            if domain is not None and kind == "relations":
+                result[kind][f"{operation.domain}.{name}"]["default_columns"] = list(
+                    operation.default_columns
+                )
     if domain is not None and domain not in domains:
         raise ValueError(
             f"Unknown VQL domain {domain!r}. "

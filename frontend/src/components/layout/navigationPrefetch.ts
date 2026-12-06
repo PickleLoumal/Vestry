@@ -1,14 +1,38 @@
+import * as transactionApi from '@/components/transactions/api'
+import {
+  getPeriodDates,
+  getComparisonSummaryParams,
+  rollingMonthDates,
+} from '@/components/transactions/periodRange'
+import {
+  transactionListView,
+  normalizedSearchParamValues,
+  readFilterOperator,
+  readTransactionDateRange,
+} from '@/components/transactions/transactionListView'
+import { accountIdentitiesQueryOptions } from '@/shared/api/accountIdentities'
+import { getListAccountsAccountsGetQueryOptions } from '@/shared/api/generated/endpoints/accounts/accounts'
+import { getListLedgersLedgersGetQueryOptions } from '@/shared/api/generated/endpoints/ledgers/ledgers'
 import type { Period } from '@/components/transactions/PeriodSelector'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import {
+  onlineManager,
   type FetchQueryOptions,
   type QueryClient,
   type QueryKey,
   useQueryClient,
 } from '@tanstack/react-query'
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import {
+  type ReactNode,
+  createElement,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from 'react'
 import { useLocation } from 'react-router'
+import { NavigationReadiness } from './WorkspacePageBoundary'
 import { useReadNavigationState } from './NavigationState'
 import { prefetchNavigationQuery, releaseNavigationQueries } from './navigationQuery'
 
@@ -20,34 +44,42 @@ export async function prefetchNavigationData(
   timezone: string,
   userId: string,
   read: ReadState = (_key, fallback) => fallback,
-  isCurrent: () => boolean = () => true
+  isCurrent: () => boolean = () => true,
+  firstScreenOnly = false
 ) {
   const url = new URL(href, 'https://vestry.local')
   const pathname = url.pathname
-  const warm = <T, K extends QueryKey>(options: FetchQueryOptions<T, Error, T, K>) =>
-    isCurrent() ? prefetchNavigationQuery(client, options) : Promise.resolve()
+  const warm = <T, K extends QueryKey>(
+    options: FetchQueryOptions<T, Error, T, K>,
+    primary = true
+  ) => {
+    if (!isCurrent()) return Promise.resolve()
+    if (firstScreenOnly) {
+      const state = client.getQueryState(options.queryKey)
+      if (
+        !primary ||
+        state?.data !== undefined ||
+        state?.status === 'error' ||
+        !onlineManager.isOnline()
+      ) {
+        return Promise.resolve()
+      }
+    }
+    return prefetchNavigationQuery(client, options)
+  }
   const reads: Promise<unknown>[] = []
-  const financial = ['/overview', '/accounts', '/transactions', '/settings/general'].includes(pathname)
+  const financial = ['/overview', '/accounts', '/transactions', '/settings/general'].includes(
+    pathname
+  )
   if (financial) {
-    const { getListLedgersLedgersGetQueryOptions } = await import(
-      '@/shared/api/generated/endpoints/ledgers/ledgers'
-    )
-    reads.push(warm(getListLedgersLedgersGetQueryOptions()))
+    reads.push(warm(getListLedgersLedgersGetQueryOptions(), pathname !== '/transactions'))
     if (pathname === '/overview' || pathname === '/settings/general') {
-      const { accountIdentitiesQueryOptions } = await import('@/shared/api/accountIdentities')
-      reads.push(warm(accountIdentitiesQueryOptions()))
+      reads.push(warm(accountIdentitiesQueryOptions(), false))
     } else {
-      const { getListAccountsAccountsGetQueryOptions } = await import(
-        '@/shared/api/generated/endpoints/accounts/accounts'
-      )
-      reads.push(warm(getListAccountsAccountsGetQueryOptions()))
+      reads.push(warm(getListAccountsAccountsGetQueryOptions(), pathname === '/accounts'))
     }
   }
   if (['/overview', '/accounts', '/transactions'].includes(pathname)) {
-    const api = await import('@/components/transactions/api')
-    const { getPeriodDates, getComparisonSummaryParams, rollingMonthDates } = await import(
-      '@/components/transactions/periodRange'
-    )
     if (pathname === '/overview') {
       const period = read<Period>('overview:period', 'mtd')
       const range =
@@ -55,19 +87,13 @@ export async function prefetchNavigationData(
           ? { start: read('overview:customStartDate', ''), end: read('overview:customEndDate', '') }
           : getPeriodDates(period, timezone)
       if (range?.start && range.end) {
-        reads.push(warm(api.overviewPeriodQueryOptions(range.start, range.end)))
+        reads.push(warm(transactionApi.overviewPeriodQueryOptions(range.start, range.end)))
       }
     } else if (pathname === '/accounts') {
       const range = rollingMonthDates(timezone)
-      reads.push(warm(api.overviewPeriodQueryOptions(range.start, range.end)))
-      reads.push(warm(api.categoryMatrixQueryOptions({ months: 12 })))
+      reads.push(warm(transactionApi.overviewPeriodQueryOptions(range.start, range.end), false))
+      reads.push(warm(transactionApi.categoryMatrixQueryOptions({ months: 12 }), false))
     } else {
-      const {
-        transactionListView,
-        normalizedSearchParamValues,
-        readFilterOperator,
-        readTransactionDateRange,
-      } = await import('@/components/transactions/transactionListView')
       const linkedRange = readTransactionDateRange(url.searchParams)
       const view = transactionListView({
         period: linkedRange ? 'custom' : read<Period>('transactions:period', 'mtd'),
@@ -85,13 +111,22 @@ export async function prefetchNavigationData(
           ? read('transactions:page', 1)
           : 1
       reads.push(
-        warm(api.transactionsListQueryOptions({ ...view.summaryParams, page, limit: view.limit }))
+        warm(
+          transactionApi.transactionsListQueryOptions({
+            ...view.summaryParams,
+            page,
+            limit: view.limit,
+          })
+        )
       )
-      reads.push(warm(api.transactionSummaryQueryOptions(view.summaryParams)))
+      reads.push(warm(transactionApi.transactionSummaryQueryOptions(view.summaryParams), false))
       const comparison = getComparisonSummaryParams(view.startDate, view.endDate)
       if (comparison)
         reads.push(
-          warm(api.transactionSummaryQueryOptions({ ...view.summaryParams, ...comparison }))
+          warm(
+            transactionApi.transactionSummaryQueryOptions({ ...view.summaryParams, ...comparison }),
+            false
+          )
         )
     }
   } else if (pathname === '/settings/plan-usage') {
@@ -101,7 +136,6 @@ export async function prefetchNavigationData(
     reads.push(warm(planUsageQueryOptions(userId, today.slice(0, 7), today, timezone)))
   } else if (pathname === '/settings/ai-usage') {
     const { aiUsageQueryOptions } = await import('@/components/settings/aiUsageQuery')
-    const { getPeriodDates } = await import('@/components/transactions/periodRange')
     const linkedStart = url.searchParams.get('start_date')
     const linkedEnd = url.searchParams.get('end_date')
     const range =
@@ -144,7 +178,7 @@ export async function prefetchNavigationData(
     const { bookkeepingActivityQueryOptions } = await import(
       '@/components/settings/bookkeepingActivityQuery'
     )
-    reads.push(warm(bookkeepingActivityQueryOptions(timezone)))
+    reads.push(warm(bookkeepingActivityQueryOptions(timezone), false))
   }
   await Promise.all(reads)
 }
@@ -163,18 +197,26 @@ export function usePrefetchNavigationData() {
     }
   }, [])
   return useCallback(
-    (href: string) => {
+    (href: string, firstScreenOnly = false) => {
       if (!userId || !timezone) return
-      void prefetchNavigationData(client, href, timezone, userId, read, () => alive.current).catch(
-        () => {}
-      )
+      return prefetchNavigationData(
+        client,
+        href,
+        timezone,
+        userId,
+        read,
+        () =>
+          alive.current &&
+          (!firstScreenOnly || window.location.pathname + window.location.search === href),
+        firstScreenOnly
+      ).catch(() => {})
     },
     [client, read, timezone, userId]
   )
 }
 
 /** Covers keyboard shortcuts, browser history, and direct entry as well as links. */
-export function NavigationDataWarmup() {
+export function NavigationDataWarmup({ children }: { children?: ReactNode }) {
   const client = useQueryClient()
   const location = useLocation()
   const warm = usePrefetchNavigationData()
@@ -193,5 +235,5 @@ export function NavigationDataWarmup() {
     window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, refresh)
     return () => window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, refresh)
   }, [client])
-  return null
+  return createElement(NavigationReadiness.Provider, { value: warm }, children)
 }

@@ -33,7 +33,7 @@ async def command(card_case, monkeypatch):
             session_id="native-command", actor=card_case["owner"]
         ):
             bundle = await executor.execute(
-                {"domain": domain, "action": action, "parameters": parameters}
+                {"commands": [{"domain": domain, "action": action, "parameters": parameters}]}
             )
         assert bundle["committed"]
         assert observation_records(bundle)
@@ -267,6 +267,12 @@ async def test_native_category_subscription_and_transaction_changes(
         "transaction", "void", {"transaction_id": txn["transaction_id"]}
     )
     assert removed["voided"] is True
+    assert removed["description"] == "Native transaction"
+    assert Decimal(str(removed["amount"])) == 10
+    assert removed["currency"] == "HKD"
+    assert removed["journal_entry_id"] == revised["transaction"]["journal_entry_id"]
+    repeated = await command("transaction", "void", {"transaction_id": txn["transaction_id"]})
+    assert repeated == {"transaction_id": txn["transaction_id"], "voided": False}
     restored = await command(
         "transaction",
         "restore",

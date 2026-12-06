@@ -45,6 +45,11 @@ class ResponsesLoopState(RuntimeModel):
     response_items: tuple[ModelRolloutItem, ...]
     empty_response_count: int = Field(ge=0)
     rejected_call_signatures: tuple[str, ...] = ()
+    citation_revision_count: int = Field(
+        default=0,
+        ge=0,
+        exclude_if=lambda value: not value,
+    )
     visible_evidence_ids: tuple[str, ...]
     # Canonical input consumption is independent of lossy model compaction.
     # Missing in older checkpoints means unknown, never an assumed zero.
@@ -53,6 +58,10 @@ class ResponsesLoopState(RuntimeModel):
     @model_validator(mode="before")
     @classmethod
     def _upgrade_input_consumption_contract(cls, value: object) -> object:
+        if isinstance(value, dict) and isinstance(value.get("citation_revision_requested"), bool):
+            value = dict(value)
+            requested = value.pop("citation_revision_requested")
+            value.setdefault("citation_revision_count", int(requested))
         if isinstance(value, dict) and value.get("schema_version") == 16:
             # Storage validates the original payload hash before model decoding.
             # Preserve unknown consumption; never infer zero from a missing field.

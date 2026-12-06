@@ -98,7 +98,7 @@ async def test_committed_write_uses_same_result_and_evidence_as_query(dinner_com
         executor.commands["transaction", "insert"],
         execute=commit,
     )
-    result = await executor.execute(dinner_command)
+    result = await executor.execute({"commands": [dinner_command]})
     assert len(calls) == 1 and result["committed"] is True
     assert committed == [True]
     snapshot, model = materialize(result)
@@ -132,7 +132,7 @@ async def test_failed_commit_returns_no_receipt(dinner_command):
         execute=fail,
     )
     with pytest.raises(RuntimeError, match="rolled back"):
-        await executor.execute(dinner_command)
+        await executor.execute({"commands": [dinner_command]})
 
 
 @pytest.mark.asyncio
@@ -160,7 +160,7 @@ async def test_result_failure_rolls_back_before_commit(dinner_command):
         extractors=(invalid_evidence,),
     )
     with pytest.raises(ValueError, match="source evidence"):
-        await executor.execute(dinner_command)
+        await executor.execute({"commands": [dinner_command]})
     assert events == ["write", "rollback"]
 
 
@@ -233,28 +233,32 @@ async def test_source_rows_use_batch_writer_and_return_typed_journal_evidence(
     with command_request_scope(session_id="chat", actor="actor"):
         result = await module.build_command_executor(None).execute(
             {
-                "domain": "transaction",
-                "action": "insert",
-                "parameters": {
-                    "rows": [
-                        {
-                            "type": "expense",
-                            "amount": "17.74",
-                            "source_account_id": "account",
-                            "category_id": "category",
-                            "tags": ["Daily Expenses"],
-                            "date": "2026-10-15",
-                            "description": "Dinner",
-                            "currency": "CNY",
-                            "sources": [
+                "commands": [
+                    {
+                        "domain": "transaction",
+                        "action": "insert",
+                        "parameters": {
+                            "rows": [
                                 {
-                                    "provider": "bank",
-                                    "external_id": "row-1",
+                                    "type": "expense",
+                                    "amount": "17.74",
+                                    "source_account_id": "account",
+                                    "category_id": "category",
+                                    "tags": ["Daily Expenses"],
+                                    "date": "2026-10-15",
+                                    "description": "Dinner",
+                                    "currency": "CNY",
+                                    "sources": [
+                                        {
+                                            "provider": "bank",
+                                            "external_id": "row-1",
+                                        }
+                                    ],
                                 }
-                            ],
-                        }
-                    ]
-                },
+                            ]
+                        },
+                    }
+                ]
             }
         )
 
@@ -407,9 +411,13 @@ async def test_receipt_references_original_values_with_lossless_member_addresses
     executor.commands["goal", "transition"] = replace(original, execute=commit)
     bundle = await executor.execute(
         {
-            "domain": "goal",
-            "action": "transition",
-            "parameters": {"goal_id": str(uuid4()), "to_state": "paused"},
+            "commands": [
+                {
+                    "domain": "goal",
+                    "action": "transition",
+                    "parameters": {"goal_id": str(uuid4()), "to_state": "paused"},
+                }
+            ]
         }
     )
     data = bundle["sources"][0]["data"]
@@ -428,3 +436,77 @@ async def test_receipt_references_original_values_with_lossless_member_addresses
         for o in observation_records(bundle)
         if o.get("numeric_value") is not None and o["locator"].startswith("sources.")
     ) == ["1.20", "2.30", "42"]
+
+
+@pytest.mark.parametrize(
+    "unlimited,entry,excluded",
+    [
+        (True, "vql_write", "vql_propose"),
+        (False, "vql_propose", "vql_write"),
+    ],
+)
+def test_bookkeeping_exposes_only_the_admitted_mutation(unlimited, entry, excluded):
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    snapshot = compile_tool_execution_snapshot(
+        _build_registry().registry,
+        request=ToolPoolRequest(mode="chat", unlimited=unlimited),
+    )
+    state = ToolRuntimeState()
+    loop = ModelToolLoop(client=None, tool_registry=snapshot, tool_runtime_state=state)
+    assert entry not in loop._resolved_tools().function_names
+    state.mark_skill_active("bookkeeping")
+    exposed = loop._resolved_tools().function_names
+    assert entry in exposed and excluded not in exposed
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_write_validates_command_shape_after_projecting_activity_title(
+    dinner_command, count
+):
+    from pydantic import ValidationError
+    from vestry.orchestrator.tool_invocation import validate_tool_arguments
+    from vestry.vql.contracts import MutationProgram
+
+    definition = _build_registry().registry.get("vql_write")
+    assert "activity_title" in definition.render_tool()["parameters"]["properties"]
+    schema = definition.render_tool()["parameters"]
+    assert schema["required"] == ["commands"]
+    assert set(schema["properties"]) == {"commands", "outputs", "activity_title"}
+    command = {"commands": [{**dinner_command, "name": f"row{i}"} for i in range(count)]}
+    args = validate_tool_arguments(
+        definition,
+        {
+            **command,
+            "activity_title": {"running": "记录午餐", "completed": "已记录午餐"},
+        },
+    )
+    assert args == command
+    request = MutationProgram.model_validate(args)
+    assert [item.action for item in request.commands] == [dinner_command["action"]] * count
+    for invalid in (dinner_command, {"commands": []}, {**command, **dinner_command}):
+        with pytest.raises(ValidationError):
+            MutationProgram.model_validate(invalid)
+    with pytest.raises(ValidationError) as exc:
+        MutationProgram.model_validate({**args, "unknown": True})
+    assert [e["loc"][-1] for e in exc.value.errors()] == ["unknown"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "unlimited,expected", [(True, "vql_write"), (False, "vql_propose")]
+)
+async def test_command_description_identifies_the_chat_tool(unlimited, expected):
+    from tests.vql.test_domain_protocol import engine
+    from vestry.orchestrator.tools.vql import make_vql_read_tools
+
+    _, describe = make_vql_read_tools(engine(n=1)[0], build_command_executor(None))
+    context = SimpleNamespace(invocation=SimpleNamespace(unlimited=unlimited))
+    prepared = describe.runtime.prepare_arguments(
+        {"domain": "transaction", "action": "insert"}, context
+    )
+    result = await describe.handler(prepared.handler_arguments)
+    assert result["tools"] == {"commands": expected}
+    assert "transaction.insert" in result["commands"]

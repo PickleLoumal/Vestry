@@ -12,7 +12,7 @@ import {
 
 export interface ChatScrollLayoutCoordinator {
   beginLayoutChange: (change?: ChatScrollLayoutChange) => void
-  finishLayoutChange: () => void
+  finishLayoutChange: (targetId?: string) => void
 }
 
 export interface ChatScrollLayoutChange {
@@ -50,29 +50,29 @@ export const ChatScrollLayoutProvider = ({
  */
 export const useChatScrollLayoutChange = () => {
   const coordinator = useContext(ChatScrollLayoutContext)
-  const pendingRef = useRef(false)
+  const pendingRef = useRef<ChatScrollLayoutChange | null>(null)
 
   const beginLayoutChange = useCallback(
     (change?: ChatScrollLayoutChange) => {
-      if (!pendingRef.current) {
-        pendingRef.current = true
-        coordinator.beginLayoutChange(change)
-      }
+      pendingRef.current = change ?? { source: 'unknown', action: 'unknown' }
+      coordinator.beginLayoutChange(change)
     },
     [coordinator]
   )
 
   const finishLayoutChange = useCallback(() => {
     if (!pendingRef.current) return
-    pendingRef.current = false
-    coordinator.finishLayoutChange()
+    const { targetId } = pendingRef.current
+    pendingRef.current = null
+    coordinator.finishLayoutChange(targetId)
   }, [coordinator])
 
   useEffect(
     () => () => {
       if (pendingRef.current) {
-        pendingRef.current = false
-        coordinator.finishLayoutChange()
+        const { targetId } = pendingRef.current
+        pendingRef.current = null
+        coordinator.finishLayoutChange(targetId)
       }
     },
     [coordinator]
@@ -142,16 +142,17 @@ export const useCoordinatedDisclosure = ({
   }, [beginTransition, expanded])
 
   const clearClosedUserOverride = useCallback(() => {
-    setUserExpanded((current) => (current === true ? current : null))
+    setUserExpanded(current => current === false ? null : current)
   }, [])
 
   return useMemo(
     () => ({
       expanded,
+      userExpanded,
       toggle,
       finishLayoutChange: layoutChange.finishLayoutChange,
       clearClosedUserOverride,
     }),
-    [clearClosedUserOverride, expanded, layoutChange.finishLayoutChange, toggle]
+    [clearClosedUserOverride, expanded, layoutChange.finishLayoutChange, toggle, userExpanded]
   )
 }

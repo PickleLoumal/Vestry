@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 
-from vestry.attribution.contracts import AttributionGraphSnapshot, AttributionIssue
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.contracts import AttributionGraphSnapshot, AttributionIssue, AttributionRunSnapshot
+from vestry.attribution.validation import validate_attribution
 
 _CLAIM_LOCAL_VALIDATION_CODES = frozenset(
     {
@@ -27,8 +30,25 @@ _CLAIM_LOCAL_VALIDATION_CODES = frozenset(
         "UNCITED_VERIFIABLE_CLAIM",
         "UNKNOWN_EVIDENCE_ALIAS",
         "UNSUPPORTED_GENERATED_QUANTITY",
+        "UNSUPPORTED_WEB_QUANTITY",
+        "WEB_DIRECTION_MISMATCH",
+        "UNSUPPORTED_WEB_DIRECTION",
+        "UNRESOLVED_WEB_CITATION",
     }
 )
+
+def is_local_citation_defect(issue: dict) -> bool:
+    """A revision needs an addressable claim or a specific broken reference."""
+    code = issue["code"]
+    return (
+        code in _CLAIM_LOCAL_VALIDATION_CODES
+        and code != "SEMANTIC_CHECK_PENDING"
+        and (bool(issue["claim"]) or code in {
+            "UNRESOLVED_WEB_CITATION", "INVALID_CITATION_MARKER", "INVALID_VALUE_MARKER",
+            "UNKNOWN_EVIDENCE_ALIAS", "DETACHED_CITATION_MARKER", "DETACHED_VALUE_MARKER",
+        })
+    )
+
 
 _OMITTED_VALUE_PLACEHOLDER_RE = re.compile(
     r"(?:^|[\s:\uFF1A|为])(?:…|\.{3})(?=$|[\s|,\uFF0C\u3002;\uFF1B])",
@@ -139,3 +159,30 @@ def apply_validation_issues(
         assessments=assessments,
     )
     return updated
+
+
+def check_citation_draft(markdown: str, evidence: AttributionRunSnapshot) -> dict:
+    """Compile the proposed answer with the same claim and binding rules as publication."""
+    answer = AnswerAttributor.compile(raw_markdown=markdown, evidence=evidence)
+    graph = answer.attribution
+    report = validate_attribution(document=answer.document, attribution=graph)
+    claims = {c.claim_id: c.claim_text for c in graph.claims}
+    issues = [
+        {
+            "code": issue.code,
+            "detail": issue.message,
+            "claim": claims.get(issue.claim_id),
+        }
+        for issue in dedupe_attribution_issues(
+            (*report.issues, *omitted_value_placeholder_issues(graph))
+        )
+        if issue.severity != "info"
+    ]
+    return {
+        "status": "needs_revision" if issues or not report.is_valid else "passed",
+        "checked_values": report.checked_mention_count,
+        "checked_formulas": report.checked_formula_count,
+        "checked_citation_groups": report.checked_citation_group_count,
+        "issue_counts": dict(Counter(issue["code"] for issue in issues)),
+        "issues": issues,
+    }

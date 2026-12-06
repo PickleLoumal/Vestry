@@ -338,6 +338,7 @@ def _custom_tool_def(
             group=group,
             capability_kind=capability_kind,
             result_surface="work",
+            model_activity_title=group == "market",
             search_hint=description,
             result_kind="text",
         ),
@@ -497,9 +498,13 @@ def _tool_result_fetch_def() -> ToolDef:
                     "description": "For a paged JSON value use its next_offset with the same reference and selection. Concatenate json_text in order.",
                 },
                 "select_path": {
-                    "type": "string",
+                    "anyOf": [
+                        {"type": "string"},
+                        {"type": "array", "items": {"type": "string"}, "minItems": 1},
+                    ],
                     "description": (
-                        "Optional dotted path selector for narrowing a nested object "
+                        "A dotted path returns its value. A list returns values keyed by path "
+                        "in one read. Select fields "
                         "inside the full payload. For arrays, use a known zero-based "
                         "integer index only; if the index is uncertain, fetch preview "
                         "or full instead of guessing a path. If a selected path returns "
@@ -512,8 +517,8 @@ def _tool_result_fetch_def() -> ToolDef:
             "additionalProperties": False,
         },
         handler=_tool_result_fetch_unavailable,
-        catalog=ToolCatalogSpec(contract_version="2"),
-        description_builder="Read a session-owned result by reference. Use select_path for a specific field. References are not workspace files.",
+        catalog=ToolCatalogSpec(contract_version="3"),
+        description_builder="Read a session-owned result by reference. Select missing fields together with select_path. References are not workspace files.",
         results=ToolResultSpec(
             persist_above_chars=None,
             never_persist=True,

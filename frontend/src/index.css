@@ -1018,7 +1018,7 @@ h3.vestry-markdown-heading { font-size: 16px; }
 
 @keyframes vestry-markdown-fade-in {
   from {
-    opacity: 0;
+    opacity: 0.35;
   }
 
   to {
@@ -1027,13 +1027,12 @@ h3.vestry-markdown-heading { font-size: 16px; }
 }
 
 .vestry-markdown-fade-in {
-  animation: vestry-markdown-fade-in 150ms cubic-bezier(0.37, 0.55, 0.86, 0.88) forwards;
-  opacity: 0;
+  animation: vestry-markdown-fade-in 160ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .vestry-markdown-fade-in {
-    animation-duration: 0ms;
+    animation: none;
   }
 }
 
@@ -1083,7 +1082,6 @@ h3.vestry-markdown-heading { font-size: 16px; }
   --color-token-terminal-ansi-bright-cyan: var(--cyan-ink);
   --color-token-terminal-ansi-bright-white: var(--secondary-text);
   --conversation-item-gap: 16px;
-  --conversation-grouped-item-gap: 4px;
   --conversation-disclosure-gap: 12px;
   color: var(--vcw-body);
   font-family: var(--vestry-font-family-override, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif);
@@ -1158,15 +1156,21 @@ h3.vestry-markdown-heading { font-size: 16px; }
   font-weight: calc(445 + var(--vestry-font-weight-offset, 0));
   line-height: 20px;
   text-overflow: ellipsis;
-  text-decoration-line: underline;
-  text-decoration-style: dotted;
-  text-decoration-thickness: 0.5px;
-  text-underline-offset: 2px;
   vertical-align: bottom;
   white-space: nowrap;
 }
 
-.vcw-active-worked-for,
+.vcw-source-name,
+.vcw-tool-name {
+  color: var(--vcw-body, var(--color-muted-foreground));
+  text-decoration: none;
+}
+
+:is(.vcw-source-name, .vcw-tool-name):is(:hover, :focus-visible),
+:where(button:hover, button:focus-visible) :is(.vcw-source-name, .vcw-tool-name) {
+  color: var(--vcw-hover, var(--color-foreground));
+}
+
 .vcw-turn-collapse {
   display: flex;
   min-width: 0;
@@ -1177,21 +1181,15 @@ h3.vestry-markdown-heading { font-size: 16px; }
   line-height: 20px;
 }
 
-.vcw-active-worked-for > span,
 .vcw-turn-collapse-toggle {
   height: 20px;
   min-height: 20px;
   line-height: 20px;
 }
 
-.vcw-worked-divider,
 .vcw-turn-collapse-divider {
   height: 1px;
   margin-top: 8px;
-}
-
-.vcw-worked-divider {
-  border-top: 1px solid var(--vcw-border);
 }
 
 .vcw-completed-turn-header {
@@ -1247,7 +1245,14 @@ h3.vestry-markdown-heading { font-size: 16px; }
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--conversation-item-gap);
+}
+
+.vcw-turn-stack > * + * {
+  margin-block-start: var(--conversation-item-gap);
+}
+
+.vcw-turn-stack > [data-spacing="activity"] + [data-spacing="activity"] {
+  margin-block-start: var(--conversation-disclosure-gap);
 }
 
 .vcw-activity-group {
@@ -1283,24 +1288,40 @@ h3.vestry-markdown-heading { font-size: 16px; }
   box-shadow: inset 0 0 0 1px rgb(120 170 255 / 82%);
 }
 
-.vcw-group-summary-transition {
-  display: flex;
-  min-width: 0;
-  min-height: 16px;
-  max-width: 100%;
-  align-items: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .vcw-group-summary-with-icon {
   display: inline-flex;
   min-width: 0;
   max-width: 100%;
   align-items: center;
-  gap: 6px;
   overflow: hidden;
+}
+
+.vcw-group-icon-slot {
+  display: inline-grid;
+  flex: none;
+  align-items: center;
+  inline-size: 0;
+  block-size: 16px;
+  overflow: clip;
+  transition: inline-size 150ms ease-out;
+}
+
+.vcw-group-icon-slot[data-has-icon="true"] {
+  inline-size: 22px;
+}
+
+@keyframes vcw-step-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vcw-step-enter,
+  [data-work-enter] { animation: vcw-step-appear 240ms ease-out; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vcw-group-icon-slot { transition: none; }
 }
 
 /* Place the detail rail directly below the center of the 16px activity icon. */
@@ -1308,6 +1329,11 @@ h3.vestry-markdown-heading { font-size: 16px; }
   margin-inline-start: 7.5px;
   border-inline-start: 1px solid var(--border);
   padding-inline-start: 12px;
+}
+
+.vcw-turn-collapse-toggle:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
 }
 
 .vcw-activity-icon {
@@ -1380,6 +1406,10 @@ h3.vestry-markdown-heading { font-size: 16px; }
   padding-top: var(--conversation-disclosure-gap, 12px);
 }
 
+.vcw-disclosure-content.vcw-inline-work {
+  padding-block-start: 0;
+}
+
 .vcw-tool-detail-panel {
   display: flex;
   min-width: 0;
@@ -1390,27 +1420,52 @@ h3.vestry-markdown-heading { font-size: 16px; }
   line-height: var(--vestry-type-detail-line-height);
 }
 
-.vcw-activity-body-inner {
-  --edge-fade-distance: 1.5rem;
-  display: flex;
-  max-height: 224px;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--conversation-disclosure-gap, 12px);
-  overflow-x: hidden;
-  overflow-y: auto;
+/* A separately opened tool animates its result in place. Direct group results use the outer disclosure. */
+[data-tool-result-open] {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  transition-property: height, opacity, margin-block-start;
+  transition-duration: 300ms;
+  transition-timing-function: cubic-bezier(0.19, 1, 0.22, 1);
 }
 
-.vcw-grouped-item {
+[data-tool-result-open="true"] {
+  height: auto;
+  opacity: 1;
+  margin-block-start: var(--conversation-disclosure-gap, 12px);
+}
+
+[data-tool-result-open="false"] {
+  height: 0;
+  min-height: 0;
+  opacity: 0;
+  padding-block: 0;
+  margin-block-start: 0;
+  pointer-events: none;
+}
+
+@starting-style {
+  [data-tool-result-open="true"] {
+    height: 0;
+    opacity: 0;
+    margin-block-start: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-tool-result-open] { transition: none; }
+}
+
+.vcw-disclosure-content.vcw-activity-steps {
+  margin-block-start: var(--conversation-disclosure-gap);
+  padding-block-start: 0;
   display: flex;
   min-width: 0;
   flex-direction: column;
-}
-
-.vcw-grouped-item-spacer {
-  width: 100%;
-  height: var(--conversation-grouped-item-gap);
-  flex: 0 0 var(--conversation-grouped-item-gap);
+  gap: var(--conversation-disclosure-gap);
+  margin-inline-start: 7.5px;
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--border);
 }
 
 .vcw-tool-header-contents {

@@ -49,6 +49,13 @@ def _validated_reference_id(reference_id: str, *, kind: str) -> str:
     return normalized
 
 
+def citation_anchor(references: tuple[str, ...]) -> str:
+    if not references:
+        raise ValueError("A citation needs at least one evidence reference")
+    ids = ",".join(_validated_reference_id(ref, kind="citation") for ref in references)
+    return f"[cite:{ids}]"
+
+
 def proposal_anchor(group_id: str) -> str:
     """Author the canonical block anchor for a proposal group."""
     return f"[proposal:{_validated_reference_id(group_id, kind='proposal')}]"
@@ -86,6 +93,7 @@ __all__ = [
     "MARKER_RE",
     "REFERENCE_LINK_RE",
     "artifact_anchor",
+    "citation_anchor",
     "fact_anchor",
     "proposal_anchor",
     "result_anchor",

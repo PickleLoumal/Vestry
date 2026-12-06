@@ -1,3 +1,5 @@
+import { SETTINGS_PAGES } from './settingsNavigation'
+import type { IconSvgElement } from '@hugeicons/react'
 import { AppleLogoIcon } from '@/components/common/appleLogoIcon'
 import {
   WorkflowCircle06Icon,
@@ -7,11 +9,13 @@ import type { NavigationIconSource } from '@/components/icons/NavigationIcon'
 type WorkspaceTabIcon = NavigationIconSource
 
 export type WorkspaceTab = {
+  classicIcon?: IconSvgElement
   chatSessionId?: string
   href: string
   icon: WorkspaceTabIcon
   id: string
   label: string
+  lastAppLocation?: { href: string; state: unknown }
 }
 
 export type WorkspaceTabsState = {
@@ -20,7 +24,7 @@ export type WorkspaceTabsState = {
 }
 
 export type WorkspaceTabsAction =
-  | { type: 'locationChanged'; href: string; tabId?: string }
+  | { type: 'locationChanged'; href: string; tabId?: string; locationState?: unknown }
   | { type: 'tabCreated'; tab: WorkspaceTab }
   | { type: 'tabSelected'; tabId: string }
   | { type: 'tabClosed'; tabId: string; nextActiveTabId: string; fallback?: WorkspaceTab }
@@ -31,6 +35,10 @@ type WorkspaceRoutePresentation = {
   icon: WorkspaceTabIcon
   label: string
   matches: (pathname: string) => boolean
+}
+
+export function isSettingsPath(pathname: string) {
+  return /^\/settings(?:[/?#]|$)/.test(pathname)
 }
 
 const WORKSPACE_ROUTE_PRESENTATIONS: WorkspaceRoutePresentation[] = [
@@ -100,6 +108,11 @@ export function resolveWorkspaceTab(href: string): Omit<WorkspaceTab, 'id'> {
     }
   }
 
+  if (isSettingsPath(url.pathname)) {
+    const page = Object.values(SETTINGS_PAGES).find((item) => item.href === url.pathname.replace(/\/$/, '')) ?? SETTINGS_PAGES.general
+    return { href: normalizedHref(url), label: page.text, icon: page.icon, classicIcon: page.classicIcon }
+  }
+
   const presentation = WORKSPACE_ROUTE_PRESENTATIONS.find((item) => item.matches(url.pathname))
   return {
     href: normalizedHref(url),
@@ -126,12 +139,16 @@ export function initializeWorkspaceTabs(id: string, href: string): WorkspaceTabs
   return { activeTabId: id, tabs: [createWorkspaceTab(id, href)] }
 }
 
-function replaceTabFromLocation(tab: WorkspaceTab, href: string): WorkspaceTab {
+function replaceTabFromLocation(tab: WorkspaceTab, href: string, locationState: unknown): WorkspaceTab {
   const next = resolveWorkspaceTab(href)
   const sameChat = tab.chatSessionId !== undefined && tab.chatSessionId === next.chatSessionId
   return {
     ...tab,
     ...next,
+    classicIcon: next.classicIcon,
+    lastAppLocation: isSettingsPath(href)
+      ? tab.lastAppLocation
+      : { href, state: locationState },
     chatSessionId: next.chatSessionId,
     label: sameChat ? tab.label : next.label,
   }
@@ -143,19 +160,18 @@ export function workspaceTabsReducer(
 ): WorkspaceTabsState {
   switch (action.type) {
     case 'locationChanged': {
-      if (action.tabId && !state.tabs.some((tab) => tab.id === action.tabId)) {
-        const tab = createWorkspaceTab(action.tabId, action.href)
-        return { activeTabId: tab.id, tabs: [...state.tabs, tab] }
-      }
-      const targetTabId =
-        action.tabId && state.tabs.some((tab) => tab.id === action.tabId)
-          ? action.tabId
-          : state.activeTabId
+      const targetTabId = action.tabId ?? state.activeTabId
+      const existing = state.tabs.find((tab) => tab.id === targetTabId)
+      const tab = replaceTabFromLocation(
+        existing ?? createWorkspaceTab(targetTabId, action.href),
+        action.href,
+        action.locationState
+      )
       return {
         activeTabId: targetTabId,
-        tabs: state.tabs.map((tab) =>
-          tab.id === targetTabId ? replaceTabFromLocation(tab, action.href) : tab
-        ),
+        tabs: existing
+          ? state.tabs.map((item) => item.id === targetTabId ? tab : item)
+          : [...state.tabs, tab],
       }
     }
     case 'tabCreated':

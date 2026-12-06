@@ -1,5 +1,7 @@
 """Native model tools for the VQL catalog, query algebra, and ledger proposals."""
 
+import json
+
 from pydantic import ValidationError
 
 from vestry.orchestrator.tool_contract import (
@@ -27,6 +29,84 @@ def native_vql_output(published):
     return {**published.preview(20), "proof_refs": list(published.proof_refs)}
 
 
+def native_vql_reference_preview(output, budget=None):
+    """Pack attributable cells first, keeping the full selection available by ID."""
+
+    def size(value):
+        return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+    items = output["items"]
+    visible = {}
+    preview = {
+        "protocol": output["protocol"],
+        "items": visible,
+        "output_count": len(items),
+        "fetch_scope": "Rows are a preview. Fetch omitted fields and evidence by path. "
+        "Use program.reuse with result_id for the complete selected relation.",
+    }
+    if "committed" in output:
+        preview["committed"] = output["committed"]
+    remaining = min(8000, budget if budget is not None else 8000) - size(preview)
+    if remaining < 0:
+        count_only = {"output_count": len(items)}
+        return count_only if budget is None or size(count_only) <= budget else {}
+
+    def insert(target, key, value):
+        nonlocal remaining
+        cost = size({key: value}) - 2 + bool(target)
+        if cost <= remaining:
+            target[key] = value
+            remaining -= cost
+
+    for name, item in items.items():
+        handle = {
+            key: item[key]
+            for key in (
+                "result_id",
+                "answer_token",
+                "row_count",
+                "availability",
+                "coverage",
+            )
+        }
+        insert(visible, name, {**handle, "rows": [], "rows_previewed": 0})
+
+    def append_row(name, row):
+        nonlocal remaining
+        target = visible[name]
+        count = len(target["rows"])
+        cost = size(row) + bool(count) + len(str(count + 1)) - len(str(count))
+        if cost <= remaining:
+            target["rows"].append(row)
+            target["rows_previewed"] = count + 1
+            remaining -= cost
+
+    # A large table or a metric's lineage should not crowd out sibling values.
+    for name in visible:
+        item = items[name]
+        if len(item["rows"]) == 1:
+            append_row(name, item["rows"][0])
+
+    for name, target in visible.items():
+        item = items[name]
+        if "committed" in output and item.get("meaning"):
+            insert(target, "meaning", item["meaning"])
+        if item["scope"].get("scope_kind") != "named_metric":
+            for key in ("relation", "grain"):
+                insert(target, key, item[key])
+            insert(target, "fields", list(item["columns"]))
+            insert(target, "scope", item["scope"])
+
+    # Share space across tables, always returning a contiguous prefix from each.
+    for index in range(max((len(items[name]["rows"]) for name in visible), default=0)):
+        for name, target in visible.items():
+            rows = items[name]["rows"]
+            if len(rows) > 1 and len(target["rows"]) == index < len(rows):
+                append_row(name, rows[index])
+
+    return preview
+
+
 def native_vql_result_spec():
     from vestry.orchestrator.tool_result_store import DEFAULT_MODEL_TOOL_RESULT_CHARS
     from vestry.orchestrator.vql_runtime import restore_vql_proofs
@@ -40,6 +120,7 @@ def native_vql_result_spec():
         model_projector=lambda output: {
             key: value for key, value in output.items() if key != "proof_refs"
         },
+        preview_projector=native_vql_reference_preview,
         event_projector=project_result_activity,
         snapshot_policy=ToolResultSnapshotPolicy.NONE,
         restore_output=restore,
@@ -69,7 +150,7 @@ def make_vql_read_tools(engine, commands):
             "program": {
                 "type": "object",
                 "additionalProperties": True,
-                "description": "A VQL graph with queries, reuse, inputs, joins, unions, windows, views, metrics or outputs. Pass this property alone.",
+                "description": "Pass program alone. queries bind named sources (name, domain, view, parameters, all_rows). Put where, group_by and aggregates in views over a named source. Use vql_describe(program=true) for the full schema.",
             },
         },
     }
@@ -122,9 +203,19 @@ def make_vql_read_tools(engine, commands):
             commands.commands.values() if arguments["unlimited"] else PROPOSAL_COMMANDS
         )
         try:
-            return describe_catalog(engine.catalog, available, **selectors)
+            description = describe_catalog(engine.catalog, available, **selectors)
         except ValueError as exc:
             raise ToolInputRepairError(str(exc)) from exc
+        # The catalog describes VQL independently of its host. The chat tool
+        # supplies the transport for each kind of operation in this mode.
+        description["tools"] = {}
+        if description["relations"]:
+            description["tools"]["relations"] = "vql_query"
+        if description["commands"]:
+            description["tools"]["commands"] = (
+                "vql_write" if arguments["unlimited"] else "vql_propose"
+            )
+        return description
 
     return (
         ToolDef(
@@ -135,13 +226,17 @@ def make_vql_read_tools(engine, commands):
                 "Query the ledger directly. Set domain and optional view; put date and field filters "
                 "in where, then group_by and aggregates for totals. Each output table includes "
                 "a result_id for reuse and answer_token links for reporting. rows_previewed marks a partial display; row_count covers the complete selected table. Use program for "
-                "joins, windows, metrics or multiple outputs. vql_describe provides the contract."
+                "joins, windows, metrics or multiple outputs. Reuse an existing result with "
+                "program.reuse when its snapshot, filters, columns, grain and limits cover the "
+                "next selection. Query the source for broader coverage or newer data. "
+                "vql_describe provides the contract."
             ),
             runtime=ToolRuntimeSpec(prepare_arguments=prepare),
             semantics=ToolSemanticsSpec(interrupt_behavior="cancel"),
             display=ToolDisplaySpec(
                 user_facing_name="Query ledger",
                 group="ledger",
+                model_activity_title=True,
                 capability_kind="read",
                 collapse_kind="read",
                 result_kind="table",
@@ -170,7 +265,7 @@ def make_vql_read_tools(engine, commands):
                     "program": {"const": True, "type": "boolean"},
                 },
             },
-            description_builder="Discover VQL relations and commands. Supply domain and view for parameters, columns, and selection syntax, domain and action for command parameters, or program=true for the graph grammar.",
+            description_builder="Discover VQL relations and commands. Supply domain for views and default columns, domain and view for all fields and parameters, domain and action for command parameters, or program=true for the graph grammar.",
             runtime=ToolRuntimeSpec(prepare_arguments=prepare_describe),
             display=ToolDisplaySpec(
                 user_facing_name="Read ledger schema",
@@ -190,22 +285,16 @@ def make_vql_write_tool(commands):
         write_reference_value,
     )
     from vestry.vql.catalog import parameter_schema
-    from vestry.vql.contracts import MutationProgram, WriteRequest
+    from vestry.vql.contracts import MutationProgram
 
-    single = command_schema(commands.commands.values())
-    batch = parameter_schema(MutationProgram)
-    schema = {
-        "type": "object",
-        "additionalProperties": False,
-        "$defs": batch["$defs"],
-        "properties": {**single["properties"], **batch["properties"]},
-    }
+    schema = parameter_schema(MutationProgram)
+    schema["$defs"]["Write"] = command_schema(commands.commands.values())
 
     async def prepare(arguments, context):
         if not context.invocation.unlimited:
             raise ToolInputRepairError("Direct ledger writes require Unlimited mode")
         try:
-            request = WriteRequest.model_validate(arguments)
+            request = MutationProgram.model_validate(arguments)
         except ValidationError as exc:
             raise ToolInputContractError("vql_write", cause=exc) from exc
         return PreparedToolArguments(
@@ -219,7 +308,7 @@ def make_vql_write_tool(commands):
 
     async def write(arguments):
         context = arguments["context"]
-        bundle = await commands.execute(
+        bundle = await commands.execute_program(
             arguments["request"],
             resolve_reference=lambda ref: write_reference_value(ref, context),
         )
@@ -231,9 +320,9 @@ def make_vql_write_tool(commands):
         handler=write,
         input_schema=schema,
         description_builder=(
-            "Commit a ledger command in Unlimited mode. Pass domain, action and parameters, "
-            "or commands and optional outputs for an atomic batch. Use vql_describe for "
-            "the selected command. The receipt identifies committed rows."
+            "Commit ledger changes in Unlimited mode. Pass a nonempty commands array, "
+            "with one element per named command in the same transaction. Use vql_describe for "
+            "the selected command. Read the returned rows for the actual effect."
         ),
         runtime=ToolRuntimeSpec(
             execution_mode=ExecutionMode.EXTERNAL_WRITE,
@@ -246,6 +335,7 @@ def make_vql_write_tool(commands):
         ),
         display=ToolDisplaySpec(
             user_facing_name="Update ledger",
+            model_activity_title=True,
             group="ledger",
             capability_kind="action",
             result_kind="table",
@@ -254,8 +344,6 @@ def make_vql_write_tool(commands):
             namespace="ledger",
             permission_class="write",
             open_input_schema_paths=(
-                "$.properties.parameters",
-                "$.properties.bindings",
                 "$.$defs.Write.properties.parameters",
                 "$.$defs.Write.properties.bindings",
             ),
@@ -347,8 +435,8 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
         input_schema=command_schema(PROPOSAL_COMMANDS),
         description_builder=(
             "Prepare a VQL domain command in the existing proposal card. "
-            "Manual mode waits for card approval; Approve for me uses the saved "
-            "approval preference. Domain and action select the command contract."
+            "The card displays the proposed changes. Use the saved "
+            "approval preference and check proposal_state for the outcome."
         ),
         runtime=ToolRuntimeSpec(
             execution_mode=ExecutionMode.EXTERNAL_WRITE,
@@ -360,6 +448,7 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
         ),
         display=ToolDisplaySpec(
             user_facing_name="Prepare financial changes",
+            model_activity_title=True,
             group="ledger",
             capability_kind="action",
             interaction_kind="proposal",

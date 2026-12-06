@@ -32,17 +32,21 @@ async def test_native_account_read_preserves_database_money(card_case):
     writer = build_command_executor(provider)
     result = await writer.execute(
         {
-            "domain": "account",
-            "action": "insert",
-            "parameters": {
-                "rows": [
-                    {
-                        "name": "Architecture decimal probe",
-                        "currency_code": "HKD",
-                        "opening_balance": str(expected),
-                    }
-                ]
-            },
+            "commands": [
+                {
+                    "domain": "account",
+                    "action": "insert",
+                    "parameters": {
+                        "rows": [
+                            {
+                                "name": "Architecture decimal probe",
+                                "currency_code": "HKD",
+                                "opening_balance": str(expected),
+                            }
+                        ]
+                    },
+                }
+            ]
         }
     )
     row = result["sources"][0]["data"]["accounts"][0]
@@ -91,29 +95,33 @@ async def test_subscription_command_uses_set_io(card_case):
             ):
                 bundle = await writer.execute(
                     {
-                        "domain": "subscription",
-                        "action": "change",
-                        "parameters": {
-                            "as_of": TODAY.isoformat(),
-                            "changes": [
-                                {
-                                    "action": "create",
-                                    "name": f"Review generic plan {count}-{i}",
-                                    "amount": "10.25",
-                                    "currency": "HKD",
-                                    "account_id": card_case["cash"],
-                                    "category_id": None,
-                                    "tags": [],
-                                    "auto_post": False,
-                                    "schedule": {
-                                        "frequency": "monthly",
-                                        "subscription_date": TODAY.isoformat(),
-                                        "timezone": "Asia/Hong_Kong",
-                                    },
-                                }
-                                for i in range(count)
-                            ],
-                        },
+                        "commands": [
+                            {
+                                "domain": "subscription",
+                                "action": "change",
+                                "parameters": {
+                                    "as_of": TODAY.isoformat(),
+                                    "changes": [
+                                        {
+                                            "action": "create",
+                                            "name": f"Review generic plan {count}-{i}",
+                                            "amount": "10.25",
+                                            "currency": "HKD",
+                                            "account_id": card_case["cash"],
+                                            "category_id": None,
+                                            "tags": [],
+                                            "auto_post": False,
+                                            "schedule": {
+                                                "frequency": "monthly",
+                                                "subscription_date": TODAY.isoformat(),
+                                                "timezone": "Asia/Hong_Kong",
+                                            },
+                                        }
+                                        for i in range(count)
+                                    ],
+                                },
+                            }
+                        ]
                     }
                 )
                 assert bundle["committed"]
@@ -398,7 +406,10 @@ async def test_budget_domain_contract_keeps_exact_stored_amounts(card_case):
     )
     result = await BudgetPlanService(repo).get_plan(month="2026-10", as_of_date=TODAY)
     assert result.total_amount == amount
-    assert result.categories[0].allocated_amount == Decimal("1000.01")
+    (allocated,) = (
+        item for item in result.categories if item.category_id == root["id"]
+    )
+    assert allocated.allocated_amount == Decimal("1000.01")
     assert isinstance(result.forecast.expected_amount, Decimal)
     assert result.model_dump(mode="json")["total_amount"] == str(amount)
 

@@ -211,6 +211,28 @@ describe('measured transcript window', () => {
     expect(mounted(container)).not.toContain(0)
   })
 
+  it('keeps wheel movement that lands between capturing and committing a new layout', () => {
+    const viewport = new ChatTranscriptViewport()
+    const rows = entries(100, 100)
+    const { container, rerender } = render(<Transcript viewport={viewport} rows={rows} />)
+    const scroll = container.querySelector<HTMLElement>('[data-scroll]')!
+    scrollTo(scroll, 50 * 240 + 31)
+    viewport.captureAnchor()
+    scroll.scrollTop -= 182
+    rerender(<Transcript viewport={viewport} rows={[...entries(20, 80), ...rows]} />)
+    expect(scroll.scrollTop).toBe(70 * 240 + 31 - 182)
+  })
+
+  it('mounts the destination of a fast scroll before the next animation frame', () => {
+    const viewport = new ChatTranscriptViewport()
+    const { container } = render(<Transcript viewport={viewport} rows={entries(200)} />)
+    const scroll = container.querySelector<HTMLElement>('[data-scroll]')!
+    scroll.scrollTop = 120 * 240
+    fireEvent.scroll(scroll)
+    expect(mounted(container)).toContain(120)
+    expect(mounted(container).length).toBeLessThanOrEqual(8)
+  })
+
   it('accounts for the older-page control disappearing above the transcript', () => {
     const viewport = new ChatTranscriptViewport()
     const rows = entries(100, 100)

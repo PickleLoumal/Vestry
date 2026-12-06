@@ -5,10 +5,10 @@ import { Shimmer } from '@/components/ai-elements/shimmer'
 import { CodexAnalysisShell } from '@/components/codex/CodexAnalysisShell'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ChevronRightIcon } from '@/components/ui/Icons'
-import { memo, useId, useState } from 'react'
+import { memo, useContext, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
-import { CommentaryDisclosure } from './CommentaryDisclosure'
+import { ToolActivityHost, ToolResultDisclosure } from './ToolActivityHost'
 import type { ToolActivityDetails } from './types'
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -20,25 +20,14 @@ const rows = (value: unknown): Record<string, unknown>[] =>
 const text = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 
-/** One execution owns its command, formula/ledger results and accumulated output. */
-export function AnalysisActivity({
-  details,
-  isActive,
-  leadingVisual,
-}: {
-  details: ToolActivityDetails | null
-  isActive: boolean
-  leadingVisual?: ReactNode
-}) {
-  const [expanded, setExpanded] = useState(false)
-  const panelId = useId()
-  const layout = useChatScrollLayoutChange()
+export function analysisActivityPresentation(details: ToolActivityDetails | null, timelineActive?: boolean) {
   const input = record(details?.arguments)
   const output = record(details?.output)
   const recipes = rows(input.values)
   const formulaOnly = recipes.length > 0 && !text(input.cmd)
   const command = formulaOnly ? '' : text(input.cmd) || text(output.command)
-  const status = analysisExecutionStatus(output, details?.status)
+  const recorded = analysisExecutionStatus(output, details?.status)
+  const status = recorded === 'running' && timelineActive === false ? 'unknown' : recorded
   const verb =
     status === 'running'
       ? formulaOnly
@@ -54,15 +43,33 @@ export function AnalysisActivity({
   const name = formulaOnly
     ? recipes.map((value) => text(value.label) || text(value.key)).join(', ')
     : command.split('\n').find((line) => line.trim()) || 'command'
-  const label = `${verb} ${name}`
+  return { output, formulaOnly, command, status, verb, name }
+}
+
+/** One execution owns its command, formula/ledger results and accumulated output. */
+export function AnalysisActivity({ details, isActive, leadingVisual, activityTitle, timelineActive }: {
+  details: ToolActivityDetails | null
+  isActive: boolean
+  leadingVisual?: ReactNode
+  activityTitle?: string
+  timelineActive?: boolean
+}) {
+  const host = useContext(ToolActivityHost)
+  const [expanded, setExpanded] = useState(host.initiallyExpanded)
+  const panelId = useId()
+  const layout = useChatScrollLayoutChange()
+  const { output, formulaOnly, command, status, verb, name } = analysisActivityPresentation(details, timelineActive ?? host.timelineActive)
+  const authored = !['failed', 'cancelled', 'unknown'].includes(status) ? activityTitle : undefined
+  const label = authored ?? `${verb} ${name}`
+  const open = host.direct || expanded
   return (
-    <div className="vestry-type-normal flex min-w-0 flex-col" data-analysis-activity>
-      <button
+    <>
+      {!host.direct && <button
         type="button"
         className="vestry-type-normal flex min-w-0 items-center gap-1.5 text-left"
         aria-expanded={expanded}
         aria-controls={panelId}
-        aria-label={formulaOnly ? label : undefined}
+        aria-label={authored ?? (formulaOnly ? label : undefined)}
         onClick={() => {
           layout.beginLayoutChange({
             source: 'tool-row',
@@ -74,19 +81,10 @@ export function AnalysisActivity({
         }}
       >
         {leadingVisual}
-        {formulaOnly ? (
-          <>
-            {isActive && status === 'running' ? (
-              <Shimmer as="span" cadenced>
-                {verb}
-              </Shimmer>
-            ) : (
-              <span className="text-subtle">{verb}</span>
-            )}
-            <span className="min-w-0 truncate text-strong" title={name}>
-              {name}
-            </span>
-          </>
+        {authored || formulaOnly ? (
+          <Shimmer as="span" cadenced className="min-w-0 truncate" active={isActive && status === 'running'}>
+            {authored || `${verb} ${name}`}
+          </Shimmer>
         ) : (
           <CommandActivitySummary
             activity={vqlActivity(output, status === 'failed' || status === 'cancelled')}
@@ -107,21 +105,17 @@ export function AnalysisActivity({
         <ChevronRightIcon
           className={`size-3 shrink-0 text-subtle ${expanded ? 'rotate-90' : ''}`}
         />
-      </button>
-      <CommentaryDisclosure
+      </button>}
+      <ToolResultDisclosure
         id={panelId}
-        open={expanded}
-        onAnimationComplete={layout.finishLayoutChange}
+        open={open}
+        className="vestry-type-normal flex min-w-0 flex-col gap-2 pb-1"
+        data-analysis-activity=""
+        finish={layout.finishLayoutChange}
       >
-        {expanded && (
-          <AnalysisDetails
-            details={details}
-            command={command}
-            status={status}
-          />
-        )}
-      </CommentaryDisclosure>
-    </div>
+        <AnalysisDetails details={details} command={command} status={status} />
+      </ToolResultDisclosure>
+    </>
   )
 }
 
@@ -158,7 +152,7 @@ const AnalysisDetails = memo(function AnalysisDetails({
     .join('\n')
   const calculationRows = recipes.length ? recipes : values
   return (
-    <div className="vestry-type-normal flex min-w-0 flex-col gap-2 pb-1">
+    <>
       {calculationRows.length > 0 && (
         <dl aria-label="Calculations" className="space-y-2 vcw-activity-detail-rail">
           {calculationRows.map((recipe, index) => {
@@ -265,6 +259,6 @@ const AnalysisDetails = memo(function AnalysisDetails({
       {details?.artifacts?.map((artifact) => (
         <p key={artifact.artifact_id}>{artifact.name}</p>
       ))}
-    </div>
+    </>
   )
 })

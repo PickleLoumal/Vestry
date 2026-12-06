@@ -1,10 +1,11 @@
 import { MemoryMarkdownRenderer } from '@/components/memory/MemoryMarkdownRenderer'
 import { StreamingAgentMessage } from '@/pages/ChatPage/StreamingAgentMessage'
 import { cleanup, render, within } from '@testing-library/react'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import cjkCases from '../../../../tests/attribution/fixtures/cjk_emphasis.json'
 import { AnswerMarkdown } from './AnswerMarkdownView'
 import { AttributedAnswerRenderer } from './AttributedAnswerRenderer'
+import { answerMarkdownParser } from './answerMarkdown'
 
 afterEach(cleanup)
 
@@ -69,4 +70,49 @@ it('keeps Memory and Chat on the same headings, list, code, and table presentati
   expect(within(memory as HTMLElement).getByRole('table').parentElement).toHaveClass(
     'vestry-data-table-shell'
   )
+})
+
+it('matches the full document renderer when a late definition changes already visible text', () => {
+  const lead = '## 账本\n\n[收据][bill] 与注释[^note]。'
+  const table = '\n\n| 类别 | 金额 |\n| --- | ---: |\n| 交通 | 30 |'
+  const definitions = '\n\n> [bill]: /receipt\n\n- [^note]: 已核对'
+  const initial = lead + table
+  const result = initial + definitions
+  const live = render(<StreamingAgentMessage markdown={initial} paceBursts={false} />)
+  expect(live.queryByRole('link', { name: '收据' })).toBeNull()
+  const canonical = render(<AnswerMarkdown>{result}</AnswerMarkdown>)
+  const semantics = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll('h2, p, a, th, td, li'), (node) => [
+      node.tagName,
+      node.textContent,
+      node.getAttribute('href'),
+    ])
+  for (const isStreaming of [true, false]) {
+    live.rerender(
+      <StreamingAgentMessage markdown={result} paceBursts={false} isStreaming={isStreaming} />
+    )
+    expect(semantics(live.container)).toEqual(semantics(canonical.container))
+    expect(within(live.container).getByRole('link', { name: '收据' })).toHaveAttribute(
+      'href',
+      '/receipt'
+    )
+  }
+})
+
+it('reparses the entire accepted answer when the stream completes', () => {
+  const intro = '## Summary\n\nClosed paragraph.'
+  const initial = `${intro}\n\nTail`
+  const answer = `${initial} ends.`
+  const view = render(<StreamingAgentMessage markdown={initial} paceBursts={false} />)
+  const parse = vi.spyOn(answerMarkdownParser, 'parse')
+  try {
+    view.rerender(<StreamingAgentMessage markdown={answer} paceBursts={false} />)
+    expect(parse.mock.calls.map(([source]) => source)).toEqual(['\n\nTail ends.'])
+    parse.mockClear()
+    view.rerender(<StreamingAgentMessage markdown={answer} isStreaming={false} />)
+    expect(parse.mock.calls.map(([source]) => source)).toEqual([answer])
+    expect(view.container).toHaveTextContent('Tail ends.')
+  } finally {
+    parse.mockRestore()
+  }
 })

@@ -64,12 +64,15 @@ import {
   buildLoadingMessage,
   buildUserMessage,
   createBatchedThrottle,
+  isRenderableRunTimelineItem,
   normalizeStoredProposalGroups,
   proposalGroupFromToolOutput,
+  runTimelineItemKey,
   runtimeEventToRunTimelineItems,
   toolPermissionFromRuntimeRequest,
   toolPermissionFromRuntimeResolved,
 } from './chatStreamUtils'
+import { isPreparationActivity } from './workActivity'
 import { type ChatMention, chatMentionFromPath } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
 import { type TranscriptSequenceRanges, TranscriptSequences } from './transcriptSequences'
@@ -83,7 +86,7 @@ import type {
   ToolActivityDetails,
 } from './types'
 
-export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 11
+export const CHAT_TRANSCRIPT_PROJECTION_VERSION = 13
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
@@ -316,8 +319,8 @@ const cloneThreadItem = (item: ChatThreadItem): ChatThreadItem => {
     case 'reasoning':
       return {
         ...item,
-        summary: [...item.summary],
-        content: [...item.content],
+        summary: [],
+        content: [],
       }
     case 'fileChange':
       return {
@@ -402,7 +405,7 @@ export class ChatTranscriptStore {
     runId: string
   ) => void
 
-  private readonly resolveEvidence?: (
+  readonly resolveEvidence?: (
     sessionId: string,
     runId: string,
     version: number,
@@ -852,8 +855,12 @@ export class ChatTranscriptStore {
   }
 
   private makeTimelineThrottle(sessionId: string, loadingMessageId: number) {
+    let workSequence: number | undefined
     const throttle = createBatchedThrottle<RunTimelineItem>(
-      (items) => this.dispatch(sessionId, chatPageActions.upsertRunTimelineItems(loadingMessageId, items)),
+      (items) => this.dispatch(
+        sessionId,
+        chatPageActions.upsertRunTimelineItems(loadingMessageId, items, workSequence)
+      ),
       RUN_TIMELINE_THROTTLE_MS,
       replacesPendingTimeline
     )
@@ -867,12 +874,25 @@ export class ChatTranscriptStore {
             : [...(runtime?.detachedTurns.values() ?? [])].find(
                 (turn) => turn.loadingMessageId === loadingMessageId
               )
-        const key = 'itemId' in item ? item.itemId : 'callId' in item ? item.callId : null
-        if (run && key && !run.timelineFirstSequence.has(key)) {
-          run.timelineFirstSequence.set(
-            key,
-            run.itemFirstSequence.get(key) ?? runtime?.currentSequence ?? 0
-          )
+        if (run) {
+          const identity = runTimelineItemKey(item)
+          const itemId = 'itemId' in item ? item.itemId : 'callId' in item ? item.callId : undefined
+          // A late snapshot belongs at the position where its protocol item opened.
+          const first =
+            run.timelineFirstSequence.get(identity) ??
+            (itemId ? run.itemFirstSequence.get(itemId) ?? run.timelineFirstSequence.get(itemId) : undefined) ??
+            runtime?.currentSequence ?? 0
+          run.timelineFirstSequence.set(identity, first)
+          if (itemId) run.timelineFirstSequence.set(itemId, first)
+          if (
+            item.kind !== 'work_update' &&
+            item.kind !== 'verification' &&
+            item.kind !== 'error' &&
+            !isPreparationActivity(item) &&
+            isRenderableRunTimelineItem(item)
+          ) {
+            workSequence = Math.max(workSequence ?? 0, first)
+          }
         }
         throttle.add(item)
       },
@@ -1070,20 +1090,18 @@ export class ChatTranscriptStore {
 
     const isSteeringMessage = activeRun?.userMessageId !== undefined
     if (isSteeringMessage && activeRun) {
-      this.dispatchSilent(
-        sessionId,
-        chatPageActions.upsertRunTimelineItem(activeRun.loadingMessageId, {
-          kind: 'steering_user_message',
-          itemId: message.item.id,
-          targetTurnId: message.turnId,
-          clientUserMessageId: message.item.clientId ?? undefined,
-          content: text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
-          mentions: mentions.length > 0 ? mentions : undefined,
-          images: images.length > 0 ? images : undefined,
-          files: files.length > 0 ? files : undefined,
-          timestamp,
-        })
-      )
+      activeRun.timelineThrottle.add({
+        kind: 'steering_user_message',
+        itemId: message.item.id,
+        targetTurnId: message.turnId,
+        clientUserMessageId: message.item.clientId ?? undefined,
+        content: canonicalContent,
+        mentions: mentions.length > 0 ? mentions : undefined,
+        images: images.length > 0 ? images : undefined,
+        files: files.length > 0 ? files : undefined,
+        timestamp,
+      })
+      activeRun.timelineThrottle.flush()
       return true
     }
 
@@ -1779,11 +1797,18 @@ export class ChatTranscriptStore {
           }
           return
         }
-        run.canonicalItems.set(notification.item.id, cloneThreadItem(notification.item))
-        if (notification.item.type === 'userMessage') {
+        if (notification.item.type === 'reasoning' && startedItem?.type === 'reasoning') return
+        const item = cloneThreadItem(notification.item)
+        item.startedAtMs ??= notification.startedAtMs
+        run.canonicalItems.set(item.id, item)
+        if (item.type === 'userMessage') {
           this.applyThreadItemSilent(sessionId, runtime, notification)
         } else {
-          this.projectCanonicalItem(sessionId, runtime, notification.item, null, answerRevealOrigin)
+          this.projectCanonicalItem(sessionId, runtime, item, null, answerRevealOrigin)
+          if (!startedItem && answerRevealOrigin === 'live' && (
+            item.type === 'commandExecution' || item.type === 'fileChange' ||
+            item.type === 'mcpToolCall' || (item.type === 'dynamicToolCall' && !item.display?.hidden)
+          )) run.timelineThrottle.flush()
         }
         return
       }
@@ -1821,19 +1846,21 @@ export class ChatTranscriptStore {
             )
           )
         }
-        run.canonicalItems.set(notification.item.id, cloneThreadItem(notification.item))
-        if (notification.item.type !== 'userMessage') {
+        const sealedItem = cloneThreadItem(notification.item)
+        sealedItem.startedAtMs ??= startedItem?.startedAtMs
+        run.canonicalItems.set(sealedItem.id, sealedItem)
+        if (sealedItem.type !== 'userMessage') {
           // The final item seals with document.plain_text; its following typed
           // answer owns presentation. Keep an existing Markdown preview during
           // that handoff, while the canonical item above accepts the full seal.
-          // Commentary/reasoning completions repair any missed transient suffix.
+          // Commentary completions repair any missed transient suffix.
           const presentationItem =
-            notification.item.type === 'agentMessage' &&
-            notification.item.phase === 'final_answer' &&
+            sealedItem.type === 'agentMessage' &&
+            sealedItem.phase === 'final_answer' &&
             startedItem?.type === 'agentMessage' &&
             startedItem.text.length > 0
-              ? { ...notification.item, text: startedItem.text }
-              : notification.item
+              ? { ...sealedItem, text: startedItem.text }
+              : sealedItem
           this.projectCanonicalItem(
             sessionId,
             runtime,
@@ -1841,15 +1868,6 @@ export class ChatTranscriptStore {
             notification.completedAtMs,
             answerRevealOrigin
           )
-          if (
-            notification.item.type === 'agentMessage' &&
-            startedItem?.type === 'agentMessage' &&
-            startedItem.phase === null &&
-            notification.item.phase === 'commentary'
-          ) {
-            run.timelineThrottle.flush()
-            this.restoreTimelineItemOrder(sessionId, run, notification.item.id)
-          }
         }
         return
       }
@@ -2007,13 +2025,17 @@ export class ChatTranscriptStore {
     if (!run) return
     if (this.getMessage(sessionId, run.loadingMessageId)?.providerRetryCount && (
       (item.type === 'agentMessage' && item.status !== 'retracted' && item.text) ||
-      (item.type === 'reasoning' && (item.summary.some(Boolean) || item.content.some(Boolean))) ||
+      (item.type === 'reasoning' && completedAtMs === null) ||
       ((item.type === 'mcpToolCall' || item.type === 'dynamicToolCall' ||
         item.type === 'commandExecution' || item.type === 'fileChange') && item.status === 'inProgress')
     )) {
       this.dispatchSilent(sessionId, { type: 'provider_retry', messageId: run.loadingMessageId, retrying: false })
     }
     switch (item.type) {
+      case 'reasoning':
+        run.timelineThrottle.add({ kind: 'reasoning_summary', itemId: item.id, completedAtMs })
+        run.timelineThrottle.flush()
+        return
       case 'contextCompaction':
         run.timelineThrottle.add({
           kind: 'context_compaction',
@@ -2034,13 +2056,17 @@ export class ChatTranscriptStore {
         const isEmptyStart = completedAtMs === null && item.text.length === 0
         if (item.phase === 'commentary') {
           if (!isEmptyStart && item.status !== 'retracted') {
+            const firstCommentary = !run.timelineFirstSequence.has(item.id)
             run.timelineThrottle.add({
               kind: 'commentary',
               itemId: item.id,
               phase: 'commentary',
+              startedAtMs: item.startedAtMs,
               text: item.text,
               completedAtMs,
             })
+            if (firstCommentary || completedAtMs !== null) run.timelineThrottle.flush()
+            if (firstCommentary) this.restoreTimelineItemOrder(sessionId, run, item.id)
           }
           return
         }
@@ -2067,7 +2093,8 @@ export class ChatTranscriptStore {
           run.loadingMessageId,
           item.id,
           item.text,
-          answerRevealOrigin
+          answerRevealOrigin,
+          item.phase === 'final_answer' ? run.itemFirstSequence.get(item.id) : undefined
         )
         if (isEmptyStart) {
           run.answerThrottle.flush()
@@ -2093,6 +2120,8 @@ export class ChatTranscriptStore {
             duration_ms: item.durationMs,
           },
           {
+            startedAtMs: item.startedAtMs,
+            completedAtMs,
             status: canonicalToolDetailStatus(item.status),
             arguments: { command: item.command, cwd: item.cwd },
             output: item.aggregatedOutput,
@@ -2109,6 +2138,8 @@ export class ChatTranscriptStore {
           'Apply file changes',
           { changes: item.changes },
           {
+            startedAtMs: item.startedAtMs,
+            completedAtMs,
             status: canonicalToolDetailStatus(item.status),
             output: item.changes,
           }
@@ -2129,6 +2160,8 @@ export class ChatTranscriptStore {
             duration_ms: item.durationMs,
           },
           {
+            startedAtMs: item.startedAtMs,
+            completedAtMs,
             status: canonicalToolDetailStatus(item.status),
             arguments: item.arguments,
             output: item.result,
@@ -2154,11 +2187,12 @@ export class ChatTranscriptStore {
             duration_ms: item.durationMs,
           },
           {
+            startedAtMs: item.startedAtMs,
+            completedAtMs,
             status:
               item.status === 'completed' && item.success === false
                 ? 'error'
                 : canonicalToolDetailStatus(item.status),
-            startedAtMs: item.startedAtMs,
             arguments: item.arguments,
             output: item.output === undefined ? item.contentItems : item.output,
             artifacts: item.artifacts,
@@ -2565,6 +2599,7 @@ export class ChatTranscriptStore {
           (!scope && answer.attribution.session_id !== sessionId)
         )
           throw new Error('Answer document does not identify the active conversation')
+        run.timelineThrottle.flush()
         this.dispatch(
           sessionId,
           chatPageActions.setAttributedAnswer(

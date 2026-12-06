@@ -222,6 +222,7 @@ export type OverviewAutomationExpert = {
   automation: Automation
   run: AutomationRun | null
   preview: AutomationRunPreview | null
+  activity?: AutomationRun
   isLoading?: boolean
   isPreviewLoading?: boolean
 }
@@ -233,15 +234,45 @@ function expertUpdatedAtMs(item: OverviewAutomationExpert): number {
   return Number.isNaN(time) ? 0 : time
 }
 
-/** Newest run first; experts that have never run stay at the end. */
+/** The report and the current execution have independent lifetimes. */
+export function overviewExperts(
+  automations: Automation[],
+  runs: AutomationRun[]
+): OverviewAutomationExpert[] {
+  const reports = new Map<string, AutomationRun>()
+  const activities = new Map<string, AutomationRun>()
+  for (const run of runs) {
+    if (run.status === 'succeeded' && run.result) reports.set(run.automation_id, run)
+    if (run.status === 'needs_approval' || run.status === 'running' || run.status === 'queued') {
+      activities.set(run.automation_id, run)
+    }
+  }
+  return automations.map((automation) => {
+    const report = reports.get(automation.id)
+    const activity = activities.get(automation.id)
+    return {
+      automation,
+      run: report ?? activity ?? null,
+      preview: report?.result ?? null,
+      activity: report ? activity : undefined,
+    }
+  })
+}
+
 export function sortExpertsByUpdatedAt(
   experts: OverviewAutomationExpert[]
 ): OverviewAutomationExpert[] {
   return [...experts].sort((left, right) => expertUpdatedAtMs(right) - expertUpdatedAtMs(left))
 }
 
-function formatRunTime(value: string | null | undefined) {
-  if (!value) return 'Not run yet'
+function expertHref(automation: Automation, run: AutomationRun | null) {
+  const sessionId = run?.attempts.at(-1)?.session_id
+  return sessionId
+    ? `/chat?session=${encodeURIComponent(sessionId)}`
+    : `/automations/${encodeURIComponent(automation.id)}`
+}
+
+function formatRunTime(value: string) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return formatDistanceToNow(date, { addSuffix: true })
@@ -260,9 +291,6 @@ function expertCardTitle(
   }
   if (run?.status === 'needs_approval') {
     return 'Your decision is needed'
-  }
-  if (run?.status === 'failed') {
-    return 'The latest review did not complete'
   }
   return automation.name
 }
@@ -621,7 +649,7 @@ function ExpertAutomationCard({
       className={cn(
         EXPERT_CARD_WIDTH_CLASS,
         EXPERT_SURFACE_RADIUS_CLASS,
-        'group shrink-0 snap-start overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-px hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.055),0_6px_18px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))]',
+        'group flex shrink-0 snap-start flex-col overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-px hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.055),0_6px_18px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))]',
         OVERVIEW_OUTER_CARD_SHADOW_CLASS
       )}
     >
@@ -630,7 +658,7 @@ function ExpertAutomationCard({
         onClick={() => onOpen?.(item)}
         className={cn(
           EXPERT_SURFACE_RADIUS_CLASS,
-          'flex h-full w-full origin-center flex-col text-left transition-transform duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle focus-visible:ring-inset active:scale-[0.98]'
+          'flex w-full flex-1 origin-center flex-col text-left transition-transform duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-subtle focus-visible:ring-inset active:scale-[0.98]'
         )}
         aria-label={`Open ${title}`}
       >
@@ -674,7 +702,7 @@ function ExpertAutomationCard({
               {item.run ? (
                 <time dateTime={item.run.updated_at}>{formatRunTime(item.run.updated_at)}</time>
               ) : (
-                'Not run yet'
+                'View expert'
               )}
             </span>
             <HugeiconsIcon
@@ -687,6 +715,18 @@ function ExpertAutomationCard({
           </div>
         </div>
       </button>
+      {item.activity ? (
+        <Link
+          to={expertHref(item.automation, item.activity)}
+          className="mx-4 mb-3 w-fit text-xs text-secondary-text underline-offset-2 hover:underline focus-visible:underline"
+        >
+          {item.activity.status === 'needs_approval'
+            ? 'Review approval request'
+            : item.activity.status === 'queued'
+              ? 'Next review queued'
+              : 'View current run'}
+        </Link>
+      ) : null}
     </VestryCard>
   )
 }
@@ -898,69 +938,21 @@ export function OverviewAutomationPreviewView({
   )
 }
 
-function useOverviewExpertTeamState() {
-  const navigate = useNavigate()
-  const automationsQuery = useAutomationOverview()
-  const automations = automationsQuery.data?.automations ?? []
-  const runsByAutomation = new Map(
-    automationsQuery.data?.runs.map((run) => [run.automation_id, run])
-  )
-  const expertItems: OverviewAutomationExpert[] = automations.map((automation) => {
-    const run = runsByAutomation.get(automation.id) ?? null
-    return {
-      automation,
-      run,
-      preview: run?.result ?? null,
-      isLoading: automationsQuery.isLoading,
-      isPreviewLoading: Boolean(run) && (run?.status === 'queued' || run?.status === 'running'),
-    }
-  })
-  const automation = useMemo(() => {
-    return automations.find((item) => item.status === 'active') ?? automations[0] ?? null
-  }, [automations])
-  const briefing = expertItems.find((item) => item.automation.id === automation?.id) ?? null
-
-  const openExpert = (item: OverviewAutomationExpert) => {
-    const sessionId = item.run?.attempts.at(-1)?.session_id
-    if (!sessionId) {
-      navigate(`/automations/${encodeURIComponent(item.automation.id)}`)
-      return
-    }
-    navigate(`/chat?session=${encodeURIComponent(sessionId)}`)
-  }
-
-  return {
-    automations,
-    automation,
-    briefing,
-    expertItems,
-    isLoading: automationsQuery.isLoading,
-    openExpert,
-  }
-}
-
 export function OverviewExpertTeam({ className }: { className?: string }) {
-  const { expertItems, isLoading, openExpert } = useOverviewExpertTeamState()
-
+  const navigate = useNavigate()
+  const { data, isLoading } = useAutomationOverview()
+  const experts = useMemo(() => overviewExperts(data?.automations ?? [], data?.runs ?? []), [data])
   return (
     <OverviewExpertTeamView
-      experts={expertItems}
-      isLoading={isLoading}
       className={className}
-      onOpenExpert={(item) => void openExpert(item)}
+      experts={experts}
+      isLoading={isLoading}
+      onOpenExpert={(item) => navigate(expertHref(item.automation, item.run))}
     />
   )
 }
 
-export function OverviewAutomationPreview({
-  className,
-  kpiRow,
-  showExpertTeam = true,
-}: {
-  className?: string
-  kpiRow?: ReactNode
-  showExpertTeam?: boolean
-}) {
+export function OverviewBudgetHero({ kpiRow }: { kpiRow?: ReactNode }) {
   const { me } = useUserAuth()
   const navigate = useNavigate()
   const timezone = useProfileTimezone()
@@ -968,40 +960,27 @@ export function OverviewAutomationPreview({
   const budgetPlanQuery = useBudgetPlan(currentBudgetMonth)
   const budgetPlan =
     budgetPlanQuery.data?.availability === 'available' ? budgetPlanQuery.data : null
-  const { automations, automation, briefing, expertItems, isLoading, openExpert } =
-    useOverviewExpertTeamState()
-
   return (
-    <OverviewAutomationPreviewView
-      automations={automations}
-      automation={automation}
-      run={briefing?.run ?? null}
-      preview={briefing?.preview ?? null}
-      experts={expertItems}
-      isLoading={showExpertTeam && isLoading}
-      isPreviewLoading={briefing?.isPreviewLoading}
-      budgetProgress={budgetPlan?.forecast.actual_pct ?? null}
-      budgetSpentAmount={budgetPlan?.spent ?? null}
-      budgetTotalAmount={budgetPlan?.total_amount ?? null}
-      budgetCurrency={budgetPlan?.currency ?? null}
-      budgetPaceMarker={budgetPlan?.forecast.expected_pct ?? null}
-      budgetPaceAmount={budgetPlan?.forecast.expected_amount ?? null}
-      budgetProjectedAmount={
+    <BudgetProgressHero
+      progress={budgetPlan?.forecast.actual_pct ?? null}
+      spentAmount={budgetPlan?.spent ?? null}
+      budgetAmount={budgetPlan?.total_amount ?? null}
+      currency={budgetPlan?.currency ?? null}
+      paceMarker={budgetPlan?.forecast.expected_pct ?? null}
+      paceMarkerAmount={budgetPlan?.forecast.expected_amount ?? null}
+      projectedMarkerAmount={
         budgetPlan?.forecast.pace_status === 'past' ||
         budgetPlan?.forecast.pace_status === 'future' ||
         budgetPlan?.forecast.pace_status === 'no_budget'
           ? null
           : (budgetPlan?.forecast.projected_month_end_amount ?? null)
       }
-      budgetCriticalRisk={isBudgetCritical(budgetPlan?.forecast.health)}
-      isBudgetLoading={budgetPlanQuery.isLoading}
+      criticalRisk={isBudgetCritical(budgetPlan?.forecast.health)}
+      isLoading={budgetPlanQuery.isLoading}
       avatarUrl={me?.avatarUrl}
       avatarLabel={me?.displayName?.trim() || me?.username || 'User'}
       onOpenProfile={() => navigate('/settings/profile')}
-      className={className}
       kpiRow={kpiRow}
-      showExpertTeam={showExpertTeam}
-      onOpenExpert={(item) => void openExpert(item)}
     />
   )
 }

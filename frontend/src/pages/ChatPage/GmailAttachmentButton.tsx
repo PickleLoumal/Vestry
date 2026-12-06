@@ -14,10 +14,10 @@ export function GmailAttachmentButton({ attachment }: { attachment: GmailAttachm
       <WorkspaceIcon name={icon} className={`size-4 shrink-0${icon === 'pdf' ? ' scale-125' : ''}`} />}
     <span className="min-w-0 truncate">{attachment.name}</span>
   </>
-  if (!open) return <span className="flex min-w-0 items-center gap-1.5">{content}</span>
+  if (!open) return <span className="vcw-source-name flex min-w-0 items-center gap-1.5">{content}</span>
   return <button type="button" disabled={loading} title={attachment.name}
     aria-label={`Preview ${attachment.name}`}
-    className="flex min-w-0 items-center gap-1.5 text-left text-strong hover:underline underline-offset-4 disabled:cursor-wait"
+    className="flex min-w-0 items-center gap-1.5 text-left vcw-source-name disabled:cursor-wait"
     onClick={async () => {
       setLoading(true)
       try { await open(attachment) }

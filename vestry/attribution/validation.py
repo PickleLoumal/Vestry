@@ -8,10 +8,11 @@ an ``evidence_value`` node or reported as leaks.
 from __future__ import annotations
 
 import decimal
+import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, DecimalException
 from itertools import pairwise
 
@@ -57,6 +58,17 @@ from vestry.attribution.quantity_parser import (
 )
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit as _normalize_unit,
+)
+from vestry.attribution.references import MODEL_EVIDENCE_REFERENCE_PATTERN
+from vestry.attribution.web_trends import conflicting_trend, quantity_trend, subject_directions
+
+# A parsed Markdown anchor has already left the text node. A reserved reference
+# still visible here is prose the user would see, including mixed CJK delimiters.
+_UNBOUND_REFERENCE_RE = re.compile(
+    rf"[\[\u3010\uff3b](?:cite|fact|value)[:\uff1a]{MODEL_EVIDENCE_REFERENCE_PATTERN}"
+    rf"(?:\s*,\s*{MODEL_EVIDENCE_REFERENCE_PATTERN})*[\]\u3011\uff3d]"
+    rf"|[\]\u3011\uff3d][(\uff08](?:value|result)[:\uff1a]{MODEL_EVIDENCE_REFERENCE_PATTERN}[)\uff09]",
+    re.IGNORECASE,
 )
 
 # CanonicalQuantity stores percentages with canonical_unit "percent"; visible
@@ -248,13 +260,14 @@ def validate_attribution(
     _validate_assessments(attribution, claims, edges, issues)
     _validate_sources(evidence, evidence_spans, sources, issues)
     _validate_quantities(evidence.values(), issues)
-    _validate_bare_quantities(
+    _validate_authored_text(
         document,
         leaves,
         answer_spans,
         issues,
         leaves_by_container=leaves_by_container,
         edges=edges.values(),
+        claims=claims.values(),
         evidence=evidence,
     )
     _validate_formulas(
@@ -301,7 +314,7 @@ def binding_target_analysis(
     leaves, _, _ = _document_index(document, evidence, issues, attribution.edges)
     for assessment in attribution.assessments:
         _add_uncited_assessment_issue(assessment, issues)
-    quantities = _validate_bare_quantities(
+    quantities = _validate_authored_text(
         document,
         leaves,
         answer_spans,
@@ -1312,7 +1325,7 @@ def _claim_literal_ranges(
     return claim_by_leaf, literal_ranges_by_leaf
 
 
-def _validate_bare_quantities(
+def _validate_authored_text(
     document,
     leaves,
     answer_spans,
@@ -1320,6 +1333,7 @@ def _validate_bare_quantities(
     *,
     leaves_by_container,
     edges,
+    claims=(),
     evidence,
 ):
     heading_block_ids = frozenset(
@@ -1338,6 +1352,50 @@ def _validate_bare_quantities(
             for evidence_id, item in evidence.items()
         },
     )
+    web_numbers = {}
+    web_trends = defaultdict(lambda: defaultdict(set))
+    cited_passages = defaultdict(set)
+    excerpt_quantities = {}
+    web_claims = set()
+    non_web_claims = set()
+    for edge in edges:
+        sources = [evidence[b.evidence_id] for b in edge.bindings if b.evidence_id in evidence]
+        if sources and all(item.source == "web" for item in sources):
+            web_claims.add(edge.claim_id)
+            values = web_numbers.setdefault(edge.claim_id, set())
+            for source in sources:
+                if source.locator.endswith(("/snippet", "/content", ".content")):
+                    cited_passages[edge.claim_id].add(source.display_value)
+                    if source.evidence_id not in excerpt_quantities:
+                        excerpt_quantities[source.evidence_id] = [
+                            (q, quantity_trend(source.display_value, q))
+                            for q in parse_visible_quantities(source.display_value)
+                        ]
+                    for q, trend in excerpt_quantities[source.evidence_id]:
+                        values.add((q.decimal_value, q.unit))
+                        if trend:
+                            magnitude = q.decimal_value if trend.level else abs(q.decimal_value)
+                            web_trends[edge.claim_id][(magnitude, q.unit)].add(trend)
+        else:
+            non_web_claims.add(edge.claim_id)
+    web_claims -= non_web_claims
+    for claim in claims:
+        if claim.claim_id not in cited_passages or parse_visible_quantities(claim.claim_text):
+            continue
+        authored_trends = list(subject_directions(claim.claim_text))
+        if not authored_trends:
+            continue
+        observed = defaultdict(set)
+        for passage in cited_passages[claim.claim_id]:
+            for subject, direction in subject_directions(passage):
+                observed[subject].add(direction)
+        for subject, direction in authored_trends:
+            if observed.get(subject) == {-direction}:
+                issues.add(
+                    "WEB_DIRECTION_MISMATCH",
+                    f"The cited excerpt reports the opposite direction for {subject!r}.",
+                    severity="warning", claim_id=claim.claim_id,
+                )
     source_literal_values = {
         node_id: item.display_value
         for edge in edges
@@ -1379,6 +1437,16 @@ def _validate_bare_quantities(
                 if q.start < right and q.end > offset
             )
             offset = right
+    # Inline Markdown can put a predicate and its percentage in different leaves.
+    trend_context = {}
+    for container in leaves_by_container.values():
+        if not any(claim_by_leaf.get(leaf.inline.node_id) in web_numbers for leaf in container):
+            continue
+        text = "".join(leaf.visible_text for leaf in container)
+        offset = 0
+        for leaf in container:
+            trend_context[leaf.inline.node_id] = (text, offset)
+            offset += len(leaf.visible_text)
     quantities_by_leaf = {}
     line_starts: dict[str, bool] = {}
     for leaf in sorted(
@@ -1396,6 +1464,15 @@ def _validate_bare_quantities(
             continue
         if source_literal_values.get(inline.node_id) == inline.text:
             continue
+        if isinstance(inline, TextInline) and "code" not in inline.marks:
+            for marker in _UNBOUND_REFERENCE_RE.finditer(inline.text):
+                issues.add(
+                    "MALFORMED_ATTRIBUTION_MARKER",
+                    f"Reference {marker.group()!r} is visible as text. Copy the "
+                    "original answer_token or citation_marker from the source.",
+                    severity="warning",
+                    claim_id=claim_by_leaf.get(inline.node_id),
+                )
         # The compiler has already established the canonical claim spans.
         # Layout labels outside those spans, and heading text owned by the
         # Markdown AST, are structural rather than unattributed claims.
@@ -1421,6 +1498,40 @@ def _validate_bare_quantities(
         if quantities:
             quantities_by_leaf[inline.node_id] = quantities
         for quantity in quantities:
+            claim_id = claim_by_leaf.get(inline.node_id)
+            if claim_id in web_numbers:
+                key = (quantity.decimal_value, quantity.unit)
+                text, offset = trend_context[inline.node_id]
+                authored = quantity_trend(text, replace(quantity, start=offset + quantity.start, end=offset + quantity.end))
+                cited = set()
+                if authored:
+                    magnitude = quantity.decimal_value if authored.level else abs(quantity.decimal_value)
+                    cited = web_trends[claim_id].get((magnitude, quantity.unit), set())
+                    if conflicting_trend(authored, cited):
+                        issues.add(
+                            "WEB_DIRECTION_MISMATCH",
+                            f"The direction reported for {quantity.surface!r} contradicts the cited excerpt.",
+                            severity="warning", claim_id=claim_id,
+                        )
+                        continue
+                if authored and key in web_numbers[claim_id] and not any(t.level == authored.level for t in cited):
+                    issues.add(
+                        "UNSUPPORTED_WEB_DIRECTION",
+                        f"The cited excerpt does not establish the reported movement for {quantity.surface!r}.",
+                        severity="warning", claim_id=claim_id,
+                    )
+                    continue
+                if key in web_numbers[claim_id] or (authored and any(
+                    trend.direction == authored.direction and trend.level == authored.level for trend in cited
+                )):
+                    continue
+                if claim_id in web_claims:
+                    issues.add(
+                        "UNSUPPORTED_WEB_QUANTITY",
+                        f"The cited web excerpts do not contain {quantity.surface!r} with its unit.",
+                        severity="warning", claim_id=claim_id,
+                    )
+                    continue
             issues.add(
                 "BARE_QUANTITY",
                 (

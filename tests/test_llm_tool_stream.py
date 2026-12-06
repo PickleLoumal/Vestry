@@ -982,22 +982,29 @@ async def test_xai_keeps_reasoning_usage_without_live_reasoning_events(
 
 
 @pytest.mark.asyncio
-async def test_xai_responses_client_hides_reasoning_summary_text_delta_events(
+async def test_xai_responses_client_streams_only_public_summary_text(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import vestry.infrastructure.clients.xai_responses as responses_module
     from vestry.infrastructure.clients.responses_types import (
         ResponseCompleted,
+        ResponseReasoningDelta,
         ResponseReasoningUpdate,
     )
 
     stream_events = [
         _event(
+            "response.reasoning_text.delta",
+            item_id="rs_1",
+            output_index=0,
+            delta="private reasoning",
+        ),
+        _event(
             "response.reasoning_summary_text.delta",
             item_id="rs_1",
             output_index=0,
             summary_index=0,
-            delta="Let me think",
+            delta="Comparing sources.",
             sequence_number=1,
         ),
         _event(
@@ -1022,10 +1029,11 @@ async def test_xai_responses_client_hides_reasoning_summary_text_delta_events(
     result_stream = await client.create(model="grok-4", input="test", stream=True)
     events = [event async for event in result_stream]
 
-    assert len(events) == 2
-    assert events[0] == ResponseReasoningUpdate(reasoning_tokens=0)
-    assert all(getattr(event, "text", None) != "Let me think" for event in events)
-    assert isinstance(events[1], ResponseCompleted)
+    assert events[:-1] == [
+        ResponseReasoningUpdate(reasoning_tokens=0),
+        ResponseReasoningDelta(text="Comparing sources.", summary_index=0),
+    ]
+    assert isinstance(events[-1], ResponseCompleted)
 
 
 @pytest.mark.asyncio
@@ -1035,6 +1043,7 @@ async def test_xai_responses_client_yields_reasoning_update_for_generic_reasonin
     import vestry.infrastructure.clients.xai_responses as responses_module
     from vestry.infrastructure.clients.responses_types import (
         ResponseCompleted,
+        ResponseReasoningDelta,
         ResponseReasoningUpdate,
     )
 
@@ -1094,9 +1103,11 @@ async def test_xai_responses_client_yields_reasoning_update_for_generic_reasonin
     )
     events = [event async for event in result_stream]
 
-    assert len(events) == 2
-    assert events[0] == ResponseReasoningUpdate(reasoning_tokens=0)
-    completed = events[1]
+    assert events[:-1] == [
+        ResponseReasoningUpdate(reasoning_tokens=0),
+        ResponseReasoningDelta(text="provider compaction summary", summary_index=0),
+    ]
+    completed = events[-1]
     assert isinstance(completed, ResponseCompleted)
     assert completed.usage["reasoning_tokens"] == 3
     assert completed.continuation_state is not None

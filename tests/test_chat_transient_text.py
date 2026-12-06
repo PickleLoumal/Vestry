@@ -138,6 +138,64 @@ async def test_reasoning_completion_materializes_once_without_reading_old_deltas
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("status", ["completed", "cancelled", "unclosed", "filtered"])
+async def test_public_summary_parts_keep_their_text_offsets_and_survive_replay(status):
+    actor = SessionActor(
+        "public-summary",
+        owner_user_id="owner",
+        coordinator=_FakeCoordinator(),
+        event_store=_FakeStore(),
+    )
+    await _admit_control_turn(actor, run_id="run", query="summary")
+    start = {"run_id": "run", "window_id": "window", "provider_turn": 0}
+    await actor._enqueue_event(ReasoningWindowStartedEvent(sequence=0, **start))
+    subscriber = actor.attach(actor="owner")
+    for seq, (index, text) in enumerate(
+        [(0, "A😀"), (None, "internal"), (2, "第三段"), (0, " B")], start=1
+    ):
+        await actor._enqueue_event(
+            ReasoningDeltaEvent(
+                sequence=seq, chunk_seq=seq, summary_index=index, delta=text, **start
+            )
+        )
+    sent = []
+    while not subscriber.queue.empty():
+        frame = subscriber.queue.get_nowait()
+        if frame.get("method") == "item/reasoning/summaryTextDelta":
+            params = frame["params"]
+            sent.append((params["summaryIndex"], params["textOffset"], params["delta"]))
+    assert sent == [(0, 0, "A😀"), (2, 0, "第三段"), (0, 3, " B")]
+    if status == "unclosed":
+        await actor._persist_partial_text("run")
+    else:
+        await actor._enqueue_event(
+            ReasoningWindowCompletedEvent(
+                sequence=5,
+                duration_ms=20,
+                status="error" if status == "filtered" else status,
+                finish_reason="content_filter" if status == "filtered" else None,
+                **start,
+            )
+        )
+    records = await actor._turn_control.protocol_records(
+        user_id="owner", thread_id="public-summary"
+    )
+    assert actor.transient_notifications() == ()
+    item = next(item for item in fold_protocol_items(records) if item["id"] == "window")
+    if status == "filtered":
+        assert item["summaryRetracted"] is True
+        assert item["summary"] == []
+        assert item["content"] == []
+    else:
+        assert item["summary"] == ["A😀 B", "", "第三段"]
+        assert item["content"] == ["internal"]
+    assert any(record.record_kind == "item_completed" for record in records) == (
+        status in {"completed", "filtered"}
+    )
+    await actor.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("persisted", [False, True])
 async def test_actor_reuses_known_interaction_persistence_receipt(
     persisted, monkeypatch

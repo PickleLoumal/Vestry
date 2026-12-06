@@ -31,6 +31,7 @@ import os
 import secrets
 import signal
 import sys
+import tempfile
 import threading
 import time
 from contextlib import ExitStack
@@ -552,6 +553,13 @@ def _run(argv: list[str] | None, owners: ExitStack) -> int:
     os.environ["VESTRY_DESKTOP_API_PORT"] = str(api_port)
 
     dev_reload = os.environ.get("VESTRY_DESKTOP_DEV") == "1"
+    if dev_reload:
+        # Worker processes share only an access-token handoff. The wrapping
+        # key lives for this supervisor's lifetime, independent of SDK refresh.
+        os.environ["VESTRY_RELOAD_SESSION_DIR"] = owners.enter_context(
+            tempfile.TemporaryDirectory(prefix="vestry-session-")
+        )
+        os.environ["VESTRY_RELOAD_SESSION_KEY"] = base64.b64encode(os.urandom(32)).decode()
     _announce_startup_stage("uvicorn_starting", started_at=startup_started_at)
     options = {
         "factory": True,

@@ -5815,16 +5815,7 @@ export const ReadAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
         .describe(
           'Current balance in currency_code. For credit cards this is posted ledger balance minus unposted installment commitments: positive means overpayment, negative means accounting liability. It is not the statement amount due or the posted balance used by net-worth positions.'
         ),
-      statement_payment_status: zod
-        .union([zod.enum(['payment_required', 'forecast_only', 'no_payment_required']), zod.null()])
-        .optional(),
-      installment_outstanding_amount: zod
-        .union([zod.number(), zod.null()])
-        .optional()
-        .describe(
-          'Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities.'
-        ),
-      opening_balance_as_of: zod.union([zod.string(), zod.null()]).optional(),
+      opening_balance_as_of: zod.union([zod.iso.date(), zod.null()]).optional(),
       is_liquid: zod
         .boolean()
         .default(readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemIsLiquidDefault)
@@ -5845,6 +5836,15 @@ export const ReadAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
         .default(readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemCardNetworkDefault),
       card_last4: zod.union([zod.string(), zod.null()]).optional(),
       last_activity_date: zod.union([zod.iso.date(), zod.null()]).optional(),
+      statement_payment_status: zod
+        .union([zod.enum(['payment_required', 'forecast_only', 'no_payment_required']), zod.null()])
+        .optional(),
+      installment_outstanding_amount: zod
+        .union([zod.number(), zod.null()])
+        .optional()
+        .describe(
+          'Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities.'
+        ),
     })
   ),
   count: zod.number(),
@@ -26158,7 +26158,7 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
       })
     ),
   })
-  .describe('Overview identities and their latest updated result, without full history.')
+  .describe('Experts with at most one completed report and one current run per expert.')
 
 /**
  * Return a safe, non-executing projection of Automation domain tools.

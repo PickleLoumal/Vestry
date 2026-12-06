@@ -59,12 +59,16 @@ async def main():
             command, execute=measured_write
         )
         arguments = {
-            "domain": "transaction",
-            "action": "insert",
-            "parameters": {
-                "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
-                "rows": rows,
-            },
+            "commands": [
+                {
+                    "domain": "transaction",
+                    "action": "insert",
+                    "parameters": {
+                        "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+                        "rows": rows,
+                    },
+                }
+            ]
         }
         result = await executor.execute(arguments)
         commit_ms = (committed_at - started) * 1000
@@ -159,12 +163,18 @@ async def main():
         try:
             await executor.execute(
                 {
-                    "domain": "transaction",
-                    "action": "insert",
-                    "parameters": {
-                        "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
-                        "rows": [{**rows[0], "description": failed_description}],
-                    },
+                    "commands": [
+                        {
+                            "domain": "transaction",
+                            "action": "insert",
+                            "parameters": {
+                                "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+                                "rows": [
+                                    {**rows[0], "description": failed_description}
+                                ],
+                            },
+                        }
+                    ]
                 }
             )
         except ValueError as exc:

@@ -18,9 +18,12 @@ from tests.support.analysis_runtime import (
     construction_only_proposal_service,
 )
 from tests.support.vql_database import relational_session
-from tests.support.vql_reads import attach_relation_evidence, evidence_cells
+from tests.support.vql_reads import evidence_cells
 from tests.vql.test_native_projection import project_source
 from vestry.agents.guardian.agent import GuardianAgent
+from vestry.application.services.ledger_evidence import (
+    extract_transactions_query_evidence,
+)
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.ledger_transaction_query_contract import (
     LedgerTransactionsQueryResponse,
@@ -41,8 +44,20 @@ from vestry.ledger.transaction_query import (
     select_transaction_query_page,
     transaction_source_revision,
 )
+from vestry.orchestrator.tool_contract import ToolEvidenceSpec
+from vestry.orchestrator.tool_evidence_runtime import materialize_tool_evidence
 from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
 from vestry.orchestrator.tools.registry import create_tool_registry
+
+QUERY_PRODUCER = "ledger.query_transactions"
+
+
+def query_evidence(payload):
+    return materialize_tool_evidence(
+        QUERY_PRODUCER,
+        payload,
+        ToolEvidenceSpec(extractors=(extract_transactions_query_evidence,)),
+    ).payload
 
 
 @pytest.mark.asyncio
@@ -365,7 +380,7 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
         }
     )
 
-    enriched = attach_relation_evidence("transaction", output)
+    enriched = query_evidence(output)
     producer_schema = LedgerTransactionsQueryResponse.model_json_schema()
     assert "tool_name" not in producer_schema["properties"]
     assert "evidence" not in producer_schema["properties"]
@@ -430,7 +445,7 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
     )
     handles = run.ingest_tool_result(
         call_id="call-transaction-total",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         drafts=tuple(
             EvidenceDraft.model_validate_json(json.dumps(item))
             for item in enriched["evidence"]
@@ -488,7 +503,7 @@ async def test_transaction_query_proves_activity_dates_without_meeting_claims() 
             text_query="Kiona",
         )
     )
-    attached = attach_relation_evidence("transaction", payload)
+    attached = query_evidence(payload)
     activity_count = next(
         item
         for item in attached["evidence"]
@@ -508,7 +523,7 @@ async def test_transaction_query_proves_activity_dates_without_meeting_claims() 
     )
     handle = run.ingest_tool_result(
         call_id="call-activity-days",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         drafts=(draft,),
     )[0]
     authored_value_1 = value_anchor(handle.alias, handle.display_value)
@@ -522,7 +537,7 @@ async def test_transaction_query_proves_activity_dates_without_meeting_claims() 
         session_id="session-activity-days",
         run_id="run-activity-days",
         call_id="call-activity-days",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         arguments={"as_of": "2026-07-25", "text_query": "Kiona"},
         payload=payload,
         ledger_id="ledger-test",
@@ -887,7 +902,7 @@ async def test_transaction_field_replays_against_immutable_source_record(
             transaction_types=["expense"],
         )
     )
-    attached = attach_relation_evidence("transaction", payload)
+    attached = query_evidence(payload)
     field_draft = next(
         EvidenceDraft.model_validate_json(json.dumps(item))
         for item in attached["evidence"]
@@ -904,7 +919,7 @@ async def test_transaction_field_replays_against_immutable_source_record(
     run = AttributionRun.open(run_id="run-query", session_id="session-query")
     handle = run.ingest_tool_result(
         call_id="call-query",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         drafts=(field_draft,),
     )[0]
     authored_value_1 = (
@@ -922,7 +937,7 @@ async def test_transaction_field_replays_against_immutable_source_record(
         session_id="session-query",
         run_id="run-query",
         call_id="call-query",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         arguments={
             "as_of": "2026-07-25",
             "start_date": "2026-02-01",
@@ -958,7 +973,7 @@ async def test_transaction_field_replays_against_immutable_source_record(
             session_id="session-query",
             run_id="run-query",
             call_id="call-query",
-            tool_name="vql",
+            tool_name=QUERY_PRODUCER,
             arguments=snapshot.canonical_arguments,
             payload=corrupted_payload,
             ledger_id="ledger-test",
@@ -1003,7 +1018,7 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
     )
 
     assert payload["match_frontier"]["record_keys"] == ["three", "two", "one"]
-    attached = attach_relation_evidence("transaction", payload)
+    attached = query_evidence(payload)
     count_draft = next(
         EvidenceDraft.model_validate_json(json.dumps(item))
         for item in attached["evidence"]
@@ -1012,7 +1027,7 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
     run = AttributionRun.open(run_id="run-count", session_id="session-count")
     handle = run.ingest_tool_result(
         call_id="call-count",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         drafts=(count_draft,),
     )[0]
     authored_value_1 = value_anchor(handle.alias, handle.display_value)
@@ -1026,7 +1041,7 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
         session_id="session-count",
         run_id="run-count",
         call_id="call-count",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         arguments={"as_of": "2026-07-25", "text_query": "Lydia", "limit": 2},
         payload=payload,
         ledger_id="ledger-test",
@@ -1057,7 +1072,7 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
     )
     revision_handle = revision_run.ingest_tool_result(
         call_id="call-count-revision",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         drafts=(revision_draft,),
     )[0]
     authored_value_2 = value_anchor(
@@ -1073,7 +1088,7 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
         session_id="session-count-revision",
         run_id="run-count-revision",
         call_id="call-count-revision",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         arguments={"as_of": "2026-07-25", "text_query": "Lydia", "limit": 2},
         payload=payload,
         ledger_id="ledger-test",
@@ -1092,10 +1107,7 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
 
     corrupted_payload = deepcopy(payload)
     corrupted_payload["match_frontier"]["record_keys"].pop()
-    corrupted_attached = attach_relation_evidence(
-        "transaction",
-        corrupted_payload,
-    )
+    corrupted_attached = query_evidence(corrupted_payload)
     corrupted_draft = next(
         EvidenceDraft.model_validate_json(json.dumps(item))
         for item in corrupted_attached["evidence"]
@@ -1107,7 +1119,7 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
     )
     corrupted_handle = corrupted_run.ingest_tool_result(
         call_id="call-count-corrupt",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         drafts=(corrupted_draft,),
     )[0]
     authored_value_3 = value_anchor(
@@ -1123,7 +1135,7 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
         session_id="session-count-corrupt",
         run_id="run-count-corrupt",
         call_id="call-count-corrupt",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         arguments={"as_of": "2026-07-25", "text_query": "Lydia", "limit": 2},
         payload=corrupted_payload,
         ledger_id="ledger-test",
@@ -1174,11 +1186,11 @@ async def test_last_query_page_totals_stay_incomplete() -> None:
     assert last["returned_count"] == 1
     assert last["matched_count"] == 3
     for payload, complete in ((first, False), (last, False), (whole, True)):
-        attached = attach_relation_evidence("transaction", payload)
+        attached = query_evidence(payload)
         run = AttributionRun.open(run_id="page-count", session_id="page-count")
         run.ingest_tool_result(
             call_id="page-query",
-            tool_name="vql",
+            tool_name=QUERY_PRODUCER,
             drafts=tuple(
                 EvidenceDraft.model_validate_json(json.dumps(item))
                 for item in attached["evidence"]
@@ -1188,7 +1200,9 @@ async def test_last_query_page_totals_stay_incomplete() -> None:
         cells = evidence_cells(snapshot)
         returned = cells["returned_count"]
         assert re.fullmatch(r"v[1-9][0-9]*", returned["ref"])
-        assert returned["value"] == str(payload["returned_count"])
+        assert returned["value_marker"] == value_anchor(
+            returned["ref"], str(payload["returned_count"])
+        )
         page_count = next(
             item for item in snapshot.evidence if item.locator == "returned_count"
         )
@@ -1205,7 +1219,7 @@ async def test_last_query_page_totals_stay_incomplete() -> None:
             session_id="page-count",
             run_id="page-count",
             call_id="page-query",
-            tool_name="vql",
+            tool_name=QUERY_PRODUCER,
             arguments={"as_of": "2026-07-25"},
             payload=payload,
             ledger_id="ledger-test",
@@ -1287,7 +1301,7 @@ async def test_query_exclusion_filters_preserve_exact_record_flags_and_scope(
     assert Decimal(payload["returned_period_totals"][0]["amount"]) == 100 * len(
         expected_ids
     )
-    attached = attach_relation_evidence("transaction", payload)
+    attached = query_evidence(payload)
     by_id = {row.id: row for row in rows}
     for field in ("exclude_from_ei", "exclude_from_budget"):
         assert payload["query_scope"][field] is filters.get(field)
@@ -1382,7 +1396,7 @@ async def test_currency_exclusion_covers_unenumerated_currencies_and_keeps_pagin
     for page in (first, last):
         assert page["query_scope"]["currencies_exclude"] == ["HKD"]
         assert page["query_scope"]["currencies_any"] == []
-        attached = attach_relation_evidence("transaction", page)
+        attached = query_evidence(page)
         assert all(
             not e["metadata"]["match_set_complete"]
             for e in attached["evidence"]
@@ -1449,7 +1463,7 @@ async def test_original_currency_query_skips_account_summaries_and_reporting():
     assert payload["items"][0]["reporting_amount"] is None
     assert payload["returned_period_totals"][0]["reporting_amount"] is None
     assert payload["items"][0]["card_last4"] == "1234"
-    attached = attach_relation_evidence("transaction", payload)
+    attached = query_evidence(payload)
     assert not any(
         "reporting_amount" in entry["locator"] for entry in attached["evidence"]
     )
@@ -1503,11 +1517,11 @@ async def test_reporting_totals_reuse_each_transaction_fx_and_prove_the_sum():
         "300",
         {"amount": "350", "currency": "HKD"},
     )
-    attached = attach_relation_evidence("transaction", payload)
+    attached = query_evidence(payload)
     run = AttributionRun.open(run_id="fx-totals", session_id="fx-totals")
     handles = run.ingest_tool_result(
         call_id="fx-read",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         drafts=tuple(
             EvidenceDraft.model_validate_json(json.dumps(e))
             for e in attached["evidence"]
@@ -1539,7 +1553,7 @@ async def test_reporting_totals_reuse_each_transaction_fx_and_prove_the_sum():
         session_id="fx-totals",
         run_id="fx-totals",
         call_id="fx-read",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         arguments={"as_of": "2026-07-31"},
         payload=payload,
         ledger_id="ledger-test",
@@ -1652,11 +1666,11 @@ async def test_installment_metadata_survives_query_evidence_and_suggestion_facts
     for key, value in expected.items():
         assert payload["items"][0][key] == value
     LedgerTransactionsQueryResponse.model_validate(payload)
-    attached = attach_relation_evidence("transaction", payload)
+    attached = query_evidence(payload)
     run = AttributionRun.open(run_id="installment-test", session_id="installment-test")
-    handles = run.ingest_tool_result(
+    run.ingest_tool_result(
         call_id="query-installment",
-        tool_name="vql",
+        tool_name=QUERY_PRODUCER,
         drafts=tuple(
             EvidenceDraft.model_validate_json(json.dumps(item))
             for item in attached["evidence"]
@@ -1670,8 +1684,8 @@ async def test_installment_metadata_survives_query_evidence_and_suggestion_facts
         if key in count_fields and value is not None:
             cell = cells[f"items.0.{key}"]
             assert re.fullmatch(r"v[1-9][0-9]*", cell["ref"])
-            assert cell["value"] == str(value)
-            count_markers.append(value_anchor(cell["ref"]))
+            assert cell["value_marker"] == value_anchor(cell["ref"], str(value))
+            count_markers.append(cell["value_marker"])
             item = next(e for e in snapshot.evidence if e.locator == f"items.0.{key}")
             assert item.quantity.dimension == "count"
             assert item.quantity.semantic_key.entity_id == "installment:plan-kyoto"
@@ -1689,7 +1703,7 @@ async def test_installment_metadata_survives_query_evidence_and_suggestion_facts
             session_id="installment-test",
             run_id="installment-test",
             call_id="query-installment",
-            tool_name="vql",
+            tool_name=QUERY_PRODUCER,
             arguments={"as_of": "2026-10-10"},
             payload=payload,
             ledger_id="ledger-test",
@@ -1745,7 +1759,7 @@ async def test_returned_page_count_zero_is_evidence_and_null_is_invalid(
         LedgerTransactionQueryParameters(as_of=date(2026, 10, 10))
     )
     payload["returned_count"] = returned_count
-    attached = attach_relation_evidence("transaction", payload)
+    attached = query_evidence(payload)
     fields = [e for e in attached["evidence"] if e["locator"] == "returned_count"]
     if returned_count is None:
         assert fields == []
@@ -1762,7 +1776,7 @@ async def test_returned_page_count_zero_is_evidence_and_null_is_invalid(
         run = AttributionRun.open(run_id="empty-page", session_id="empty-page")
         (handle,) = run.ingest_tool_result(
             call_id="empty-query",
-            tool_name="vql",
+            tool_name=QUERY_PRODUCER,
             drafts=(draft,),
         )
         snapshot = run.freeze()
@@ -1777,7 +1791,7 @@ async def test_returned_page_count_zero_is_evidence_and_null_is_invalid(
             session_id="empty-page",
             run_id="empty-page",
             call_id="empty-query",
-            tool_name="vql",
+            tool_name=QUERY_PRODUCER,
             arguments={"as_of": "2026-10-10"},
             payload=payload,
             ledger_id="ledger-test",
@@ -1824,7 +1838,7 @@ async def test_transaction_query_has_no_row_cap_and_preserves_each_source(
     assert output["matched_count"] == 2000
     assert output["has_more"] is (expected_count < 2000)
     assert output["query_scope"]["limit"] == limit
-    attached = attach_relation_evidence("transaction", output)
+    attached = query_evidence(output)
     amounts = [
         e
         for e in attached["evidence"]
@@ -1883,8 +1897,8 @@ async def test_native_transaction_tables_keep_identity_values_and_date_totals():
     assert by_id["dining"]["subscription_name"]["datatype"] == "null"
     assert by_id["drinks"]["amount"]["value"] == "750.00 HKD"
     assert by_id["dining"]["amount"]["value"] == "1,000.00 HKD"
-    assert all(row["account_name"]["value"] == "HSBC" for row in rows)
-    totals = attach_relation_evidence("transaction", payload)
+    assert all(row["source_account"]["value"] == "HSBC" for row in rows)
+    totals = query_evidence(payload)
     date_total = next(
         e for e in totals["evidence"] if e["locator"] == "returned_date_totals.0.amount"
     )

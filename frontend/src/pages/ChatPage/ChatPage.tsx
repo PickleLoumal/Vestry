@@ -41,6 +41,7 @@ import {
 } from 'react'
 import { useOutletContext } from 'react-router'
 import { toast } from 'sonner'
+import { useVqlEvidenceSource, VqlEvidenceReader } from './vqlEvidence'
 import { FollowUpContext } from './AnswerFollowUps'
 import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
 import { ChatApprovalModeControl } from './ChatApprovalModeControl'
@@ -121,6 +122,7 @@ const MessageRow = memo(function MessageRow({
     [store, sessionId, messageId]
   )
   const msg = useSyncExternalStore(subscribe, read)
+  const evidenceSource = useVqlEvidenceSource(store.resolveEvidence, sessionId, msg)
   if (!msg) return null
   return (
     <ChatViewportRow
@@ -147,21 +149,23 @@ const MessageRow = memo(function MessageRow({
       )}
     >
       {msg.role === 'strategist' ? (
-        <StructuredStrategistRow
-          msg={msg}
-          dockedToolPermissionCallId={dockedToolPermissionCallId}
-          proposalDecisionContainer={proposalDecisionContainer}
-          proposalDecisionSources={proposalDecisionSources}
-          onApproveProposalGroup={onApproveProposalGroup}
-          onApproveProposalGroupItem={onApproveProposalGroupItem}
-          onRejectProposalGroup={onRejectProposalGroup}
-          onRejectProposalGroupItem={onRejectProposalGroupItem}
-          onEditProposalGroupItem={onEditProposalGroupItem}
-          onFeedback={onFeedback}
-          onToolPermissionDecision={onToolPermissionDecision}
-          onRegenerate={onRegenerate}
-          showLogo={false}
-        />
+        <VqlEvidenceReader.Provider value={evidenceSource}>
+          <StructuredStrategistRow
+            msg={msg}
+            dockedToolPermissionCallId={dockedToolPermissionCallId}
+            proposalDecisionContainer={proposalDecisionContainer}
+            proposalDecisionSources={proposalDecisionSources}
+            onApproveProposalGroup={onApproveProposalGroup}
+            onApproveProposalGroupItem={onApproveProposalGroupItem}
+            onRejectProposalGroup={onRejectProposalGroup}
+            onRejectProposalGroupItem={onRejectProposalGroupItem}
+            onEditProposalGroupItem={onEditProposalGroupItem}
+            onFeedback={onFeedback}
+            onToolPermissionDecision={onToolPermissionDecision}
+            onRegenerate={onRegenerate}
+            showLogo={false}
+          />
+        </VqlEvidenceReader.Provider>
       ) : (
         <TranscriptRow msg={msg} onEditMessage={onEditMessage} />
       )}
@@ -359,6 +363,7 @@ export default function ChatPage({
     isSessionHistoryLoading,
     sessionHistoryError,
     retrySessionHistory,
+    hasConversation,
     isEmptySession,
     isEditingMessage,
     composerFocusKey,
@@ -376,6 +381,7 @@ export default function ChatPage({
     handleRegenerate,
     handleScroll,
     handleUserScrollIntent,
+    onHistoryOffsetChange,
     beginLayoutChange,
     finishLayoutChange,
     handleSessionDeleted,
@@ -861,7 +867,7 @@ export default function ChatPage({
       return turnId
     })
   }, [turnMessages])
-  const transcriptViewport = useMemo(() => new ChatTranscriptViewport(), [sessionId])
+  const transcriptViewport = useMemo(() => new ChatTranscriptViewport(onHistoryOffsetChange), [sessionId, onHistoryOffsetChange])
   const attachTranscriptViewport = useCallback(
     (node: HTMLDivElement | null) => {
       scrollContainerRef.current = node
@@ -1151,6 +1157,7 @@ export default function ChatPage({
   return (
     <FollowUpContext.Provider value={followUpContext}>
       <ChatCsvPreviewProvider
+        showConversationActions={hasConversation}
         sessionId={sessionId}
         files={workspaceFiles}
         sessionTokens={sessionId ? sessionUsage?.total_tokens : 0}

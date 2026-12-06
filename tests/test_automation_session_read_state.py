@@ -156,13 +156,13 @@ async def test_overview_batches_owned_latest_results_and_uses_the_same_read_stat
     service, store, cursors = projections
     owned = store.get_automation.return_value
     store.list_automations.return_value = [owned]
-    store.list_latest_runs.return_value = [automation_run()]
+    store.list_overview_runs.return_value = [automation_run()]
     state = SessionReadState(SESSION_ID, 3, 4)
     cursors.get_states.return_value = {SESSION_ID: state}
     automations, runs = await service.read_overview(user_id="user-1")
     assert automations[0].id == owned.id
     assert runs[0].read_state == state
-    store.list_latest_runs.assert_awaited_once_with(
+    store.list_overview_runs.assert_awaited_once_with(
         user_id="user-1", automation_ids=[AUTOMATION_ID]
     )
     store.list_runs.assert_not_awaited()

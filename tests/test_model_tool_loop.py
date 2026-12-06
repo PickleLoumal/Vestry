@@ -45,9 +45,9 @@ class _FakeResponsesClient:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("phase", [None, "final_answer"])
-@pytest.mark.parametrize("structured", [False, True])
+@pytest.mark.parametrize("encoding", ["plain", "json", "literal_whitespace"])
 async def test_structured_answer_request_preserves_markdown_and_follow_ups(
-    phase: str | None, structured: bool
+    phase: str | None, encoding: str
 ) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
@@ -67,9 +67,11 @@ async def test_structured_answer_request_preserves_markdown_and_follow_ups(
         json.dumps(
             {"markdown": markdown, "suggested_actions": actions}, ensure_ascii=False
         )
-        if structured
+        if encoding != "plain"
         else markdown
     )
+    if encoding == "literal_whitespace":
+        wire_text = wire_text.replace(r"\n", "\n")
     # Whitespace and individual characters may arrive in separate SSE chunks.
     client = _FakeResponsesClient(
         streams=[
@@ -99,9 +101,50 @@ async def test_structured_answer_request_preserves_markdown_and_follow_ups(
     assert streamed_text.strip() == markdown
     completed = next(e for e in events if isinstance(e, RuntimeCompleted))
     assert [a.model_dump() for a in completed.suggested_actions] == (
-        actions if structured else []
+        actions if encoding != "plain" else []
     )
     assert completed.final_response_identity["phase"] == "final_answer"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        '{"markdown":"partial\x00answer","suggested_actions":[]}',
+        '{"markdown":"partial answer","suggested_actions":"invalid"}',
+    ],
+)
+async def test_invalid_answer_uses_existing_bounded_provider_recovery(invalid):
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
+    from vestry.runtime.loop.models import ModelAnswer
+
+    valid = json.dumps({"markdown": "Complete answer.", "suggested_actions": []})
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                *assistant_message_events(raw, phase="final_answer", item_id=item_id),
+                ResponseCompleted(response_id=item_id, usage={}),
+            ]
+            for raw, item_id in ((invalid, "invalid"), (valid, "accepted"))
+        ]
+    )
+    events = [
+        event
+        async for event in ModelToolLoop(client=client).run(
+            model="test",
+            input="Answer.",
+            text=ModelAnswer.response_format(),
+        )
+    ]
+    assert len(client.create_calls) == 2
+    assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == [
+        "Complete answer."
+    ]
+    assert next(e for e in events if isinstance(e, RuntimeCompleted)).response_id == "accepted"
 
 
 @pytest.mark.asyncio
@@ -1233,6 +1276,152 @@ def _tool_snapshot(
         ToolRegistry(resolved_defs),
         request if isinstance(request, ToolPoolRequest) else None,
     )
+
+
+@pytest.mark.asyncio
+async def test_model_activity_title_follows_its_tool_call_only() -> None:
+    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR
+    from vestry.orchestrator.tool_display import (
+        build_tool_call_display,
+        build_tool_result_display,
+    )
+    from vestry.orchestrator.tool_invocation import (
+        ToolInvocationResolutionError,
+        validate_tool_arguments,
+    )
+    from vestry.orchestrator.tool_scheduler import _operation_key
+    from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
+    from vestry.orchestrator.tools.vql import make_vql_read_tools
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeToolEnd,
+        RuntimeToolStart,
+    )
+
+    execute, write = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
+    query, describe = make_vql_read_tools(None, None)
+    names = ("analysis_exec", "vql_query")
+    for definition in (execute, query):
+        declaration = definition.render_tool()["parameters"]
+        assert set(declaration["properties"]["activity_title"]["required"]) == {
+            "running",
+            "completed",
+        }
+        assert "activity_title" not in declaration.get("required", [])
+        assert "activity_title" not in definition.input_schema["properties"]
+    for definition in (write, describe):
+        assert (
+            "activity_title" not in definition.render_tool()["parameters"]["properties"]
+        )
+
+    arguments = ({"cmd": "true"}, {"program": {"queries": []}})
+    assert (
+        validate_tool_arguments(execute, {"cmd": "true", "activity_title": {}})
+        == arguments[0]
+    )
+    with pytest.raises(ToolInvocationResolutionError):
+        validate_tool_arguments(execute, {"cmd": "true", "undeclared": "input"})
+    titles = (
+        {"running": "核对月度收支", "completed": "已核对月度收支"},
+        {"running": "读取历史交易", "completed": "已读取历史交易"},
+    )
+    calls = [
+        ResponseToolCall(
+            call_id=name,
+            tool_name=name,
+            arguments=json.dumps({**args, "activity_title": title}),
+        )
+        for name, args, title in zip(names, arguments, titles, strict=True)
+    ]
+    client = _FakeResponsesClient(
+        [
+            [*calls, ResponseCompleted(response_id="tools", usage={})],
+            [
+                *assistant_message_events("Done"),
+                ResponseCompleted(response_id="answer", usage={}),
+            ],
+        ]
+    )
+    received = []
+
+    @_runtime_tool_handler
+    async def handler(args):
+        received.append(args)
+        return {"status": "succeeded"}
+
+    # The fake handlers capture exactly the material passed to the real scheduler.
+    # Disable output projection here; the production VQL projector needs a ledger.
+    definitions = tuple(
+        replace(
+            d, results=replace(d.results, model_projector=None, event_projector=None)
+        )
+        for d in (execute, query)
+    )
+    loop = ModelToolLoop(
+        client=client,
+        tool_registry=_tool_snapshot(
+            dict.fromkeys(names, handler), tool_defs=definitions
+        ),
+    )
+    buffered = await loop._buffer_tool_call(
+        calls[1], metadata=None, index=1, provider_turn=0
+    )
+    restored = replace(
+        buffered,
+        raw_arguments=json.dumps({**arguments[1], "activity_title": titles[0]}),
+    )
+    assert buffered.arguments == restored.arguments == arguments[1]
+    assert _operation_key(buffered) == _operation_key(restored)
+    assert restored.activity_title.running == titles[0]["running"]
+    assert replace(buffered, raw_arguments="{}").activity_title is None
+    assert (
+        replace(
+            buffered,
+            raw_arguments=json.dumps({"activity_title": {"running": "bad\nlabel"}}),
+        ).activity_title
+        is None
+    )
+
+    events = [
+        event
+        async for event in loop.run(
+            model="test-model", input=[{"role": "user", "content": "核对"}]
+        )
+    ]
+    assert len(client.create_calls) == 2
+    assert sorted(received, key=str) == sorted(arguments, key=str)
+
+    def terminal(end, status, output):
+        return build_tool_result_display(
+            end.tool_def,
+            tool_name=end.tool_name,
+            summary="outcome",
+            output=output,
+            status=status,
+            activity_title=end.activity_title,
+        )
+
+    for name, title in zip(names, titles, strict=True):
+        start = next(
+            e for e in events if isinstance(e, RuntimeToolStart) and e.call_id == name
+        )
+        end = next(
+            e for e in events if isinstance(e, RuntimeToolEnd) and e.call_id == name
+        )
+        assert "activity_title" not in start.arguments
+        live = build_tool_call_display(
+            start.tool_def,
+            tool_name=name,
+            arguments=start.arguments,
+            activity_title=start.activity_title,
+        )
+
+        done = terminal(end, end.outcome.event_status, end.output)
+        assert (live["label_source"], live["label"]) == ("model", title["running"])
+        assert (done["label_source"], done["label"]) == ("model", title["completed"])
+        assert "label_source" not in terminal(end, "error", {"status": "failed"})
+        if name == "analysis_exec":
+            assert "label_source" not in terminal(end, "success", {"status": "running"})
 
 
 @pytest.mark.asyncio
@@ -7466,3 +7655,253 @@ async def test_context_error_after_visible_output_does_not_resample():
     assert client.requests == 1
     compact.assert_not_awaited()
     marker.assert_awaited_once_with("deepseek-flash")
+
+
+@pytest.mark.asyncio
+async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
+    from vestry.attribution.run import AttributionRun
+    from vestry.attribution.source_snapshot import ToolResultProofPersistenceResult
+    from vestry.attribution.verification import check_citation_draft
+    from vestry.orchestrator.tools.citation import CITATION_CHECK_TOOL
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
+    from vestry.runtime.loop.source_evidence import TurnEvidenceReview
+
+    run = AttributionRun.open(run_id="web-run", session_id="session")
+    source = ResponseWebSearchSource(
+        url="https://example.org/trade", title="Trade", snippet="Exports rose by 2.37%."
+    )
+    draft = "Exports rose by 2.37%. [Source](https://example.org/trade)"
+    archived = []
+    checks = []
+    skill_loads = []
+
+    async def save(snapshot):
+        archived.append(snapshot.call_id)
+        return ToolResultProofPersistenceResult(status="available", attempts=1)
+
+    async def load_skill():
+        skill_loads.append(True)
+        return "Bind each claim to the retrieved source."
+
+    async def check(args, **_context):
+        result = check_citation_draft(args["markdown"], run.freeze())
+        checks.append(result)
+        return result
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="check",
+                    tool_name="citation_check",
+                    arguments=json.dumps({"markdown": draft}),
+                ),
+                ResponseWebSearchActivity(
+                    item_id="receipt",
+                    status="completed",
+                    output_index=0,
+                    action=ResponseWebSearchAction(kind="search"),
+                    sources=(source,),
+                ),
+                ResponseCompleted(response_id="search", usage={}),
+            ],
+            [
+                *assistant_message_events(
+                    "Exports rose by 9%. 【0†L1-L2】",
+                    phase="final_answer",
+                    item_id="first",
+                ),
+                ResponseCompleted(response_id="draft", usage={}),
+            ],
+            [
+                *assistant_message_events(
+                    draft, phase="final_answer", item_id="revision"
+                ),
+                ResponseCompleted(response_id="final", usage={}),
+            ],
+        ]
+    )
+    check_tool = replace(
+        CITATION_CHECK_TOOL,
+        catalog=replace(CITATION_CHECK_TOOL.catalog, exposure="direct"),
+        handler=check,
+    )
+    loop = ModelToolLoop(
+        client=client,
+        evidence_review=TurnEvidenceReview(run, "owner", None, save, load_skill),
+        tool_registry=_tool_snapshot(
+            {"citation_check": check},
+            tool_defs=(check_tool,),
+            include_native_web_search=True,
+        ),
+    )
+    events = [
+        e
+        async for e in loop.run(
+            model="test-model",
+            input=[{"role": "user", "content": "Find trade news."}],
+            metadata={"run_id": "web-run"},
+        )
+    ]
+    assert archived == ["receipt"]
+    assert checks[0]["checked_citation_groups"] == 1
+    assert checks[0]["status"] == "passed"
+    assert skill_loads == [True]
+    assert len(client.create_calls) == 3
+    assert client.create_calls[-1]["tool_choice"] == "none"
+    assert "citation_review" in str(client.create_calls[-1]["input"])
+    assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == [draft]
+
+
+@pytest.mark.asyncio
+async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only():
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
+    from vestry.runtime.loop_state import ResponsesLoopState
+
+    from vestry.runtime.loop.source_evidence import DraftReview
+
+    class Review:
+        async def review(self, text, _identity, *, allow_revision, structured):
+            if text == "verified":
+                return DraftReview(text)
+            assert allow_revision
+            return DraftReview(text, "revise", f"Repair {text} using the captured receipt.")
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                *assistant_message_events(
+                    text, phase="final_answer", item_id=f"answer-{n}"
+                ),
+                ResponseCompleted(
+                    response_id=f"response-{n}",
+                    usage={},
+                    continuation_state={"opaque": "original history"},
+                ),
+            ]
+            for n, text in enumerate(("draft", "needs one correction", "verified"))
+        ]
+    )
+    events = [
+        e
+        async for e in ModelToolLoop(client=client, evidence_review=Review()).run(
+            model="test-model",
+            input=[{"role": "user", "content": "Confirm my lunch."}],
+        )
+    ]
+    assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == ["verified"]
+    assert len(client.create_calls) == 3
+    for call, preceding in zip(
+        client.create_calls[1:], ("draft", "needs one correction"), strict=True
+    ):
+        assert call["tool_choice"] == "none" and not call["tools"]
+        assert call["previous_response_id"] is None and "continuation_state" not in call
+        assert call["input"][0] == {"role": "user", "content": "Confirm my lunch."}
+        assert preceding in call["input"][-1]["content"]
+    assert (
+        ResponsesLoopState.create(
+            citation_revision_requested=True
+        ).citation_revision_count
+        == 1
+    )
+
+
+@pytest.mark.asyncio
+async def test_unfinished_research_resumes_author_before_editing_a_specific_claim():
+    from unittest.mock import AsyncMock
+
+    from vestry.attribution.run import AttributionRun
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
+    from vestry.runtime.loop.source_evidence import TurnEvidenceReview, native_search_evidence_sources
+
+    url = "https://example.org/trade"
+    run = AttributionRun.open(run_id="research", session_id="session")
+    receipt, = native_search_evidence_sources(({
+        "type": "web_search_call", "run_id": "research", "response_id": "source",
+        "item_id": "search", "status": "completed", "action": {"sources": [
+            {"url": url, "snippet": "Exports rose by 2.37%."},
+        ]},
+    },), run_id="research")
+    run.ingest_tool_result(call_id="search", tool_name="web_search", drafts=receipt.drafts)
+    original = {"provider": "deepseek", "input": [
+        {"type": "function_call_output", "call_id": "accounts", "output": "account receipt"},
+        {"type": "web_search_call", "id": "search", "url": url},
+    ]}
+    final = f"Exports rose by 2.37%. [Source]({url})"
+    client = _FakeResponsesClient([
+        [*assistant_message_events(body, phase="final_answer", item_id=f"m{n}"),
+         ResponseCompleted(response_id=f"r{n}", usage={}, continuation_state=original)]
+        for n, body in enumerate((
+            "现在我去查最近的财经新闻，再对照你的账户来看。",
+            final.replace("rose", "fell"), final,
+        ))
+    ])
+    review = TurnEvidenceReview(run, "owner", None, AsyncMock(), AsyncMock(return_value="Cite the receipt."))
+    events = [e async for e in ModelToolLoop(client=client, evidence_review=review,
+        tool_registry=_tool_snapshot({}, include_native_web_search=True),
+    ).run(
+        model="model", input=[{"role": "user", "content": "Relate trade news to my accounts."}],
+        metadata={"provider": "deepseek", "run_id": "research"},
+    )]
+    _, author, editor = client.create_calls
+    assert author["previous_response_id"] == "r0" and author["continuation_state"] == original
+    assert author["tools"] == client.create_calls[0]["tools"] and author["tool_choice"] != "none"
+    assert "answer_completion" in str(author["input"])
+    assert editor["previous_response_id"] is None and "continuation_state" not in editor
+    assert "WEB_DIRECTION_MISMATCH" in str(editor["input"]) and editor["tool_choice"] == "none"
+    assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == [final]
+
+
+@pytest.mark.asyncio
+async def test_late_commentary_seal_with_submission_is_never_published_as_progress():
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeAssistantMessage, RuntimeCompleted, RuntimeTextDelta
+    from vestry.runtime.loop.models import ModelAnswer
+
+    provisional = list(assistant_message_events("已记好了。买家具 — 499 HKD", item_id="prose"))
+    provisional[-1] = replace(provisional[-1], phase="commentary")
+    submitted = json.dumps({"markdown": "已入账。", "suggested_actions": []})
+    client = _FakeResponsesClient([[
+        *provisional, *assistant_message_events(submitted, item_id="submit", phase="final_answer", output_index=1),
+        ResponseCompleted(response_id="confirmed", usage={}),
+    ]])
+    events = [event async for event in ModelToolLoop(client=client).run(
+        model="model", input=[], text=ModelAnswer.response_format(),
+    )]
+    assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == ["已入账。"]
+    assert [e.status for e in events if isinstance(e, RuntimeAssistantMessage) and e.item_id=="prose"] == ["retracted"]
+    receipt = next(e for e in events if isinstance(e, RuntimeCompleted))
+    assert all(getattr(i, "item_id", None) != "prose" for i in receipt.response_items)
+
+
+@pytest.mark.asyncio
+async def test_successive_native_tool_receipts_continue_the_same_author():
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
+
+    # Four provider-only operations exceed the empty-response retry budget.
+    streams = [
+        [
+            ResponseWebSearchActivity(
+                item_id=f"page-{index}", status="completed", output_index=0,
+                action=ResponseWebSearchAction(kind="open_page", url=f"https://example.org/{index}"),
+                sources=(ResponseWebSearchSource(url=f"https://example.org/{index}"),),
+            ),
+            ResponseCompleted(response_id=f"r{index}", usage={}),
+        ]
+        for index in range(4)
+    ]
+    streams.append([
+        *assistant_message_events("Compared all four manuals.", phase="final_answer"),
+        ResponseCompleted(response_id="done", usage={}),
+    ])
+    client = _FakeResponsesClient(streams)
+    events = [
+        event async for event in ModelToolLoop(
+            client=client, tool_registry=_tool_snapshot({}, include_native_web_search=True),
+        ).run(model="test-model", input="Compare the four manuals.")
+    ]
+    for index, call in enumerate(client.create_calls[1:]):
+        assert call["previous_response_id"] == f"r{index}"
+        assert call["tools"] == client.create_calls[0]["tools"]
+        assert "provider_tool_results" in str(call["input"])
+        assert "runtime_provider_output_recovery" not in str(call["input"])
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == ["Compared all four manuals."]

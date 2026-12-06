@@ -32,12 +32,13 @@ from vestry.infrastructure.clients.inference_transport import (
     route_request,
 )
 from vestry.infrastructure.clients.provider_retry import ProviderRetryPolicy
+from vestry.infrastructure.clients.responses_summary import ResponsesSummaryStream
 from vestry.infrastructure.clients.responses_types import (
+    native_message_phase,
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
     ResponseAssistantMessageStart,
     ResponseCompleted,
-    ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseStreamEvent,
     ResponseToolCall,
@@ -93,6 +94,23 @@ _NONRETRYABLE = {
     "billing_hard_limit_reached",
     "invalid_api_key",
     "invalid_request_error",
+    "invalid_prompt",
+    "data_residency_mismatch",
+    "bio_policy",
+    "misalignment_policy_violation",
+    "invalid_image",
+    "invalid_image_format",
+    "invalid_base64_image",
+    "invalid_image_url",
+    "image_too_large",
+    "image_too_small",
+    "image_parse_error",
+    "image_content_policy_violation",
+    "invalid_image_mode",
+    "image_file_too_large",
+    "unsupported_image_media_type",
+    "empty_image_file",
+    "image_file_not_found",
     "context_length_exceeded",
     "model_not_found",
     "permission_denied",
@@ -105,6 +123,8 @@ _TRANSIENT = {
     "slow_down",
     "server_error",
     "server_is_overloaded",
+    "vector_store_timeout",
+    "failed_to_download_image",
 }
 
 
@@ -161,11 +181,6 @@ def _items(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
         raise ValueError("Responses input must be text or an array of items")
     return value
-
-
-def _phase(item: Mapping[str, Any]) -> Literal["commentary", "final_answer"] | None:
-    phase = item.get("phase")
-    return phase if phase in {"commentary", "final_answer"} else None
 
 
 def _text(item: Mapping[str, Any]) -> str:
@@ -759,6 +774,7 @@ class OpenAIResponsesClient:
         done_messages: set[str] = set()
         done_searches: set[str] = set()
         emitted_calls: dict[str, ResponseToolCall] = {}
+        summaries = ResponsesSummaryStream()
         run_id = run_id_from_metadata(metadata)
         first_event = True
         received_bytes = 0
@@ -793,6 +809,8 @@ class OpenAIResponsesClient:
                     first_event = False
                     kind = event.get("type")
                     item = event.get("item") or {}
+                    for summary_delta in summaries.event(event):
+                        yield summary_delta
                     if (
                         kind == "response.output_item.added"
                         and item.get("type") == "message"
@@ -803,7 +821,7 @@ class OpenAIResponsesClient:
                             "output_index": event.get("output_index", 0),
                         }
                         yield ResponseAssistantMessageStart(
-                            item_id, _phase(item), event.get("output_index", 0)
+                            item_id, native_message_phase(item.get("phase"), status=item.get("status")), event.get("output_index", 0)
                         )
                     elif kind in {
                         "response.output_text.delta",
@@ -813,12 +831,10 @@ class OpenAIResponsesClient:
                         message = messages.get(item_id, {})
                         yield ResponseAssistantMessageDelta(
                             item_id,
-                            _phase(message),
+                            native_message_phase(message.get("phase"), status=message.get("status")),
                             event["delta"],
                             event.get("output_index", 0),
                         )
-                    elif kind == "response.reasoning_summary_text.delta":
-                        yield ResponseReasoningDelta(event["delta"])
                     elif (
                         kind == "response.output_item.done"
                         and item.get("type") == "message"
@@ -828,7 +844,7 @@ class OpenAIResponsesClient:
                         done_messages.add(item_id)
                         yield ResponseAssistantMessageDone(
                             item_id,
-                            _phase(item),
+                            native_message_phase(item.get("phase"), status=item.get("status")),
                             _text(item),
                             event.get("output_index", 0),
                         )
@@ -899,7 +915,11 @@ class OpenAIResponsesClient:
                                 ),
                             )
                         if kind == "response.failed":
-                            raise _error(payload, provider=self.provider)
+                            raise _error(
+                                payload,
+                                provider=self.provider,
+                                headers={"x-request-id": payload["id"]},
+                            )
                         output = payload.get("output")
                         if not isinstance(output, list) or any(
                             not isinstance(i, dict) for i in output
@@ -914,6 +934,8 @@ class OpenAIResponsesClient:
                         calls: list[ResponseToolCall] = []
                         seen_calls: set[str] = set()
                         for index, out in enumerate(output):
+                            for summary_delta in summaries.item(out):
+                                yield summary_delta
                             if out.get("type") == "function_call" and completed:
                                 call = _tool_call(out, index, provider=self.provider)
                                 call_id = call.call_id
@@ -949,10 +971,10 @@ class OpenAIResponsesClient:
                             ):
                                 if out.get("id") not in messages:
                                     yield ResponseAssistantMessageStart(
-                                        out["id"], _phase(out), index
+                                        out["id"], native_message_phase(out.get("phase"), status=out.get("status")), index
                                     )
                                 yield ResponseAssistantMessageDone(
-                                    out["id"], _phase(out), _text(out), index
+                                    out["id"], native_message_phase(out.get("phase"), status=out.get("status")), _text(out), index
                                 )
                             elif (
                                 out.get("type") == "web_search_call"

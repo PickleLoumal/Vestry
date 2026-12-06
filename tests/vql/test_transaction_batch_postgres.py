@@ -533,9 +533,13 @@ async def test_notes_survive_native_write_read_revision_restore_and_evidence(car
     notes = "Original source notes\n" + "保留原始内容及关联记录;" * 150
     output = await build_command_executor(provider).execute(
         {
-            "domain": "transaction",
-            "action": "insert",
-            "parameters": {"rows": [payload(case, notes=notes)]},
+            "commands": [
+                {
+                    "domain": "transaction",
+                    "action": "insert",
+                    "parameters": {"rows": [payload(case, notes=notes)]},
+                }
+            ]
         }
     )
     committed = output["sources"][0]["data"]["items"][0]
@@ -645,10 +649,14 @@ async def test_multiple_sources_commit_and_return_bound_evidence_in_one_batch(
     ]
     executor = build_command_executor(provider)
     arguments = {
-        "domain": "transaction",
-        "action": "insert",
-        "name": "posted",
-        "parameters": {"rows": rows},
+        "commands": [
+            {
+                "domain": "transaction",
+                "action": "insert",
+                "name": "posted",
+                "parameters": {"rows": rows},
+            }
+        ]
     }
     first = await executor.execute(arguments)
     second = await executor.execute(arguments)
@@ -767,30 +775,40 @@ async def test_native_set_write_receipt_survives_a_failed_followup(card_case):
     ledger = str(card_case["ledger"])
     account = await runtime.write(
         {
-            "domain": "account",
-            "action": "insert",
-            "parameters": {
-                "ledger_id": ledger,
-                "rows": [
-                    {
-                        "name": "Runtime asset",
-                        "account_type": "asset",
-                        "is_liquid": True,
-                        "currency_code": "HKD",
-                    }
-                ],
-            },
+            "commands": [
+                {
+                    "domain": "account",
+                    "action": "insert",
+                    "parameters": {
+                        "ledger_id": ledger,
+                        "rows": [
+                            {
+                                "name": "Runtime asset",
+                                "account_type": "asset",
+                                "is_liquid": True,
+                                "currency_code": "HKD",
+                            }
+                        ],
+                    },
+                }
+            ]
         },
         executor,
     )
     category = await runtime.write(
         {
-            "domain": "category",
-            "action": "insert",
-            "parameters": {
-                "ledger_id": ledger,
-                "rows": [{"name": "Runtime category", "category_type": "expense"}],
-            },
+            "commands": [
+                {
+                    "domain": "category",
+                    "action": "insert",
+                    "parameters": {
+                        "ledger_id": ledger,
+                        "rows": [
+                            {"name": "Runtime category", "category_type": "expense"}
+                        ],
+                    },
+                }
+            ]
         },
         executor,
     )
@@ -800,28 +818,34 @@ async def test_native_set_write_receipt_survives_a_failed_followup(card_case):
     }
     receipt = await runtime.write(
         {
-            "domain": "transaction",
-            "action": "insert",
-            "bindings": {
-                f"/rows/{i}/{key}": ref
-                for i in range(2000)
-                for key, ref in foreign_keys.items()
-            },
-            "parameters": {
-                "ledger_id": ledger,
-                "rows": [
-                    {
-                        "type": "expense",
-                        "tags": ["Daily Expenses"],
-                        "amount": "1.23",
-                        "currency": "HKD",
-                        "date": "2026-09-21",
-                        "description": f"Native row {i}",
-                        "sources": [{"provider": "runtime", "external_id": str(i)}],
-                    }
-                    for i in range(2000)
-                ],
-            },
+            "commands": [
+                {
+                    "domain": "transaction",
+                    "action": "insert",
+                    "bindings": {
+                        f"/rows/{i}/{key}": ref
+                        for i in range(2000)
+                        for key, ref in foreign_keys.items()
+                    },
+                    "parameters": {
+                        "ledger_id": ledger,
+                        "rows": [
+                            {
+                                "type": "expense",
+                                "tags": ["Daily Expenses"],
+                                "amount": "1.23",
+                                "currency": "HKD",
+                                "date": "2026-09-21",
+                                "description": f"Native row {i}",
+                                "sources": [
+                                    {"provider": "runtime", "external_id": str(i)}
+                                ],
+                            }
+                            for i in range(2000)
+                        ],
+                    },
+                }
+            ]
         },
         executor,
     )
@@ -831,7 +855,7 @@ async def test_native_set_write_receipt_survives_a_failed_followup(card_case):
     # A subsequent invalid invocation cannot erase the prior committed proof.
     with pytest.raises(ValueError):
         await runtime.write(
-            {"domain": "unknown", "action": "broken", "parameters": {}}, executor
+            {"commands": [{"domain": "unknown", "action": "broken", "parameters": {}}]}, executor
         )
     assert len(runtime.proofs) == 3
     recovered = NativeRuntime()

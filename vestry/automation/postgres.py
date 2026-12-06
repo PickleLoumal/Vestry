@@ -1757,20 +1757,24 @@ class PostgresAutomationStore:
             )
         return [_run_from_row(row) for row in rows]
 
-    async def list_latest_runs(
+    async def list_overview_runs(
         self, *, user_id: str, automation_ids: list[UUID]
     ) -> list[AutomationRun]:
-        """Match Overview's stable, millisecond-precision updated-at ordering."""
+        """Select a completed report and an independent active run per expert."""
         if not automation_ids:
             return []
         async with self._memory._connection() as conn:
             rows = await conn.fetch(
                 """
-                SELECT DISTINCT ON (automation_id) *
+                SELECT DISTINCT ON (automation_id, (status = 'succeeded')) *
                 FROM memory.automation_runs
                 WHERE user_id = $1 AND automation_id = ANY($2::uuid[])
-                ORDER BY automation_id,
-                    date_trunc('milliseconds', updated_at) DESC,
+                  AND (status IN ('needs_approval', 'running', 'queued')
+                       OR (status = 'succeeded' AND result ? 'document_id'))
+                ORDER BY automation_id, (status = 'succeeded'),
+                    (status = 'needs_approval') DESC,
+                    CASE WHEN status = 'succeeded' THEN COALESCE(completed_at, updated_at)
+                         ELSE updated_at END DESC,
                     created_at DESC, id DESC
                 """,
                 user_id,

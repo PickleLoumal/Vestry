@@ -206,14 +206,18 @@ async def test_committed_budget_uses_definition_receipts_without_execution_metri
     with command_request_scope(session_id="budget-receipt", actor=card_case["owner"]):
         result = await build_command_executor(provider).execute(
             {
-                "domain": "budget",
-                "action": "plan",
-                "parameters": {
-                    "scope": "this_month",
-                    "month": TODAY.strftime("%Y-%m"),
-                    "currency": "HKD",
-                    "total_amount": "27000",
-                },
+                "commands": [
+                    {
+                        "domain": "budget",
+                        "action": "plan",
+                        "parameters": {
+                            "scope": "this_month",
+                            "month": TODAY.strftime("%Y-%m"),
+                            "currency": "HKD",
+                            "total_amount": "27000",
+                        },
+                    }
+                ]
             }
         )
     assert result["committed"] is True
@@ -305,7 +309,7 @@ async def test_budget_receipt_can_be_reused_after_python_report_fails(card_case)
         with command_request_scope(
             session_id="budget-report", actor=card_case["owner"]
         ):
-            receipt = await runtime.write(command, executor)
+            receipt = await runtime.write({"commands": [command]}, executor)
         result_id = receipt["items"]["written"]["result_id"]
         failed = await run_report("print(format(None, '+,.2f'))")
         assert failed.returncode != 0

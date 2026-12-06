@@ -273,7 +273,7 @@ class AutomationStore(Protocol):
         self, *, user_id: str, automation_ids: list[UUID], since: datetime
     ) -> list[AutomationRun]: ...
 
-    async def list_latest_runs(
+    async def list_overview_runs(
         self, *, user_id: str, automation_ids: list[UUID]
     ) -> list[AutomationRun]: ...
 
@@ -1080,7 +1080,7 @@ class AutomationService:
         self, *, user_id: str
     ) -> tuple[list[Automation], list[AutomationRun]]:
         automations = await self.list_automations(user_id=user_id)
-        runs = await self._store.list_latest_runs(
+        runs = await self._store.list_overview_runs(
             user_id=user_id,
             automation_ids=[automation.id for automation in automations],
         )

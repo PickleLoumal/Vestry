@@ -3,8 +3,27 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
+from vestry.orchestrator.tool_contract import (
+    ToolActivityTitle,
+    ToolDef,
+    ToolDisplaySpec,
+)
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
+
+_INTERNAL_TOOL_FAILURE_LABELS = {
+    "tool_search": "Could not find an available tool",
+    "tool_result_fetch": "Could not read an earlier result",
+    "vql_describe": "Could not read the ledger fields",
+    "citation_check": "Could not check the answer's sources",
+}
+
+
+def _internal_failure_label(tool_name: str, payload: Mapping[str, Any]) -> str | None:
+    if tool_name == SKILL_TOOL_NAME:
+        skill = payload.get("skill") or payload.get("skill_id")
+        if skill in ("citation", "fact-citation"):
+            return "Could not load the citation guidance"
+    return _INTERNAL_TOOL_FAILURE_LABELS.get(tool_name)
 
 
 def _normalized_string(value: Any) -> str | None:
@@ -35,21 +54,49 @@ def _display_tag(tool_def: ToolDef | None, context: dict[str, Any]) -> str | Non
     return _resolve_formatter(tool_def.display.tag_builder, context)
 
 
-def is_user_hidden_tool_call(
-    *, tool_name: str, arguments: Mapping[str, Any]
-) -> bool:
-    """Tool discovery is an internal action, not a user-facing activity."""
-    return tool_name == "tool_search"
+def is_user_hidden_tool_call(*, tool_name: str, arguments: Mapping[str, Any]) -> bool:
+    """Routine lookups only become visible when the user needs their outcome."""
+    return (
+        tool_name == "update_running_summary"
+        or _internal_failure_label(tool_name, arguments) is not None
+    )
 
 
-def _base_payload(
+# Work-group headings describe the activity, independent of individual receipts.
+# An explicit phase from update_running_summary takes precedence.
+_GROUP_TITLES = {
+    "web": ("Reviewing web sources", "Reviewed web sources"),
+    "ledger": ("Reviewing the ledger", "Reviewed the ledger"),
+    "market": ("Checking market data", "Checked market data"),
+    "memory": ("Reading preferences", "Read preferences"),
+    "automation": ("Reviewing automations", "Reviewed automations"),
+}
+_CAPABILITY_TITLES = {
+    "read": ("Reviewing records", "Reviewed records"),
+    "skill": ("Reading guidance", "Read guidance"),
+    "search": ("Searching sources", "Searched sources"),
+    "command": ("Running commands", "Ran commands"),
+    "analysis": ("Analyzing data", "Analyzed data"),
+    "action": ("Performing actions", "Performed actions"),
+}
+
+
+def work_group_title(group: str, capability: str) -> dict[str, str]:
+    running, completed = _GROUP_TITLES.get(group) or _CAPABILITY_TITLES.get(
+        capability, ("Working on your request", "Completed work")
+    )
+    return {"running": running, "completed": completed}
+
+
+def build_tool_display(
     tool_def: ToolDef | None,
     *,
     tool_name: str,
     state: str,
-    label: str | None,
-    tag: str | None,
+    label: str | None = None,
+    tag: str | None = None,
 ) -> dict[str, Any]:
+    """Project a registered capability onto the common work and result surfaces."""
     display = (
         tool_def.display
         if tool_def is not None
@@ -64,6 +111,7 @@ def _base_payload(
         "schema_version": 2,
         "user_facing_name": _display_name(tool_def, tool_name),
         "group": display.group,
+        "group_title": work_group_title(display.group, display.capability_kind),
         "capability_kind": display.capability_kind,
         "interaction_kind": display.interaction_kind,
         "activity_surface": display.activity_surface,
@@ -74,8 +122,6 @@ def _base_payload(
         "render_grouped": display.render_grouped,
         "state": state,
     }
-    if tool_name == "tool_search":
-        payload["hidden"] = True
     if label is not None:
         payload["label"] = label
     if tag is not None:
@@ -118,6 +164,7 @@ def build_tool_call_display(
     *,
     tool_name: str,
     arguments: dict[str, Any],
+    activity_title: ToolActivityTitle | None = None,
 ) -> dict[str, Any]:
     display_name = _display_name(tool_def, tool_name)
     if tool_name == SKILL_TOOL_NAME and isinstance(arguments.get("skill"), str):
@@ -143,13 +190,17 @@ def build_tool_call_display(
         )
         or f"Calling {display_name}"
     )
-    payload = _base_payload(
+    payload = build_tool_display(
         tool_def,
         tool_name=tool_name,
         state="running",
         label=label,
         tag=_display_tag(tool_def, context),
     )
+    if is_user_hidden_tool_call(tool_name=tool_name, arguments=arguments):
+        payload["hidden"] = True
+    if activity_title is not None:
+        payload.update(label=activity_title.running, label_source="model")
     if tool_name == SKILL_TOOL_NAME and isinstance(arguments.get("skill"), str):
         sid = arguments["skill"].strip()
         if sid:
@@ -179,6 +230,7 @@ def build_tool_result_display(
     summary: str | None,
     output: Any,
     status: str,
+    activity_title: ToolActivityTitle | None = None,
 ) -> dict[str, Any]:
     display_name = _display_name(tool_def, tool_name)
     context = {
@@ -210,13 +262,29 @@ def build_tool_result_display(
     elif label is None:
         label = f"{'Failed' if status == 'error' else 'Completed'} {display_name}"
 
-    payload = _base_payload(
+    payload = build_tool_display(
         tool_def,
         tool_name=tool_name,
         state=status,
         label=label,
         tag=_display_tag(tool_def, context),
     )
+    result = output if isinstance(output, Mapping) else {}
+    if tool_name == "update_running_summary":
+        payload["hidden"] = True
+    if (
+        activity_title is not None
+        and status == "success"
+        and (tool_def is None or tool_def.display.group != "market" or result.get("availability") == "available")
+        and (tool_name != "analysis_exec" or result.get("status") == "succeeded")
+    ):
+        payload.update(label=activity_title.completed, label_source="model")
+    internal_failure = _internal_failure_label(tool_name, result)
+    if internal_failure:
+        if status == "error" and result.get("response_action") != "repair_call":
+            payload["label"] = internal_failure
+        else:
+            payload["hidden"] = True
     if skill_friendly is not None:
         payload["user_facing_name"] = skill_friendly
     artifact_ref = _artifact_ref_payload(output)
@@ -254,7 +322,7 @@ def build_tool_permission_request_display(
         )
         or f"{prefix} required for {display_name}"
     )
-    payload = _base_payload(
+    payload = build_tool_display(
         tool_def,
         tool_name=tool_name,
         state="pending",
@@ -295,7 +363,7 @@ def build_tool_permission_resolved_display(
         label = f"Permission bypassed for {display_name}"
     else:
         label = f"{prefix} required for {display_name}"
-    payload = _base_payload(
+    payload = build_tool_display(
         tool_def,
         tool_name=tool_name,
         state=decision,

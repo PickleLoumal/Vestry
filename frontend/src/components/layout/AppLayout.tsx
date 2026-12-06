@@ -50,8 +50,8 @@ import {
 } from '@hugeicons/core-free-icons'
 import { NavigationIcon } from '@/components/icons/NavigationIcon'
 import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
-import type { CSSProperties, MouseEvent, MutableRefObject } from 'react'
-import { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, MouseEvent, MutableRefObject, ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import '@/components/ui/GlobalNav.css'
 import { AppGlobalSearch } from '@/components/layout/AppGlobalSearch'
@@ -63,6 +63,7 @@ import { AppLayoutSpendToolbar } from '@/components/layout/AppLayoutSpendToolbar
 import { APP_LAYOUT_SURFACE_CLASS } from '@/components/layout/appLayoutSurface'
 import { AppSidebarResizeHandle } from '@/components/layout/AppSidebarResizeHandle'
 import { DesktopNavigationControls } from '@/components/layout/DesktopNavigationControls'
+import { WorkspacePageBoundary } from './WorkspacePageBoundary'
 import { WorkspaceTabStrip } from '@/components/layout/WorkspaceTabStrip'
 import type {
   AppLayoutChatOutletContext,
@@ -78,7 +79,8 @@ import {
   resolveElectronTitlebarGeometry,
 } from '@/components/layout/electronTitlebarGeometry'
 import { useWorkspaceTabs } from '@/components/layout/useWorkspaceTabs'
-import { workspaceChatHref } from '@/components/layout/workspaceTabs'
+import { SettingsSidebar } from './SettingsSidebar'
+import { isSettingsPath, workspaceChatHref } from '@/components/layout/workspaceTabs'
 
 type SidebarIcon = import('@/components/icons/NavigationIcon').NavigationIconSource
 
@@ -1060,6 +1062,7 @@ type DesktopSidebarPeekApi = {
 function DesktopSidebarPeek({
   apiRef,
   contentProps,
+  children,
   getCurrentSize,
   onResizeEnd,
   onResizingChange,
@@ -1068,6 +1071,7 @@ function DesktopSidebarPeek({
 }: {
   apiRef: MutableRefObject<DesktopSidebarPeekApi | null>
   contentProps: AppSidebarContentProps
+  children?: ReactNode
   getCurrentSize: () => number
   onResizeEnd: (size: number) => void
   onResizingChange: (resizing: boolean) => void
@@ -1232,11 +1236,13 @@ function DesktopSidebarPeek({
             transition={shouldReduceMotion ? { duration: 0 } : SIDEBAR_SPRING}
           />
           <div className="min-h-0 flex-1 overflow-hidden">
-            <AppSidebarContent
-              {...contentProps}
-              onBlockingDialogOpenChange={handleBlockingDialogOpenChange}
-              onPopupOpenChange={handlePopupOpenChange}
-            />
+            {children ?? (
+              <AppSidebarContent
+                {...contentProps}
+                onBlockingDialogOpenChange={handleBlockingDialogOpenChange}
+                onPopupOpenChange={handlePopupOpenChange}
+              />
+            )}
           </div>
         </aside>
         <AppSidebarResizeHandle
@@ -1487,7 +1493,9 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       setDockedSidebarContentMounted(!sidebarCollapsed)
       return
     }
-    const controls = animate(dockedSidebarVisibility, visibility, SIDEBAR_SPRING)
+    const controls = animate(dockedSidebarVisibility, visibility, {
+      type: 'spring', stiffness: 420, damping: 38, mass: 1,
+    })
     if (sidebarCollapsed) {
       void controls.then(() => {
         if (dockedSidebarVisibility.get() <= 0.001) setDockedSidebarContentMounted(false)
@@ -1538,6 +1546,14 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
 
   const mainColumnStyle = isDesktopShell ? { paddingLeft: mainColumnPaddingLeft } : undefined
   const toolbarRowStyle = isDesktopShell ? { paddingLeft: toolbarPaddingLeft } : undefined
+
+  const settingsSidebar = isSettingsPath(location.pathname) ? (
+    <SettingsSidebar
+      compact={!isDesktopShell && sidebarCollapsed}
+      onNavigate={handlePrimaryNavigate}
+      returnLocation={workspaceTabs.tabs.find((tab) => tab.id === workspaceTabs.activeTabId)?.lastAppLocation}
+    />
+  ) : null
 
   const sidebarContentProps: AppSidebarContentProps = {
     usageTokens: accountUsage.data?.total_tokens,
@@ -1655,7 +1671,9 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           onResizeEnd={commitSidebarSize}
           onResizingChange={handleSidebarResizingChange}
           postCollapseGuardRef={sidebarPostCollapseGuardRef}
-        />
+        >
+          {settingsSidebar}
+        </DesktopSidebarPeek>
       ) : null}
       {/* ==========================================
           SIDEBAR (Persistent on Desktop, Drawer on Mobile)
@@ -1738,7 +1756,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           >
             {/* The complete content slot lives in exactly one desktop container at a time. */}
             {!(isDesktopShell && !dockedSidebarContentMounted) ? (
-              sidebarCollapsed && !isDesktopShell ? (
+              settingsSidebar ?? (sidebarCollapsed && !isDesktopShell ? (
                 <>
                   <SidebarHeader
                     collapsed
@@ -1759,7 +1777,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 </>
               ) : (
                 <AppSidebarContent {...sidebarContentProps} />
-              )
+              ))
             ) : null}
           </motion.div>
         </motion.aside>
@@ -1833,12 +1851,10 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 APP_LAYOUT_SURFACE_CLASS
               )}
             >
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <Suspense fallback={<div className="min-h-0 flex-1 bg-background" aria-busy="true" />}>
-                  <StableLayoutOutlet key={workspaceTabs.activeTabId} context={layoutOutletContext} />
-                  <DesktopInteractiveTiming />
-                </Suspense>
-              </div>
+              <WorkspacePageBoundary>
+                <StableLayoutOutlet key={workspaceTabs.activeTabId} context={layoutOutletContext} />
+                <DesktopInteractiveTiming />
+              </WorkspacePageBoundary>
             </main>
           </div>
           <PerformanceMonitor />

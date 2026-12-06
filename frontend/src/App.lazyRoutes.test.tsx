@@ -94,12 +94,12 @@ describe('App lazy routes', () => {
     expect(screen.queryByTestId('settings-layout')).not.toBeInTheDocument()
   })
 
-  it('opens memory preferences in the shared settings layout', async () => {
+  it('opens memory preferences inside the main workspace shell', async () => {
     window.history.replaceState({}, '', '/settings/memory')
     render(<App />)
     expect(await screen.findByText('Memory preferences')).toBeInTheDocument()
     expect(screen.getByTestId('settings-layout')).toBeInTheDocument()
-    expect(screen.queryByTestId('app-layout')).not.toBeInTheDocument()
+    expect(screen.getByTestId('app-layout')).toContainElement(screen.getByTestId('settings-layout'))
   })
 
   it('resolves the Goals page default export to a React component', async () => {

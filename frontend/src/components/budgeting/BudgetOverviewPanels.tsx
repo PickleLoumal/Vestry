@@ -86,23 +86,22 @@ export function BudgetOverviewPanels({
     }
     // Height is an animation output, never a measurement trigger. Watching the
     // animated cards/chart fed Recharts' resize work back into the row owner.
-    let previousWidth = row.getBoundingClientRect().width
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry || Math.abs(entry.contentRect.width - previousWidth) < 0.5) return
-      previousWidth = entry.contentRect.width
-      measure()
+    let previousWidth: number | undefined
+    const observer = new ResizeObserver((entries) => {
+      let changed = false
+      for (const entry of entries) {
+        if (entry.target !== row) {
+          changed = true
+        } else if (previousWidth === undefined || Math.abs(entry.contentRect.width - previousWidth) >= 0.5) {
+          previousWidth = entry.contentRect.width
+          changed = true
+        }
+      }
+      if (changed) measure()
     })
     observer.observe(row)
-    // Only intrinsic chrome may change the endpoints (wrapping, fonts, loading).
-    const chromeObserver = new ResizeObserver(measure)
-    row
-      .querySelectorAll('[data-budget-panel-static]')
-      .forEach((node) => chromeObserver.observe(node))
-    measure()
-    return () => {
-      observer.disconnect()
-      chromeObserver.disconnect()
-    }
+    row.querySelectorAll('[data-budget-panel-static]').forEach((node) => observer.observe(node))
+    return () => observer.disconnect()
   }, [desktop, content.fullHeight, layoutRevision])
 
   const managed = desktop && geometry.baseline > 0

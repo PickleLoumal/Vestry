@@ -12,7 +12,7 @@ import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import { useFinancialFlowSummary } from '@/shared/api/financialFlowSummary'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import type { CashFlowItem } from '@/shared/api/generated/model/cashFlowItem'
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { APP_LAYOUT_SURFACE_CLASS } from './appLayoutSurface'
 
 function MonthFlowMetric({
@@ -41,7 +41,7 @@ function MonthFlowMetric({
   )
 }
 
-export function AppLayoutSpendToolbar({ className }: { className?: string }) {
+export const AppLayoutSpendToolbar = memo(function AppLayoutSpendToolbar({ className }: { className?: string }) {
   const { currency: reportingCurrency } = useReportingCurrency()
   const today = useLocalDateKey(useProfileTimezone())
   const month = today.slice(0, 7)
@@ -92,4 +92,4 @@ export function AppLayoutSpendToolbar({ className }: { className?: string }) {
       </div>
     </div>
   )
-}
+})

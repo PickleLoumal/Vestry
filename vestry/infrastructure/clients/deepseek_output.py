@@ -6,8 +6,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from vestry.infrastructure.clients.responses_types import AssistantMessagePhase
-
 _RESPONSE_TOOL = "vestry_structured_response"
 
 
@@ -16,22 +14,23 @@ class StructuredResponseTransport:
     """Translate response-format calls into ordinary assistant message events."""
 
     item_ids: set[str] = field(default_factory=set)
-    tool_turn: bool = False
-
-    def phase(self, item_id: str) -> AssistantMessagePhase:
-        if item_id in self.item_ids:
-            return "final_answer"
-        return "commentary" if self.tool_turn else None
 
     @classmethod
     def configure(cls, body: dict[str, Any]) -> StructuredResponseTransport | None:
         output_format = (body.get("text") or {}).get("format", {})
-        if (
-            not body.get("tools")
-            or body.get("tool_choice", "auto") != "auto"
-            or output_format.get("type") != "json_schema"
+        # Historical function calls remain in an answer-only continuation.
+        # Keep its submission grammar while exposing zero business tools.
+        answer_only = not body.get("tools") and any(
+            isinstance(item, Mapping) and item.get("type") == "function_call"
+            for item in body.get("input", [])
+        )
+        if output_format.get("type") != "json_schema" or not (
+            answer_only or (body.get("tools") and body.get("tool_choice", "auto") == "auto")
         ):
             return None
+        if answer_only:
+            body["tools"] = []
+            body["tool_choice"] = {"type": "function", "name": _RESPONSE_TOOL}
         body["tools"].append(
             {
                 "type": "function",
@@ -48,6 +47,8 @@ class StructuredResponseTransport:
             for part in (
                 body.get("instructions"),
                 f"Use {_RESPONSE_TOOL} to deliver the final response.",
+                "All research tools are closed for this submission. Use their existing results."
+                if answer_only else None,
             )
             if part
         )
@@ -55,8 +56,6 @@ class StructuredResponseTransport:
         return cls()
 
     def item(self, item: Mapping[str, Any]) -> dict[str, Any]:
-        if item.get("type") == "message":
-            return {**item, "phase": self.phase(item["id"])}
         if item.get("type") != "function_call" or item.get("name") != _RESPONSE_TOOL:
             return dict(item)
         self.item_ids.add(item["id"])
@@ -70,9 +69,6 @@ class StructuredResponseTransport:
         }
 
     def response(self, response: Mapping[str, Any]) -> dict[str, Any]:
-        self.tool_turn = any(
-            item.get("type") == "function_call" for item in response.get("output", [])
-        )
         return {
             **response,
             "output": [self.item(item) for item in response.get("output", [])],

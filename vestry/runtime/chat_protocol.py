@@ -112,6 +112,12 @@ def _at_ms(record: ChatRunEventRecord) -> int:
     return int(created_at.timestamp() * 1000)
 
 
+def reasoning_delta_channel(summary_index: int | None) -> tuple[str, dict[str, int]]:
+    if summary_index is not None:
+        return "item/reasoning/summaryTextDelta", {"summaryIndex": summary_index}
+    return "item/reasoning/textDelta", {"contentIndex": 0}
+
+
 def _record_write(
     record: ChatRunEventRecord,
     *,
@@ -186,6 +192,32 @@ def _terminal_financial_mission_write(
             },
         },
     )
+
+
+def _project_work_item(item: dict[str, Any]) -> dict[str, Any]:
+    if item.get("type") != "dynamicToolCall":
+        return item
+    display = item.get("display")
+    if isinstance(display, dict) and not display.get("group_title") and display.get("capability_kind"):
+        from vestry.orchestrator.tool_display import work_group_title
+
+        title = work_group_title(display.get("group", ""), display["capability_kind"])
+        item = {**item, "display": {**display, "group_title": title}}
+    if item.get("tool") != "update_running_summary":
+        return item
+    from vestry.runtime.contracts import ToolActivityTitle
+
+    arguments = item.get("arguments")
+    labels = arguments.get("labels") if isinstance(arguments, dict) else None
+    # Two legacy headings have defined roles. Three strings are ambiguous in
+    # recorded sessions: retain the boundary and use the actual operation title.
+    if isinstance(labels, list) and len(labels) == 2:
+        arguments = {"running": labels[0], "completed": labels[1]}
+    try:
+        title = ToolActivityTitle.model_validate(arguments).model_dump()
+    except ValueError:
+        title = {}
+    return {**item, "arguments": title}
 
 
 def _dynamic_tool_item(payload: dict[str, Any]) -> dict[str, Any] | None:
@@ -603,15 +635,16 @@ class ChatProtocolProjector:
             delta = payload.get("delta")
             if not isinstance(item_id, str) or not isinstance(delta, str):
                 return ()
+            method, index = reasoning_delta_channel(payload.get("summary_index"))
             return (
                 _record_write(
                     record,
                     offset=0,
                     record_kind="item_delta",
                     payload={
-                        "method": "item/reasoning/textDelta",
+                        "method": method,
                         "itemId": item_id,
-                        "contentIndex": 0,
+                        **index,
                         "delta": delta,
                         **(
                             {"textOffset": payload["text_offset"]}
@@ -626,7 +659,8 @@ class ChatProtocolProjector:
             item_id = payload.get("window_id")
             if not isinstance(item_id, str):
                 return ()
-            text = payload.get("text")
+            retracted = payload.get("finish_reason") == "content_filter"
+            text = "" if retracted else payload.get("text")
             if text is None:
                 # Historical rollouts persisted deltas instead of completion
                 # text. New resident streams supply the full item once here.
@@ -637,22 +671,30 @@ class ChatProtocolProjector:
                     item_id=item_id,
                     delta_method="item/reasoning/textDelta",
                 )
-            if payload.get("status") != "completed":
+            summary_parts = () if retracted else payload.get("summary_parts") or ()
+            if payload.get("status") != "completed" and not retracted:
                 # Preserve partial text without fabricating item completion.
-                return (
-                    _record_write(
-                        record,
-                        offset=0,
-                        record_kind="item_delta",
-                        payload={
-                            "method": "item/reasoning/textDelta",
-                            "itemId": item_id,
-                            "contentIndex": 0,
-                            "delta": text,
-                            "textOffset": 0,
-                        },
-                    ),
-                )
+                parts = [(None, text)] if text or not summary_parts else []
+                parts.extend(summary_parts)
+                writes = []
+                for offset, (summary_index, delta) in enumerate(parts):
+                    method, index = reasoning_delta_channel(summary_index)
+                    writes.append(
+                        _record_write(
+                            record,
+                            offset=offset,
+                            record_kind="item_delta",
+                            payload={
+                                "method": method,
+                                "itemId": item_id,
+                                **index,
+                                "delta": delta,
+                                "textOffset": 0,
+                            },
+                        )
+                    )
+                return tuple(writes)
+            summaries = dict(summary_parts)
             return (
                 _record_write(
                     record,
@@ -662,7 +704,11 @@ class ChatProtocolProjector:
                         "item": {
                             "type": "reasoning",
                             "id": item_id,
-                            "summary": [],
+                            "summary": [
+                                summaries.get(index, "")
+                                for index in range(max(summaries, default=-1) + 1)
+                            ],
+                            **({"summaryRetracted": True} if retracted else {}),
                             "content": [text] if text else [],
                         },
                         "atMs": at_ms,
@@ -1088,7 +1134,7 @@ def compact_protocol_records(
             item_id = record.payload.get("itemId")
             if isinstance(item_id, str) and (record.turn_id, item_id) not in starts:
                 unsafe.add((record.turn_id, item_id))
-    completed_items: set[tuple[str, str]] = set()
+    completed_items: dict[tuple[str, str], dict[str, Any]] = {}
     replay: list[ChatProtocolRecord] = []
     for record in reversed(records):
         item = record.payload.get("item")
@@ -1104,14 +1150,16 @@ def compact_protocol_records(
                 ):
                     unsafe.add(key)
                 if key not in unsafe:
-                    completed_items.add(key)
+                    completed_items[key] = item
         delta_item_id = record.payload.get("itemId")
-        if (
-            record.record_kind == "item_delta"
-            and isinstance(delta_item_id, str)
-            and (record.turn_id, delta_item_id) in completed_items
-        ):
-            continue
+        if record.record_kind == "item_delta" and isinstance(delta_item_id, str):
+            seal = completed_items.get((record.turn_id, delta_item_id))
+            if seal is not None and (
+                record.payload.get("method") != "item/reasoning/summaryTextDelta"
+                or seal.get("summaryRetracted")
+                or any(seal.get("summary") or ())
+            ):
+                continue
         replay.append(record)
     return tuple(reversed(replay))
 
@@ -1131,10 +1179,10 @@ def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] |
         params = {"threadId": record.thread_id, "turn": payload["turn"]}
     elif record.record_kind == "item_started":
         method = "item/started"
-        params = {"item": payload["item"], "startedAtMs": payload["atMs"]}
+        params = {"item": _project_work_item(payload["item"]), "startedAtMs": payload["atMs"]}
     elif record.record_kind == "item_completed":
         method = "item/completed"
-        params = {"item": payload["item"], "completedAtMs": payload["atMs"]}
+        params = {"item": _project_work_item(payload["item"]), "completedAtMs": payload["atMs"]}
     elif record.record_kind == "item_delta":
         method = str(payload.pop("method"))
         params = payload
@@ -1166,6 +1214,15 @@ def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] |
                 "seq": record.sequence,
                 "scope": {"threadId": record.thread_id, "turnId": record.turn_id},
             }
+        elif method == "vestry/work/activity" and params.get("activity_key") == "web_search":
+            # Old journals already contain the full native action. Restore its
+            # registry-owned work surface when delivering that same receipt.
+            metadata = params.get("metadata") or {}
+            display = metadata.get("display") or {}
+            if not display.get("group_title") and params.get("status") in {"started", "completed", "failed"}:
+                from vestry.orchestrator.tools_web import native_web_work_display
+
+                params["metadata"] = {**metadata, "display": {**display, **native_web_work_display(params["status"])}}
         elif method == "vestry/evidence/frontierUpdated":
             params = upgrade_persisted_frontier_event(params)
         return {"method": method, "params": params, "seq": record.sequence}
@@ -1199,9 +1256,18 @@ def fold_protocol_items(
             item_id = item.get("id") if isinstance(item, dict) else None
             if not isinstance(item_id, str):
                 continue
+            previous = items.get(item_id)
+            if (
+                item.get("type") == "reasoning"
+                and not item.get("summaryRetracted")
+                and previous
+                and any(previous.get("summary") or ())
+                and not any(item.get("summary") or ())
+            ):
+                item = {**item, "summary": previous["summary"]}
             if item_id not in items:
                 order.append(item_id)
-            items[item_id] = dict(item)
+            items[item_id] = dict(_project_work_item(item))
             continue
         if record.record_kind != "item_delta":
             continue
@@ -1209,7 +1275,7 @@ def fold_protocol_items(
         if not isinstance(item_id, str):
             continue
         item = items.get(item_id)
-        if item is None:
+        if item is None or item.get("summaryRetracted"):
             continue
         delta = payload.get("delta")
         if not isinstance(delta, str):
@@ -1233,7 +1299,9 @@ def fold_protocol_items(
             summary_index = int(payload.get("summaryIndex") or 0)
             while len(summary) <= summary_index:
                 summary.append("")
-            summary[summary_index] += delta
+            summary[summary_index] = _append_text_delta(
+                summary[summary_index], delta, payload.get("textOffset")
+            )
             item["summary"] = summary
     return tuple(items[item_id] for item_id in order)
 

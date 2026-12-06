@@ -773,7 +773,10 @@ describe('ChatPage (event-sourced)', () => {
     const style = document.createElement('style')
     style.textContent = readFileSync('src/components/chat-workspace/workspaceChrome.css', 'utf8')
     container.appendChild(style)
+    expect(container.querySelector('[data-chat-workspace-toolbar]')).toBeNull()
     await completeInitialReplay()
+    expect(screen.queryByRole('button', { name: 'Environment and sources' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open side panel' })).toBeNull()
     sendMessage('Show supporting evidence')
 
     await waitFor(() => {
@@ -791,6 +794,7 @@ describe('ChatPage (event-sourced)', () => {
     expect(fade.parentElement).toContainElement(
       container.querySelector('[data-chat-scroll-container]') as HTMLElement
     )
+    expect(screen.getByRole('button', { name: 'Environment and sources' })).toBeVisible()
     const toggle = screen.getByRole('button', { name: 'Open side panel' })
     fireEvent.click(toggle)
     expect(container.querySelector('.cw-chat-top-fade')).toBe(fade)

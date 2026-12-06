@@ -145,6 +145,6 @@ async def test_unknown_native_command_is_rejected_before_transaction(monkeypatch
     monkeypatch.setattr(executor, "transaction_scope", transaction)
     with pytest.raises(CommandInputError, match="Unknown VQL command"):
         await executor.execute(
-            {"domain": "installment", "action": "retired", "parameters": {}}
+            {"commands": [{"domain": "installment", "action": "retired", "parameters": {}}]}
         )
     transaction.assert_not_called()

@@ -1,3 +1,4 @@
+import { SETTINGS_PAGES } from '@/components/layout/settingsNavigation'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { DreamMarkdownEditor } from '@/components/memory/DreamMarkdownEditor'
 import { Button } from '@/components/ui/Button'
@@ -391,7 +392,7 @@ export function DreamMemoryPage() {
     return (
       <div className="flex h-full w-full flex-col overflow-hidden bg-background">
         <AccountsWorkspaceHeader
-          breadcrumbs={[{ label: 'Memory', to: '/settings/memory' }, { label: 'Dream' }]}
+          breadcrumbs={[{ label: SETTINGS_PAGES.memory.text, to: SETTINGS_PAGES.memory.href }, { label: SETTINGS_PAGES.dream.text }]}
         />
         <main className="min-h-0 min-w-0 flex-1">
           <ChangesMessage>Dream profile is unavailable in this installation.</ChangesMessage>
@@ -404,7 +405,7 @@ export function DreamMemoryPage() {
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-background xl:flex-row">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <AccountsWorkspaceHeader
-          breadcrumbs={[{ label: 'Memory', to: '/settings/memory' }, { label: 'Dream' }]}
+          breadcrumbs={[{ label: SETTINGS_PAGES.memory.text, to: SETTINGS_PAGES.memory.href }, { label: SETTINGS_PAGES.dream.text }]}
           actions={
             <Button
               type="button"

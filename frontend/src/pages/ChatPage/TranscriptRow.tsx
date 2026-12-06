@@ -289,10 +289,7 @@ function UserMessageFiles({ msg }: { msg: ChatMessage }) {
 
 type SteeringUserMessage = Extract<RunTimelineItem, { kind: 'steering_user_message' }>
 
-/**
- * Shared user-message primitive for a steering item inside the expanded
- * Working timeline. Collapsing Working removes the complete timeline slice.
- */
+/** A user's follow-up remains readable between the work preceding and following it. */
 export const SteeringUserMessageBubble = memo(function SteeringUserMessageBubble({
   item,
 }: {

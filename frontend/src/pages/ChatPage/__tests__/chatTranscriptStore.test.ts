@@ -314,6 +314,115 @@ describe('ChatTranscriptStore canonical projection', () => {
     store.clearAll()
   })
 
+  it('consumes only reasoning lifecycle events and keeps live and replayed history identical', () => {
+    vi.useFakeTimers()
+    const laterCommentary: CanonicalChatNotification = {
+      type: 'item/started', threadId: 'thread-1', turnId: 'turn-1', startedAtMs: 3,
+      item: { type: 'agentMessage', id: 'comment', phase: 'commentary', text: 'Checking the report.' },
+    }
+    const sealed: CanonicalChatNotification = {
+      type: 'item/completed', threadId: 'thread-1', turnId: 'turn-1', completedAtMs: 100,
+      item: { type: 'reasoning', id: 'reason-1', summary: ['A😀 B', '第二段。'], content: ['private detail'] },
+    }
+    const frames = [...flow().slice(0, 4), laterCommentary]
+    ingestFlow(store, frames)
+    const delta = (summaryIndex: number, textOffset: number, text: string) =>
+      store.ingestTransientCanonical('thread-1', {
+        type: 'item/reasoning/summaryTextDelta', threadId: 'thread-1', turnId: 'turn-1',
+        itemId: 'reason-1', summaryIndex, delta: text, textOffset,
+      })
+    delta(0, 0, 'A😀')
+    delta(1, 0, '第二段')
+    delta(0, 0, 'A😀') // Reconnect snapshot overlaps the live text.
+    delta(0, 3, ' B')
+    vi.runAllTimers()
+    const timeline = () => store.getSnapshot('thread-1').messages.at(-1)?.runTimeline
+    expect(timeline()).toMatchObject([
+      { kind: 'reasoning_summary', itemId: 'reason-1', completedAtMs: null },
+      { kind: 'commentary', text: 'Checking the report.' },
+    ])
+    const terminal = canonicalTurn('turn/completed', 'completed')
+    store.ingestCanonical('thread-1', sealed, 6)
+    store.ingestCanonical('thread-1', terminal, 7)
+    expect(timeline()?.map(item => item.kind)).toEqual(['commentary'])
+    expect(JSON.stringify(timeline())).not.toContain('第二段')
+    const replay = new ChatTranscriptStore()
+    replay.beginReplay('thread-1')
+    ingestFlow(replay, [...frames, sealed, terminal])
+    replay.completeReplay('thread-1', 7)
+    expect(replay.getSnapshot('thread-1').messages.at(-1)?.runTimeline).toEqual(timeline())
+    expect(JSON.stringify(timeline())).not.toContain('private detail')
+    replay.clearAll()
+  })
+
+  it('restores commentary to its opening sequence and retains tool receipt times for grouping', () => {
+    vi.useFakeTimers()
+    const scope = {threadId: 'thread-1', turnId: 'turn-1'}
+    const commentary = {type: 'agentMessage', phase: 'commentary', id: 'comment', text: ''} as const
+    const command = {type: 'commandExecution', id: 'cmd', command: 'calculate', cwd: '/', aggregatedOutput: '',
+      exitCode: null, durationMs: null, status: 'inProgress'} as const
+    const frames: CanonicalChatNotification[] = [
+      ...flow().slice(0, 2),
+      {...scope, type: 'item/started', startedAtMs: 10, item: commentary},
+      {...scope, type: 'item/started', startedAtMs: 12, item: command},
+      {...scope, type: 'item/completed', completedAtMs: 30, item: {...command, status: 'completed', exitCode: 0}},
+      {...scope, type: 'item/completed', completedAtMs: 35, item: {...commentary, text: 'I found the receipt.'}},
+      canonicalTurn('turn/completed', 'completed'),
+    ]
+    for (const replay of [false, true]) {
+      const target = new ChatTranscriptStore()
+      if (replay) target.beginReplay('thread-1')
+      ingestFlow(target, frames)
+      if (replay) target.completeReplay('thread-1', frames.length)
+      vi.runAllTimers()
+      expect(target.getSnapshot('thread-1').messages.at(-1)?.runTimeline).toMatchObject([
+        {kind: 'commentary', startedAtMs: 10, completedAtMs: 35},
+        {kind: 'tool', details: {startedAtMs: 12, completedAtMs: 30}},
+      ])
+      target.clearAll()
+    }
+  })
+
+  it('clears the transient thinking indicator on interruption and on an empty historical seal', () => {
+    for (const historicalSeal of [false, true]) {
+      const target = new ChatTranscriptStore()
+      target.beginReplay('thread-1')
+      const frames: CanonicalChatNotification[] = [
+        ...flow().slice(0, 4),
+        { type: 'item/reasoning/summaryTextDelta', threadId: 'thread-1', turnId: 'turn-1',
+          itemId: 'reason-1', summaryIndex: 0, textOffset: 0, delta: '已确认付款日期。' },
+      ]
+      if (historicalSeal) frames.push({
+        type: 'item/completed', threadId: 'thread-1', turnId: 'turn-1', completedAtMs: 90,
+        item: { type: 'reasoning', id: 'reason-1', summary: [], content: ['private detail'] },
+      })
+      frames.push(canonicalTurn('turn/completed', historicalSeal ? 'completed' : 'interrupted'))
+      ingestFlow(target, frames)
+      target.completeReplay('thread-1', frames.length)
+      expect(target.getSnapshot('thread-1').messages.at(-1)?.runTimeline).toEqual([])
+      target.clearAll()
+    }
+  })
+
+  it('withdraws a filtered summary and ignores delayed text for the withdrawn window', () => {
+    vi.useFakeTimers()
+    ingestFlow(store, flow().slice(0, 3))
+    const update = {
+      type: 'item/reasoning/summaryTextDelta' as const, threadId: 'thread-1', turnId: 'turn-1',
+      itemId: 'reason-1', summaryIndex: 0, delta: 'Draft summary', textOffset: 0,
+    }
+    store.ingestTransientCanonical('thread-1', update)
+    const timeline = () => store.getSnapshot('thread-1').messages.at(-1)?.runTimeline
+    expect(timeline()?.[0]).toEqual({ kind: 'reasoning_summary', itemId: 'reason-1', completedAtMs: null })
+    store.ingestCanonical('thread-1', {
+      type: 'item/completed', threadId: 'thread-1', turnId: 'turn-1', completedAtMs: 90,
+      item: { type: 'reasoning', id: 'reason-1', summary: [], content: [], summaryRetracted: true },
+    }, 4)
+    store.ingestTransientCanonical('thread-1', { ...update, textOffset: 13, delta: ' tail' })
+    vi.runAllTimers()
+    expect(timeline()).toEqual([])
+  })
+
   it.each(['completed', 'interrupted', 'failed'] as const)(
     'keeps private reasoning out of the %s turn',
     (status) => {
@@ -849,7 +958,17 @@ describe('ChatTranscriptStore canonical projection', () => {
 
     expect(
       store.getSnapshot('thread-1').messages[0]?.runTimeline?.map((item) => item.itemId)
-    ).toEqual(['work:reviewing', 'work:starting'])
+    ).toEqual(['work:reviewing', 'work:starting', 'reason-order'])
+    expect(store.getSnapshot('thread-1').messages[0]?.runTimeline?.at(-1)).toEqual({
+      kind: 'reasoning_summary', itemId: 'reason-order', completedAtMs: null,
+    })
+    store.ingestCanonical('thread-1', {
+      type: 'item/completed', threadId: 'thread-1', turnId: 'turn-1', completedAtMs: 4,
+      item: { type: 'reasoning', id: 'reason-order', summary: [], content: [] },
+    }, 4)
+    vi.runAllTimers()
+    expect(store.getSnapshot('thread-1').messages[0]?.runTimeline?.map(item => item.itemId))
+      .toEqual(['work:reviewing', 'work:starting'])
   })
 
   it('projects compaction as one independent canonical Working item', () => {

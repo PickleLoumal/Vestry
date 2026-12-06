@@ -5,7 +5,9 @@ import { SourceFavicon } from './SourceFavicon'
 import { webCitationExcerpt } from './webCitationExcerpt'
 import { webPublicationDate } from './webPublicationDate'
 import { createRevealProjection } from './answerRevealProjection'
-import { answerMarkdownParser, LIVE_EVIDENCE_MARKER } from './answerMarkdown'
+import {
+  answerMarkdownParser, LIVE_EVIDENCE_MARKER, splitStreamingMarkdown, type ParsedStreamingMarkdown,
+} from './answerMarkdown'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { GenUiArtifact, latestGenUiArtifacts } from '@/components/genui/GenUiArtifact'
 import {
@@ -32,7 +34,7 @@ import { GENUI_MIME } from '@vestry/runtime-contracts'
 import { motion, useReducedMotion } from 'framer-motion'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
-import { Fragment, type ReactNode, memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, type ReactNode, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toHast } from 'mdast-util-to-hast'
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
 import { jsx } from 'react/jsx-runtime'
@@ -1900,7 +1902,7 @@ type MarkdownNode = {
   url?: string
   title?: string | null
   alt?: string | null
-  data?: { hProperties?: Record<string, unknown> }
+  data?: { hName?: string; hProperties?: Record<string, unknown> }
   spread?: boolean
   children?: MarkdownNode[]
   align?: Array<'left' | 'center' | 'right' | null>
@@ -1916,12 +1918,25 @@ export const prepareEvidencePreview = (markdown: string): string =>
     .replace(/\[([^\]\n]*)\]\(value:[^)\n]*$/i, '$1')
     .replace(/\[(?:fact|value|cite):[^\]\n]*$/i, '')
 
-const previewBlocksFromMarkdown = (markdown: string): PreviewBlock[] => {
-  const root = answerMarkdownParser.parse(prepareEvidencePreview(markdown)) as unknown as MarkdownNode
-  const definitions = (root.children ?? []).filter((node) => node.type === 'definition' || node.type === 'footnoteDefinition')
-  return (root.children ?? []).filter((node) => node.type !== 'definition' && node.type !== 'footnoteDefinition')
-    .map((node) => ({ type: 'markdown', node, definitions }))
+// Keep the parse cursor local to this mounted answer. Only committed snapshots
+// can become the base for the next append (including a replacement/retraction).
+function usePreviewMarkdown(markdown: string | null) {
+  const previous = useRef<ParsedStreamingMarkdown>(undefined)
+  const parsed = useMemo(() => markdown === null ? undefined
+    : splitStreamingMarkdown(prepareEvidencePreview(markdown), previous.current), [markdown])
+  useLayoutEffect(() => { previous.current = parsed }, [parsed])
+  const blocks = useMemo(() => {
+    const chunks = parsed ? [...parsed.completed, ...(parsed.pending ? [parsed.pending] : [])] : []
+    const nodes = chunks.flatMap(chunk => chunk.tree.children) as unknown as MarkdownNode[]
+    const isDefinition = (node: MarkdownNode) => node.type === 'definition' || node.type === 'footnoteDefinition'
+    const definitions = nodes.filter(isDefinition)
+    return nodes.filter(node => !isDefinition(node))
+      .map((node): PreviewBlock => ({ type: 'markdown', node, definitions }))
+  }, [parsed])
+  return { blocks, documentScoped: parsed?.documentScoped === true }
 }
+
+type PreviewElementCache = WeakMap<MarkdownNode, { path: string; element: ReturnType<typeof jsx> }>
 
 const valueAnnotationText = (node: MarkdownNode): string =>
   node.value ?? (node.children ?? []).map(valueAnnotationText).join('')
@@ -1972,16 +1987,31 @@ const renderPreviewInlines = (
   nodes: MarkdownNode[],
   evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
   path: string,
-  blocks?: PreviewBlock[]
+  blocks?: PreviewBlock[],
+  cache?: PreviewElementCache
 ): ReactNode => {
-  const annotate = (node: MarkdownNode, structuralPath: string): MarkdownNode => ({
-    ...node,
-    ...(node.type === 'list' || node.type === 'listItem' ? { spread: true } : {}),
-    data: { hProperties: { 'data-answer-structural-path': structuralPath } },
-    children: node.children?.map((child, index) => annotate(child,
-      node.type === 'list' ? `${structuralPath}.item.${index}` : `${structuralPath}.block.${index}`)),
-  })
-  const hast = toHast({ type: 'root', children: blocks ? [...blocks.map((block, index) => annotate(block.node, `${path}.block.${index}`)), ...(blocks[0]?.definitions ?? [])] : [{ type: 'paragraph', children: nodes }] } as MdastRoot, {
+  const elementsByPath = new Map<string, ReturnType<typeof jsx>>()
+  const nodesByPath = new Map<string, MarkdownNode>()
+  const annotate = (node: MarkdownNode, structuralPath: string, independent: boolean): MarkdownNode => {
+    const hProperties = { 'data-answer-structural-path': structuralPath }
+    if (cache && independent && ['paragraph', 'heading', 'list', 'blockquote', 'table', 'tableRow'].includes(node.type)) {
+      const hit = cache.get(node)
+      if (hit?.path === structuralPath) {
+        elementsByPath.set(structuralPath, hit.element)
+        return { type: 'cachedPreview', data: { hName: 'vestry-cached', hProperties } }
+      }
+      nodesByPath.set(structuralPath, node)
+    }
+    return {
+      ...node,
+      ...(node.type === 'list' || node.type === 'listItem' ? { spread: true } : {}),
+      data: { hProperties },
+      children: node.children?.map((child, index) => annotate(child,
+        node.type === 'list' ? `${structuralPath}.item.${index}` : `${structuralPath}.block.${index}`,
+        node.type === 'table')),
+    }
+  }
+  const hast = toHast({ type: 'root', children: blocks ? [...blocks.map((block, index) => annotate(block.node, `${path}.block.${index}`, true)), ...(blocks[0]?.definitions ?? [])] : [{ type: 'paragraph', children: nodes }] } as MdastRoot, {
     handlers: {
       link: (state, node) => node.url.toLowerCase().startsWith('value:')
         ? { type: 'element', tagName: 'vestry-value', properties: { reference: node.url.slice(6), value: valueAnnotationText(node) }, children: [] }
@@ -2040,9 +2070,17 @@ const renderPreviewInlines = (
     if (tag === 'code' && !props.className) props = { ...props, className: answerPresentation.inlineCode }
     return jsx(type, props, stableKey)
   }
-  return toJsxRuntime(hast, {
-    Fragment, jsx: renderElement, jsxs: renderElement,
-  })
+  const create: typeof jsx = (type, props, key) => {
+    const path = (props as { 'data-answer-structural-path'?: string })['data-answer-structural-path']
+    if (path && String(type) === 'vestry-cached') return elementsByPath.get(path)!
+    const element = renderElement(type, props, key)
+    if (path) {
+      const node = nodesByPath.get(path)
+      if (node) cache?.set(node, { path, element })
+    }
+    return element
+  }
+  return toJsxRuntime(hast, { Fragment, jsx: create, jsxs: create })
 }
 
 const PreviewInlineSequence = ({
@@ -2089,7 +2127,7 @@ type RevealState = {
   animate: boolean
 }
 
-type RevealDescriptor = Pick<AttributedAnswerSource, 'itemId' | 'revealOrigin'> & {
+type RevealDescriptor = Pick<AttributedAnswerSource, 'itemId' | 'revealOrigin' | 'kind'> & {
   target: string
 }
 
@@ -2268,10 +2306,13 @@ const clipPreviewText = (
   return clipped + takeVisible(value.slice(cursor), budget)
 }
 
+type PreviewClipCache = WeakMap<MarkdownNode, { consumed: number; clipped: MarkdownNode | null }>
+
 const clipPreviewInline = (
   node: MarkdownNode,
   evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
-  budget: RevealBudget
+  budget: RevealBudget,
+  cache: PreviewClipCache
 ): MarkdownNode | null => {
   if (node.type === 'link' && node.url?.toLowerCase().startsWith('value:')) {
     const visible = previewInlineVisibleText(node, evidenceByReference)
@@ -2284,30 +2325,43 @@ const clipPreviewInline = (
   }
   if (node.type === 'text') {
     const value = clipPreviewText(node.value ?? '', evidenceByReference, budget)
-    return value ? { ...node, value } : null
+    return value ? value === node.value ? node : { ...node, value } : null
   }
   if (node.type === 'inlineCode' || node.type === 'inlineMath' || node.type === 'code' || node.type === 'math') {
     const value = takeVisible(node.value ?? '', budget)
-    return value ? { ...node, value } : null
+    return value ? value === node.value ? node : { ...node, value } : null
   }
   if (node.type === 'image') {
     const alt = takeVisible(node.alt ?? '', budget)
-    return alt ? { ...node, alt } : null
+    return alt ? alt === node.alt ? node : { ...node, alt } : null
   }
   if (node.type === 'break') return budget.remaining > 0 ? node : null
+  const hit = cache.get(node)
+  const before = budget.remaining
+  if (hit && before > hit.consumed) {
+    budget.remaining -= hit.consumed
+    return hit.clipped
+  }
   const children = (node.children ?? []).flatMap((child) => {
-    const clipped = clipPreviewInline(child, evidenceByReference, budget)
+    const clipped = clipPreviewInline(child, evidenceByReference, budget, cache)
     return clipped ? [clipped] : []
   })
-  return children.length > 0 ? { ...node, children } : null
+  const clipped = !children.length ? null
+    : children.length === node.children?.length && children.every((child, index) => child === node.children?.[index])
+      ? node : { ...node, children }
+  // At the exact limit, trailing zero-width nodes can differ from a fully
+  // revealed subtree. Only a positive remainder establishes the reusable form.
+  if (budget.remaining > 0) cache.set(node, { consumed: before - budget.remaining, clipped })
+  return clipped
 }
 
 const clipPreviewBlock = (
   block: PreviewBlock,
   evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
-  budget: RevealBudget
+  budget: RevealBudget,
+  cache: PreviewClipCache
 ): PreviewBlock | null => {
-  const node = clipPreviewInline(block.node, evidenceByReference, budget)
+  const node = clipPreviewInline(block.node, evidenceByReference, budget, cache)
   return node ? { ...block, node } : null
 }
 
@@ -2431,20 +2485,25 @@ function clipCanonicalBlocksWithBudget(
   })
 }
 
+const STREAM_REVEAL_FRAME_MS = 16
+const STREAM_REVEAL_MIN_CHARS = 12
+const STREAM_REVEAL_MAX_CHARS = 48
+const STREAM_REVEAL_TARGET_FRAMES = 45
+
+// Publish the first frame of a verified document with the work receipt. Later
+// frames continue from the same cursor, including any visible preview prefix.
+const liveRevealCursor = (source: RevealDescriptor, revealed: number) =>
+  Math.min(source.target.length, revealed || (source.kind === 'canonical' ? STREAM_REVEAL_MIN_CHARS : 0))
+
 const initialRevealState = (source: RevealDescriptor): RevealState => {
   const animate = source.revealOrigin === 'live'
   return {
     itemId: source.itemId,
     target: source.target,
-    revealedChars: animate ? 0 : source.target.length,
+    revealedChars: animate ? liveRevealCursor(source, 0) : source.target.length,
     animate,
   }
 }
-
-const STREAM_REVEAL_FRAME_MS = 16
-const STREAM_REVEAL_MIN_CHARS = 12
-const STREAM_REVEAL_MAX_CHARS = 48
-const STREAM_REVEAL_TARGET_FRAMES = 45
 
 const reconcileRevealState = (current: RevealState, source: RevealDescriptor): RevealState => {
   if (current.itemId !== source.itemId) {
@@ -2455,7 +2514,7 @@ const reconcileRevealState = (current: RevealState, source: RevealDescriptor): R
       return {
         itemId: source.itemId,
         target: source.target,
-        revealedChars: Math.min(current.revealedChars, source.target.length),
+        revealedChars: liveRevealCursor(source, current.revealedChars),
         animate: true,
       }
     }
@@ -2471,7 +2530,7 @@ const reconcileRevealState = (current: RevealState, source: RevealDescriptor): R
     // become a typed canonical tree without its syntax characters, but the
     // amount already shown must never jump back to a raw-string common prefix.
     revealedChars: animate
-      ? Math.min(current.revealedChars, source.target.length)
+      ? liveRevealCursor(source, current.revealedChars)
       : source.target.length,
     animate,
   }
@@ -3224,11 +3283,8 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
   )
   const resolved = { source, parsed }
   const previewMarkdown = source.kind === 'preview' ? source.markdown : null
-  const previewBlocks = useMemo(
-    () => previewMarkdown === null ? [] : previewBlocksFromMarkdown(previewMarkdown),
-    [previewMarkdown]
-  )
-  const liveEvidence = resolved.source.kind === 'preview' ? resolved.source.liveEvidence : NO_LIVE_EVIDENCE
+  const { blocks: previewBlocks, documentScoped } = usePreviewMarkdown(previewMarkdown)
+  const liveEvidence = resolved.source.kind === 'preview' && resolved.source.liveEvidence.length ? resolved.source.liveEvidence : NO_LIVE_EVIDENCE
   const previewEvidence = useMemo(() => previewEvidenceIndex(liveEvidence), [liveEvidence])
   const visibleTarget = useMemo(
     () =>
@@ -3238,6 +3294,7 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
     [previewBlocks, previewEvidence, resolved.parsed]
   )
   const reveal = useAnswerReveal({
+    kind: resolved.source.kind,
     itemId: resolved.source.itemId,
     revealOrigin: resolved.source.revealOrigin,
     target: visibleTarget,
@@ -3302,10 +3359,15 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
     verifyingEvidenceIds,
   ])
 
+  // Cached elements and clips contain resolved evidence values.
+  const previewCaches = useMemo(() => ({
+    clips: new WeakMap() as PreviewClipCache,
+    elements: new WeakMap() as PreviewElementCache,
+  }), [previewEvidence])
   const previewProjection = useMemo(
     () => createRevealProjection(previewBlocks, (block, budget) =>
-      clipPreviewBlock(block, previewEvidence, budget)),
-    [previewBlocks, previewEvidence]
+      clipPreviewBlock(block, previewEvidence, budget, previewCaches.clips)),
+    [previewBlocks, previewEvidence, previewCaches]
   )
   const canonicalProjection = useMemo(() => {
     if (!resolved.parsed) return null
@@ -3322,6 +3384,15 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
   const canonicalBlockElements = useMemo(() =>
     new WeakMap<AnswerBlock, { path: string; node: ReactNode }>(), [context])
   const liveCharts = useMemo(() => latestGenUiArtifacts(artifacts), [artifacts])
+  const { isRevealing, revealedChars } = reveal
+  const previewContent = useMemo(() => {
+    if (previewMarkdown === null) return null
+    const blocks = isRevealing ? previewProjection(revealedChars) : previewBlocks
+    // Link definitions and footnote numbering depend on the complete document.
+    return renderPreviewInlines([], previewEvidence, resolved.source.itemId, blocks,
+      documentScoped ? undefined : previewCaches.elements)
+  }, [previewMarkdown, isRevealing, revealedChars, previewProjection, previewBlocks,
+    previewEvidence, resolved.source.itemId, documentScoped, previewCaches])
   const renderCanonical = resolved.parsed !== null
   if (renderCanonical && resolved.parsed?.document.visibility === 'transient') return null
   if (
@@ -3333,9 +3404,6 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
     return null
   }
 
-  const visiblePreviewBlocks = reveal.isRevealing && previewProjection
-    ? previewProjection(reveal.revealedChars)
-    : previewBlocks
   const visibleCanonicalBlocks =
     renderCanonical && resolved.parsed
       ? reveal.isRevealing && canonicalProjection
@@ -3350,7 +3418,7 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
         canonicalBlockElements.set(block, { path, node })
         return node
       })
-    : renderPreviewInlines([], previewEvidence, resolved.source.itemId, visiblePreviewBlocks)
+    : previewContent
 
   return (
     <article

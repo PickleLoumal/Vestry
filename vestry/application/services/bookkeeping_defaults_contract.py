@@ -49,7 +49,7 @@ class TransactionDefaults(Observation):
     @model_validator(mode="after")
     def matching_input(self):
         if not self.query.strip() and (self.amount is None or self.currency is None):
-            raise ValueError("Provide a description or an amount and its currency")
+            raise ValueError("Pass query with the description to match, or pass amount and currency together")
         return self
 
 

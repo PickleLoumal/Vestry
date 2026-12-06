@@ -157,6 +157,34 @@ async def test_old_terminal_text_disagreement_preserves_streamed_content():
     )
 
 
+def test_empty_historical_seal_keeps_explicit_summary_parts_during_cold_replay():
+    from vestry.runtime.chat_protocol import compact_protocol_records
+
+    item = {"id": "reasoning", "type": "reasoning", "summary": [], "content": []}
+    part = {
+        "itemId": "reasoning",
+        "method": "item/reasoning/summaryTextDelta",
+        "summaryIndex": 0,
+    }
+    records = (
+        record(1, "item_started", {"item": item}),
+        record(2, "item_delta", {**part, "delta": "A😀", "textOffset": 0}),
+        record(3, "item_delta", {**part, "delta": "A😀B", "textOffset": 0}),
+        record(4, "item_completed", {"item": {**item, "content": ["internal"]}}),
+    )
+    for history in (records, compact_protocol_records(records)):
+        (completed,) = fold_protocol_items(history)
+        assert completed["summary"] == ["A😀B"]
+    retracted = record(
+        4, "item_completed", {"item": {**item, "summaryRetracted": True}}
+    )
+    superseded = (*records[:-1], retracted)
+    compacted = compact_protocol_records(superseded)
+    assert [entry.sequence for entry in compacted] == [1, 4]
+    assert fold_protocol_items(superseded) == fold_protocol_items(compacted)
+    assert fold_protocol_items(compacted)[0]["summary"] == []
+
+
 @pytest.mark.asyncio
 async def test_completed_reasoning_compacts_but_later_unfinished_delta_survives():
     records = (

@@ -25,11 +25,15 @@ async def test_database_uniqueness_and_atomicity(card_case, operation):
     async def insert(*names):
         return await writer.execute(
             {
-                "domain": "account",
-                "action": "insert",
-                "parameters": {
-                    "rows": [{"name": n, "currency_code": "HKD"} for n in names]
-                },
+                "commands": [
+                    {
+                        "domain": "account",
+                        "action": "insert",
+                        "parameters": {
+                            "rows": [{"name": n, "currency_code": "HKD"} for n in names]
+                        },
+                    }
+                ]
             }
         )
 

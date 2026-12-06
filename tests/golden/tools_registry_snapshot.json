@@ -61,6 +61,7 @@
     "spreadsheet_read",
     "tool_result_fetch",
     "tool_search",
+    "update_running_summary",
     "view_image",
     "vql_describe",
     "vql_query"
@@ -70,6 +71,7 @@
     "analysis_exec",
     "analysis_write",
     "ask_user_question",
+    "citation_check",
     "gmail_apply_labels_to_emails",
     "gmail_archive_emails",
     "gmail_batch_modify_email",
@@ -103,6 +105,7 @@
     "spreadsheet_read",
     "tool_result_fetch",
     "tool_search",
+    "update_running_summary",
     "view_image",
     "vql_describe",
     "vql_propose",
@@ -114,6 +117,7 @@
     "analysis_exec",
     "analysis_write",
     "ask_user_question",
+    "citation_check",
     "gmail_apply_labels_to_emails",
     "gmail_archive_emails",
     "gmail_batch_modify_email",
@@ -147,6 +151,7 @@
     "spreadsheet_read",
     "tool_result_fetch",
     "tool_search",
+    "update_running_summary",
     "view_image",
     "vql_describe",
     "vql_propose",
@@ -301,11 +306,39 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nUse vql_query for ledger reads and calculations and vql_describe for their contracts.\nIf status is running, poll execution_id with analysis_write. On failure, inspect the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later script failure.",
+        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nUse vql_query for ledger reads and calculations and vql_describe for their contracts.\nIf status is running, poll execution_id with analysis_write. On failure, inspect the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later script failure.\nWrite activity_title from the arguments of this specific call. Describe the operation and its target in plain language. Match the level of detail returned: sorting keeps individual records; grouping and calculating totals produces a summary. Describe a selection by what its filter actually tests. A keyword match establishes a text match only. Leave the broader purpose, inferred classifications, financial amounts and conclusions for the answer.",
         "name": "analysis_exec",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "activity_title": {
+              "additionalProperties": false,
+              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "properties": {
+                "completed": {
+                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Completed",
+                  "type": "string"
+                },
+                "running": {
+                  "description": "Short title while this operation is in progress.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Running",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "running",
+                "completed"
+              ],
+              "title": "ToolActivityTitle",
+              "type": "object"
+            },
             "cmd": {
               "description": "Shell command to execute.",
               "maxLength": 1048576,
@@ -550,6 +583,67 @@
           },
           "required": [
             "questions"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "skills",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:d19614ebe106b7c2728550f0252340fa63527fbb4bf5ba8e12b21bee95d46c9c",
+        "tool_ref": "citation_check@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "default",
+        "group": "skills",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Check answer citations"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "citation_check",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "full",
+        "never_persist": false,
+        "persist_above_chars": 40000,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Check the exact Markdown draft against this turn's evidence before answering. Returns citation and quantity issues with the affected claims.",
+        "name": "citation_check",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "markdown": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "markdown"
           ],
           "type": "object"
         },
@@ -3263,11 +3357,39 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Retrieve the latest provider observation for one explicit currency pair. rate is quote_currency units per one base_currency unit. Includes the quote date and retrieval time; it is not a historical settlement rate. An unsuccessful attempt does not establish continuing provider downtime.",
+        "description": "Retrieve the latest provider observation for one explicit currency pair. rate is quote_currency units per one base_currency unit. Includes the quote date and retrieval time; it is not a historical settlement rate. An unsuccessful attempt does not establish continuing provider downtime.\nWrite activity_title from the arguments of this specific call. Describe the operation and its target in plain language. Match the level of detail returned: sorting keeps individual records; grouping and calculating totals produces a summary. Describe a selection by what its filter actually tests. A keyword match establishes a text match only. Leave the broader purpose, inferred classifications, financial amounts and conclusions for the answer.",
         "name": "market_fx_rates",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "activity_title": {
+              "additionalProperties": false,
+              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "properties": {
+                "completed": {
+                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Completed",
+                  "type": "string"
+                },
+                "running": {
+                  "description": "Short title while this operation is in progress.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Running",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "running",
+                "completed"
+              ],
+              "title": "ToolActivityTitle",
+              "type": "object"
+            },
             "base_currency": {
               "description": "Currency to convert from (one unit).",
               "pattern": "^[A-Za-z]{3}$",
@@ -3333,11 +3455,39 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Macroeconomic context bundle (inflation, risk-free proxy, GDP growth). Call only when the user explicitly asks about macro conditions or their effect; never use it merely to answer a quote or price-history question.",
+        "description": "Macroeconomic context bundle (inflation, risk-free proxy, GDP growth). Call only when the user explicitly asks about macro conditions or their effect; never use it merely to answer a quote or price-history question.\nWrite activity_title from the arguments of this specific call. Describe the operation and its target in plain language. Match the level of detail returned: sorting keeps individual records; grouping and calculating totals produces a summary. Describe a selection by what its filter actually tests. A keyword match establishes a text match only. Leave the broader purpose, inferred classifications, financial amounts and conclusions for the answer.",
         "name": "market_macro_indicators",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "activity_title": {
+              "additionalProperties": false,
+              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "properties": {
+                "completed": {
+                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Completed",
+                  "type": "string"
+                },
+                "running": {
+                  "description": "Short title while this operation is in progress.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Running",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "running",
+                "completed"
+              ],
+              "title": "ToolActivityTitle",
+              "type": "object"
+            },
             "as_of": {
               "description": "Required current ledger business date (YYYY-MM-DD). This tool does not serve historical macro observations; provider retrieval time is returned separately.",
               "format": "date",
@@ -3398,11 +3548,39 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Canonical market-price read for a latest quote, recent price trend, or both. Fetches one or more tickers once and returns citable quote and period-summary evidence plus chart series. Use one widest requested period; do not also call market_macro_indicators unless the user explicitly asks for separate macroeconomic context.",
+        "description": "Canonical market-price read for a latest quote, recent price trend, or both. Fetches one or more tickers once and returns citable quote and period-summary evidence plus chart series. Use one widest requested period; do not also call market_macro_indicators unless the user explicitly asks for separate macroeconomic context.\nWrite activity_title from the arguments of this specific call. Describe the operation and its target in plain language. Match the level of detail returned: sorting keeps individual records; grouping and calculating totals produces a summary. Describe a selection by what its filter actually tests. A keyword match establishes a text match only. Leave the broader purpose, inferred classifications, financial amounts and conclusions for the answer.",
         "name": "market_quote_history",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "activity_title": {
+              "additionalProperties": false,
+              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "properties": {
+                "completed": {
+                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Completed",
+                  "type": "string"
+                },
+                "running": {
+                  "description": "Short title while this operation is in progress.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Running",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "running",
+                "completed"
+              ],
+              "title": "ToolActivityTitle",
+              "type": "object"
+            },
             "period": {
               "default": "3mo",
               "description": "One lookback window: 1mo, 3mo, 6mo, 1y, 2y, 5y, or 10y.",
@@ -4130,14 +4308,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "direct",
         "namespace": "runtime",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:aad2f26f7cb07aa249d716c8d68c725dd886af77c56cac336858a6f05df09505",
-        "tool_ref": "tool_result_fetch@2"
+        "schema_digest": "sha256:bfe9e883c5a23ee71d0ca4b0e628f4348be531ec119421b7465dd7345cafdd4a",
+        "tool_ref": "tool_result_fetch@3"
       },
       "display": {
         "activity_surface": "work",
@@ -4169,7 +4347,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read a session-owned result by reference. Use select_path for a specific field. References are not workspace files.",
+        "description": "Read a session-owned result by reference. Select missing fields together with select_path. References are not workspace files.",
         "name": "tool_result_fetch",
         "parameters": {
           "additionalProperties": false,
@@ -4185,8 +4363,19 @@
               "type": "string"
             },
             "select_path": {
-              "description": "Optional dotted path selector for narrowing a nested object inside the full payload. For arrays, use a known zero-based integer index only; if the index is uncertain, fetch preview or full instead of guessing a path. If a selected path returns path_unavailable, use the reported valid range or available keys instead of retrying adjacent indexes.",
-              "type": "string"
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                }
+              ],
+              "description": "A dotted path returns its value. A list returns values keyed by path in one read. Select fields inside the full payload. For arrays, use a known zero-based integer index only; if the index is uncertain, fetch preview or full instead of guessing a path. If a selected path returns path_unavailable, use the reported valid range or available keys instead of retrying adjacent indexes."
             },
             "view": {
               "description": "Defaults to preview, or full when selecting a field or page. Large values return json_text pages.",
@@ -4295,6 +4484,82 @@
               "type": "string"
             }
           },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "runtime",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:bca45ce9be27ffb36f4295b228ada7e734871c0f8922cd5479d1722a60885d49",
+        "tool_ref": "update_running_summary@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "runtime",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Work phase"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "update_running_summary",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "full",
+        "never_persist": false,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Label each requested objective that takes several calls alongside its first tool. Provide running and completed as complete short headings for the same objective in the user's language.",
+        "name": "update_running_summary",
+        "parameters": {
+          "additionalProperties": false,
+          "description": "Two short labels for the same action and target, in the conversation's language.",
+          "properties": {
+            "completed": {
+              "description": "Describe that same action after a successful return. Keep its scope unchanged.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+              "title": "Completed",
+              "type": "string"
+            },
+            "running": {
+              "description": "Short title while this operation is in progress.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+              "title": "Running",
+              "type": "string"
+            }
+          },
+          "required": [
+            "running",
+            "completed"
+          ],
+          "title": "ToolActivityTitle",
           "type": "object"
         },
         "strict": false,
@@ -4433,7 +4698,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Discover VQL relations and commands. Supply domain and view for parameters, columns, and selection syntax, domain and action for command parameters, or program=true for the graph grammar.",
+        "description": "Discover VQL relations and commands. Supply domain for views and default columns, domain and view for all fields and parameters, domain and action for command parameters, or program=true for the graph grammar.",
         "name": "vql_describe",
         "parameters": {
           "additionalProperties": false,
@@ -4515,7 +4780,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a VQL domain command in the existing proposal card. Manual mode waits for card approval; Approve for me uses the saved approval preference. Domain and action select the command contract.",
+        "description": "Prepare a VQL domain command in the existing proposal card. The card displays the proposed changes. Use the saved approval preference and check proposal_state for the outcome.\nWrite activity_title from the arguments of this specific call. Describe the operation and its target in plain language. Match the level of detail returned: sorting keeps individual records; grouping and calculating totals produces a summary. Describe a selection by what its filter actually tests. A keyword match establishes a text match only. Leave the broader purpose, inferred classifications, financial amounts and conclusions for the answer.",
         "name": "vql_propose",
         "parameters": {
           "$defs": {
@@ -4535,6 +4800,34 @@
             "action": {
               "description": "account: change, reconcile. budget: plan. category: change. goal: archive, define, funding, transfer, transition. installment: create. ledger: repair_history. payment: pay_statement, statement_control. subscription: change. transaction: insert, revise",
               "type": "string"
+            },
+            "activity_title": {
+              "additionalProperties": false,
+              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "properties": {
+                "completed": {
+                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Completed",
+                  "type": "string"
+                },
+                "running": {
+                  "description": "Short title while this operation is in progress.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Running",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "running",
+                "completed"
+              ],
+              "title": "ToolActivityTitle",
+              "type": "object"
             },
             "bindings": {
               "additionalProperties": {
@@ -4587,7 +4880,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:c2543ef864e669937ee9a5939745d41598dc98c87eccb394f14aadad75d0e82f",
+        "schema_digest": "sha256:e771c97cb9367742ff543dc154e2c2cf1d63a979cefc8abe7ec1f20bddcba114",
         "tool_ref": "vql_query@1"
       },
       "display": {
@@ -4620,7 +4913,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Query the ledger directly. Set domain and optional view; put date and field filters in where, then group_by and aggregates for totals. Each output table includes a result_id for reuse and answer_token links for reporting. rows_previewed marks a partial display; row_count covers the complete selected table. Use program for joins, windows, metrics or multiple outputs. vql_describe provides the contract.",
+        "description": "Query the ledger directly. Set domain and optional view; put date and field filters in where, then group_by and aggregates for totals. Each output table includes a result_id for reuse and answer_token links for reporting. rows_previewed marks a partial display; row_count covers the complete selected table. Use program for joins, windows, metrics or multiple outputs. Reuse an existing result with program.reuse when its snapshot, filters, columns, grain and limits cover the next selection. Query the source for broader coverage or newer data. vql_describe provides the contract.\nWrite activity_title from the arguments of this specific call. Describe the operation and its target in plain language. Match the level of detail returned: sorting keeps individual records; grouping and calculating totals produces a summary. Describe a selection by what its filter actually tests. A keyword match establishes a text match only. Leave the broader purpose, inferred classifications, financial amounts and conclusions for the answer.",
         "name": "vql_query",
         "parameters": {
           "$defs": {
@@ -5017,6 +5310,34 @@
           },
           "additionalProperties": false,
           "properties": {
+            "activity_title": {
+              "additionalProperties": false,
+              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "properties": {
+                "completed": {
+                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Completed",
+                  "type": "string"
+                },
+                "running": {
+                  "description": "Short title while this operation is in progress.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Running",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "running",
+                "completed"
+              ],
+              "title": "ToolActivityTitle",
+              "type": "object"
+            },
             "aggregates": {
               "items": {
                 "$ref": "#/$defs/Aggregate"
@@ -5140,7 +5461,7 @@
             },
             "program": {
               "additionalProperties": true,
-              "description": "A VQL graph with queries, reuse, inputs, joins, unions, windows, views, metrics or outputs. Pass this property alone.",
+              "description": "Pass program alone. queries bind named sources (name, domain, view, parameters, all_rows). Put where, group_by and aggregates in views over a named source. Use vql_describe(program=true) for the full schema.",
               "type": "object"
             },
             "view": {
@@ -5179,7 +5500,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:3463573cf28b3e001304ea88c24cf4c80c049976cf2adb44aaf05bef6bed028f",
+        "schema_digest": "sha256:7169dffaee3e2581052f42c182ad120d9087e0accddce6917daaa3c376ddeeb9",
         "tool_ref": "vql_write@1"
       },
       "display": {
@@ -5212,7 +5533,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Commit a ledger command in Unlimited mode. Pass domain, action and parameters, or commands and optional outputs for an atomic batch. Use vql_describe for the selected command. The receipt identifies committed rows.",
+        "description": "Commit ledger changes in Unlimited mode. Pass a nonempty commands array, with one element per named command in the same transaction. Use vql_describe for the selected command. Read the returned rows for the actual effect.\nWrite activity_title from the arguments of this specific call. Describe the operation and its target in plain language. Match the level of detail returned: sorting keeps individual records; grouping and calculating totals produces a summary. Describe a selection by what its filter actually tests. A keyword match establishes a text match only. Leave the broader purpose, inferred classifications, financial amounts and conclusions for the answer.",
         "name": "vql_write",
         "parameters": {
           "$defs": {
@@ -5226,11 +5547,22 @@
               "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
             },
             "Write": {
+              "$defs": {
+                "Identifier": {
+                  "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
+                  "pattern": "^[^\\W\\d]\\w*$",
+                  "type": "string"
+                },
+                "SourceAddress": {
+                  "type": "string",
+                  "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
+                }
+              },
               "additionalProperties": false,
               "description": "One domain command; its rows form one transaction at the domain owner.",
               "properties": {
                 "action": {
-                  "title": "Action",
+                  "description": "account: change, insert, reconcile. budget: plan. category: change, insert. goal: archive, define, funding, transfer, transition. installment: create. ledger: repair_history. payment: pay_statement, statement_control. subscription: change. transaction: insert, restore, revise, void",
                   "type": "string"
                 },
                 "bindings": {
@@ -5238,11 +5570,20 @@
                     "$ref": "#/$defs/SourceAddress"
                   },
                   "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
-                  "title": "Bindings",
                   "type": "object"
                 },
                 "domain": {
-                  "title": "Domain",
+                  "enum": [
+                    "account",
+                    "budget",
+                    "category",
+                    "goal",
+                    "installment",
+                    "ledger",
+                    "payment",
+                    "subscription",
+                    "transaction"
+                  ],
                   "type": "string"
                 },
                 "name": {
@@ -5251,7 +5592,7 @@
                 },
                 "parameters": {
                   "additionalProperties": true,
-                  "title": "Parameters",
+                  "description": "Fields of the selected command. Use vql_describe with domain and action for its parameter schema.",
                   "type": "object"
                 }
               },
@@ -5260,21 +5601,38 @@
                 "action",
                 "parameters"
               ],
-              "title": "Write",
               "type": "object"
             }
           },
           "additionalProperties": false,
+          "description": "Named domain commands and field dependencies in one ledger transaction.",
           "properties": {
-            "action": {
-              "description": "account: change, insert, reconcile. budget: plan. category: change, insert. goal: archive, define, funding, transfer, transition. installment: create. ledger: repair_history. payment: pay_statement, statement_control. subscription: change. transaction: insert, restore, revise, void",
-              "type": "string"
-            },
-            "bindings": {
-              "additionalProperties": {
-                "$ref": "#/$defs/SourceAddress"
+            "activity_title": {
+              "additionalProperties": false,
+              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "properties": {
+                "completed": {
+                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Completed",
+                  "type": "string"
+                },
+                "running": {
+                  "description": "Short title while this operation is in progress.",
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                  "title": "Running",
+                  "type": "string"
+                }
               },
-              "description": "JSON Pointers within parameters mapped to owned VQL field references. The executor resolves these values before the command is validated; code never copies source values.",
+              "required": [
+                "running",
+                "completed"
+              ],
+              "title": "ToolActivityTitle",
               "type": "object"
             },
             "commands": {
@@ -5284,24 +5642,6 @@
               "minItems": 1,
               "title": "Commands",
               "type": "array"
-            },
-            "domain": {
-              "enum": [
-                "account",
-                "budget",
-                "category",
-                "goal",
-                "installment",
-                "ledger",
-                "payment",
-                "subscription",
-                "transaction"
-              ],
-              "type": "string"
-            },
-            "name": {
-              "$ref": "#/$defs/Identifier",
-              "default": "written"
             },
             "outputs": {
               "anyOf": [
@@ -5317,13 +5657,12 @@
               ],
               "default": null,
               "title": "Outputs"
-            },
-            "parameters": {
-              "additionalProperties": true,
-              "description": "Fields of the selected command. Use vql_describe with domain and action for its parameter schema.",
-              "type": "object"
             }
           },
+          "required": [
+            "commands"
+          ],
+          "title": "MutationProgram",
           "type": "object"
         },
         "strict": false,

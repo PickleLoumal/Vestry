@@ -88,10 +88,9 @@ class LedgerCommandExecutor:
         )
 
     async def transaction_void(self, args):
-        removed = await LedgerTransactionModule(
+        return await LedgerTransactionModule(
             market_data_provider=self.provider
-        ).void(str(args.transaction_id), session=self.session)
-        return {"transaction_id": str(args.transaction_id), "voided": removed}
+        ).void_receipt(str(args.transaction_id), session=self.session)
 
     async def transaction_restore(self, args):
         return await LedgerTransactionModule(
