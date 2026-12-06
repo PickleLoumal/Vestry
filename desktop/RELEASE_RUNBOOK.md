@@ -201,7 +201,7 @@ from the reviewed release source. A receipt validates the cached Node binary
 before reuse. The tested Electron build and renderer typecheck are reused for
 the same source SHA; signing, notarization and installed-runtime gates remain.
 
-The ZIP blockmap is required for Mac differential downloads. A first update
+Pre-Sparkle clients require the ZIP blockmap for differential downloads. Their first update
 after installing from DMG still needs the complete ZIP; subsequent updates can
 reuse Electron updater's cached `update.zip`. Never promise differential
 downloads to clients without that cache. New builds check hourly and on resume with throttling. Previously installed
@@ -230,10 +230,9 @@ commit the private key. Keep it stable across releases. Local packaging needs
 `SPARKLE_PUBLIC_KEY`; appcast signing also needs the private key.
 
 Resource assembly runs `prepare-sparkle.sh`. `afterPack` embeds the public key
-before Apple signing, and the workflow signs the final ZIP using `sign_update`.
-The appcast generator checks that signature against the embedded public key.
+before Apple signing. Sparkle `generate_appcast` signs the full ZIP and generates a signed delta from the published baseline. The release workflow verifies both signatures and checks the baseline actually installs its advertised asset.
 Publish and read back `appcast.xml` together with the legacy channel YAML, DMG,
-ZIP and blockmap. Legacy feed assets remain required for pre-Sparkle clients.
+ZIP, generated delta and blockmap. Legacy feed assets remain required for pre-Sparkle clients.
 
 Acceptance must include the standard Sparkle windows (manual check, current
 version, available version/release notes, download, cancellation, install and

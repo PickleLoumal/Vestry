@@ -14,9 +14,9 @@ function preloadable<T extends ComponentType>(load: () => Promise<{ default: T }
 
 export const MobilePage = preloadable(() => import('@/pages/MobilePage'))
 
-export const LandingPage = preloadable(() =>
-  import('@/pages/landing').then((module) => ({ default: module.LandingPage }))
-)
+export const LandingPage = import.meta.env.VITE_VESTRY_RUNTIME_MODE === 'local_app'
+  ? null
+  : preloadable(() => import('@/pages/landing'))
 export const ArticlesPage = preloadable(() =>
   import('@/pages/ArticlesPage').then((module) => ({ default: module.ArticlesPage }))
 )

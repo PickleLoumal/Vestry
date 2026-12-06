@@ -199,14 +199,42 @@ class EmbeddedPostgres:
             process.kill()
             process.wait(timeout=5.0)
 
-    def ensure_database(self, runtime: PostgresRuntime, database: str) -> None:
+    def ensure_database(self, runtime: PostgresRuntime, database: str) -> bool:
         exists = self._run_psql(
             runtime,
             "postgres",
             f"SELECT 1 FROM pg_database WHERE datname = '{database}'",
         )
-        if "1" not in exists:
-            self._run_psql(runtime, "postgres", f'CREATE DATABASE "{database}"')
+        if "1" in exists:
+            return False
+        self._run_psql(runtime, "postgres", f'CREATE DATABASE "{database}"')
+        return True
+
+    def install_ledger_bootstrap(
+        self, runtime: PostgresRuntime, database: str, bootstrap: Path
+    ) -> None:
+        subprocess.run(
+            [
+                self.bin_dir / "psql",
+                "-Xq",
+                "--single-transaction",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-h",
+                runtime.host,
+                "-p",
+                str(runtime.port),
+                "-U",
+                runtime.user,
+                "-d",
+                database,
+                "-f",
+                bootstrap,
+            ],
+            env={**os.environ, "PGPASSWORD": runtime.password},
+            stdout=subprocess.DEVNULL,
+            check=True,
+        )
 
     def ensure_extension(
         self,

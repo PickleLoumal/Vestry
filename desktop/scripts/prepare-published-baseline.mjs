@@ -30,9 +30,13 @@ export async function preparePublishedBaseline(version, probe, explicitBaseline)
   if (!oldEntry) throw new Error('Published baseline manifest has no ZIP entry')
   const artifacts = path.join(probe, 'artifacts')
   fs.mkdirSync(artifacts, { recursive: true })
+  const cache = path.join(releaseRoot, 'cache', 'upgrade-baselines')
+  const previousArchive = path.join(cache, channel + '.zip')
   const publishedCache = await fetchPublishedZip(`${releases}/v${oldVersion}/${oldZip}`, path.join(artifacts, oldZip),
-    path.join(releaseRoot, 'cache', 'upgrade-baselines'), oldEntry)
-  return { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache }
+    cache, oldEntry, previousArchive)
+  const baseline = { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache, previousArchive }
+  fs.writeFileSync(path.join(probe, 'baseline.json'), JSON.stringify(baseline))
+  return baseline
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

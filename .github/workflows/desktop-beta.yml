@@ -561,7 +561,7 @@ jobs:
             "$UPDATE_ROLLOUT_PERCENTAGE"
           sparkle="$(bash desktop/scripts/fetch-sparkle.sh)"
           node desktop/scripts/prepare-sparkle-appcast.mjs "$manifest" \
-            desktop/release/mac-arm64/Vestry.app "$sparkle/bin/sign_update" "$RELEASE_REPOSITORY"
+            desktop/release/mac-arm64/Vestry.app "$sparkle/bin/generate_appcast" "$RELEASE_REPOSITORY" "${VESTRY_RELEASE_PROBE_ROOT}/u"
 
       - name: Verify release artifacts
         run: |
@@ -703,6 +703,8 @@ jobs:
             "desktop/release/${manifest}"
             "desktop/release/appcast.xml"
           )
+          shopt -s nullglob
+          assets+=(desktop/release/*.delta)
           if gh release view "$tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
             # Existing versioned binaries are immutable; retries may only fill
             # missing assets or update the rollout metadata.

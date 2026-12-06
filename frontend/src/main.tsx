@@ -47,7 +47,7 @@ function reportRendererFailure(error: unknown, errorCode: string, componentStack
 }
 
 async function loadApp(): Promise<ComponentType> {
-  if (import.meta.env.VITE_VESTRY_DEPLOY_TARGET === 'public_site') {
+  if (import.meta.env.VITE_VESTRY_RUNTIME_MODE !== 'local_app' && import.meta.env.VITE_VESTRY_DEPLOY_TARGET === 'public_site') {
     return (await import('./PublicApp')).default
   }
   return (await import('./App')).default

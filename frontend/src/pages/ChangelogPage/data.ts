@@ -7630,6 +7630,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         item('Open settings in the workspace', 'Settings now opens as a workspace tab, so you can switch back to the conversation or financial view you were using.'),
       ]),
       group('Fixed', [
+        item('Open a new ledger sooner', 'A fresh installation starts with the current ledger schema. Existing ledgers keep their migration and backup history.'),
+        item('Download smaller Mac updates', 'Compatible installations can update by downloading the changes since the preceding release.'),
         item('Keep your desktop session across reloads', 'Your online session carries through a background service reload.'),
         item('Continue an unfinished financial question', 'Chat can finish outstanding ledger work before checking and publishing the answer.'),
       ]),

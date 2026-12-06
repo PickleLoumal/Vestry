@@ -255,3 +255,84 @@ async def test_runtime_hardcut_preserves_history_and_is_idempotent(
             await conn.close()
     finally:
         postgres.stop()
+
+
+def test_release_bootstrap_seeds_independent_atomic_ledgers(tmp_path):
+    bootstrap = ROOT / "desktop/resources/backend/ledger-bootstrap.sql"
+    if not bootstrap.is_file():
+        backend = tmp_path / "backend"
+        backend.mkdir()
+        for source in ("alembic", "alembic.ini"):
+            (backend / source).symlink_to(ROOT / source)
+        subprocess.run(
+            [
+                sys.executable,
+                ROOT / "desktop/scripts/compile-ledger-bootstrap.py",
+                backend,
+                tmp_path,
+            ],
+            env={**os.environ, "PYTHONPATH": str(ROOT)},
+            check=True,
+        )
+        bootstrap = backend / "ledger-bootstrap.sql"
+
+    head = ScriptDirectory(str(ROOT / "alembic")).get_current_head()
+    previously_allocated = set()
+    for install in ("first_install", "second_install"):
+        postgres = EmbeddedPostgres(tmp_path / install, preferred_port=38704)
+        try:
+            runtime = postgres.ensure_running()
+            db = "vestry_ledger"
+            assert postgres.ensure_database(runtime, db)
+            postgres.ensure_extension(runtime, db, "pg_trgm")
+            if install == "first_install":
+                broken = tmp_path / "broken.sql"
+                broken.write_bytes(bootstrap.read_bytes() + b"\nSELECT 1 / 0;\n")
+                with pytest.raises(subprocess.CalledProcessError):
+                    postgres.install_ledger_bootstrap(runtime, db, broken)
+                assert (
+                    postgres.execute_sql(
+                        runtime, db, "SELECT to_regclass('ledgers') IS NULL"
+                    ).strip()
+                    == "t"
+                )
+
+            postgres.install_ledger_bootstrap(runtime, db, bootstrap)
+            assert not postgres.ensure_database(runtime, db)
+            assert (
+                postgres.execute_sql(
+                    runtime, db, "SELECT version_num FROM alembic_version"
+                ).strip()
+                == head
+            )
+            assert (
+                postgres.execute_sql(
+                    runtime,
+                    db,
+                    """
+                SELECT pg_has_role(current_user, 'vestry_credit_runtime', 'MEMBER')
+                  AND has_table_privilege(
+                    'vestry_credit_runtime', 'ai_usage_events', 'INSERT')
+                  AND NOT has_table_privilege(
+                    'vestry_credit_runtime', 'ai_usage_events', 'DELETE')
+            """,
+                ).strip()
+                == "t"
+            )
+            ids = set(
+                postgres.execute_sql(
+                    runtime,
+                    db,
+                    """
+                SELECT id FROM ledgers
+                UNION ALL
+                SELECT f.id FROM fx_rates f JOIN fx_publications p USING (ledger_id)
+                JOIN ledgers l ON l.id = f.ledger_id
+            """,
+                ).splitlines()
+            )
+            assert len(ids) == 12
+            assert ids.isdisjoint(previously_allocated)
+            previously_allocated.update(ids)
+        finally:
+            postgres.stop()

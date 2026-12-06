@@ -110,7 +110,7 @@ function AppContent() {
       <Routes>
         <Route
           path="/"
-          element={isLocalAppMode() ? <Navigate to="/overview" replace /> : <LandingPage />}
+          element={LandingPage ? <LandingPage /> : <Navigate to="/overview" replace />}
         />
         <Route path="/articles" element={<ArticlesPage />} />
         <Route path="/budget" element={<BudgetPage />} />
