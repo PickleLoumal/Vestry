@@ -416,6 +416,7 @@ def _run(argv: list[str] | None, owners: ExitStack) -> int:
     runtime_dsn: str | None = None
     postgres: EmbeddedPostgres | None = None
     runtime: Any = None
+    ledger_created = False
     existing_installation = (home / "pgdata" / "PG_VERSION").exists()
 
     if admission.draining:
@@ -440,7 +441,7 @@ def _run(argv: list[str] | None, owners: ExitStack) -> int:
         if admission.draining:
             return 0
 
-        postgres.ensure_database(runtime, LEDGER_DB_NAME)
+        ledger_created = postgres.ensure_database(runtime, LEDGER_DB_NAME)
         postgres.ensure_database(runtime, RUNTIME_DB_NAME)
         if not postgres.ensure_extension(runtime, RUNTIME_DB_NAME, "pgcrypto"):
             print(
@@ -499,6 +500,23 @@ def _run(argv: list[str] | None, owners: ExitStack) -> int:
                 inspect_migrations,
             )
 
+            bootstrap = root / "ledger-bootstrap.sql"
+            if (
+                not existing_installation
+                and ledger_created
+                and settings.ledger_db_schema in (None, "public")
+                and bootstrap.is_file()
+            ):
+                try:
+                    postgres.install_ledger_bootstrap(
+                        runtime, LEDGER_DB_NAME, bootstrap
+                    )
+                except Exception as exc:
+                    _capture_exception(exc, stage="migrations")
+                    return 1
+                _announce_startup_stage(
+                    "ledger_initialized", started_at=startup_started_at
+                )
             migration_inspection = inspect_migrations(
                 postgres, runtime, root, ledger_schema=settings.ledger_db_schema
             )

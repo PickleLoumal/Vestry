@@ -142,6 +142,11 @@ if [[ "$ready" != "true" ]]; then
   echo "Sidecar did not become ready after $((SECONDS - ready_started))s (budget ${ready_timeout}s)." >&2
   exit 1
 fi
+grep '^VESTRY_DESKTOP_STAGE ' "$smoke_log"
+grep -q '^VESTRY_DESKTOP_STAGE stage=ledger_initialized ' "$smoke_log" || {
+  echo "Fresh packaged ledger did not use the release bootstrap" >&2
+  exit 1
+}
 echo "==> sidecar ready after $((SECONDS - ready_started))s"
 
 echo "==> supabase password grant"
