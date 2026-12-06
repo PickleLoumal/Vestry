@@ -1,5 +1,7 @@
 """Native model tools for the VQL catalog, query algebra, and ledger proposals."""
 
+import json
+
 from pydantic import ValidationError
 
 from vestry.orchestrator.tool_contract import (
@@ -27,6 +29,84 @@ def native_vql_output(published):
     return {**published.preview(20), "proof_refs": list(published.proof_refs)}
 
 
+def native_vql_reference_preview(output, budget=None):
+    """Pack attributable cells first, keeping the full selection available by ID."""
+
+    def size(value):
+        return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
+
+    items = output["items"]
+    visible = {}
+    preview = {
+        "protocol": output["protocol"],
+        "items": visible,
+        "output_count": len(items),
+        "fetch_scope": "Rows are a preview. Fetch omitted fields and evidence by path. "
+        "Use program.reuse with result_id for the complete selected relation.",
+    }
+    if "committed" in output:
+        preview["committed"] = output["committed"]
+    remaining = min(8000, budget if budget is not None else 8000) - size(preview)
+    if remaining < 0:
+        count_only = {"output_count": len(items)}
+        return count_only if budget is None or size(count_only) <= budget else {}
+
+    def insert(target, key, value):
+        nonlocal remaining
+        cost = size({key: value}) - 2 + bool(target)
+        if cost <= remaining:
+            target[key] = value
+            remaining -= cost
+
+    for name, item in items.items():
+        handle = {
+            key: item[key]
+            for key in (
+                "result_id",
+                "answer_token",
+                "row_count",
+                "availability",
+                "coverage",
+            )
+        }
+        insert(visible, name, {**handle, "rows": [], "rows_previewed": 0})
+
+    def append_row(name, row):
+        nonlocal remaining
+        target = visible[name]
+        count = len(target["rows"])
+        cost = size(row) + bool(count) + len(str(count + 1)) - len(str(count))
+        if cost <= remaining:
+            target["rows"].append(row)
+            target["rows_previewed"] = count + 1
+            remaining -= cost
+
+    # A large table or a metric's lineage should not crowd out sibling values.
+    for name in visible:
+        item = items[name]
+        if len(item["rows"]) == 1:
+            append_row(name, item["rows"][0])
+
+    for name, target in visible.items():
+        item = items[name]
+        if "committed" in output and item.get("meaning"):
+            insert(target, "meaning", item["meaning"])
+        if item["scope"].get("scope_kind") != "named_metric":
+            for key in ("relation", "grain"):
+                insert(target, key, item[key])
+            insert(target, "fields", list(item["columns"]))
+            insert(target, "scope", item["scope"])
+
+    # Share space across tables, always returning a contiguous prefix from each.
+    for index in range(max((len(items[name]["rows"]) for name in visible), default=0)):
+        for name, target in visible.items():
+            rows = items[name]["rows"]
+            if len(rows) > 1 and len(target["rows"]) == index < len(rows):
+                append_row(name, rows[index])
+
+    return preview
+
+
 def native_vql_result_spec():
     from vestry.orchestrator.tool_result_store import DEFAULT_MODEL_TOOL_RESULT_CHARS
     from vestry.orchestrator.vql_runtime import restore_vql_proofs
@@ -40,6 +120,7 @@ def native_vql_result_spec():
         model_projector=lambda output: {
             key: value for key, value in output.items() if key != "proof_refs"
         },
+        preview_projector=native_vql_reference_preview,
         event_projector=project_result_activity,
         snapshot_policy=ToolResultSnapshotPolicy.NONE,
         restore_output=restore,
@@ -69,7 +150,7 @@ def make_vql_read_tools(engine, commands):
             "program": {
                 "type": "object",
                 "additionalProperties": True,
-                "description": "A VQL graph with queries, reuse, inputs, joins, unions, windows, views, metrics or outputs. Pass this property alone.",
+                "description": "Pass program alone. queries bind named sources (name, domain, view, parameters, all_rows). Put where, group_by and aggregates in views over a named source. Use vql_describe(program=true) for the full schema.",
             },
         },
     }
@@ -145,7 +226,10 @@ def make_vql_read_tools(engine, commands):
                 "Query the ledger directly. Set domain and optional view; put date and field filters "
                 "in where, then group_by and aggregates for totals. Each output table includes "
                 "a result_id for reuse and answer_token links for reporting. rows_previewed marks a partial display; row_count covers the complete selected table. Use program for "
-                "joins, windows, metrics or multiple outputs. vql_describe provides the contract."
+                "joins, windows, metrics or multiple outputs. Reuse an existing result with "
+                "program.reuse when its snapshot, filters, columns, grain and limits cover the "
+                "next selection. Query the source for broader coverage or newer data. "
+                "vql_describe provides the contract."
             ),
             runtime=ToolRuntimeSpec(prepare_arguments=prepare),
             semantics=ToolSemanticsSpec(interrupt_behavior="cancel"),

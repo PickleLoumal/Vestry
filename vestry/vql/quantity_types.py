@@ -8,6 +8,7 @@ from vestry.attribution.formula_semantics import (
     infer_formula_quantity_signature,
 )
 from vestry.canonical_json import canonical_json_bytes
+from vestry.vql import VqlQueryError
 from vestry.vql.catalog import column_label
 
 
@@ -109,7 +110,7 @@ def instantiate_aggregate(operation, inputs, shape, name):
         for item in inputs
     }
     if len(signatures) != 1 or any(item.numeric_value is None for item in inputs):
-        raise ValueError(
+        raise VqlQueryError(
             f"Aggregate {name}.{operation.name} over {operation.field!r} "
             f"requires compatible typed quantities; found "
             f"{sorted(signatures, key=str)!r} "
@@ -391,9 +392,8 @@ def expression_type(
             expression, tuple(signatures), parameter_bindings=bindings
         )
     except ValueError as error:
-        if location is None:
-            raise
-        raise ValueError(f"{location}: {error}") from error
+        message = f"{location}: {error}" if location else str(error)
+        raise VqlQueryError(message) from error
     shape, coordinates, identities = {"type": "quantity"}, {}, {}
     for key, value in {
         "unit": "currency" if dimension == "currency" else unit,

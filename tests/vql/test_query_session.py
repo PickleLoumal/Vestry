@@ -168,7 +168,7 @@ async def test_coding_reads_share_capture_until_native_command_writes():
     async def coding(arguments):
         if arguments["cmd"] == "write":
             await commands.execute(
-                {"domain": "account", "action": "insert", "parameters": {}}
+                {"commands": [{"domain": "account", "action": "insert", "parameters": {}}]}
             )
         else:
             await service.execute(

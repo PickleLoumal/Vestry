@@ -95,6 +95,7 @@ def test_file_tool_result_store_persists_preview_and_fetches_views(
         "value": 7.5,
     }
 
+
 def test_file_tool_result_store_rejects_cross_session_fetch(tmp_path: Path) -> None:
     from vestry.orchestrator.tool_result_store import FileToolResultStore
 
@@ -252,7 +253,10 @@ def test_default_model_result_budget_preserves_full_financial_rows(tmp_path):
     )
 
 
-def test_large_selected_json_is_losslessly_paged_within_its_session(tmp_path):
+@pytest.mark.parametrize("selection", ["message", ["message", "context.currency"]])
+def test_large_selected_json_is_losslessly_paged_within_its_session(
+    tmp_path, selection
+):
     import json
 
     from vestry.orchestrator.tool_result_store import FileToolResultStore
@@ -263,12 +267,12 @@ def test_large_selected_json_is_losslessly_paged_within_its_session(tmp_path):
         session_id="lunch",
         call_id="read",
         tool_name="gmail_read_email",
-        output={"message": body},
+        output={"message": body, "context": {"currency": "HKD"}},
         summary="notification",
         reference_kind="json_ref",
         fetch_tool_name="tool_result_fetch",
     )
-    args = {"reference_id": ref.reference_id, "view": "full", "select_path": "message"}
+    args = {"reference_id": ref.reference_id, "view": "full", "select_path": selection}
     offset = None
     pages = []
     while True:
@@ -278,7 +282,18 @@ def test_large_selected_json_is_losslessly_paged_within_its_session(tmp_path):
         offset = page["next_offset"]
         if offset is None:
             break
-    assert json.loads("".join(pages)) == body
+    expected = (
+        body
+        if isinstance(selection, str)
+        else {"message": body, "context.currency": "HKD"}
+    )
+    assert json.loads("".join(pages)) == expected
+    missing = store.fetch(
+        session_id="lunch",
+        reference_id=ref.reference_id,
+        select_path=["message", "context.missing"],
+    )
+    assert missing["path_error"]["selected_path"] == "context.missing"
     with pytest.raises(PermissionError):
         store.fetch(session_id="other", **args, offset=9)
     with pytest.raises(ValueError, match="offset"):

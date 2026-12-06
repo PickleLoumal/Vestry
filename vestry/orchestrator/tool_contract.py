@@ -181,6 +181,7 @@ type EvidenceExtractor = Callable[
 ]
 type EvidenceEmptyResultPredicate = Callable[[dict[str, Any]], bool]
 type ModelOutputProjector = Callable[[Any], Any]
+type ReferencePreviewProjector = Callable[[Any, int | None], dict[str, Any]]
 type ToolResultValidator = Callable[[Any], dict[str, Any] | BaseModel]
 type AutomationCompletionResolver = Callable[[dict[str, Any]], Any | Awaitable[Any]]
 type ToolCapabilityKind = Literal[
@@ -496,6 +497,7 @@ class ToolResultSpec:
         "interaction_ref",
     ] = "full"
     model_projector: ModelOutputProjector | None = None
+    preview_projector: ReferencePreviewProjector | None = None
     event_projector: ModelOutputProjector | None = None
     snapshot_policy: ToolResultSnapshotPolicy = ToolResultSnapshotPolicy.WHEN_EVIDENCE
     restore_output: (
