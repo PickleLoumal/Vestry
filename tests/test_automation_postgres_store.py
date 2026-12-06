@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
 
@@ -56,6 +57,87 @@ async def test_postgres_store_persists_owner_scoped_automation(automation_db) ->
     assert listed == [created]
     assert listed[0].execution_config["model"] == "gemini-3.5-flash"
     assert listed[0].grants[0]["tool_name"] == "get_net_worth"
+
+
+@pytest.mark.asyncio
+async def test_overview_skips_terminal_failures_before_selecting_latest_run(
+    automation_db,
+) -> None:
+    memory, store, user_id = automation_db
+    now = datetime(2026, 7, 10, tzinfo=UTC)
+    service = _service_with_net_worth(store, now=now)
+
+    with ledger_owner_scope(user_id):
+        expert = await service.create_automation(
+            user_id=user_id,
+            name="Daily review",
+            instruction="Review finances.",
+            triggers=schedule_trigger(
+                {"kind": "cron", "expression": "0 9 * * *", "timezone": "UTC"}
+            ),
+            execution_config={"model": "gemini-3.5-flash"},
+        )
+
+        async def overview_ids():
+            runs = await store.list_overview_runs(
+                user_id=user_id, automation_ids=[expert.id]
+            )
+            return [run.id for run in runs]
+
+        report = {
+            "schema_version": 2,
+            "full_text": "A verified report.",
+            "document_id": "report",
+            "document_digest": "a" * 64,
+            "title": None,
+            "summary": None,
+            "publication_availability": "unavailable",
+            "publication_verification_status": "unavailable",
+            "source": "verified_answer_output",
+        }
+
+        async def record_run(status, result, minute):
+            run = await service.run_now(user_id=user_id, automation_id=expert.id)
+            async with memory._connection() as conn:
+                await conn.execute(
+                    """UPDATE memory.automation_runs
+                    SET status=$2, result=$3::jsonb, completed_at=$4, updated_at=$4
+                    WHERE id=$1""",
+                    run.id,
+                    status,
+                    json.dumps(result) if result else None,
+                    now + timedelta(minutes=minute),
+                )
+            return run.id
+
+        await record_run("failed", report, 0)
+        assert await overview_ids() == []
+        older_id = await record_run("succeeded", report, 1)
+        report_id = await record_run("succeeded", report, 2)
+        await record_run("failed", report, 3)
+        await record_run("cancelled", None, 4)
+        await record_run("succeeded", None, 5)
+        async with memory._connection() as conn:
+            await conn.execute(
+                "UPDATE memory.automation_runs SET updated_at=$2 WHERE id=$1",
+                older_id,
+                now + timedelta(days=1),
+            )
+        assert await overview_ids() == [report_id]
+        history = await store.list_runs(user_id=user_id, automation_id=expert.id)
+        assert len(history) == 6
+
+        next_run = await service.run_now(user_id=user_id, automation_id=expert.id)
+        for status in ("queued", "running", "needs_approval"):
+            async with memory._connection() as conn:
+                await conn.execute(
+                    "UPDATE memory.automation_runs SET status=$2, updated_at=$3 "
+                    "WHERE id=$1",
+                    next_run.id,
+                    status,
+                    now + timedelta(minutes=6),
+                )
+            assert set(await overview_ids()) == {report_id, next_run.id}
 
 
 @pytest.mark.asyncio

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   OverviewAutomationPreviewView,
   OverviewExpertTeamView,
+  overviewExperts,
   sortExpertsByUpdatedAt,
 } from './OverviewAutomationPreview'
 
@@ -144,6 +145,42 @@ describe('sortExpertsByUpdatedAt', () => {
 })
 
 describe('OverviewExpertTeamView', () => {
+  const published = {
+    schema_version: 2, title: 'Published review', summary: 'Summary', full_text: 'Report',
+    document_id: 'doc', document_digest: 'a'.repeat(64), publication_availability: 'available',
+    publication_verification_status: 'passed', source: 'verified_answer_output',
+  } as const
+
+  it.each(['failed', 'cancelled'] as const)('keeps the expert accessible after a %s run', (status) => {
+    const expert = expertFixture('a', 'Weekly review', '2026-07-31T12:00:00Z')
+    const run = { ...expert.run!, status, result: published }
+    const onOpen = vi.fn()
+    render(
+      <MemoryRouter>
+        <OverviewExpertTeamView experts={overviewExperts([expert.automation], [run])} onOpenExpert={onOpen} />
+      </MemoryRouter>
+    )
+    expect(screen.queryByText('Published review')).not.toBeInTheDocument()
+    expect(screen.getByText('View expert')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Weekly review' }))
+    expect(onOpen.mock.calls[0][0].run).toBeNull()
+  })
+
+  it('keeps the report and a newer approval linked to their own sessions', () => {
+    const expert = expertFixture('a', 'Weekly review', '2026-07-31T12:00:00Z')
+    const report = { ...expert.run!, result: published, attempts: [{ session_id: 'report-session' }] } as AutomationRun
+    const approval = { ...report, id: 'next', status: 'needs_approval', result: null, attempts: [{ session_id: 'approval-session' }] } as AutomationRun
+    const onOpen = vi.fn()
+    render(
+      <MemoryRouter>
+        <OverviewExpertTeamView experts={overviewExperts([expert.automation], [report, approval])} onOpenExpert={onOpen} />
+      </MemoryRouter>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open Published review' }))
+    expect(onOpen.mock.calls[0][0].run).toBe(report)
+    expect(screen.getByRole('link', { name: 'Review approval request' })).toHaveAttribute('href', '/chat?session=approval-session')
+  })
+
   it('covers the complete expert image frame at every card aspect ratio', () => {
     render(
       <MemoryRouter>

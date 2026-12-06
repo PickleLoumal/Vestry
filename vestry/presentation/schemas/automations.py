@@ -328,7 +328,7 @@ class AutomationRunListResponse(BaseModel):
 
 
 class AutomationOverviewResponse(BaseModel):
-    """Overview identities and their latest updated result, without full history."""
+    """Experts with at most one completed report and one current run per expert."""
 
     automations: list[AutomationResponse]
     runs: list[AutomationRunResponse]

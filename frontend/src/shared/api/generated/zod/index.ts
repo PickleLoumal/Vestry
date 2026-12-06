@@ -26158,7 +26158,7 @@ export const ReadAutomationOverviewAutomationsOverviewGetResponse = zod
       })
     ),
   })
-  .describe('Overview identities and their latest updated result, without full history.')
+  .describe('Experts with at most one completed report and one current run per expert.')
 
 /**
  * Return a safe, non-executing projection of Automation domain tools.

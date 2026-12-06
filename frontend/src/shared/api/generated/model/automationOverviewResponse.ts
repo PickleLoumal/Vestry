@@ -9,7 +9,7 @@ import type { AutomationResponse } from './automationResponse'
 import type { AutomationRunResponse } from './automationRunResponse'
 
 /**
- * Overview identities and their latest updated result, without full history.
+ * Experts with at most one completed report and one current run per expert.
  */
 export interface AutomationOverviewResponse {
   automations: AutomationResponse[]

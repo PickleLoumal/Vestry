@@ -6095,7 +6095,7 @@ export interface components {
         };
         /**
          * AutomationOverviewResponse
-         * @description Overview identities and their latest updated result, without full history.
+         * @description Experts with at most one completed report and one current run per expert.
          */
         AutomationOverviewResponse: {
             /** Automations */
