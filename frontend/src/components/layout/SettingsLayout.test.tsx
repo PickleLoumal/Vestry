@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { SettingsSidebar } from './SettingsSidebar'
 import { SettingsLayout } from './SettingsLayout'
 import { setIconStyle } from '@/components/icons/iconStylePreference'
 
@@ -28,6 +29,15 @@ vi.mock('@/shared/api/runtime', () => ({
   isLocalAppMode: () => false,
 }))
 
+function SettingsWorkspace() {
+  return (
+    <>
+      <aside><SettingsSidebar onNavigate={() => {}} /></aside>
+      <SettingsLayout />
+    </>
+  )
+}
+
 describe('SettingsLayout', () => {
   afterEach(() => {
     act(() => setIconStyle('vestry'))
@@ -41,7 +51,7 @@ describe('SettingsLayout', () => {
       >
         <MemoryRouter initialEntries={['/settings/archived-chats']}>
           <Routes>
-            <Route path="/settings" element={<SettingsLayout />}>
+            <Route path="/settings" element={<SettingsWorkspace />}>
               <Route path="archived-chats" element={<div>Archived chats page</div>} />
             </Route>
           </Routes>
@@ -67,7 +77,7 @@ describe('SettingsLayout', () => {
       >
         <MemoryRouter initialEntries={['/settings/general']}>
           <Routes>
-            <Route path="/settings" element={<SettingsLayout />}>
+            <Route path="/settings" element={<SettingsWorkspace />}>
               <Route path="general" element={<div>General settings page</div>} />
             </Route>
           </Routes>
@@ -89,7 +99,7 @@ describe('SettingsLayout', () => {
       >
         <MemoryRouter initialEntries={['/settings/profile']}>
           <Routes>
-            <Route path="/settings" element={<SettingsLayout />}>
+            <Route path="/settings" element={<SettingsWorkspace />}>
               <Route path="profile" element={<div>Profile page</div>} />
               <Route
                 path="suggested-prompts"

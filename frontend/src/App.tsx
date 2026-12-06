@@ -87,12 +87,13 @@ function DesktopAuthenticatedBridge() {
     <>
       <NavigationStateProvider>
         <DesktopWorkspaceBridge />
-        <NavigationDataWarmup />
         <DesktopMenuBarBridge />
         <SettingsShortcut />
-        <AccountArchiveStateProvider>
-          <Outlet />
-        </AccountArchiveStateProvider>
+        <NavigationDataWarmup>
+          <AccountArchiveStateProvider>
+            <Outlet />
+          </AccountArchiveStateProvider>
+        </NavigationDataWarmup>
       </NavigationStateProvider>
     </>
   )
@@ -151,32 +152,32 @@ function AppContent() {
                 <Route path="/installments" element={<InstallmentsPage />} />
                 <Route path="/subscriptions" element={<SubscriptionsPage />} />
                 <Route path="/subscriptions/:id" element={<SubscriptionDetailPage />} />
-              </Route>
-              <Route path="/settings" element={<SettingsLayout />}>
-                <Route index element={<Navigate to="general" replace />} />
-                <Route path="profile" element={<ProfilePage />} />
-                <Route path="general" element={<DesktopSettingsPage />} />
-                <Route path="icons" element={<IconSettingsPage />} />
-                <Route path="appearance" element={<AppearanceSettingsPage />} />
-                <Route path="desktop" element={<Navigate to="/settings/general" replace />} />
-                <Route path="data-controls" element={<PrivacyDiagnosticsPage />} />
-                <Route path="privacy" element={<Navigate to="/settings/data-controls" replace />} />
-                <Route path="ai-models" element={<AiModelsPage />} />
-                <Route path="ai-providers" element={<Navigate to="/settings/ai-models" replace />} />
-                <Route path="ai-usage" element={<AiUsagePage />} />
-                <Route path="plan-usage" element={<PlanUsagePage />} />
-                <Route path="categories" element={<Navigate to="/categories" replace />} />
-                <Route path="imports/csv" element={<Navigate to="/settings/general" replace />} />
-                <Route path="skills" element={<SkillsPage />} />
-                <Route path="memory" element={<MemorySettingsPage />} />
-                <Route path="suggested-prompts" element={<SuggestedPromptsSettingsPage />} />
-                <Route
-                  path="danger-zone"
-                  element={<Navigate to="/settings/data-controls#settings-reset-data" replace />}
-                />
-                <Route path="memory/dream" element={<DreamMemoryPage />} />
-                <Route path="tools" element={<Navigate to="/settings/skills" replace />} />
-                <Route path="archived-chats" element={<ArchivedChatsPage />} />
+                <Route path="/settings" element={<SettingsLayout />}>
+                  <Route index element={<Navigate to="general" replace />} />
+                  <Route path="profile" element={<ProfilePage />} />
+                  <Route path="general" element={<DesktopSettingsPage />} />
+                  <Route path="icons" element={<IconSettingsPage />} />
+                  <Route path="appearance" element={<AppearanceSettingsPage />} />
+                  <Route path="desktop" element={<Navigate to="/settings/general" replace />} />
+                  <Route path="data-controls" element={<PrivacyDiagnosticsPage />} />
+                  <Route path="privacy" element={<Navigate to="/settings/data-controls" replace />} />
+                  <Route path="ai-models" element={<AiModelsPage />} />
+                  <Route path="ai-providers" element={<Navigate to="/settings/ai-models" replace />} />
+                  <Route path="ai-usage" element={<AiUsagePage />} />
+                  <Route path="plan-usage" element={<PlanUsagePage />} />
+                  <Route path="categories" element={<Navigate to="/categories" replace />} />
+                  <Route path="imports/csv" element={<Navigate to="/settings/general" replace />} />
+                  <Route path="skills" element={<SkillsPage />} />
+                  <Route path="memory" element={<MemorySettingsPage />} />
+                  <Route path="suggested-prompts" element={<SuggestedPromptsSettingsPage />} />
+                  <Route
+                    path="danger-zone"
+                    element={<Navigate to="/settings/data-controls#settings-reset-data" replace />}
+                  />
+                  <Route path="memory/dream" element={<DreamMemoryPage />} />
+                  <Route path="tools" element={<Navigate to="/settings/skills" replace />} />
+                  <Route path="archived-chats" element={<ArchivedChatsPage />} />
+                </Route>
               </Route>
             </Route>
           </Route>

@@ -15,19 +15,13 @@ import { type Location, useLocation } from 'react-router'
 // The authenticated user boundary destroys this store on sign-out/account change.
 type NavigationState = {
   values: Map<string, unknown>
-  returnLocation: Location | null
 }
 const NavigationLocationContext = createContext<Location | null>(null)
 const NavigationStateContext = createContext<NavigationState | null>(null)
 
 export function NavigationStateProvider({ children }: { children: ReactNode }) {
-  const [store] = useState<NavigationState>(() => ({ values: new Map(), returnLocation: null }))
+  const [store] = useState<NavigationState>(() => ({ values: new Map() }))
   const location = useLocation()
-  useLayoutEffect(() => {
-    if (!location.pathname.startsWith('/settings') && location.pathname !== '/onboarding') {
-      store.returnLocation = location
-    }
-  }, [location, store])
   return (
     <NavigationStateContext.Provider value={store}>
       <NavigationLocationContext.Provider value={location}>
@@ -35,10 +29,6 @@ export function NavigationStateProvider({ children }: { children: ReactNode }) {
       </NavigationLocationContext.Provider>
     </NavigationStateContext.Provider>
   )
-}
-
-export function useAppReturnLocation() {
-  return useContext(NavigationStateContext)?.returnLocation ?? null
 }
 
 /** Read saved controls at the instant a navigation intent occurs. */

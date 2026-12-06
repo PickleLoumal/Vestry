@@ -30,9 +30,11 @@ export function prefetchNavigationQuery<T, K extends QueryKey>(
   const key = hashKey(options.queryKey)
   const existing = requests.get(key)
   if (existing) return existing.done
-  if (requests.size >= MAX_PENDING_NAVIGATION_QUERIES) requests.values().next().value?.release()
 
   const retainedOptions = { ...options, gcTime: NAVIGATION_GC_TIME }
+  const done = client.prefetchQuery(retainedOptions)
+  if (client.getQueryState(options.queryKey)?.fetchStatus === 'idle') return done
+  if (requests.size >= MAX_PENDING_NAVIGATION_QUERIES) requests.values().next().value?.release()
   const observer = new QueryObserver(client, { ...retainedOptions, enabled: false })
   const unsubscribe = observer.subscribe(() => {})
   let released = false
@@ -46,7 +48,7 @@ export function prefetchNavigationQuery<T, K extends QueryKey>(
   const timer = setTimeout(release, NAVIGATION_REQUEST_GRACE)
   const entry = { done: Promise.resolve(), release }
   requests.set(key, entry)
-  entry.done = client.prefetchQuery(retainedOptions).finally(release)
+  entry.done = done.finally(release)
   return entry.done
 }
 

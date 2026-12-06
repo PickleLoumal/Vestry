@@ -1,0 +1,39 @@
+.workspace-page-boundary,
+.workspace-page-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.workspace-page-boundary { position: relative; }
+.workspace-page-boundary[aria-busy] > .workspace-page-content {
+  opacity: 0;
+  transition: opacity 100ms ease-in 500ms;
+}
+.workspace-page-boundary[aria-busy]::after,
+.workspace-page-placeholder::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 8px;
+  height: 16px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0;
+  animation: workspace-loading-caret 1s ease-in-out 1s infinite;
+  pointer-events: none;
+}
+.workspace-page-boundary[aria-busy] .workspace-page-placeholder::after { content: none; }
+@keyframes workspace-loading-caret {
+  0%, 40%, 100% { opacity: 1; }
+  50%, 90% { opacity: 0.2; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-page-boundary[aria-busy] > .workspace-page-content { transition: opacity 0s 500ms; }
+  .workspace-page-boundary[aria-busy]::after,
+  .workspace-page-placeholder::after { animation: workspace-loading-still 0s 1s forwards; }
+}
+@keyframes workspace-loading-still { to { opacity: 1; } }

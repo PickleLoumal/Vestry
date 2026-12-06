@@ -59,7 +59,7 @@ const AnimatedWorkspaceTab = forwardRef<
         onClick={onSelect}
         onKeyDown={onKeyDown}
       >
-        <NavigationIcon icon={tab.icon} size={15} strokeWidth={1.6} className="shrink-0" />
+        <NavigationIcon icon={tab.icon} classicIcon={tab.classicIcon} size={15} strokeWidth={1.6} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
       </button>
       <button

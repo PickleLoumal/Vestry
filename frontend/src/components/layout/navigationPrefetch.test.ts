@@ -31,6 +31,23 @@ afterEach(() => {
 })
 
 describe('navigation first-screen queries', () => {
+  it('only waits for the cold journal list and immediately reuses it during a background refresh', async () => {
+    const value = client()
+    const ready = () => prefetchNavigationData(value, '/transactions', 'UTC', 'user', undefined, undefined, true)
+    await ready()
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([expect.stringMatching(/^\/transactions\/list\?/)])
+    await value.invalidateQueries({ refetchType: 'none' })
+    const list = value.getQueryCache().getAll()[0]!
+    let complete!: () => void
+    fetcher.mockImplementationOnce(() => new Promise(resolve => { complete = () => resolve({ transactions: [], total: 0 }) }))
+    const refresh = value.refetchQueries({ queryKey: list.queryKey })
+    await ready()
+    expect(list.state.fetchStatus).toBe('fetching')
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    complete()
+    await refresh
+  })
+
   it('warms account identities on Quant without requesting balance analytics', async () => {
     const value = client()
     await prefetchNavigationData(value, '/overview', 'Asia/Hong_Kong', 'user')
