@@ -71,3 +71,23 @@ test('a failed range is retried after its siblings finish, without downloading t
   assert.deepEqual([...seen].sort((a, b) => a[0] - b[0]), [[0, 2], [block, 1], [2 * block, 1]])
   assert.deepEqual(fs.readFileSync(file), bytes)
 })
+
+test('the channel archive skips the network only when its bytes match the live manifest', async t => {
+  const { fetchPublishedZip } = await import('../scripts/fetch-published-zip.mjs')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-previous-release-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const previous = path.join(root, 'beta.zip'), target = path.join(root, 'prepared.zip')
+  const bytes = Buffer.from('published baseline'), digest = createHash('sha512').update(bytes).digest()
+  const entry = { size: bytes.length, sha512: digest.toString('base64') }
+  const fetch = () => fetchPublishedZip('https://invalid.example', target, root, entry, previous)
+  fs.writeFileSync(previous, bytes)
+  const directory = await fetch()
+  assert.deepEqual(fs.readFileSync(target), bytes)
+  assert.equal(fs.existsSync(directory), false)
+  fs.unlinkSync(target)
+  fs.writeFileSync(previous, Buffer.alloc(bytes.length))
+  fs.mkdirSync(directory)
+  fs.writeFileSync(path.join(directory, '0'), bytes)
+  await fetch()
+  assert.deepEqual(fs.readFileSync(target), bytes)
+})

@@ -4,7 +4,7 @@ import { preparePublishedBaseline } from './prepare-published-baseline.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import crypto from 'node:crypto'
+import { archiveDigest } from './fetch-published-zip.mjs'
 import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
@@ -18,16 +18,11 @@ if (execFileSync('ps', ['-axo', 'args='], { encoding: 'utf8' }).split('\n').some
   throw new Error('Close other packaged Vestry processes before running the published-app drill')
 }
 const receipt = path.join(probe, 'baseline.json')
-const { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache } =
+const { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache, previousArchive } =
   fs.existsSync(receipt) && !explicitBaseline
     ? JSON.parse(fs.readFileSync(receipt, 'utf8'))
     : await preparePublishedBaseline(version, probe, explicitBaseline)
 const zip = `Vestry-${version}-arm64.zip`
-const digest = async file => {
-  const hash = crypto.createHash('sha512')
-  for await (const chunk of fs.createReadStream(file)) hash.update(chunk)
-  return hash.digest('base64')
-}
 const oldMap = oldZip + '.blockmap'
 execFileSync('curl', ['-fsSL', '--retry', '3', '--max-time', '90', '-o', path.join(artifacts, oldMap),
   `${releases}/v${oldVersion}/${oldMap}`], { stdio: 'inherit' })
@@ -67,7 +62,7 @@ if (!accessToken) {
   if (!accessToken) throw new Error('Upgrade smoke authentication returned no token')
 }
 const provenance = { baseline: { version: oldVersion, manifestUrl, zipSha512: oldEntry.sha512 },
-  candidate: { version, zipSha512: await digest(path.join(artifacts, zip)) } }
+  candidate: { version, zipSha512: await archiveDigest(path.join(artifacts, zip)) } }
 fs.writeFileSync(path.join(probe, 'upgrade-provenance.json'), JSON.stringify(provenance, null, 2))
 const script = fileURLToPath(new URL('./e2e-full-update.mjs', import.meta.url))
 const child = spawn(process.execPath, [script, app, artifacts, path.join(probe, 'home'), probe, oldVersion, version, 'quit', 'published'], {
@@ -81,6 +76,15 @@ if (report.status !== 'passed' || report.baseline !== 'published' || report.oldV
 if (internalInstall) {
   fs.rmSync(applications, { recursive: true })
   fs.writeFileSync(path.join(probe, 'upgrade-installation.json'), JSON.stringify({ applications, internalInstall, cleaned: true }, null, 2))
+}
+// This cache is an optimization. The next run still authenticates its bytes
+// against the published channel manifest, even if publication was interrupted.
+try {
+  const temporary = previousArchive + '.' + process.pid
+  fs.copyFileSync(path.join(artifacts, zip), temporary, fs.constants.COPYFILE_FICLONE)
+  fs.renameSync(temporary, previousArchive)
+} catch (error) {
+  console.warn('Could not cache the next release baseline:', error.message)
 }
 fs.rmSync(publishedCache, { recursive: true, force: true })
 console.log(`Published upgrade verified: ${oldVersion} -> ${version}; report: ${probe}/full-update-report.json`)

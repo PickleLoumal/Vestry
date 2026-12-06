@@ -7,16 +7,28 @@ import path from 'node:path'
 
 const rangeSize = 2 * 1024 * 1024
 
-export async function fetchPublishedZip(url, destination, cache, { size, sha512 }) {
+export async function archiveDigest(file) {
+  const hash = createHash('sha512')
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk)
+  return hash.digest('base64')
+}
+
+export async function fetchPublishedZip(url, destination, cache, { size, sha512 }, previousArchive) {
   if (!Number.isSafeInteger(size) || size <= 0 || !/^[A-Za-z0-9+/]{86}==$/.test(sha512)) {
     throw new Error('Published baseline has no ZIP integrity metadata')
   }
   const directory = path.join(cache, Buffer.from(sha512, 'base64').toString('hex'))
   if (fs.statSync(destination, { throwIfNoEntry: false })?.size === size) {
-    const hash = createHash('sha512')
-    for await (const chunk of fs.createReadStream(destination)) hash.update(chunk)
-    if (hash.digest('base64') === sha512) return directory
+    if (await archiveDigest(destination) === sha512) return directory
     throw new Error('Prepared baseline ZIP does not match its published manifest')
+  }
+  if (previousArchive && fs.statSync(previousArchive, { throwIfNoEntry: false })?.size === size) {
+    fs.copyFileSync(previousArchive, destination, fs.constants.COPYFILE_FICLONE)
+    if (await archiveDigest(destination) === sha512) {
+      console.log('Verified previous channel archive from the release volume')
+      return directory
+    }
+    fs.unlinkSync(destination)
   }
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 })
   const parts = []
