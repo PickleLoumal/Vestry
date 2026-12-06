@@ -36,9 +36,7 @@ DEFAULT_BACKUP_RETENTION = 5
 MAX_ARCHIVE_MEMBERS = 100_000
 MAX_ARCHIVE_BYTES = 20 * 1024 * 1024 * 1024
 DATABASES = ("vestry_ledger", "vestry_rag")
-REQUIRED_RAG_DATA_MIGRATIONS = (
-    "20260810-canonical-replay-terminal-order-v1",
-)
+REQUIRED_RAG_DATA_MIGRATIONS = ("20260810-canonical-replay-terminal-order-v1",)
 
 _MAGIC = b"VESTRY-BACKUP\x00\x01"
 _SALT_BYTES = 16
@@ -174,6 +172,7 @@ def create_snapshot(
     """Create and verify one logical snapshot of both desktop databases."""
     backup_root = home / "backups"
     _secure_directory(backup_root)
+    reclaim_old_migration_snapshots(backup_root)
     safe_reason = "".join(
         char if char.isalnum() or char in "-_" else "-" for char in reason
     )
@@ -235,8 +234,28 @@ def create_snapshot(
                         recursive=False,
                         filter=_safe_tar_info,
                     )
+                    if candidate.is_file():
+                        # The archive now owns this staged copy. Reclaim it
+                        # before adding the next dump or portable file.
+                        candidate.unlink()
             temporary_archive.chmod(0o600)
-            verify_snapshot(temporary_archive, runtime=runtime)
+            # pg_restore already checked both staged dumps. Verify the bytes
+            # written to the archive against those same known-good hashes.
+            with tarfile.open(temporary_archive, "r:") as archive:
+                hashes = {}
+                stored_manifest = None
+                for member in _validated_members(archive):
+                    if not member.isfile():
+                        continue
+                    with archive.extractfile(member) as stream:
+                        if member.name == "manifest.json":
+                            stored_manifest = json.load(stream)
+                        else:
+                            hashes[member.name] = hashlib.file_digest(
+                                stream, "sha256"
+                            ).hexdigest()
+                if stored_manifest != manifest or hashes != manifest["files"]:
+                    raise DesktopBackupError("Backup integrity check failed")
             os.replace(temporary_archive, final_path)
             final_path.chmod(0o600)
         finally:
@@ -293,9 +312,7 @@ def _extract_snapshot(snapshot: Path, destination: Path) -> dict[str, Any]:
     }
     if set(expected_hashes) != actual_files:
         raise DesktopBackupError("Backup contents do not match its manifest")
-    required_dumps = {
-        f"databases/{database}.dump" for database in DATABASES
-    }
+    required_dumps = {f"databases/{database}.dump" for database in DATABASES}
     if not required_dumps.issubset(actual_files):
         raise DesktopBackupError("Backup database dumps are incomplete")
     for relative_name, expected_hash in expected_hashes.items():
@@ -348,7 +365,9 @@ def _assert_app_version_compatible(
         r"(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$"
     )
 
-    def version_key(value: str) -> tuple[int, int, int, int, tuple[tuple[int, object], ...]]:
+    def version_key(
+        value: str,
+    ) -> tuple[int, int, int, int, tuple[tuple[int, object], ...]]:
         match = semver.fullmatch(value)
         if match is None:
             raise ValueError(value)
@@ -372,7 +391,9 @@ def _assert_app_version_compatible(
         current_version = version_key(current_app_version)
     except ValueError:
         if current_app_version != "development":
-            raise DesktopBackupError("Backup contains an invalid Vestry version") from None
+            raise DesktopBackupError(
+                "Backup contains an invalid Vestry version"
+            ) from None
         return
     if backup_version > current_version:
         raise DesktopBackupError(
@@ -719,6 +740,29 @@ def inspect_migrations(
         target_ledger_heads=frozenset(_target_migration_heads(root)),
         runtime_data_pending=_pending_runtime_data_migrations(postgres, runtime),
     )
+
+
+def reclaim_old_migration_snapshots(backup_root: Path) -> None:
+    """Make room for a new snapshot, retaining the newest rollback point."""
+    snapshots = sorted(
+        (
+            p
+            for p in backup_root.glob("*-pre-migration.vestrysnapshot")
+            if re.fullmatch(r"\d{8}T\d{6}Z-pre-migration\.vestrysnapshot", p.name)
+            and p.is_file()
+            and not p.is_symlink()
+        ),
+        reverse=True,
+    )
+    if len(snapshots) < 2:
+        return
+    # The previous dump estimates the next one. Keep space for a staged
+    # dump plus its archive and headroom for PostgreSQL WAL/checkpoints.
+    target = 2 * snapshots[0].stat().st_size + 1024**3
+    for stale in reversed(snapshots[1:]):
+        if shutil.disk_usage(backup_root).free >= target:
+            break
+        stale.unlink(missing_ok=True)
 
 
 def prune_local_snapshots(home: Path, *, keep: int = DEFAULT_BACKUP_RETENTION) -> None:

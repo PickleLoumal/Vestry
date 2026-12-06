@@ -1279,12 +1279,37 @@ function installApplicationMenu(): void {
 // Boot
 // ---------------------------------------------------------------------------
 
+// Clear only renderer caches on the volume that owns them. The session
+// retains cookies, local storage, IndexedDB and offline user data.
+function maintainRendererCache(): void {
+  const check = async () => {
+    const store = session.defaultSession
+    const volume = await fs.promises.statfs(app.getPath('sessionData'))
+    if (volume.bavail * volume.bsize < 4 * 1024 ** 3 && await store.getCacheSize() > 0) {
+      await store.clearCache()
+      await store.clearCodeCaches({})
+    }
+  }
+  let stopped = false
+  let timer: NodeJS.Timeout | undefined
+  const maintain = async () => {
+    try { await check() } catch (error) { console.warn('Renderer cache maintenance failed', error) }
+    if (!stopped) timer = setTimeout(maintain, 60_000).unref()
+  }
+  app.once('will-quit', () => {
+    stopped = true
+    clearTimeout(timer)
+  })
+  void maintain()
+}
+
 async function boot(): Promise<void> {
   // Dev runs get their own data home so experiments never touch real data.
   const isolatedDataHome = process.env.CI === 'true' ? headlessCiDataHome : undefined
   const dataHome = isolatedDataHome
     ? path.resolve(isolatedDataHome)
     : path.join(app.getPath('appData'), app.isPackaged ? 'Vestry' : 'Vestry-Dev')
+  maintainRendererCache()
   desktopStartupToken = ensureDesktopStartupToken(dataHome)
   chatgptWrappingKey = chatGPTCredentialKey(dataHome)
   applicationWrappingKey = applicationCredentialKey(dataHome)
