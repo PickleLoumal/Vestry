@@ -13,11 +13,8 @@ import { BudgetSpendingChart } from './BudgetSpendingChart'
 import './budget-forecast-progress.css'
 import './budget-pace-ruler.css'
 
-const shortMonth = (month: string) =>
-  new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    timeZone: 'UTC',
-  }).format(new Date(`${month}-01T00:00:00Z`))
+const monthFormatter = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' })
+const shortMonth = (month: string) => monthFormatter.format(new Date(`${month}-01T00:00:00Z`))
 const longMonth = (month: string) => `${shortMonth(month)} ${month.slice(0, 4)}`
 const SUMMARY_MONEY_OPTIONS = {
   minimumFractionDigits: 2,

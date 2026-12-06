@@ -1,5 +1,5 @@
 import type { AccountResponse } from '@/shared/api'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MostUsedCardsCarousel, selectMostUsedCards } from './MostUsedCardsCarousel'
@@ -86,6 +86,12 @@ describe('Most used cards carousel', () => {
   })
 
   it('renders the shared card face and real money, detail triggers and keyboard/arrow scrolling', () => {
+    let deliverInitialSize!: () => void
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { deliverInitialSize = callback }
+      observe() {}
+      disconnect() {}
+    })
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500)
     const scrollWidth = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1500)
     const cardWidth = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(248)
@@ -133,6 +139,7 @@ describe('Most used cards carousel', () => {
       const scrollTo = vi.fn()
       Object.defineProperty(list, 'scrollBy', { value: scrollBy, configurable: true })
       Object.defineProperty(list, 'scrollTo', { value: scrollTo, configurable: true })
+      act(deliverInitialSize)
       expect(screen.getByRole('button', { name: 'Previous cards' })).toBeDisabled()
       fireEvent.click(screen.getByRole('button', { name: 'Next cards' }))
       expect(scrollBy).toHaveBeenLastCalledWith({ left: 264 })

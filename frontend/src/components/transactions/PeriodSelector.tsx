@@ -3,8 +3,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils'
 import { Clock03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { motion, useReducedMotion } from 'motion/react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useReducedMotion } from 'motion/react'
+import { useLayoutEffect, useRef } from 'react'
 
 export type Period = '3m' | '6m' | '30d' | 'mtd' | 'last_month' | 'ytd' | 'custom'
 
@@ -86,39 +86,27 @@ export function PeriodSelector({
   const presetsRef = useRef<HTMLDivElement>(null)
   const previousValue = useRef(value)
   const reducedMotion = useReducedMotion()
-  const [pill, setPill] = useState({ left: 0, width: 0, animate: false })
+  const indicator = useRef<HTMLSpanElement>(null)
 
+  // The selected button owns the resting geometry. Only a change between
+  // presets needs motion; mounting a route or resizing it needs no DOM reads.
   useLayoutEffect(() => {
-    const active = presetsRef.current?.querySelector<HTMLButtonElement>(
-      'button[aria-pressed="true"]'
-    )
-    const changed = previousValue.current !== value
+    const from = previousValue.current
     previousValue.current = value
-    setPill({
-      left: active?.offsetLeft ?? 0,
-      width: active?.offsetWidth ?? 0,
-      animate: changed && value !== 'custom',
-    })
-  }, [value])
-
-  useLayoutEffect(() => {
-    const container = presetsRef.current
-    if (!container) return
-    // Resize only changes local geometry; never animate a page/layout relocation.
-    const observer = new ResizeObserver(() => {
-      const active = container.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
-      setPill((current) => {
-        const left = active?.offsetLeft ?? 0
-        const width = active?.offsetWidth ?? 0
-        return current.left === left && current.width === width
-          ? current
-          : { left, width, animate: false }
-      })
-    })
-    observer.observe(container)
-    for (const child of container.querySelectorAll('button')) observer.observe(child)
-    return () => observer.disconnect()
-  }, [])
+    const pill = indicator.current
+    if (from === value || reducedMotion || !pill?.animate) return
+    const previous = presetsRef.current?.querySelector<HTMLElement>(`[data-period="${from}"]`)
+    const active = pill.parentElement
+    if (!previous || !active) return
+    const animation = pill.animate(
+      [
+        { transform: `translateX(${previous.offsetLeft - active.offsetLeft}px)`, width: `${previous.offsetWidth}px` },
+        { transform: 'translateX(0)', width: '100%' },
+      ],
+      { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
+    )
+    return () => animation.cancel()
+  }, [value, reducedMotion])
 
   const rangeLabel = formatPeriodRangeLabel(startDate, endDate)
   const timezoneLabel = formatTimezoneLabel(timezone)
@@ -169,17 +157,6 @@ export function PeriodSelector({
           <TooltipContent side="top">{timezoneLabel}</TooltipContent>
         </Tooltip>
         <div ref={presetsRef} className="relative isolate flex items-center gap-1">
-          <motion.span
-            initial={false}
-            animate={{ x: pill.left, width: pill.width }}
-            transition={{
-              duration: pill.animate && !reducedMotion ? 0.22 : 0,
-              ease: [0.22, 1, 0.36, 1],
-            }}
-            className="pointer-events-none absolute inset-y-0 left-0 rounded-full bg-muted"
-            style={{ visibility: pill.width > 0 ? 'visible' : 'hidden' }}
-            aria-hidden="true"
-          />
           {PERIOD_PRESET_OPTIONS.map((option) => {
             const active = value === option.value
             return (
@@ -187,6 +164,7 @@ export function PeriodSelector({
                 key={option.value}
                 type="button"
                 onClick={() => onChange(option.value)}
+                data-period={option.value}
                 aria-pressed={active}
                 className={cn(
                   'relative rounded-full px-2.5 py-1 text-[12px] font-medium tracking-[-0.01em] transition-colors',
@@ -194,6 +172,13 @@ export function PeriodSelector({
                   active ? 'text-foreground' : 'text-secondary-text hover:text-foreground'
                 )}
               >
+                {active && (
+                  <span
+                    ref={indicator}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-full bg-muted"
+                  />
+                )}
                 <span className="relative">{option.label}</span>
               </button>
             )

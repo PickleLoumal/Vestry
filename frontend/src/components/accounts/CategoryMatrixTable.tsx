@@ -825,7 +825,7 @@ function CategoryCellButton({
   isSelected: boolean
   onClick: () => void
 }) {
-  const formatted = formatCompactNumber(value, currency)
+  const hasAmount = Number.isFinite(value) && value !== 0
 
   return (
     <button
@@ -834,7 +834,7 @@ function CategoryCellButton({
       disabled={!drillable}
       className={cn(
         'flex w-full flex-col items-end justify-center rounded-md text-right tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/15',
-        formatted ? 'text-strong' : 'text-disabled',
+        hasAmount ? 'text-strong' : 'text-disabled',
         drillable && 'cursor-pointer hover:bg-muted/80 active:bg-surface-pressed/70',
         !drillable && 'cursor-default',
         isSelected &&
