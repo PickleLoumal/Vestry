@@ -264,7 +264,6 @@ class TurnExecutionContext:
     rollout_response_items: tuple[Mapping[str, JsonValue], ...] = ()
     final_response_identity: FinalResponseIdentity | None = None
     pending_input_source: PendingTurnInputSource | None = None
-    start_evidence_checking: Callable[[], None] | None = None
 
     def __post_init__(self) -> None:
         if self.tool_runtime_state is not None:

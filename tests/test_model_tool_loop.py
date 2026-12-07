@@ -7761,7 +7761,7 @@ async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only
     from vestry.runtime.loop.source_evidence import DraftReview
 
     class Review:
-        async def review(self, text, _identity, *, allow_revision, structured):
+        async def review(self, text, _identity, *, allow_revision):
             if text == "verified":
                 return DraftReview(text)
             assert allow_revision
@@ -7905,3 +7905,37 @@ async def test_successive_native_tool_receipts_continue_the_same_author():
         assert "provider_tool_results" in str(call["input"])
         assert "runtime_provider_output_recovery" not in str(call["input"])
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == ["Compared all four manuals."]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("intervening_empty_response", [False, True])
+async def test_repeated_web_warning_preserves_answer_for_final_verification(intervening_empty_response):
+    from unittest.mock import AsyncMock
+
+    from vestry.attribution.run import AttributionRun
+    from vestry.attribution.verification import check_citation_draft
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
+    from vestry.runtime.loop.source_evidence import TurnEvidenceReview, native_search_evidence_sources
+
+    run = AttributionRun.open(run_id="trip", session_id="session")
+    receipt, = native_search_evidence_sources(({
+        "type": "web_search_call", "run_id": "trip", "item_id": "search", "status": "completed",
+        "action": {"sources": [{"url": "https://example.org/news", "snippet": "Bank news."}]},
+    },), run_id="trip")
+    run.ingest_tool_result(call_id="search", tool_name="web_search", drafts=receipt.drafts)
+    draft = "Which currency should I use?"
+    streams = [
+        [*assistant_message_events(draft, phase="final_answer", item_id=f"m{n}"),
+         ResponseCompleted(response_id=f"r{n}", usage={})]
+        for n in range(2)
+    ]
+    if intervening_empty_response:
+        streams.insert(1, [ResponseCompleted(response_id="empty", usage={})])
+    client = _FakeResponsesClient(streams)
+    review = TurnEvidenceReview(run, "owner", None, AsyncMock())
+    events = [event async for event in ModelToolLoop(client=client, evidence_review=review).run(
+        model="test-model", input=[{"role": "user", "content": "Help budget my trip."}],
+    )]
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [draft]
+    assert len(client.create_calls) == 2 + int(intervening_empty_response)
+    assert check_citation_draft(draft, run.freeze())["issue_counts"]["UNBOUND_WEB_RESEARCH"] == 1

@@ -271,36 +271,19 @@ async def test_agentic_route_honors_external_sequence_owner() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", [None, "agent", "draft_check", "verification", "cancel"])
-async def test_evidence_checking_spans_review_through_publication(failure):
+@pytest.mark.parametrize("failure", [None, "agent", "verification", "cancel"])
+async def test_evidence_checking_tracks_publication(failure):
     import asyncio
-    from unittest.mock import AsyncMock
 
     from vestry.runtime.loop.models import TurnStatus
-    from vestry.runtime.loop.source_evidence import TurnEvidenceReview
 
     run_id = "checking-lifecycle"
     base = _Agent(run_id)
     release_check = asyncio.Event()
 
     async def agent(context):
-        assert not any(
-            e.event == "work_activity" and e.activity_key == "checking_evidence"
-            for e in context.emitter.events
-        )
         if failure == "agent":
             raise RuntimeError("Agent failed")
-        async def reload_skill():
-            await release_check.wait()
-            if failure == "draft_check":
-                raise RuntimeError("Draft check failed")
-            return "Check the sources."
-
-        review = TurnEvidenceReview(
-            AttributionRun.from_snapshot(base.snapshot), None, None, AsyncMock(),
-            reload_skill, context.start_evidence_checking,
-        )
-        await review.review("你好", {}, allow_revision=True)
         return await base(context)
 
     async def verify(context, outcome):
@@ -309,6 +292,7 @@ async def test_evidence_checking_spans_review_through_publication(failure):
             for e in context.emitter.events
             if e.event == "work_activity" and e.activity_key == "checking_evidence"
         ]
+        await release_check.wait()
         assert [e.status for e in checking] == ["started"]
         assert not any(e.event == "answer_document" for e in context.emitter.events)
         if failure == "verification":

@@ -4099,23 +4099,23 @@ class ModelToolLoop:
             final_text = selected_final_item.text
             if self._evidence_review and final_response_identity:
                 review = await self._evidence_review.review(
-                    final_text, final_response_identity, structured=selected_final_item.has_structured_answer,
+                    final_text, final_response_identity,
                     allow_revision=(
                         citation_revision_count < self._progress_policy.max_citation_revisions
                         and next_turn_index < self._progress_policy.max_provider_turns
                     ),
                 )
                 final_text = review.markdown
-                if review.action == "continue":
+                # Give the author one opportunity to finish open research. A
+                # repeated advisory warning stays on the final verification graph.
+                if review.action == "continue" and citation_revision_count == 0:
+                    citation_revision_count += 1
                     for retraction in _assistant_preview_retractions(assistant_items):
                         yield retraction
-                    empty_response_count += 1
-                    if empty_response_count >= self._progress_policy.max_empty_responses:
-                        raise RuntimeError("The model did not complete an answer from the collected evidence.")
                     current_input, current_previous_response_id, current_continuation_state = await _commit_frontier(
                         next_input=[contextual_user_message(
                             source="answer_completion",
-                            content="Continue the original request from the results in this conversation. "
+                            content=review.feedback + " Continue the original request from the results in this conversation. "
                             "Use the available tools for any remaining work. Once the requested work is "
                             "complete, submit the answer with its supporting evidence in the requested format.",
                         )],

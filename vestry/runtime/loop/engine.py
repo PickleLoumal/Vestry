@@ -338,7 +338,6 @@ class VestryLoop:
                 execution_kind=plan.execution_kind,
                 tool_runtime_state=turn_snapshot.tool_runtime_state,
                 pending_input_source=pending_input_source,
-                start_evidence_checking=start_evidence_checking,
             )
 
             stage = "agent"

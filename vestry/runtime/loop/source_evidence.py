@@ -373,7 +373,6 @@ class TurnEvidenceReview:
     ledger_id: str | None
     snapshot_sink: CurrentTurnSourceSnapshotSink
     reload_citation_skill: Callable[[], Awaitable[str | None]] | None = None
-    start_checking: Callable[[], None] | None = None
     _citation_guidance: str | None = field(default=None, init=False, repr=False)
 
     async def admit(self, items: tuple[dict[str, Any], ...]) -> None:
@@ -399,10 +398,8 @@ class TurnEvidenceReview:
         )
 
     async def review(
-        self, draft: str, identity: Mapping[str, Any], *, allow_revision: bool, structured: bool = True
+        self, draft: str, identity: Mapping[str, Any], *, allow_revision: bool
     ) -> DraftReview:
-        if self.start_checking:
-            self.start_checking()
         evidence = self.run.evidence_since(0)
         web = [i for i in evidence if i.source == "web"]
         markdown = (
@@ -412,13 +409,11 @@ class TurnEvidenceReview:
             if web
             else draft
         )
-        if self.reload_citation_skill and self._citation_guidance is None:
-            self._citation_guidance = await self.reload_citation_skill() or ""
         current_research = any(
             i.origin_run_id == self.run.run_id and i.source not in {"user", "document"}
             for i in evidence
         )
-        if not (
+        if not allow_revision or not (
             web
             or WEB_REFERENCE_MARKER.search(draft)
             or current_research
@@ -430,13 +425,12 @@ class TurnEvidenceReview:
         defects = [issue for issue in report["issues"] if is_local_citation_defect(issue)]
         if not defects:
             grounded = report["checked_citation_groups"] or report["checked_values"]
-            if "UNBOUND_WEB_RESEARCH" in report["issue_counts"] or (
-                current_research and not structured and not grounded
-            ):
-                return DraftReview(markdown, "continue")
+            if not grounded and "UNBOUND_WEB_RESEARCH" in report["issue_counts"]:
+                return DraftReview(markdown, "continue", "No claim is linked to the retrieved pages. Use relevant evidence or explain what remains unknown.")
             return DraftReview(markdown)
-        if not allow_revision:
-            return DraftReview(markdown)
+
+        if self.reload_citation_skill and self._citation_guidance is None:
+            self._citation_guidance = await self.reload_citation_skill() or ""
 
         # Receipts from the latest action precede earlier lookups. Keep the
         # producer's field and call identity even when several values coincide.

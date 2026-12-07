@@ -3345,7 +3345,6 @@ class AgentTurnExecutor:
 
         loop = ModelToolLoop(
             evidence_review=TurnEvidenceReview(
-                start_checking=context.start_evidence_checking,
                 run=attribution.run, user_id=checkpoint_user_id,
                 ledger_id=turn_context.active_ledger_id, snapshot_sink=attribution.source_snapshots.persist,
                 reload_citation_skill=reload_citation_skill if any(
