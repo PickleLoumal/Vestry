@@ -4,9 +4,12 @@
 !packages
 !packages/runtime-contracts
 !packages/runtime-contracts/**
+!packages/dot-ui
+!packages/dot-ui/package.json
+!packages/dot-ui/src
+!packages/dot-ui/src/**
 !packages/telemetry
-!packages/telemetry/sentry.ts
-!packages/telemetry/sentry-event-policy.ts
+!packages/telemetry/*.ts
 !packages/telemetry/package.json
 !packages/telemetry/package-lock.json
 !vestry
