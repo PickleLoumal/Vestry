@@ -14,6 +14,8 @@
 !vestry/orchestrator
 !vestry/orchestrator/internal_activity_labels.json
 !vestry/runtime
+!vestry/runtime/model_routing
+!vestry/runtime/model_routing/preference_aliases.json
 !vestry/runtime/plugins
 !vestry/runtime/plugins/*
 !vestry/runtime/plugins/*/plugin.json
