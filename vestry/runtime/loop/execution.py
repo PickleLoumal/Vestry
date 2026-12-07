@@ -210,6 +210,7 @@ from vestry.runtime.loop.models import (
 )
 from vestry.runtime.loop.source_evidence import (
     TurnEvidenceReview,
+    capture_image_citation,
     current_turn_evidence_sources,
     persist_and_ingest_current_turn_evidence,
 )
@@ -1310,7 +1311,7 @@ class _RuntimeEventCollector:
             execution_group=_execution_group(event.execution_group),
         )
         self._publish_financial_mission_update(event)
-        self._publish_tool_evidence_frontier()
+        self.publish_evidence_frontier()
         self._tool_results.append(
             ToolResultRecord(
                 call_id=event.call_id,
@@ -1371,14 +1372,27 @@ class _RuntimeEventCollector:
             cause_call_id=event.call_id,
         )
 
-    def _publish_tool_evidence_frontier(self) -> None:
+    def publish_evidence_frontier(
+        self,
+        captured_call: str | None = None,
+        proof: ToolResultProofPersistenceResult | None = None,
+    ) -> None:
         added = self._attribution_run.evidence_since(self._published_evidence_count)
         self._published_evidence_count = self._attribution_run.evidence_count
         if not added:
             return
         self._evidence_publication = self._attribution_run.publish_records()
         for call_id in dict.fromkeys(item.origin_call_id for item in added):
-            self._publish_source_frontier(call_id)
+            if call_id == captured_call and proof is not None:
+                self._announced_proof_call_ids.add(call_id)
+                self._publish_evidence_frontier(
+                    cause_call_id=call_id,
+                    proof_status=proof.status,
+                    proof_attempts=proof.attempts,
+                    proof_error_type=proof.last_error_type,
+                )
+            else:
+                self._publish_source_frontier(call_id)
 
     def _publish_source_frontier(self, cause_call_id):
         proof_task = self._source_snapshot_tasks.get(cause_call_id)
@@ -3144,8 +3158,9 @@ class AgentTurnExecutor:
         self,
         items: list[dict[str, Any]],
         turn_context: TurnContextSnapshot,
+        cite_image: Callable[[Mapping[str, Any]], Awaitable[str]] | None = None,
     ) -> list[dict[str, Any]]:
-        async def image_part(view: Mapping[str, Any]) -> dict[str, Any]:
+        async def image_parts(view: Mapping[str, Any]) -> list[dict[str, Any]]:
             try:
                 if (
                     self._provider_image_projector is None
@@ -3163,22 +3178,36 @@ class AgentTurnExecutor:
                         media_type=str(view["mediaType"]),
                     )
                 )
-                return {
-                    "type": "input_image",
-                    "image_url": image_url,
-                    "detail": str(view.get("detail") or "high"),
-                }
             except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
                 logger.warning(
                     "provider_image_unavailable",
                     source_id=view.get("sourceId"),
                     error_type=type(exc).__name__,
                 )
-                return {
-                    "type": "input_text",
-                    "text": f"[Image unavailable: {view.get('sourceId', 'unknown')}]. "
-                    "Use view_image again if the source is available.",
+                return [
+                    {
+                        "type": "input_text",
+                        "text": f"[Image unavailable: {view.get('sourceId', 'unknown')}]. "
+                        "Use view_image again if the source is available.",
+                    }
+                ]
+
+            parts = [
+                {
+                    "type": "input_image",
+                    "image_url": image_url,
+                    "detail": str(view.get("detail") or "high"),
                 }
+            ]
+            if cite_image is not None:
+                marker = await cite_image(view)
+                parts.append(
+                    {
+                        "type": "input_text",
+                        "text": f"Source for the preceding image: {marker}",
+                    }
+                )
+            return parts
 
         projected: list[dict[str, Any]] = []
         pending_image_parts: list[dict[str, Any]] = []
@@ -3192,7 +3221,7 @@ class AgentTurnExecutor:
                 if not isinstance(payload, dict):
                     continue
                 for view in payload.get("tool_image_views") or ():
-                    pending_image_parts.append(await image_part(view))
+                    pending_image_parts.extend(await image_parts(view))
                 # Old transcripts contain deferred PDF render requests. Preserve
                 # their source identity without executing commands during replay.
                 for view in payload.get("pdf_page_views") or ():
@@ -3215,14 +3244,12 @@ class AgentTurnExecutor:
             if not isinstance(content, (list, tuple)):
                 projected.append(dict(item))
                 continue
-            parts = [
-                await image_part(part)
-                if isinstance(part, Mapping) and part.get("type") == "input_image_ref"
-                else dict(part)
-                if isinstance(part, Mapping)
-                else part
-                for part in content
-            ]
+            parts = []
+            for part in content:
+                if isinstance(part, Mapping) and part.get("type") == "input_image_ref":
+                    parts.extend(await image_parts(part))
+                else:
+                    parts.append(dict(part) if isinstance(part, Mapping) else part)
             projected.append({**item, "content": parts})
         if pending_image_parts:
             projected.append({"role": "user", "content": pending_image_parts})
@@ -3447,7 +3474,18 @@ class AgentTurnExecutor:
                 parallel_tool_calls=self._parallel_tool_calls,
                 pending_input_source=context.pending_input_source,
                 provider_input_projector=lambda items: (
-                    self._materialize_provider_images(items, admitted.turn_context)
+                    self._materialize_provider_images(
+                        items,
+                        admitted.turn_context,
+                        partial(
+                            capture_image_citation,
+                            run=attribution_run,
+                            user_id=turn_context.user_id,
+                            ledger_id=turn_context.active_ledger_id,
+                            snapshot_sink=attribution.source_snapshots.persist,
+                            publish=collector.publish_evidence_frontier,
+                        ),
+                    )
                 ),
                 metadata=provider_metadata,
                 runtime_metadata=runtime_metadata,

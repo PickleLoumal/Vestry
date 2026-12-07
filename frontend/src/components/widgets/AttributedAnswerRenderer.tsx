@@ -1,4 +1,5 @@
 import { gmailCitationPreview } from './gmailCitationPreview'
+import type { ChatFileAttachment } from '@/components/chat/chatTurnQueue'
 import { ChatSourceLink } from '@/components/chat/ChatSourceLink'
 import { pluginForSource } from '@/lib/pluginPresentation'
 import { SourceFavicon } from './SourceFavicon'
@@ -1651,8 +1652,16 @@ const EvidenceInspector = ({
   )
 }
 
+function imageAttachment(item: EvidenceItem): ChatFileAttachment | undefined {
+  const file = item.metadata.image_attachment as Partial<ChatFileAttachment> | undefined
+  if (item.source === 'document' && item.tool_name === 'image_input' &&
+      file?.mediaType?.startsWith('image/') && file.contentHref?.startsWith('/agents/sessions/')) {
+    return file as ChatFileAttachment
+  }
+}
+
 const usesSourcePill = (evidence: EvidenceItem[]): boolean =>
-  evidence.length > 0 && evidence.every((item) => item.source === 'web' || metadataString(item, 'plugin') === 'gmail')
+  evidence.length > 0 && evidence.every((item) => item.source === 'web' || metadataString(item, 'plugin') === 'gmail' || !!imageAttachment(item))
 
 const SourceCitation = ({ evidence, context, sentence, edgeIds }: {
   edgeIds: readonly string[]
@@ -1669,35 +1678,38 @@ const SourceCitation = ({ evidence, context, sentence, edgeIds }: {
       const parsed = new URL(rawUrl ?? '')
       if (parsed.protocol === 'https:' || parsed.protocol === 'http:') url = parsed
     } catch { /* Sources without a public URL remain inspectable. */ }
+    const image = imageAttachment(item)
     return {
-      item, url,
-      host: (url ? pluginForSource(url.href)?.name : null) ?? url?.hostname.replace(/^www\./, '') ?? metadataString(item, 'publisher') ?? 'Source',
+      item, url, image, key: image?.contentHref ?? url?.href ?? item.evidence_id,
+      host: image ? image.name : (url ? pluginForSource(url.href)?.name : null) ?? url?.hostname.replace(/^www\./, '') ?? metadataString(item, 'publisher') ?? 'Source',
       title: metadataString(item, 'source_title') ?? (metadataString(item, 'plugin') === 'gmail' ? item.label : source?.title ?? item.label),
       publishedAt: webPublicationDate(item),
     }
   })
   const sources = entries.filter((entry, position, all) => all.findIndex((other) =>
-    entry.url ? other.url?.href === entry.url.href : other.item.evidence_id === entry.item.evidence_id
+    other.key === entry.key
   ) === position).map((entry) => ({
     ...entry,
     publishedAt: entry.publishedAt ?? entries.find((other) =>
-      (entry.url ? other.url?.href === entry.url.href : other.item.evidence_id === entry.item.evidence_id)
+      (other.key === entry.key)
       && other.publishedAt
     )?.publishedAt,
     excerpt: metadataString(entry.item, 'plugin') === 'gmail'
       ? gmailCitationPreview(entries
-          .filter((other) => entry.url ? other.url?.href === entry.url.href : other.item.evidence_id === entry.item.evidence_id)
+          .filter((other) => other.key === entry.key)
           .map((other) => other.item))
       : webCitationExcerpt(context.attribution, edgeIds, entries
-          .filter((other) => entry.url ? other.url?.href === entry.url.href : other.item.evidence_id === entry.item.evidence_id)
+          .filter((other) => other.key === entry.key)
           .map((other) => other.item)),
   }))
   const selected = sources[Math.min(index, sources.length - 1)]
   const first = sources[0]
   if (!selected || !first) return null
+  let sourceKind = evidence.every(item => item.source === 'web') ? 'web sources' : 'plugin sources'
+  if (sources.some(entry => entry.image)) sourceKind = sources.length === 1 ? 'source' : 'sources'
   const card = <>
     <span className="mb-2 flex items-center gap-2 text-[11px] leading-[17px] text-muted-foreground">
-      <SourceFavicon domain={selected.url?.hostname ?? ''} />
+      <SourceFavicon attachment={!!selected.image} domain={selected.url?.hostname ?? ''} />
       {selected.host}
     </span>
     <span className="line-clamp-2 break-words text-[12px] font-normal leading-[18px] text-foreground">{selected.title}</span>
@@ -1716,14 +1728,14 @@ const SourceCitation = ({ evidence, context, sentence, edgeIds }: {
   </>
   return <Popover onOpenChange={(open) => { if (open) setIndex(0) }}>
     <PopoverTrigger asChild>
-      <button type="button" aria-label={`Inspect ${sources.length} ${evidence.every((item) => item.source === 'web') ? 'web sources' : 'plugin sources'}`}
+      <button type="button" aria-label={`Inspect ${sources.length} ${sourceKind}`}
         onClick={() => context.onEvidenceSelect?.(first.item.evidence_id)}
         className="mx-1 inline-flex max-w-[15rem] items-center gap-1 rounded-md bg-foreground/5 px-1.5 py-0.5 align-baseline font-mono text-[10px] font-normal leading-4 text-muted-foreground outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-subtle">
         <span className="flex shrink-0 -space-x-1" aria-hidden="true">
           {sources.slice(0, 3).map((source) => (
             <SourceFavicon
-              key={source.url?.href ?? source.item.evidence_id}
-              domain={source.url?.hostname ?? ''}
+              key={source.key}
+              attachment={!!source.image} domain={source.url?.hostname ?? ''}
               className="size-3 shrink-0 bg-background ring-1 ring-background [&_svg]:size-2.5"
             />
           ))}
@@ -1741,12 +1753,12 @@ const SourceCitation = ({ evidence, context, sentence, edgeIds }: {
         <button type="button" aria-label="Next source" disabled={index >= sources.length - 1} onClick={() => setIndex(index + 1)} className="rounded px-1 disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-subtle">›</button>
         <span className="ml-auto flex items-center gap-2">
           <span className="flex -space-x-1.5" aria-hidden="true">
-            {sources.slice(0, 3).map((source) => <SourceFavicon key={source.url?.href ?? source.item.evidence_id} domain={source.url?.hostname ?? ''} className="ring-2 ring-popover" />)}
+            {sources.slice(0, 3).map((source) => <SourceFavicon key={source.key} attachment={!!source.image} domain={source.url?.hostname ?? ''} className="ring-2 ring-popover" />)}
           </span>
           <span>{sources.length} sources</span>
         </span>
       </div> : null}
-      {selected.url ? <ChatSourceLink href={selected.url.href} target="_blank" rel="noreferrer" className="block p-3 outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-subtle">{card}</ChatSourceLink> : <div className="p-3">{card}</div>}
+      {selected.image || selected.url ? <ChatSourceLink href={selected.image?.contentHref ?? selected.url?.href} attachment={selected.image} target="_blank" rel="noreferrer" className="block p-3 outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-subtle">{card}</ChatSourceLink> : <div className="p-3">{card}</div>}
     </PopoverContent>
   </Popover>
 }

@@ -23,6 +23,7 @@ def view_image_model_view(output: dict[str, Any]) -> dict[str, Any]:
             {
                 "type": "input_image_ref",
                 "sourceId": image["source_id"],
+                **({"name": image["name"]} if image.get("name") else {}),
                 "sha256": image["sha256"],
                 "byteLength": image["byte_length"],
                 "mediaType": image["media_type"],

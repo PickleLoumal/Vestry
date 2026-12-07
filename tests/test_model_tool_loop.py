@@ -7754,7 +7754,17 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
 
 
 @pytest.mark.asyncio
-async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only():
+@pytest.mark.parametrize("with_image", [False, True])
+async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only(
+    with_image,
+):
+    from functools import partial
+    from unittest.mock import AsyncMock, Mock
+
+    from vestry.attribution.run import AttributionRun
+    from vestry.runtime.loop.source_evidence import capture_image_citation
+    from vestry.runtime.loop.context import TurnContextSnapshot
+    from vestry.runtime.loop.execution import AgentTurnExecutor
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
     from vestry.runtime.loop_state import ResponsesLoopState
 
@@ -7782,11 +7792,49 @@ async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only
             for n, text in enumerate(("draft", "needs one correction", "verified"))
         ]
     )
+    user = {"role": "user", "content": "Confirm my lunch."}
+    executor = object.__new__(AgentTurnExecutor)
+    executor._provider_image_projector = AsyncMock()
+    image_url = "data:image/png;base64,YQ=="
+    executor._provider_image_projector.provider_image_data_url.return_value = image_url
+    context = TurnContextSnapshot.from_chat_stream(
+        run_id="image-edit",
+        query="Confirm my lunch.",
+        session_id="thread",
+        actor="owner",
+        provider="deepseek",
+        provider_model="deepseek-flash",
+    )
+    if with_image:
+        user["content"] = [
+            {"type": "input_text", "text": "Confirm my lunch."},
+            {
+                "type": "input_image_ref",
+                "sourceId": "receipt",
+                "mediaType": "image/png",
+                "sha256": "a" * 64,
+                "byteLength": 1,
+            },
+        ]
+    run = AttributionRun.open(run_id="image-edit", session_id="thread")
+    persist = AsyncMock()
+    publish = Mock()
+    cite = partial(
+        capture_image_citation,
+        run=run,
+        user_id="owner",
+        ledger_id=None,
+        snapshot_sink=persist,
+        publish=publish,
+    )
     events = [
         e
         async for e in ModelToolLoop(client=client, evidence_review=Review()).run(
             model="test-model",
-            input=[{"role": "user", "content": "Confirm my lunch."}],
+            input=[user],
+            provider_input_projector=lambda items: (
+                executor._materialize_provider_images(items, context, cite)
+            ),
         )
     ]
     assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == ["verified"]
@@ -7796,8 +7844,21 @@ async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only
     ):
         assert call["tool_choice"] == "none" and not call["tools"]
         assert call["previous_response_id"] is None and "continuation_state" not in call
-        assert call["input"][0] == {"role": "user", "content": "Confirm my lunch."}
+        assert call["input"][0] == client.create_calls[0]["input"][0]
         assert preceding in call["input"][-1]["content"]
+    if with_image:
+        assert (
+            client.create_calls[0]["input"][0]["content"][1]["image_url"] == image_url
+        )
+        assert user["content"][1]["type"] == "input_image_ref"
+        assert "[cite:v1]" in client.create_calls[0]["input"][0]["content"][2]["text"]
+        persist.assert_awaited_once()
+        publish.assert_called_once()
+        (item,) = run.freeze().evidence
+        assert item.metadata["image_attachment"]["sha256"] == "a" * 64
+        assert image_url not in str(persist.await_args)
+    else:
+        persist.assert_not_awaited()
     assert (
         ResponsesLoopState.create(
             citation_revision_requested=True

@@ -355,6 +355,8 @@ def test_multimodal_input_survives_resume_and_transcript_projection() -> None:
                 {
                     "type": "input_image_ref",
                     "sourceId": "attachment:image",
+                    "name": "statement.png",
+                    "relativePath": "attachments/statement.png",
                     "mediaType": "image/png",
                     "sha256": image.sha256,
                     "byteLength": image.byte_length,

@@ -8,6 +8,7 @@ import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from urllib.parse import quote
 
 from vestry.attribution.anchors import citation_anchor, value_anchor
 from vestry.attribution.contracts import EvidenceDraft, EvidenceItem
@@ -46,6 +47,67 @@ class CurrentTurnEvidenceSource:
     arguments: Mapping[str, Any]
     content: ToolResultContent
     drafts: tuple[EvidenceDraft, ...]
+
+
+async def capture_image_citation(
+    view: Mapping[str, Any],
+    *,
+    run: AttributionRun,
+    user_id: str,
+    ledger_id: str | None,
+    snapshot_sink: CurrentTurnSourceSnapshotSink,
+    publish: Callable[[str, ToolResultProofPersistenceResult], None],
+) -> str:
+    """Cite the immutable, session-owned image resolved for this provider request."""
+    source_id = view["sourceId"]
+    digest = view["sha256"]
+    identity = f"image:{run.session_id}:{source_id}:{digest}"
+    evidence_id = run.evidence_id_for_source(identity)
+    if evidence_id is None:
+        file_id = source_id.removeprefix("attachment:")
+        name = view.get("name") or f"Image.{view['mediaType'].split('/')[-1]}"
+        file = {
+            "id": file_id,
+            "name": name,
+            "sourceId": source_id,
+            "sha256": digest,
+            "byteLength": view["byteLength"],
+            "mediaType": view["mediaType"],
+            "relativePath": view.get("relativePath") or name,
+            "contentHref": f"/agents/sessions/{quote(run.session_id, safe='')}/attachments/{quote(file_id, safe='')}/content",
+        }
+        source = _bind_source_payload(
+            CurrentTurnEvidenceSource(
+                call_id=f"image:{source_id}",
+                arguments={"sourceId": source_id},
+                content=ToolResultContent.capture("image_input", {"image": file}),
+                drafts=(
+                    EvidenceDraft(
+                        source="document",
+                        kind="observation",
+                        label=name,
+                        display_value=name,
+                        source_revision=digest,
+                        locator="/image/name",
+                        metadata={
+                            "source_identity": identity,
+                            "source_title": name,
+                            "image_attachment": file,
+                        },
+                    ),
+                ),
+            )
+        )
+        (proof,) = await persist_and_ingest_current_turn_evidence(
+            attribution_run=run,
+            user_id=user_id,
+            ledger_id=ledger_id,
+            sources=(source,),
+            snapshot_sink=snapshot_sink,
+        )
+        publish(source.call_id, proof)
+        evidence_id = run.evidence_id_for_source(identity)
+    return citation_anchor((run.handle_for_id(evidence_id).model_reference,))
 
 
 def current_turn_evidence_sources(

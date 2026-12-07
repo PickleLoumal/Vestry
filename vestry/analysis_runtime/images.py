@@ -24,6 +24,7 @@ class ViewImageRequest(BaseModel):
 
 
 class PreparedImageReference(BaseModel):
+    name: str | None = None
     source_id: str
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     byte_length: int = Field(ge=1)

@@ -426,6 +426,7 @@ def provider_message_content_from_chat_input(
                     {
                         "type": "input_image_ref",
                         "sourceId": source_id,
+                        **{key: item[key] for key in ("name", "relativePath") if item.get(key)},
                         "mediaType": item.get("mediaType"),
                         "sha256": item.get("sha256"),
                         "byteLength": item.get("byteLength"),

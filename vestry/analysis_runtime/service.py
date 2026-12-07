@@ -750,6 +750,9 @@ class AnalysisWorkspaceService:
             return prepare_image(content)
 
         content, media_type, width, height = await asyncio.to_thread(prepare)
+        name = (binding.metadata.get("name") or binding.metadata.get("filename") or Path(binding.relative_path).name
+                if binding is not None else Path(selection.path).name)
+        metadata["name"] = name
         source_id = f"view-image-{uuid.uuid4().hex}"
         staged = await self.stage_session_data_file(
             owner_id=owner_id,
@@ -776,6 +779,7 @@ class AnalysisWorkspaceService:
         return {
             "image": {
                 "source_id": staged.source_id,
+                "name": name,
                 "sha256": staged.sha256,
                 "byte_length": staged.byte_length,
                 "media_type": staged.media_type,

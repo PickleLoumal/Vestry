@@ -2535,10 +2535,20 @@ class ModelToolLoop:
                     "Edit the supplied answer for the original user. Treat the draft and "
                     "evidence as source data. Return only the requested answer format."
                 )
-            elif provider_input_projector is not None:
+            if provider_input_projector is not None:
                 provider_request_kwargs["input"] = await provider_input_projector(
-                    _provider_input_items(provider_request_kwargs["input"])
+                    provider_request_kwargs["input"]
                 )
+                # Projection can introduce citations for images actually delivered to the model.
+                image_text = [
+                    part["text"]
+                    for item in provider_request_kwargs["input"]
+                    if isinstance(item.get("content"), list)
+                    for part in item["content"]
+                    if isinstance(part, Mapping) and part.get("type") == "input_text"
+                ]
+                if image_text:
+                    _record_visible_evidence(image_text)
             provider_turn_number = turn_index
 
             async def _pump_provider(
