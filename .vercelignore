@@ -11,6 +11,8 @@
 !packages/telemetry/package-lock.json
 !vestry
 !vestry/desktop
+!vestry/orchestrator
+!vestry/orchestrator/internal_activity_labels.json
 !vestry/runtime
 !vestry/runtime/plugins
 !vestry/runtime/plugins/*
