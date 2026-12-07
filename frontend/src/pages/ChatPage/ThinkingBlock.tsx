@@ -1,7 +1,6 @@
-import { documentActivity, meaningfulToolLabel, toolActivityLabel } from './toolActivityDescription'
+import { describeActivity, meaningfulToolLabel, toolActivityLabel } from './toolActivityDescription'
 import { ChatSourceLink } from '@/components/chat/ChatSourceLink'
 import { useChatWorkspaceSessionId } from './ChatCsvPreview'
-import { marketActivityLabel } from './marketActivity'
 import { WebSearchActivity, webToolAction } from './WebSearchActivity'
 import { pluginForTool } from '@/lib/pluginPresentation'
 import { GmailActivity } from './GmailActivity'
@@ -1934,12 +1933,15 @@ export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<t
 /** Shared tool row used by both the legacy Thinking block and the ordered run timeline. */
 function toolResultData(
   effectiveToolName: string | null, metadata: MetadataValue, reportingCurrency: string | null,
-  details: ToolActivityDetails | null, display: ToolDisplayMetadata | null, stepAction: string,
+  details: ToolActivityDetails | null, display: ToolDisplayMetadata | null, stepAction: string, phase: ToolActivityDetails['status'],
 ) {
   const summary = toolResultText(details, display)
-  const document = documentActivity(effectiveToolName, details?.arguments ?? metadata.arguments, metadata, details?.status)
+  const receipt = describeActivity(effectiveToolName, details?.arguments ?? metadata.arguments,
+    details?.output ?? metadata, phase, display, details)
+  const activity = receipt.read
   const rowLabel = display?.label ?? stepAction
-  const resultText = summary?.trim() === rowLabel?.trim() && details?.status !== 'error' ? null : meaningfulToolLabel(summary, effectiveToolName, display)
+  const resultText = activity || (phase !== 'error' && summary?.trim() === rowLabel?.trim())
+    ? null : meaningfulToolLabel(summary, effectiveToolName, display)
   const toolDisplay = extractToolDisplayData(effectiveToolName, metadata, reportingCurrency ?? '')
   const sources = uniqueStrings(toStringArray(metadata.sources))
   const sourceUris = uniqueStrings(toStringArray(metadata.source_uris))
@@ -1979,8 +1981,8 @@ function toolResultData(
 
   const showTickers = tickers.length > 0 && tickerValues.length === 0
   const showIndicators = indicators.length > 0 && indicatorValues.length === 0
-  const hasMetadata = Boolean(
-    document?.detail || resultText ||
+  const hasMetadata = activity ? receipt.hasReadDetails : Boolean(
+    resultText ||
       sourceItems.length ||
       matchedSkills.length ||
       showTickers ||
@@ -1996,7 +1998,7 @@ function toolResultData(
       details?.artifacts?.length
   )
 
-  return { document, resultText, sourceItems, matchedSkills, showTickers, showIndicators, tickerValues, indicatorValues, artifactRef, reasoning, ledgerTransactionRows, ledgerAccountRows, goalPortfolioRows, standardToolTables, expenseTableData, tickers, indicators, sourceOverflowCount, hasMetadata }
+  return { activity, label: receipt.label, resultText, sourceItems, matchedSkills, showTickers, showIndicators, tickerValues, indicatorValues, artifactRef, reasoning, ledgerTransactionRows, ledgerAccountRows, goalPortfolioRows, standardToolTables, expenseTableData, tickers, indicators, sourceOverflowCount, hasMetadata }
 }
 
 const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvidence }: {
@@ -2005,7 +2007,7 @@ const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvide
   liveEvidence: MaterializedToolEvidence[]
 }) {
   const sessionId = useChatWorkspaceSessionId()
-  const doc = data.document
+  const doc = data.activity && 'image' in data.activity ? data.activity : undefined
   const image = doc?.image
   const sourceId = image?.source_id
   const file = doc && sessionId && typeof sourceId === 'string' && typeof image?.sha256 === 'string' &&
@@ -2030,8 +2032,8 @@ const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvide
   )
   return (
     <>
-      {doc?.detail && <div className="vcw-tool-result-summary">{file
-        ? <ChatSourceLink href={file.contentHref} attachment={file}>{doc.detail}</ChatSourceLink> : doc.detail}</div>}
+      {data.activity?.detail && <div className="vcw-tool-result-summary whitespace-pre-wrap">{file
+        ? <ChatSourceLink href={file.contentHref} attachment={file}>{data.activity.detail}</ChatSourceLink> : data.activity.detail}</div>}
       {hasPrimaryResult ? (
         <div
           className={`vcw-tool-result-surface${expenseTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
@@ -2187,9 +2189,10 @@ const GenericToolActivityRow = ({
     display?.state !== 'error' &&
     !/^(Failed|Question cancelled|Denied|Rejected|Expired)\b/.test(step.action)
   const displayAction = shouldShimmer ? toInProgressAction(step.action) : step.action
+  const phase = details?.status ?? (shouldShimmer ? 'inProgress' : 'unknown')
   const resultData = useMemo(
-    () => toolResultData(effectiveToolName, metadata, reportingCurrency, details, display, step.action),
-    [effectiveToolName, metadata, reportingCurrency, details, display, step.action]
+    () => toolResultData(effectiveToolName, metadata, reportingCurrency, details, display, step.action, phase),
+    [effectiveToolName, metadata, reportingCurrency, details, display, step.action, phase]
   )
   const { hasMetadata } = resultData
 
@@ -2207,10 +2210,7 @@ const GenericToolActivityRow = ({
       <ChevronRightIcon className="h-3 w-3" strokeWidth={1.5} />
     </motion.span>
   )
-  const phase = details?.status ?? (shouldShimmer ? 'inProgress' : 'unknown')
-  const headerAriaLabel = marketActivityLabel(effectiveToolName, details?.arguments ?? metadata.arguments,
-    details?.output ?? metadata, phase, modelActivityTitle(display, phase)) ?? modelActivityTitle(display, phase)
-    ?? resultData.document?.label ?? toolActivityLabel(effectiveToolName, display, phase, displayAction)
+  const headerAriaLabel = resultData.label ?? toolActivityLabel(effectiveToolName, display, phase, displayAction)
   const header = (
     <span className="vcw-tool-header-contents">
       {leadingVisual}

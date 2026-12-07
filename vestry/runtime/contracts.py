@@ -767,7 +767,7 @@ class ToolArtifactRef(RuntimeModel):
 
 
 class ToolActivityTitle(BaseModel):
-    """Two short labels for the same action and target, in the conversation's language."""
+    """Optional in-progress description in the conversation's language."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
@@ -776,12 +776,6 @@ class ToolActivityTitle(BaseModel):
         max_length=80,
         pattern=r"^[^\x00-\x1f\x7f]+$",
         description="Short title while this operation is in progress.",
-    )
-    completed: str = Field(
-        min_length=1,
-        max_length=80,
-        pattern=r"^[^\x00-\x1f\x7f]+$",
-        description="Describe that same action after a successful return. Keep its scope unchanged.",
     )
 
     @classmethod
@@ -794,11 +788,19 @@ class ToolActivityTitle(BaseModel):
                 isinstance(envelope, dict)
                 and envelope.get("activity_title") is not None
             ):
-                return cls.model_validate(envelope["activity_title"])
+                title = envelope["activity_title"]
+                if isinstance(title, dict):
+                    return cls(running=title.get("running"))
         except ValueError:
             pass
         return None
 
+
+class ToolGroupTitle(RuntimeModel):
+    """Display text supplied by the registry for a group of matching calls."""
+
+    running: str = Field(min_length=1)
+    completed: str = Field(min_length=1)
 
 
 class ToolDisplayPayload(RuntimeModel):
@@ -819,7 +821,7 @@ class ToolDisplayPayload(RuntimeModel):
     state: ToolDisplayState
     label: str | None = Field(default=None)
     label_source: Literal["model"] | None = None
-    group_title: ToolActivityTitle | None = None
+    group_title: ToolGroupTitle | None = None
     tag: str | None = Field(default=None)
     artifact_ref: ToolArtifactRef | None = Field(default=None)
 

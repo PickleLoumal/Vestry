@@ -1168,15 +1168,14 @@ def make_automation_tool_defs(
         description_builder=(
             "Inspect the current user's Automations, their runs and attempt Chats, "
             "memory.md, skills, or capabilities available to scheduled Automations. Use query to "
-            "filter list, skills, or capabilities. When has_more is true, continue "
-            "with the exact next_cursor and unchanged filters. Query before creating, "
-            "updating, or deleting an Automation."
+            "filter list, skills, or capabilities. Use next_cursor only when more matches are needed."
         ),
         semantics=ToolSemanticsSpec(),
         permissions=ToolPermissionSpec(check_permissions=_chat_only_permission),
         display=ToolDisplaySpec(
             user_facing_name="Automation query",
             group="automation",
+            model_activity_title=True,
             capability_kind="read",
             collapse_kind="list",
         ),
@@ -1218,6 +1217,7 @@ def make_automation_tool_defs(
         display=ToolDisplaySpec(
             user_facing_name="Automation",
             group="automation",
+            model_activity_title=True,
             capability_kind="action",
             interaction_kind="permission",
             result_surface="interaction",
@@ -1283,6 +1283,7 @@ def make_automation_tool_defs(
         display=ToolDisplaySpec(
             user_facing_name="Automation finalization",
             group="automation",
+            model_activity_title=True,
             capability_kind="action",
             collapse_kind="default",
         ),

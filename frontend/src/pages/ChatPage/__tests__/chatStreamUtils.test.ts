@@ -530,7 +530,7 @@ describe('runtime timeline projection', () => {
       {
         callId: 'call-running',
         step: {
-          action: 'Failed ledger_read: Stopped',
+          action: 'Stopped',
           metadata: { status: 'error' },
         },
       },

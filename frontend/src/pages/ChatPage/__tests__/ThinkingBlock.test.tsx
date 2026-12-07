@@ -241,6 +241,15 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText(/jsonl|File|Type/)).not.toBeInTheDocument()
   })
 
+  it('describes a failed companion read using its filename and read verb', () => {
+    render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Tool call failed',
+      metadata: { tool: 'Skill' } }} details={{ status: 'error',
+      arguments: { skill: 'bookkeeping', resource: 'payments.md' }, error: 'File unavailable' }} />)
+    expect(screen.getByText('Failed to read')).toBeVisible()
+    expect(screen.getByText('payments.md')).toBeVisible()
+    expect(screen.getByText('File unavailable')).toBeVisible()
+  })
+
   it('updates a memory topic with a single source action instead of a repeated summary', () => {
     render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_save_page', metadata: { tool: 'memories_save_page' } }}
       details={{ status: 'success', summary: 'Updated installments.', output: { id: 'finance/installments', title: '分期计划', summary: 'Updated installments.', body: '记忆正文。' } }} />)
@@ -1794,10 +1803,10 @@ describe('ThinkingBlock', () => {
     )
 
     const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
-    await user.click(timeline.getByRole('button', { name: 'Learned finance-manager' }))
+    await user.click(timeline.getByRole('button', { name: 'Completed 2 activities' }))
     const readRow = timeline.getByText('Ledger book').parentElement?.parentElement
     expect(readRow?.firstElementChild).toHaveTextContent('Learned')
-    expect(timeline.getByRole('button', { name: 'Learned finance-manager', expanded: true })).toBeVisible()
+    expect(timeline.getByRole('button', { name: 'Completed 2 activities', expanded: true })).toBeVisible()
   })
 
   it('does not price runs from a second frontend rate table', () => {
@@ -1878,7 +1887,7 @@ describe('ThinkingBlock', () => {
         <span data-testid="recorded-call" data-active={context.isActive}>{item.details?.summary}</span>
       )} />)
 
-    await user.click(screen.getByRole('button', { name: 'Completed work' }))
+    await user.click(screen.getByRole('button', { name: 'Completed 2 activities' }))
     const rows = screen.getAllByTestId('recorded-call')
     expect(rows.map(row => row.textContent)).toEqual(['First result', 'Second result'])
     expect(rows.every(row => row.dataset.active === 'false')).toBe(true)

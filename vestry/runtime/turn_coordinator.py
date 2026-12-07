@@ -2076,7 +2076,6 @@ class TurnCoordinator:
                             summary=scheduler_update.summary,
                             output=scheduler_update.output,
                             status=status,
-                            activity_title=scheduler_update.activity_title,
                         ),
                         execution_group=(
                             ToolExecutionGroup(

@@ -314,16 +314,8 @@
           "properties": {
             "activity_title": {
               "additionalProperties": false,
-              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "description": "Optional in-progress description in the conversation's language.",
               "properties": {
-                "completed": {
-                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Completed",
-                  "type": "string"
-                },
                 "running": {
                   "description": "Short title while this operation is in progress.",
                   "maxLength": 80,
@@ -334,8 +326,7 @@
                 }
               },
               "required": [
-                "running",
-                "completed"
+                "running"
               ],
               "title": "ToolActivityTitle",
               "type": "object"
@@ -3365,16 +3356,8 @@
           "properties": {
             "activity_title": {
               "additionalProperties": false,
-              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "description": "Optional in-progress description in the conversation's language.",
               "properties": {
-                "completed": {
-                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Completed",
-                  "type": "string"
-                },
                 "running": {
                   "description": "Short title while this operation is in progress.",
                   "maxLength": 80,
@@ -3385,8 +3368,7 @@
                 }
               },
               "required": [
-                "running",
-                "completed"
+                "running"
               ],
               "title": "ToolActivityTitle",
               "type": "object"
@@ -3463,16 +3445,8 @@
           "properties": {
             "activity_title": {
               "additionalProperties": false,
-              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "description": "Optional in-progress description in the conversation's language.",
               "properties": {
-                "completed": {
-                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Completed",
-                  "type": "string"
-                },
                 "running": {
                   "description": "Short title while this operation is in progress.",
                   "maxLength": 80,
@@ -3483,8 +3457,7 @@
                 }
               },
               "required": [
-                "running",
-                "completed"
+                "running"
               ],
               "title": "ToolActivityTitle",
               "type": "object"
@@ -3556,16 +3529,8 @@
           "properties": {
             "activity_title": {
               "additionalProperties": false,
-              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "description": "Optional in-progress description in the conversation's language.",
               "properties": {
-                "completed": {
-                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Completed",
-                  "type": "string"
-                },
                 "running": {
                   "description": "Short title while this operation is in progress.",
                   "maxLength": 80,
@@ -3576,8 +3541,7 @@
                 }
               },
               "required": [
-                "running",
-                "completed"
+                "running"
               ],
               "title": "ToolActivityTitle",
               "type": "object"
@@ -4255,16 +4219,8 @@
             },
             "activity_title": {
               "additionalProperties": false,
-              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "description": "Optional in-progress description in the conversation's language.",
               "properties": {
-                "completed": {
-                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Completed",
-                  "type": "string"
-                },
                 "running": {
                   "description": "Short title while this operation is in progress.",
                   "maxLength": 80,
@@ -4275,8 +4231,7 @@
                 }
               },
               "required": [
-                "running",
-                "completed"
+                "running"
               ],
               "title": "ToolActivityTitle",
               "type": "object"
@@ -4528,7 +4483,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:bca45ce9be27ffb36f4295b228ada7e734871c0f8922cd5479d1722a60885d49",
+        "schema_digest": "sha256:811b7d7e0c852e90ac4a9c92f42c6877a99bfbf193bc8b2a9ee0f4a6e802083e",
         "tool_ref": "update_running_summary@1"
       },
       "display": {
@@ -4561,20 +4516,12 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Label each requested objective that takes several calls alongside its first tool. Provide running and completed as complete short headings for the same objective in the user's language.",
+        "description": "Label each requested objective that takes several calls alongside its first tool. Describe the ongoing objective with a short heading in the user's language.",
         "name": "update_running_summary",
         "parameters": {
           "additionalProperties": false,
-          "description": "Two short labels for the same action and target, in the conversation's language.",
+          "description": "Optional in-progress description in the conversation's language.",
           "properties": {
-            "completed": {
-              "description": "Describe that same action after a successful return. Keep its scope unchanged.",
-              "maxLength": 80,
-              "minLength": 1,
-              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-              "title": "Completed",
-              "type": "string"
-            },
             "running": {
               "description": "Short title while this operation is in progress.",
               "maxLength": 80,
@@ -4585,8 +4532,7 @@
             }
           },
           "required": [
-            "running",
-            "completed"
+            "running"
           ],
           "title": "ToolActivityTitle",
           "type": "object"
@@ -4644,16 +4590,8 @@
           "properties": {
             "activity_title": {
               "additionalProperties": false,
-              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "description": "Optional in-progress description in the conversation's language.",
               "properties": {
-                "completed": {
-                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Completed",
-                  "type": "string"
-                },
                 "running": {
                   "description": "Short title while this operation is in progress.",
                   "maxLength": 80,
@@ -4664,8 +4602,7 @@
                 }
               },
               "required": [
-                "running",
-                "completed"
+                "running"
               ],
               "title": "ToolActivityTitle",
               "type": "object"
@@ -4860,16 +4797,8 @@
             },
             "activity_title": {
               "additionalProperties": false,
-              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "description": "Optional in-progress description in the conversation's language.",
               "properties": {
-                "completed": {
-                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Completed",
-                  "type": "string"
-                },
                 "running": {
                   "description": "Short title while this operation is in progress.",
                   "maxLength": 80,
@@ -4880,8 +4809,7 @@
                 }
               },
               "required": [
-                "running",
-                "completed"
+                "running"
               ],
               "title": "ToolActivityTitle",
               "type": "object"
@@ -5369,16 +5297,8 @@
           "properties": {
             "activity_title": {
               "additionalProperties": false,
-              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "description": "Optional in-progress description in the conversation's language.",
               "properties": {
-                "completed": {
-                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Completed",
-                  "type": "string"
-                },
                 "running": {
                   "description": "Short title while this operation is in progress.",
                   "maxLength": 80,
@@ -5389,8 +5309,7 @@
                 }
               },
               "required": [
-                "running",
-                "completed"
+                "running"
               ],
               "title": "ToolActivityTitle",
               "type": "object"
@@ -5666,16 +5585,8 @@
           "properties": {
             "activity_title": {
               "additionalProperties": false,
-              "description": "Two short labels for the same action and target, in the conversation's language.",
+              "description": "Optional in-progress description in the conversation's language.",
               "properties": {
-                "completed": {
-                  "description": "Describe that same action after a successful return. Keep its scope unchanged.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Completed",
-                  "type": "string"
-                },
                 "running": {
                   "description": "Short title while this operation is in progress.",
                   "maxLength": 80,
@@ -5686,8 +5597,7 @@
                 }
               },
               "required": [
-                "running",
-                "completed"
+                "running"
               ],
               "title": "ToolActivityTitle",
               "type": "object"

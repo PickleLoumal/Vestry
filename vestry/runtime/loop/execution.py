@@ -1306,7 +1306,6 @@ class _RuntimeEventCollector:
                 summary=event.summary,
                 output=event.output,
                 status=result_status,
-                activity_title=event.activity_title,
             ),
             execution_group=_execution_group(event.execution_group),
         )

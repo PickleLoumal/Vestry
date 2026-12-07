@@ -544,7 +544,6 @@ class ToolDisplaySpec:
     transparent_wrapper: bool = False
     render_grouped: bool = False
     activity_description: DisplayFormatter | None = None
-    tool_use_summary: DisplayFormatter | None = None
     result_summary: DisplayFormatter | None = None
     error_summary: DisplayFormatter | None = None
     rejection_summary: DisplayFormatter | None = None
@@ -812,9 +811,6 @@ class ToolDef:
                 "render_grouped": self.display.render_grouped,
                 "activity_description": callable_contract_digest(
                     self.display.activity_description
-                ),
-                "tool_use_summary": callable_contract_digest(
-                    self.display.tool_use_summary
                 ),
                 "result_summary": callable_contract_digest(self.display.result_summary),
                 "error_summary": callable_contract_digest(self.display.error_summary),

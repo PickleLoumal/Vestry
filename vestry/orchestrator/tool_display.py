@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from collections.abc import Mapping
 from typing import Any
 
@@ -10,19 +12,16 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
-_INTERNAL_TOOL_FAILURE_LABELS = {
-    "tool_search": "Could not find an available tool",
-    "tool_result_fetch": "Could not read an earlier result",
-    "vql_describe": "Could not read the ledger fields",
-    "citation_check": "Could not check the answer's sources",
-}
+_INTERNAL_TOOL_FAILURE_LABELS = json.loads(
+    Path(__file__).with_name("internal_activity_labels.json").read_text(encoding="utf-8")
+)
 
 
 def _internal_failure_label(tool_name: str, payload: Mapping[str, Any]) -> str | None:
     if tool_name == SKILL_TOOL_NAME:
         skill = payload.get("skill") or payload.get("skill_id")
         if skill in ("citation", "fact-citation"):
-            return "Could not load the citation guidance"
+            return _INTERNAL_TOOL_FAILURE_LABELS["citation_skill"]
     return _INTERNAL_TOOL_FAILURE_LABELS.get(tool_name)
 
 
@@ -42,10 +41,8 @@ def _resolve_formatter(formatter: Any, context: dict[str, Any]) -> str | None:
         return None
 
 
-def _display_name(tool_def: ToolDef | None, tool_name: str) -> str:
-    if tool_def is None:
-        return tool_name
-    return _normalized_string(tool_def.display.user_facing_name) or tool_name
+def _display_name(tool_def: ToolDef | None) -> str:
+    return (_normalized_string(tool_def.display.user_facing_name) if tool_def else None) or "Tool"
 
 
 def _display_tag(tool_def: ToolDef | None, context: dict[str, Any]) -> str | None:
@@ -109,7 +106,7 @@ def build_tool_display(
         collapse_kind = "skill"
     payload: dict[str, Any] = {
         "schema_version": 2,
-        "user_facing_name": _display_name(tool_def, tool_name),
+        "user_facing_name": _display_name(tool_def),
         "group": display.group,
         "group_title": work_group_title(display.group, display.capability_kind),
         "capability_kind": display.capability_kind,
@@ -150,13 +147,8 @@ def _artifact_ref_payload(output: Any) -> dict[str, Any] | None:
     return payload
 
 
-def _permission_prefix(tool_def: ToolDef | None, *, granted: bool | None = None) -> str:
-    result_kind = tool_def.display.result_kind if tool_def is not None else "text"
-    if result_kind != "approval":
-        return "Permission"
-    if granted is True:
-        return "Approval"
-    return "Approval"
+def _permission_prefix(tool_def: ToolDef | None) -> str:
+    return "Approval" if tool_def and tool_def.display.result_kind == "approval" else "Permission"
 
 
 def build_tool_call_display(
@@ -166,7 +158,7 @@ def build_tool_call_display(
     arguments: dict[str, Any],
     activity_title: ToolActivityTitle | None = None,
 ) -> dict[str, Any]:
-    display_name = _display_name(tool_def, tool_name)
+    display_name = _display_name(tool_def)
     if tool_name == SKILL_TOOL_NAME and isinstance(arguments.get("skill"), str):
         sid = arguments["skill"].strip()
         if sid:
@@ -178,17 +170,9 @@ def build_tool_call_display(
         "state": "running",
     }
     label = (
-        (
-            _resolve_formatter(tool_def.display.tool_use_summary, context)
-            if tool_def is not None
-            else None
-        )
-        or (
-            _resolve_formatter(tool_def.display.activity_description, context)
-            if tool_def is not None
-            else None
-        )
-        or f"Calling {display_name}"
+        _resolve_formatter(tool_def.display.activity_description, context)
+        if tool_def is not None
+        else None
     )
     payload = build_tool_display(
         tool_def,
@@ -201,10 +185,8 @@ def build_tool_call_display(
         payload["hidden"] = True
     if activity_title is not None:
         payload.update(label=activity_title.running, label_source="model")
-    if tool_name == SKILL_TOOL_NAME and isinstance(arguments.get("skill"), str):
-        sid = arguments["skill"].strip()
-        if sid:
-            payload["user_facing_name"] = sid.replace("-", " ").strip()
+    if tool_name == SKILL_TOOL_NAME:
+        payload["user_facing_name"] = display_name
     return payload
 
 
@@ -230,9 +212,8 @@ def build_tool_result_display(
     summary: str | None,
     output: Any,
     status: str,
-    activity_title: ToolActivityTitle | None = None,
 ) -> dict[str, Any]:
-    display_name = _display_name(tool_def, tool_name)
+    display_name = _display_name(tool_def)
     context = {
         "tool_name": tool_name,
         "user_facing_name": display_name,
@@ -247,7 +228,9 @@ def build_tool_result_display(
             if status == "error"
             else tool_def.display.result_summary
         )
-    label = _resolve_formatter(formatter, context) or (_normalized_string(summary) if summary != "Tool completed" else None)
+    label = _resolve_formatter(formatter, context) or (
+        _normalized_string(summary) if summary != "Tool completed" else None
+    )
 
     skill_friendly: str | None = None
     if (
@@ -259,8 +242,6 @@ def build_tool_result_display(
 
     if skill_friendly is not None:
         label = None
-    elif label is None and status == "error":
-        label = f"Failed {display_name}"
 
     payload = build_tool_display(
         tool_def,
@@ -270,15 +251,12 @@ def build_tool_result_display(
         tag=_display_tag(tool_def, context),
     )
     result = output if isinstance(output, Mapping) else {}
-    if tool_name == "update_running_summary":
-        payload["hidden"] = True
-    if (
-        activity_title is not None
-        and status == "success"
-        and (tool_def is None or tool_def.display.group != "market" or result.get("availability") == "available")
-        and (tool_name != "analysis_exec" or result.get("status") == "succeeded")
+    if tool_name == "update_running_summary" or (
+        tool_name == "vql_query"
+        and status == "error"
+        and result.get("response_action") == "repair_call"
     ):
-        payload.update(label=activity_title.completed, label_source="model")
+        payload["hidden"] = True
     internal_failure = _internal_failure_label(tool_name, result)
     if internal_failure:
         if status == "error" and result.get("response_action") != "repair_call":
@@ -300,7 +278,7 @@ def build_tool_permission_request_display(
     arguments: dict[str, Any],
     reason: str | None,
 ) -> dict[str, Any]:
-    display_name = _display_name(tool_def, tool_name)
+    display_name = _display_name(tool_def)
     prefix = _permission_prefix(tool_def)
     context = {
         "tool_name": tool_name,
@@ -311,11 +289,6 @@ def build_tool_permission_request_display(
     }
     label = (
         (
-            _resolve_formatter(tool_def.display.tool_use_summary, context)
-            if tool_def is not None
-            else None
-        )
-        or (
             _resolve_formatter(tool_def.display.activity_description, context)
             if tool_def is not None
             else None
@@ -342,8 +315,8 @@ def build_tool_permission_resolved_display(
     decision: str,
     reason: str | None,
 ) -> dict[str, Any]:
-    display_name = _display_name(tool_def, tool_name)
-    prefix = _permission_prefix(tool_def, granted=decision == "allow")
+    display_name = _display_name(tool_def)
+    prefix = _permission_prefix(tool_def)
     context = {
         "tool_name": tool_name,
         "user_facing_name": display_name,

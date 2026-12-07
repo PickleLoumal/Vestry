@@ -1321,7 +1321,6 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
         declaration = definition.render_tool()["parameters"]
         assert set(declaration["properties"]["activity_title"]["required"]) == {
             "running",
-            "completed",
         }
         assert "activity_title" not in declaration.get("required", [])
         assert "activity_title" not in definition.input_schema["properties"]
@@ -1414,7 +1413,6 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
             summary="outcome",
             output=output,
             status=status,
-            activity_title=end.activity_title,
         )
 
     for name, title in zip(names, titles, strict=True):
@@ -1434,7 +1432,8 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
 
         done = terminal(end, end.outcome.event_status, end.output)
         assert (live["label_source"], live["label"]) == ("model", title["running"])
-        assert (done["label_source"], done["label"]) == ("model", title["completed"])
+        assert "label_source" not in done
+        assert done["label"] == "outcome"
         assert "label_source" not in terminal(end, "error", {"status": "failed"})
         if name == "analysis_exec":
             assert "label_source" not in terminal(end, "success", {"status": "running"})

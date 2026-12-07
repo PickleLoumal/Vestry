@@ -25,7 +25,7 @@ export function analysisActivityPresentation(details: ToolActivityDetails | null
   const output = record(details?.output)
   const recipes = rows(input.values)
   const formulaOnly = recipes.length > 0 && !text(input.cmd)
-  const command = formulaOnly ? '' : text(input.cmd) || text(output.command)
+  const command = formulaOnly ? '' : text(output.command) || text(input.cmd)
   const recorded = analysisExecutionStatus(output, details?.status)
   const status = recorded === 'running' && timelineActive === false ? 'unknown' : recorded
   const verb =
@@ -47,9 +47,9 @@ export function analysisActivityPresentation(details: ToolActivityDetails | null
     input.terminate || input.chars === '\u0003' ? 'Requested command stop' :
       input.chars ? 'Sent command input' : 'Checked command output'
   ) : undefined
-  const authored = ['failed', 'cancelled', 'unknown'].includes(status) ? undefined : activityTitle
+  const authored = status === 'running' ? activityTitle : undefined
   const summary = { command: output.vql_activity ? 'command' : command, status,
-    activity: vqlActivity(output, status === 'failed' || status === 'cancelled'),
+    activity: formulaOnly ? null : vqlActivity(output, status === 'failed' || status === 'cancelled'),
     expanded: false, durationMs: typeof output.duration_ms === 'number' ? output.duration_ms : details?.durationMs,
     startedAtMs: typeof output.started_at === 'string' ? Date.parse(output.started_at) : details?.startedAtMs }
   const title = authored ?? (formulaOnly ? `${verb} ${name}` : control && details?.status === 'success' ? control : undefined)

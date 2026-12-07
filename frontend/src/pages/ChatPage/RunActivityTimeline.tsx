@@ -1,7 +1,6 @@
-import { documentActivity, toolActivityLabel } from './toolActivityDescription'
-import { marketActivityLabel } from './marketActivity'
+import { readActivityIcon, describeActivity, skillReadDescription, toolActivityLabel } from './toolActivityDescription'
 import { Shimmer } from '@/components/ai-elements/shimmer'
-import { modelActivityTitle, ToolActivityHost } from './ToolActivityHost'
+import { ToolActivityHost } from './ToolActivityHost'
 import { analysisActivityPresentation } from './AnalysisActivity'
 import { prepareNativeVqlPage } from './NativeVqlRow'
 import { type ReadVqlEvidence, VqlEvidenceReader } from './vqlEvidence'
@@ -11,6 +10,7 @@ import { CommentaryDisclosure } from './CommentaryDisclosure'
 import { PluginLogo } from '@/components/plugins/PluginLogo'
 import {
   ChevronRightIcon,
+  ClockIcon,
   CommentaryBookIcon,
   CommentaryGlobeIcon,
   CommentarySearchIcon,
@@ -86,7 +86,7 @@ const lastMatchingIndex = <T,>(items: T[], predicate: (item: T) => boolean): num
   return -1
 }
 
-type ActivityPhase = { id: string; running?: string; completed?: string }
+type ActivityPhase = { id: string; running?: string }
 
 type WorkSlice = {
   userMessage?: Extract<RunTimelineItem, { kind: 'steering_user_message' }>
@@ -106,9 +106,9 @@ export function projectRunActivities(items: RunTimelineItem[], active = false) {
       const args = item.details?.arguments ?? item.step.metadata?.arguments
       if (['running', 'success'].includes(toolActivityStatus(item))) {
         phase = { id: item.callId }
-        if (args && typeof args === 'object' && 'running' in args && 'completed' in args &&
-          typeof args.running === 'string' && typeof args.completed === 'string') {
-          phase = { ...phase, running: args.running, completed: args.completed }
+        if (args && typeof args === 'object' && 'running' in args &&
+          typeof args.running === 'string') {
+          phase = { ...phase, running: args.running }
         }
       }
       continue
@@ -184,12 +184,15 @@ function ownsToolResult(item: ToolItem) {
 }
 
 const activityIcons = {
-  globe: CommentaryGlobeIcon, book: CommentaryBookIcon, wrench: CommentaryWrenchIcon,
+  clock: ClockIcon, globe: CommentaryGlobeIcon, book: CommentaryBookIcon, wrench: CommentaryWrenchIcon,
   terminal: CommentaryTerminalIcon, search: CommentarySearchIcon, compaction: ContextCompactionIcon,
 }
 type ActivityIcon = keyof typeof activityIcons | NonNullable<ReturnType<typeof pluginForTool>>
 
 function itemToolIcon(item: ToolItem): ActivityIcon {
+  const readIcon = readActivityIcon(item.toolName, item.details?.arguments ?? item.step.metadata?.arguments,
+    item.details?.output ?? item.step.metadata?.output ?? item.step.metadata?.result)
+  if (readIcon) return readIcon
   if (webActionForItem(item) || item.toolName.split('.').pop()?.startsWith('market_')) return 'globe'
   if (isNativeVqlTool(item.toolName) && vqlMetricExpressions(item.details?.arguments ?? item.step.metadata?.arguments).length) return 'terminal'
   const plugin = pluginForTool(item.toolName)
@@ -249,7 +252,7 @@ type WorkGroup = {
   key: string
   members: WorkMember[]
   phase?: ActivityPhase
-  fallback?: Pick<ActivityPhase, 'running' | 'completed'>
+  fallback?: { running: string; completed: string }
   scope?: string
 }
 type TranscriptRow = WorkGroup | { kind: 'item'; item: Exclude<RunTimelineItem, SummaryItem> }
@@ -310,24 +313,28 @@ function projectTranscriptRows(items: RunTimelineItem[], phases: Map<RunTimeline
   return rows
 }
 
-// Only homogeneous historical reads have a shared subject. A mixed phase gets a
-// short heading; the child receipts carry every operation and its outcome.
-function settledGroupLabel(items: ToolItem[], latest: string): string {
-  if (items.length === 1) return latest
-  if (items.every(item => toolActivityStatus(item) === 'error')) return `${items.length} tool calls failed`
-  const last = items[items.length - 1]
-  const display = last.display ?? normalizeToolDisplay(last.step.metadata?.display)
-  if (display?.label_source === 'model' || toolActivityStatus(last) !== 'success') return latest
-  if (!items.every(item => item.toolName === last.toolName && toolActivityStatus(item) === 'success')) return latest
-  if (isNativeVqlTool(last.toolName)) {
-    const subjects = items.flatMap(item => {
+// The receipt subject can name the group only when it describes every member.
+function completedGroupLabel(members: WorkMember[], tools: ToolItem[], group: WorkGroup) {
+  if (group.fallback && members.every(item => {
+    const display = item.kind === 'tool' ? item.display ?? normalizeToolDisplay(item.step.metadata?.display)
+      : isWebMember(item) ? normalizeToolDisplay(item.metadata.display) : null
+    return display?.group === group.scope && display?.group_title?.completed === group.fallback?.completed
+  })) return group.fallback.completed
+  if (members.length === tools.length && tools.every(item => isNativeVqlTool(item.toolName))) {
+    const subjects = tools.map(item => {
       const activity = nativeVqlActivity(item.toolName, item.details?.arguments ?? item.step.metadata?.arguments,
         item.details?.output ?? item.step.metadata?.output)
-      return activity?.operation === 'query' ? activity.queries.map(query => query.subject) : []
+      return activity.operation === 'query' ? activity.queries.map(query => query.subject) : []
     })
-    return subjects.length && subjects.every(subject => subject === subjects[0]) ? `Queried ${subjects[0]}` : latest
+    const subject = subjects[0]?.[0]
+    if (subject && subjects.every(names => names.length && names.every(name => name === subject))) return `Queried ${subject}`
   }
-  return latest === 'Called a tool' ? 'Called tools' : latest
+  if (members.length === tools.length && tools.every(item => item.toolName === tools[0].toolName)) {
+    const captions = tools.map(item => pluginActivityLabel(item.toolName, 'success',
+      item.details?.arguments ?? item.step.metadata?.arguments, item.details?.output ?? item.step.metadata?.output))
+    if (captions[0] && captions.every(label => label === captions[0])) return captions[0]
+  }
+  return workStatusLabels().completedActivities(members.length)
 }
 
 function presentTool(
@@ -350,23 +357,18 @@ function presentTool(
   const prepare = presentation && phase === 'success'
     ? () => prepareNativeVqlPage(read, presentation, selected.details?.arguments ?? selected.step.metadata?.arguments, liveEvidence)
     : undefined
-  const authored = modelActivityTitle(display, phase)
+  const output = selected.details?.output ?? selected.step.metadata?.output ?? selected.step.metadata?.result
+  const args = selected.details?.arguments ?? selected.step.metadata?.arguments
+  const receipt = describeActivity(selected.toolName, args, output, phase, display, selected.details, rawStatus === 'cancelled')
   const analysis = isAnalysisTool(selected) ? analysisActivityPresentation(
-    selected.details ?? legacyToolActivityDetails(selected.step, selected.toolName), active, authored,
+    selected.details ?? legacyToolActivityDetails(selected.step, selected.toolName), active, receipt.runningTitle,
   ) : undefined
-  const output = selected.details?.output ?? selected.step.metadata?.output
   const source = output && typeof output === 'object' && !Array.isArray(output) ? output as Record<string, unknown> : {}
   const name = selected.toolName.split('.').pop()
-  const sourceTitle = name === 'memories_read' && typeof source.title === 'string' ? source.title :
-    name === 'Skill' && typeof source.display_name === 'string' ? source.display_name : null
-  const args = selected.details?.arguments ?? selected.step.metadata?.arguments
-  const resource = source.resource ?? (args && typeof args === 'object' && 'resource' in args ? args.resource : null)
-  const companion = name === 'Skill' && typeof resource === 'string' && resource !== 'SKILL.md' ? resource : null
-  const labels = workStatusLabels()
-  const readLabel = companion && phase === 'success' ? `${labels.read} ${companion}` : sourceTitle && phase === 'success' ? `${name === 'Skill' ? labels.learned : labels.read} ${sourceTitle}` : undefined
-  const marketLabel = marketActivityLabel(selected.toolName, args, output, rawStatus === 'cancelled' ? rawStatus : phase, authored)
-  const document = documentActivity(selected.toolName, args, output, phase)
-  const actionLabel = marketLabel ?? analysis?.label ?? authored ?? document?.label ?? readLabel ?? presentation?.label ??
+  const readLabel = name === 'Skill' ? skillReadDescription(args, source, phase, display?.user_facing_name).label
+    : name === 'memories_read' && phase === 'success' && typeof source.title === 'string'
+      ? `${workStatusLabels().read} ${source.title}` : undefined
+  const actionLabel = analysis?.label ?? receipt.label ?? readLabel ?? presentation?.label ??
     (webAction ? webAction === 'open_page' ? (running ? 'Reading a page' : 'Read a page') : (running ? 'Searching sources' : 'Searched sources') : undefined) ??
     pluginActivityLabel(selected.toolName, rawStatus, args, output) ??
     toolActivityLabel(selected.toolName, display, phase, selected.step.action)
@@ -375,8 +377,8 @@ function presentTool(
     || selected.step.metadata?.result != null || Boolean(selected.details?.summary ?? selected.step.metadata?.summary)
     || Boolean(selected.details?.error ?? selected.step.metadata?.error)
   const hasDetails = (presentation && vqlMetricExpressions(selected.details?.arguments ?? selected.step.metadata?.arguments).length > 0) || (presentation ? phase === 'error' || (presentation.items.length > 0 && !presentation.emptyInHeader)
-    : document ? Boolean(document.detail || phase === 'error') : analysis || hasGenericResult)
-  return { label: actionLabel, icon, active: running, hasDetails, prepare, callId: selected.callId, modelTitle: Boolean(modelActivityTitle(display, phase)) }
+    : receipt.read ? receipt.hasReadDetails : analysis || hasGenericResult)
+  return { label: actionLabel, icon, active: running, hasDetails, prepare, callId: selected.callId, modelTitle: Boolean(receipt.runningTitle) }
 }
 
 type WorkRowProps = {
@@ -443,7 +445,7 @@ function WorkRow({ group, live, foreground, renderItem, liveEvidence }: WorkRowP
   const panelId = useId()
   const { read } = useContext(VqlEvidenceReader)
   const first = members[0]
-  const groupTitle = phase?.completed ? phase : members.length > 1 ? group.fallback : undefined
+  const runningTitle = phase?.running ?? (members.length > 1 ? group.fallback?.running : undefined)
   const reading = live && foreground?.kind === 'reasoning_summary'
   const single = members.length === 1 && (first.kind === 'context_compaction' ? !reading : !phase)
   const current = foreground && (foreground.kind === 'tool' || foreground.kind === 'context_compaction' || isWebMember(foreground)) &&
@@ -461,31 +463,30 @@ function WorkRow({ group, live, foreground, renderItem, liveEvidence }: WorkRowP
     return () => window.clearTimeout(timer)
   }, [waitKey])
   const waiting = waitKey !== null && waitKey === elapsedWait
-  const lastRunning = useRef<{ id: string; label: string } | null>(null)
-  useLayoutEffect(() => {
-    if (tool?.active) lastRunning.current = { id: tool.callId, label: tool.label }
-  }, [tool?.active, tool?.callId, tool?.label])
-  const successful = tools.every(item => toolActivityStatus(item) === 'success')
-  const between = live && !tool?.active && !tool?.modelTitle && successful && lastRunning.current?.id === tool?.callId
+  const states = members.map(item => item.kind === 'tool' ? toolActivityStatus(item) :
+    item.status === 'completed' ? 'success' : item.status === 'failed' ? 'error' : 'running')
+  const successful = states.every(status => status === 'success')
+  const failures = states.filter(status => status === 'error').length
   let title = tool?.label ?? workStatusLabels().thinking
-  if (!live && tool && (!groupTitle?.completed || !successful)) title = settledGroupLabel(tools, tool.label)
-  if (groupTitle?.completed && !live && tool && toolActivityStatus(tools[tools.length - 1]) === 'success') title = groupTitle.completed
-  else if (live && !tool?.modelTitle && tools.length === 1 && phase?.running && (successful || tool?.active)) title = phase.running
-  else if (live && groupTitle?.running && !tool?.modelTitle && (successful || tool?.active)) title = groupTitle.running
-  else if (between && lastRunning.current) title = lastRunning.current.label
+  if (live && !tool?.modelTitle && runningTitle && tool?.active) title = runningTitle
   const thinking = reading || waiting
   if (thinking) title = workStatusLabels().thinking
-  else if (web) title = web.status === 'completed' && !live && groupTitle?.completed ? groupTitle.completed
-    : live && groupTitle?.running && web.status !== 'failed' ? groupTitle.running : webActivityLabel(web.details, web.status)
+  else if (web) title = webActivityLabel(web.details, web.status)
   else if (compaction) title = compactionLabel(compaction)
+  if (members.length > 1 && failures) title = workStatusLabels().failedCalls(failures, members.length, tools.length === members.length)
+  else if (members.length > 1 && successful && !thinking) title = completedGroupLabel(members, tools, group)
+  else if (members.length > 1 && !live && !successful) {
+    const status = states.includes('cancelled') ? 'cancelled' : 'unknown'
+    title = workStatusLabels().market[status]
+  }
   const source = reading ? foreground.itemId : web?.itemId ?? compaction?.itemId ?? tool?.callId ?? group.key
   const active = thinking || (live && web?.status === 'started') || (live && compaction?.status === 'started') || Boolean(tool?.active)
   const icon: ActivityIcon | undefined = thinking ? undefined : web ? 'globe' : compaction ? 'compaction' : tool?.icon
   const lastCall = tool?.callId
   const candidate = useMemo(() => ({ label: title, source, lastCall, icon, thinking, active, waiting }),
     [title, source, lastCall, icon, thinking, active, waiting])
-  const immediateFailure = !thinking && selected && toolActivityStatus(selected) === 'error'
-  const heading = usePresentedHeading(candidate, live && !single && !compaction && !waiting && !immediateFailure,
+  const immediateFailure = failures > 0
+  const heading = usePresentedHeading(candidate, live && active && !single && !compaction && !waiting && !immediateFailure,
     live && !foreground && !compaction)
   const disclosure = useCoordinatedDisclosure({
     autoExpanded: false, source: 'timeline-group', targetId: panelId, label: heading.label,

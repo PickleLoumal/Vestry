@@ -139,8 +139,8 @@ async def test_work_phase_is_direct_and_hidden_through_completion():
     handler = snapshot.get_handler(name)
     assert handler is not None
     definition = snapshot.registry.get(name)
-    for running, completed in (("Reading receipts", "Read receipts"), ("正在核对收据", "已核对收据")):
-        arguments = {"running": running, "completed": completed}
+    for running in ("Reading receipts", "正在核对收据"):
+        arguments = {"running": running}
         result = await handler(arguments)
         assert result == arguments
         assert build_tool_call_display(

@@ -74,7 +74,7 @@ def test_unknown_tool_resolution_error_stays_renderable() -> None:
 
     assert call_display == {
         "schema_version": 2,
-        "user_facing_name": "retired_tool",
+        "user_facing_name": "Tool",
         "group": "runtime",
         "group_title": {"running": "Running commands", "completed": "Ran commands"},
         "capability_kind": "command",
@@ -86,7 +86,6 @@ def test_unknown_tool_resolution_error_stays_renderable() -> None:
         "transparent_wrapper": False,
         "render_grouped": False,
         "state": "running",
-        "label": "Calling retired_tool",
     }
     assert result_display["state"] == "error"
     assert result_display["label"] == "Unknown tool 'retired_tool'."
@@ -107,7 +106,7 @@ def test_build_tool_call_display_skill_uses_skill_id_in_row_title() -> None:
         arguments={"skill": "budget-reallocation"},
     )
     assert display["user_facing_name"] == "budget reallocation"
-    assert display["label"] == "Calling budget reallocation"
+    assert display.get("label") is None
     assert display["collapse_kind"] == "skill"
     assert display["capability_kind"] == "skill"
     assert display["interaction_kind"] == "none"

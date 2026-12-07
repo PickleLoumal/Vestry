@@ -11,8 +11,7 @@ export const ToolActivityHost = createContext<{
 }>({ direct: false, initiallyExpanded: false })
 
 export function modelActivityTitle(display: NormalizedToolDisplay | null | undefined, status: ToolActivityDetails['status'] | undefined): string | undefined {
-  if (status !== 'inProgress' && status !== 'success') return undefined
-  return display?.label_source === 'model' && display.state === (status === 'inProgress' ? 'running' : 'success')
+  return status === 'inProgress' && display?.state === 'running' && display.label_source === 'model'
     ? display.label?.trim() || undefined : undefined
 }
 

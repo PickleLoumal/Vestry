@@ -198,7 +198,11 @@ def _project_work_item(item: dict[str, Any]) -> dict[str, Any]:
     if item.get("type") != "dynamicToolCall":
         return item
     display = item.get("display")
-    if isinstance(display, dict) and not display.get("group_title") and display.get("capability_kind"):
+    if (
+        isinstance(display, dict)
+        and not display.get("group_title")
+        and display.get("capability_kind")
+    ):
         from vestry.orchestrator.tool_display import work_group_title
 
         title = work_group_title(display.get("group", ""), display["capability_kind"])
@@ -212,9 +216,15 @@ def _project_work_item(item: dict[str, Any]) -> dict[str, Any]:
     # Two legacy headings have defined roles. Three strings are ambiguous in
     # recorded sessions: retain the boundary and use the actual operation title.
     if isinstance(labels, list) and len(labels) == 2:
-        arguments = {"running": labels[0], "completed": labels[1]}
+        arguments = {"running": labels[0]}
     try:
-        title = ToolActivityTitle.model_validate(arguments).model_dump()
+        title = ToolActivityTitle.model_validate(
+            {
+                "running": arguments.get("running")
+                if isinstance(arguments, dict)
+                else None
+            }
+        ).model_dump()
     except ValueError:
         title = {}
     return {**item, "arguments": title}

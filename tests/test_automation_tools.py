@@ -59,6 +59,9 @@ def test_automation_tool_contract_compiles_for_sidecar_startup() -> None:
     snapshot = compile_tool_execution_snapshot(ToolRegistry(tool_defs))
 
     assert snapshot.get_tool_def("automation_manage") is not None
+    for tool in tool_defs:
+        assert "activity_title" in tool.render_tool()["parameters"]["properties"]
+        assert "activity_title" not in tool.input_schema["properties"]
 
 
 def test_automation_manage_uses_catalog_discovery_while_query_stays_direct() -> None:

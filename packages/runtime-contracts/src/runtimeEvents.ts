@@ -495,7 +495,12 @@ export const ToolDisplayPayloadSchema = runtimeObject({
 
 export const normalizeToolDisplay = (value: unknown): NormalizedToolDisplay | null => {
   const parsed = ToolDisplayPayloadSchema.safeParse(value)
-  return parsed.success ? parsed.data : null
+  if (!parsed.success) return null
+  const display = parsed.data
+  if (display.label_source === 'model' && display.state !== 'running') {
+    return { ...display, label: null }
+  }
+  return display
 }
 
 export const ToolExecutionGroupSchema = runtimeObject({

@@ -126,6 +126,7 @@ vestry = [
     "prompts/**/*.md",
     "runtime/plugins/*/plugin.json",
     "runtime/model_routing/preference_aliases.json",
+    "orchestrator/internal_activity_labels.json",
     "runtime/skills/library/**/*.md",
     "runtime/skills/library/**/LICENSE",
     "memories/UPSTREAM.json",
