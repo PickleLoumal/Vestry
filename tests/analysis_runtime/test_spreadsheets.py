@@ -102,6 +102,47 @@ def test_inspection_and_bounded_search_do_not_claim_full_coverage(workbook_bytes
         )
 
 
+@pytest.mark.parametrize(
+    ("query", "count", "truncated"), [("absent", 0, False), ("a", 1, True)]
+)
+def test_search_activity_projects_only_receipt_and_keeps_cell_evidence(
+    workbook_bytes, query, count, truncated
+):
+    from vestry.orchestrator.tools.spreadsheets import make_spreadsheet_tool
+    from vestry.orchestrator.tool_result_store import project_tool_event_output
+
+    output = read_spreadsheet(
+        workbook_bytes,
+        "plan.xlsx",
+        SpreadsheetRequest(
+            source_id="owned",
+            action="search",
+            sheet="Plan 中文",
+            range="A1:D3",
+            query=query,
+            max_matches=1,
+        ),
+    )
+    observations = spreadsheet_evidence(output)
+    receipt = project_tool_event_output(
+        output, make_spreadsheet_tool(None), has_canonical_output=True
+    )
+    assert receipt == {
+        "source_id": "owned",
+        "name": "plan.xlsx",
+        "action": "search",
+        "sheet": "Plan 中文",
+        "range": "A1:D3",
+        "query": query,
+        "cell_count": count,
+        "truncated": truncated,
+    }
+    assert len(output["cells"]) == len(observations) == count
+    assert all(
+        obs.metadata["source_sha256"] == output["source_sha256"] for obs in observations
+    )
+
+
 def test_conversion_never_overwrites_original(tmp_path):
     source = tmp_path / "source.xlsx"
     book = Workbook()
