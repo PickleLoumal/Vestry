@@ -15,7 +15,6 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -367,8 +366,10 @@ export async function restorePersistedNotarizationApp({
     )
   }
 
+  const destinationDirectory = path.dirname(resolvedAppPath)
+  await mkdir(destinationDirectory, { recursive: true })
   const temporaryDirectory = await mkdtemp(
-    path.join(os.tmpdir(), 'vestry-notary-restore-')
+    path.join(destinationDirectory, '.vestry-notary-restore-')
   )
   try {
     await execute(
@@ -384,12 +385,9 @@ export async function restorePersistedNotarizationApp({
     if (!extractedInfo.isDirectory() || path.extname(extractedApp) !== '.app') {
       throw new Error(`Persisted notarization archive does not contain ${state.app}`)
     }
+    await execute('codesign', ['--verify', '--deep', '--strict', extractedApp])
     await rm(resolvedAppPath, { recursive: true, force: true })
-    await mkdir(path.dirname(resolvedAppPath), { recursive: true })
-    await execute('ditto', [extractedApp, resolvedAppPath], {
-      timeoutMs: 10 * 60_000,
-    })
-    await execute('codesign', ['--verify', '--deep', '--strict', resolvedAppPath])
+    await rename(extractedApp, resolvedAppPath)
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true })
   }

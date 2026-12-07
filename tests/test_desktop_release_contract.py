@@ -566,6 +566,26 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert "pg_available_extensions" not in memory
 
 
+@pytest.mark.skipif(not shutil.which("rsync"), reason="requires the release runner's rsync")
+def test_runtime_cache_copy_isolated_and_mirrors_stale_files(tmp_path: Path) -> None:
+    source, target = tmp_path / "source", tmp_path / "target"
+    target.mkdir()
+    for name in ("python", "pg", ".dylibs", "node", "pdf", "spreadsheets"):
+        (source / name).mkdir(parents=True)
+        (source / name / "runtime").write_text("original")
+    link = source / "python" / "python3"
+    link.symlink_to("runtime")
+    command = ["bash", str(ROOT / "desktop/scripts/copy-runtime-cache.sh"), source, target]
+    subprocess.run(command, check=True)
+    assert (target / "python" / "python3").readlink() == link.readlink()
+    (target / "python" / "runtime").write_text("changed independently")
+    assert link.read_text() == "original"
+    (target / "pdf" / "obsolete").touch()
+    subprocess.run(command, check=True)
+    assert (target / "python" / "runtime").read_text() == "original"
+    assert not (target / "pdf" / "obsolete").exists()
+
+
 def test_release_workflow_uses_external_content_addressed_runtime_cache() -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
 
@@ -579,10 +599,8 @@ def test_release_workflow_uses_external_content_addressed_runtime_cache() -> Non
     assert "VESTRY_RUNTIME_CACHE_ROOT" in workflow
     assert "macOS-ARM64-${cache_key}" in workflow
     assert "node desktop/scripts/runtime-cache-key.mjs ." in workflow
-    assert (
-        workflow.count("for directory in python pg .dylibs node pdf spreadsheets; do")
-        == 2
-    )
+    assert 'copy-runtime-cache.sh "$cache_entry" desktop/resources' in workflow
+    assert 'copy-runtime-cache.sh desktop/resources "$temporary_cache"' in workflow
     cache_script = (ROOT / "desktop/scripts/runtime-cache-key.mjs").read_text()
     assert "uv.lock" not in cache_script
     assert "desktop/requirements-runtime-build.lock" in cache_script

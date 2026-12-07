@@ -57,7 +57,18 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ inputs.accepted_recovery_source_sha && '0' || '1' }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /VERSION
+            /uv.lock
+            /pyproject.toml
+            /vestry/_version.py
+            /desktop/package.json
+            /desktop/package-lock.json
+            /desktop/scripts/sync-release-version.mjs
+            /desktop/scripts/render-changelog-release-notes.mjs
+            /frontend/src/pages/ChangelogPage/data.ts
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -252,10 +263,7 @@ jobs:
           echo "VESTRY_RUNTIME_CACHE_ENTRY=${cache_entry}" >> "$GITHUB_ENV"
           if [[ -f "${cache_entry}/.complete" ]]; then
             mkdir -p desktop/resources
-            for directory in python pg .dylibs node pdf spreadsheets; do
-              mkdir -p "desktop/resources/$directory"
-              rsync -a --delete "${cache_entry}/${directory}/" "desktop/resources/${directory}/"
-            done
+            bash desktop/scripts/copy-runtime-cache.sh "$cache_entry" desktop/resources
             echo "cache-hit=true" >> "$GITHUB_OUTPUT"
             echo "Restored deterministic runtime from external cache"
           else
@@ -332,14 +340,17 @@ jobs:
       - name: Install JavaScript dependencies
         run: |
           node desktop/scripts/validate-lockfile-sources.mjs
-          npm ci --no-audit --no-fund --prefix desktop
+          npm ci --no-audit --no-fund --prefix desktop &
+          desktop_install=$!
+          result=0
           if [[ "${{ steps.notarization-resume.outputs.restored }}" != "true" ]]; then
-            npm ci --no-audit --no-fund --prefix packages/runtime-contracts
-            npm ci --no-audit --no-fund --prefix packages/telemetry
-            npm ci --no-audit --no-fund --legacy-peer-deps --prefix frontend
-          else
-            echo "Skipping frontend dependency install for restored signed application"
+            # Frontend consumes the local workspace packages. Keep that install chain ordered.
+            (npm ci --no-audit --no-fund --prefix packages/runtime-contracts &&
+             npm ci --no-audit --no-fund --prefix packages/telemetry &&
+             npm ci --no-audit --no-fund --legacy-peer-deps --prefix frontend) || result=$?
           fi
+          wait "$desktop_install" || result=$?
+          exit "$result"
 
       - name: Prepare and verify published upgrade baseline
         timeout-minutes: 90
@@ -454,10 +465,7 @@ jobs:
             fi
           }
           trap cleanup EXIT
-          for directory in python pg .dylibs node pdf spreadsheets; do
-            mkdir -p "$temporary_cache/$directory"
-            rsync -a "desktop/resources/${directory}/" "$temporary_cache/${directory}/"
-          done
+          bash desktop/scripts/copy-runtime-cache.sh desktop/resources "$temporary_cache"
           touch "$temporary_cache/.complete"
           if [[ -e "$VESTRY_RUNTIME_CACHE_ENTRY" ]]; then
             echo "Runtime cache was populated concurrently; keeping the existing entry"
@@ -714,16 +722,20 @@ jobs:
           )
           shopt -s nullglob
           assets+=(desktop/release/*.delta)
-          if gh release view "$tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
+          if release_id="$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json apiUrl --jq '.apiUrl | split("/") | last')"; then
             # Existing versioned binaries are immutable; retries may only fill
             # missing assets or update the rollout metadata.
-            existing="$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name')"
+            existing="$(gh api --paginate "repos/$RELEASE_REPOSITORY/releases/$release_id/assets" --jq '.[] | [.name, (.digest // "-")] | @tsv')"
             verify="$(mktemp -d)"
             trap 'rm -rf "$verify"' EXIT
             for asset in "${assets[@]}"; do
               name="$(basename "$asset")"
               if [[ "$name" == "$manifest" || "$name" == "appcast.xml" ]]; then continue; fi
-              if echo "$existing" | grep -Fxq "$name"; then
+              digest="$(awk -F '\t' -v name="$name" '$1 == name { print $2 }' <<< "$existing")"
+              if [[ "$digest" == sha256:* ]]; then
+                checksum="$(shasum -a 256 "$asset")"
+                [[ "sha256:${checksum%% *}" == "$digest" ]] || { echo "Immutable asset mismatch: $name" >&2; exit 1; }
+              elif [[ -n "$digest" ]]; then
                 gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$name" --dir "$verify"
                 cmp "$asset" "$verify/$name"
               else

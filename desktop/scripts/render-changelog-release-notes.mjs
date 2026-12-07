@@ -251,6 +251,9 @@ export async function readChangelogRelease(version) {
   if (matches.length !== 1) {
     throw new Error(`Expected one changelog entry for ${version}, found ${matches.length}`)
   }
+  if (!matches[0].groups.some(group => group.type === 'Highlights' && group.items.length > 0)) {
+    throw new Error(`Changelog entry for ${version} requires nonempty Highlights`)
+  }
   return matches[0]
 }
 
