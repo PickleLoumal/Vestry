@@ -1174,7 +1174,19 @@ def _validate_quantities(items: Iterable[EvidenceItem], issues) -> None:
                     f"Evidence {item.evidence_id} canonical unit and currency differ.",
                     evidence_id=item.evidence_id,
                 )
-        parsed = parse_visible_quantities(item.display_value)
+        display = item.display_value
+        named_count = quantity.dimension == "count" and canonical_unit.startswith("count:")
+        if named_count:
+            basis = canonical_unit.removeprefix("count:")
+            suffix = f" {basis}" + (f"/{quantity.per_unit}" if quantity.per_unit else "")
+            if not display.endswith(suffix):
+                issues.add(
+                    "QUANTITY_UNIT_MISMATCH",
+                    "Displayed count has a different counting unit.",
+                    evidence_id=item.evidence_id,
+                )
+            display = display.removesuffix(suffix)
+        parsed = parse_visible_quantities(display)
         if len(parsed) != 1:
             issues.add(
                 "QUANTITY_DISPLAY_NOT_CANONICAL",

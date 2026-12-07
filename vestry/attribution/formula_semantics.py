@@ -60,6 +60,7 @@ QUANTITY_SCALE_CONVERSIONS = {
 }
 _VARIABLE_RE = re.compile(r"^x(?P<ordinal>[0-9]+)$")
 _CURRENCY_CODE_RE = re.compile(r"^[A-Z]{3}$")
+_COUNT_NAME_RE = re.compile(r"[a-z][a-z0-9_]*")
 _PERIODS = {
     "month": ("calendar", 1),
     "quarter": ("calendar", 3),
@@ -90,7 +91,8 @@ def quantity_unit_syntax() -> str:
         + ", ".join(DECLARED_UNIT_DIMENSIONS)
         + ". An optional /period denominator uses "
         + ", ".join(_PERIODS)
-        + "; for example HKD/month."
+        + ", a currency, or a named counting unit. A lowercase identifier such as seat "
+        "denotes a distinct count; EUR/seat multiplied by seat yields EUR."
     )
 
 
@@ -169,6 +171,13 @@ def quantity_signature(quantity: CanonicalQuantity | None) -> QuantitySignature 
     )
 
 
+def pricing_basis(name: str) -> str:
+    """Keep business counts distinct even when prose renders them as generic counts."""
+    raw = name.strip().removeprefix("count:")
+    unit = normalize_visible_unit(raw)
+    return raw if unit == "count" else unit
+
+
 def declared_quantity_signature(
     *,
     unit: str,
@@ -178,7 +187,13 @@ def declared_quantity_signature(
     numerator, separator, denominator = unit.partition("/")
     normalized_unit = normalize_visible_unit(numerator)
     normalized_currency = currency.strip().upper() if currency else None
-    per_unit = normalize_visible_unit(denominator if separator else per_unit)
+    basis = denominator if separator else per_unit
+    per_unit = pricing_basis(basis) if basis else None
+    if separator and not (
+        per_unit in DECLARED_UNIT_DIMENSIONS
+        or (_COUNT_NAME_RE.fullmatch(per_unit or "") or _CURRENCY_CODE_RE.fullmatch(per_unit or ""))
+    ):
+        raise ValueError(f"Invalid quantity denominator: {unit!r}")
     if normalized_unit and _CURRENCY_CODE_RE.fullmatch(normalized_unit):
         normalized_currency = normalized_unit
         normalized_unit = "currency"
@@ -194,6 +209,9 @@ def declared_quantity_signature(
         )
     if normalized_unit in {None, "scalar", "1"}:
         return ("scalar", "1", None, per_unit, None)
+    name = pricing_basis(numerator)
+    if _COUNT_NAME_RE.fullmatch(name) and name not in DECLARED_UNIT_DIMENSIONS:
+        return ("count", f"count:{name}", None, per_unit, None)
     if dimension := DECLARED_UNIT_DIMENSIONS.get(normalized_unit):
         return (dimension, normalized_unit, None, per_unit, None)
     raise ValueError(f"Unknown quantity unit: {unit!r}")
@@ -490,11 +508,11 @@ def infer_formula_quantity_signature(
         collect(node)
 
         base_powers: dict[tuple[str, str, str | None], int] = {}
-        duration_powers: dict[str, int] = {}
+        basis_powers: dict[str, int] = {}
         base_examples: dict[
             tuple[str, str, str | None], list[tuple[QuantitySignature, int]]
         ] = {}
-        duration_examples: dict[str, list[tuple[QuantitySignature, int]]] = {}
+        basis_examples: dict[str, list[tuple[QuantitySignature, int]]] = {}
         percentage_power = 0
 
         def add_power(mapping: dict[object, int], key: object, amount: int) -> None:
@@ -517,19 +535,22 @@ def infer_formula_quantity_signature(
                         (signature, -direction)
                     )
                 else:
-                    add_power(duration_powers, per_unit, -direction)
+                    add_power(basis_powers, per_unit, -direction)
             if dimension in DIMENSIONLESS_QUANTITY_DIMENSIONS:
                 continue
-            # Counts scale amounts; they are not a second physical dimension.
-            # Keep a count identity when the product itself only counts items.
-            if dimension == "count" and any(
+            # A generic row count scales an amount. A named count carries the
+            # pricing basis and cancels only a denominator with that name.
+            if dimension == "count" and unit == "count" and any(
                 s[0] not in DIMENSIONLESS_QUANTITY_DIMENSIONS | {"count"}
                 for s, _ in factors
             ):
                 continue
-            if dimension == "duration":
-                add_power(duration_powers, unit, direction)
-                duration_examples.setdefault(unit, []).append((signature, direction))
+            named_count = dimension == "count" and isinstance(unit, str) and unit.startswith("count:")
+            if dimension == "duration" or named_count:
+                if dimension == "count":
+                    unit = unit.removeprefix("count:")
+                add_power(basis_powers, unit, direction)
+                basis_examples.setdefault(unit, []).append((signature, direction))
                 continue
 
             base_key = (dimension, unit, currency)
@@ -545,11 +566,11 @@ def infer_formula_quantity_signature(
             literal_percent_scale += direction * conversion
 
         base_powers = {key: power for key, power in base_powers.items() if power}
-        duration_powers = {
-            unit: power for unit, power in duration_powers.items() if power
+        basis_powers = {
+            unit: power for unit, power in basis_powers.items() if power
         }
         if percentage_power and (
-            base_powers or any(power > 0 for power in duration_powers.values())
+            base_powers or any(power > 0 for power in basis_powers.values())
         ):
             raise ValueError(
                 "percentage scale must be converted to a ratio before applying "
@@ -559,7 +580,7 @@ def infer_formula_quantity_signature(
         def invalid() -> None:
             remaining = {
                 **{unit: power for (_, unit, _), power in base_powers.items()},
-                **duration_powers,
+                **basis_powers,
             }
             raise ValueError(
                 f"Unresolved product units {remaining} in "
@@ -572,12 +593,12 @@ def infer_formula_quantity_signature(
             )
 
         if not base_powers:
-            if not duration_powers:
+            if not basis_powers:
                 # A dimensionless ratio explicitly scaled by 100 has the same
                 # percentage identity inline as when published in a prior row.
                 # Multiplying money (or a plain scalar) by 100 is not a ratio.
                 scaled_ratio = literal_percent_scale == 1 and (
-                    bool(base_examples or duration_examples)
+                    bool(base_examples or basis_examples)
                     or any(s[0] in {"ratio", "rate"} for s, _ in factors)
                 )
                 if percentage_power == 1 or scaled_ratio:
@@ -590,7 +611,7 @@ def infer_formula_quantity_signature(
                     return ("percentage", unit, None, None, None)
                 if not percentage_power and (
                     base_examples
-                    or duration_examples
+                    or basis_examples
                     or any(s[0] in {"percentage", "ratio", "rate"} for s, _ in factors)
                 ):
                     # Keep normalized proportions through arithmetic. Collapsing
@@ -598,11 +619,11 @@ def infer_formula_quantity_signature(
                     # complement or difference is later converted back to percent.
                     return ("ratio", "ratio", None, None, None)
                 return SCALAR_QUANTITY_SIGNATURE
-            numerators = [unit for unit, power in duration_powers.items() if power == 1]
+            numerators = [unit for unit, power in basis_powers.items() if power == 1]
             denominators = [
-                unit for unit, power in duration_powers.items() if power == -1
+                unit for unit, power in basis_powers.items() if power == -1
             ]
-            if len(numerators) + len(denominators) != len(duration_powers):
+            if len(numerators) + len(denominators) != len(basis_powers):
                 invalid()
             if len(numerators) > 1 or len(denominators) > 1:
                 invalid()
@@ -633,18 +654,21 @@ def infer_formula_quantity_signature(
             measure = next(
                 (
                     signature[4]
-                    for signature, direction in duration_examples.get(duration_unit, [])
+                    for signature, direction in basis_examples.get(duration_unit, [])
                     if direction > 0
                 ),
                 None,
             )
+            if (isinstance(duration_unit, str) and duration_unit not in DECLARED_UNIT_DIMENSIONS
+                and _COUNT_NAME_RE.fullmatch(duration_unit)):
+                return ("count", f"count:{duration_unit}", None, per_unit, measure)
             return ("duration", duration_unit, None, per_unit, measure)
 
         # A quotient of currency amounts is the same target/source identity
         # as a quoted FX rate; retain both units for subsequent conversions.
         if (
             len(base_powers) == 2
-            and not duration_powers
+            and not basis_powers
             and set(base_powers.values()) == {-1, 1}
             and all(key[0] == "currency" for key in base_powers)
         ):
@@ -659,10 +683,10 @@ def infer_formula_quantity_signature(
             invalid()
 
         per_unit: str | None = None
-        if duration_powers:
-            if len(duration_powers) != 1:
+        if basis_powers:
+            if len(basis_powers) != 1:
                 invalid()
-            duration_unit, duration_power = next(iter(duration_powers.items()))
+            duration_unit, duration_power = next(iter(basis_powers.items()))
             if duration_power != -1:
                 invalid()
             per_unit = duration_unit
@@ -762,6 +786,7 @@ def infer_formula_quantity_signature(
     def require_dimensionless(*signatures):
         if any(
             normalized[0] not in {"scalar", "ratio", "count"}
+            or (normalized[0] == "count" and normalized[1] != "count")
             or normalized[3] is not None
             for normalized in map(normalize_dimensionless, signatures)
         ):

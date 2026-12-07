@@ -131,7 +131,7 @@ async def test_literal_composes_in_row_expression_and_rate_conversion():
     [
         "quantity(x0, 'month')",
         "quantity(True, 'month')",
-        "quantity(6, 'fictional_unit')",
+        "quantity(6, 'a/b/c')",
         "quantity(6)",
         "quantity(6, unit='month')",
     ],
@@ -141,3 +141,10 @@ def test_constructor_is_not_a_measurement_cast(expression):
         infer_formula_quantity_signature(expression, ())
     with pytest.raises(ValueError):
         evaluate_decimal_expression(expression, ())
+
+def test_pricing_basis_literals_cancel_only_when_the_unit_matches():
+    expression = "quantity(6, 'EUR/seat') * quantity(3, 'seat')"
+    assert infer_formula_quantity_signature(expression, ())[:4] == ("currency", "EUR", "EUR", None)
+    assert evaluate_decimal_expression(expression, ())[0] == 18
+    with pytest.raises(ValueError, match="Unresolved product units"):
+        infer_formula_quantity_signature(expression.replace("'seat'", "'ticket'"), ())

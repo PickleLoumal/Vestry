@@ -45,7 +45,7 @@ def format_quantity_display(
             if unit == "percentage_point"
             else ""
             if unit in DECIMAL_RATIO_UNITS | {"count"}
-            else " " + unit
+            else " " + unit.removeprefix("count:")
         )
     with localcontext() as context:
         context.prec = max(context.prec, len(value.as_tuple().digits))

@@ -77,7 +77,7 @@ class PredicateGroup(TypedDict):
 
 type QuantityUnit = str
 """
-Quantity unit: a three-uppercase-letter currency code, or percent, percentage_point, month, quarter, year, day, week, count, ratio, multiple, x, rate, bps, basis_points, scalar, 1. An optional /period denominator uses month, quarter, year, day, week; for example HKD/month.
+Quantity unit: a three-uppercase-letter currency code, or percent, percentage_point, month, quarter, year, day, week, count, ratio, multiple, x, rate, bps, basis_points, scalar, 1. An optional /period denominator uses month, quarter, year, day, week, a currency, or a named counting unit. A lowercase identifier such as seat denotes a distinct count; EUR/seat multiplied by seat yields EUR.
 """
 
 

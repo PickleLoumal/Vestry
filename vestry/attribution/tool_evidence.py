@@ -45,6 +45,7 @@ from vestry.attribution.contracts import (
     StructuredValue,
     TextSimilarityDerivationDraft,
 )
+from vestry.attribution.formula_semantics import DECLARED_UNIT_DIMENSIONS
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
     parse_visible_quantities,
@@ -52,18 +53,6 @@ from vestry.attribution.quantity_parser import (
 from vestry.attribution.scope import FrozenScope, ScopePool
 
 _CURRENCY_UNITS = frozenset({"currency", "money"})
-_DURATION_UNITS = {
-    "month": "month",
-    "months": "month",
-    "year": "year",
-    "years": "year",
-    "day": "day",
-    "days": "day",
-    "week": "week",
-    "weeks": "week",
-    "quarter": "quarter",
-    "quarters": "quarter",
-}
 _PERCENT_UNITS = frozenset({"%", "pct", "percent", "percentage"})
 _COUNT_UNITS = frozenset({"count", "items", "transactions"})
 _SHARE_UNITS = frozenset({"share", "shares"})
@@ -696,12 +685,15 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
             raise ValueError("currency evidence requires an ISO currency code")
         dimension = "currency"
         canonical_unit = currency
-    elif unit in _DURATION_UNITS:
+    elif DECLARED_UNIT_DIMENSIONS.get(unit) == "duration":
         dimension = "duration"
-        canonical_unit = _DURATION_UNITS[unit]
+        canonical_unit = unit
     elif unit in _PERCENT_UNITS or unit == "percentage_point":
         dimension = "percentage"
         canonical_unit = unit if unit == "percentage_point" else "percent"
+    elif unit.startswith("count:"):
+        dimension = "count"
+        canonical_unit = unit
     elif unit in _COUNT_UNITS:
         dimension = "count"
         canonical_unit = "count"

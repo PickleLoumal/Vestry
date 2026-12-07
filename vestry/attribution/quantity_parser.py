@@ -23,10 +23,10 @@ _NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _MAGNITUDE = r"(?:[kKmM](?![A-Za-z])|万|萬)"
 _SUFFIX = (
     r"percentage points?(?![A-Za-z])|pp(?![A-Za-z])|"
-    r"个百分点|個百分點|百分点|百分點|%|(?:months?|years?|days?|weeks?|"
+    r"个百分点|個百分點|百分点|百分點|%|(?:months?|years?|days?|nights?|weeks?|"
     r"transactions?|records?|items?|entry|entries|"
     r"payments?|invoices?|charges?|orders?|accounts?|quarters?|times)(?![A-Za-z])|"
-    r"个月|個月|季度|季|年|天|周|週|笔|筆|项|項|个|個|次|条|條|户|戶|张|張|期|倍"
+    r"个月|個月|季度|季|年|天|晚|夜|周|週|笔|筆|项|項|个|個|次|条|條|户|戶|张|張|期|倍"
 )
 _VISIBLE_QUANTITY_RE = re.compile(
     # Chinese financial prose commonly joins the label and number without a
@@ -162,6 +162,10 @@ _UNIT_ALIASES = {
     "day": "day",
     "days": "day",
     "天": "day",
+    "night": "night",
+    "nights": "night",
+    "晚": "night",
+    "夜": "night",
     "week": "week",
     "weeks": "week",
     "周": "week",
