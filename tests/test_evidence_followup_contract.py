@@ -707,3 +707,66 @@ def test_followup_context_projection_does_not_turn_premise_into_context():
         for edge in answer.attribution.edges
         for binding in edge.bindings
     }
+
+
+def test_failed_history_with_missing_output_reference_can_be_replayed_twice():
+    store, origin = _store()
+    records = []
+    for record in store.records:
+        event = record.event
+        if event.get("phase") == "final_answer":
+            continue
+        if event.get("type") == "function_call_output":
+            event = {**event, "output": json.dumps({"ref": "v3012", "text": "Originally v3012"})}
+        if event.get("event") == "run_completed":
+            event = {"event": "run_failed"}
+        records.append(replace(record, event=event))
+    replay = CanonicalChatTranscriptStore(records=tuple(records))
+    for _ in range(2):
+        items = replay.history_messages_for_attribution(_target(origin))
+        output = next(item["output"] for item in items if item["type"] == "function_call_output")
+        assert json.loads(output) == {"ref": "unresolved_v3012", "text": "Originally v3012"}
+
+
+@pytest.mark.parametrize(("output", "retained"), [
+    ({"ref": "v3012"}, False),
+    ({"ref": "e_00000000000000000001"}, False),
+    ({"text": "Quoted example e_00000000000000000001"}, True),
+])
+def test_checkpoint_replays_only_resolvable_evidence_pairs(output, retained):
+    from vestry.runtime.loop.context_assembly import _checkpoint_items_with_evidence
+
+    call = response_item_from_function_call(
+        call_id="c", wire_tool_name="read", effective_tool_name="read",
+        tool_ref="read@1", arguments="{}", run_id="prior",
+    )
+    result = response_item_from_function_call_output(
+        call_id="c", output=json.dumps(output), run_id="prior",
+    )
+    items = [call, result]
+    assert _checkpoint_items_with_evidence(items, frontier_run_ids=set()) == (items if retained else [])
+    assert _checkpoint_items_with_evidence(items, frontier_run_ids={"prior"}) == items
+
+
+def test_failed_turn_imports_evidence_used_only_in_assistant_commentary():
+    store, origin = _store()
+    commentary = response_item_from_message(
+        role="assistant", phase="commentary", run_id=origin.run_id,
+        content="Read the account. [cite:v1]",
+    )
+    from vestry.runtime.loop.context_assembly import _checkpoint_items_with_evidence
+    assert _checkpoint_items_with_evidence([commentary], frontier_run_ids=set()) == []
+    assert _checkpoint_items_with_evidence([commentary], frontier_run_ids={origin.run_id}) == [commentary]
+    records = (
+        store.records[0],
+        store.records[1],
+        replace(store.records[2], event={**store.records[2].event, "output": "done"}),
+        _record("response_item", commentary.model_dump(mode="json"), 3),
+        store.records[-2],
+        replace(store.records[-1], event={"event": "run_failed"}),
+    )
+    replay = CanonicalChatTranscriptStore(records=records)
+    frontier, = replay.attribution_snapshots_for_replay()
+    assert replay.evidence_ids_for_replay(frontier) == (origin.evidence[0].evidence_id,)
+    items = replay.history_messages_for_attribution(_target(origin))
+    assert any(item.get("content") == "Read the account. [cite:v2]" for item in items)
