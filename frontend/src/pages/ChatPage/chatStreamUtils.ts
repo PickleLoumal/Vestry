@@ -287,7 +287,7 @@ export const runtimeEventToRunTimelineItems = (
           step: {
             type: 'log',
             agent: 'orchestrator',
-            action: `${event.status === 'success' ? 'Completed' : 'Failed'} ${event.tool_name}`,
+            action: event.status === 'success' ? 'Completed work' : 'Tool call failed',
             timestamp: context.timestamp,
             elapsed_ms: context.elapsedMs,
             metadata: {
@@ -1279,7 +1279,7 @@ export function finishTimelineTools(
       details: { ...item.details, status: 'error', summary: errorSummary },
       step: {
         ...item.step,
-        action: `Failed ${item.toolName}: ${errorSummary}`,
+        action: errorSummary,
         metadata: {
           ...metadata,
           status: 'error',

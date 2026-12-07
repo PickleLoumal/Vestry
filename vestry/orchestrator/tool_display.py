@@ -247,7 +247,7 @@ def build_tool_result_display(
             if status == "error"
             else tool_def.display.result_summary
         )
-    label = _resolve_formatter(formatter, context) or _normalized_string(summary)
+    label = _resolve_formatter(formatter, context) or (_normalized_string(summary) if summary != "Tool completed" else None)
 
     skill_friendly: str | None = None
     if (
@@ -259,8 +259,8 @@ def build_tool_result_display(
 
     if skill_friendly is not None:
         label = None
-    elif label is None:
-        label = f"{'Failed' if status == 'error' else 'Completed'} {display_name}"
+    elif label is None and status == "error":
+        label = f"Failed {display_name}"
 
     payload = build_tool_display(
         tool_def,

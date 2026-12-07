@@ -57,6 +57,7 @@ class SpreadsheetResult(BaseModel):
     action: str
     sheets: list[dict[str, JsonValue]] = Field(default_factory=list)
     cells: list[SpreadsheetCell] = Field(default_factory=list)
+    sheet: str | None = None
     range: str | None = None
     truncated: bool = False
     warnings: list[str] = Field(default_factory=list)
@@ -81,6 +82,7 @@ def read_spreadsheet(content: bytes, name: str, request: SpreadsheetRequest) -> 
         byte_length=len(content),
         name=name,
         action=request.action,
+        sheet=request.sheet,
     )
     # Read-only mode avoids mutating or round-tripping unsupported workbook parts.
     formulas = load_workbook(BytesIO(content), read_only=True, data_only=False)

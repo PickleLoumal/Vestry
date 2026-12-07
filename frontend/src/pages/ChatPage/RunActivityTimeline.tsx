@@ -1,8 +1,8 @@
+import { documentActivity, toolActivityLabel } from './toolActivityDescription'
 import { marketActivityLabel } from './marketActivity'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { modelActivityTitle, ToolActivityHost } from './ToolActivityHost'
 import { analysisActivityPresentation } from './AnalysisActivity'
-import { commandActivityLabel } from './CommandActivitySummary'
 import { prepareNativeVqlPage } from './NativeVqlRow'
 import { type ReadVqlEvidence, VqlEvidenceReader } from './vqlEvidence'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -28,7 +28,7 @@ import { StreamingAgentMessage } from './StreamingAgentMessage'
 import { compactionLabel, isEvidenceCheck, isPreparationActivity, workStatusLabels } from './workActivity'
 import { isActivityPhaseControl, isAnalysisTool, isRenderableRunTimelineItem, legacyToolActivityDetails, toolActivityStatus } from './chatStreamUtils'
 import type { RunTimelineItem, WorkActivityItem } from './types'
-import { isNativeVqlTool, nativeVqlActivity, nativeVqlPresentation, vqlActivity, vqlMetricExpressions } from './vqlActivity'
+import { isNativeVqlTool, nativeVqlActivity, nativeVqlPresentation, vqlMetricExpressions } from './vqlActivity'
 
 type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
 type WebMember = WorkActivityItem & { activityKey: 'web_search' }
@@ -173,11 +173,6 @@ function canGroupTool(item: ToolItem) {
   return !isNativeVqlTool(item.toolName) || toolActivityStatus(item) !== 'error' ||
     action === 'repair_call' || action === 'retry_runtime' || action === 'continue_without_result'
 }
-const TOOL_ACTIONS: Record<string, { completed: string; running: string }> = {
-  memories_read: { completed: 'personalized', running: 'Personalizing' },
-  ledger_accounts_read: { completed: 'read accounts', running: 'Reading accounts' },
-  ledger_transactions_query: { completed: 'queried transactions', running: 'Querying transactions' },
-}
 function ownsToolResult(item: ToolItem) {
   if (isNativeVqlTool(item.toolName) || isAnalysisTool(item)) return true
   const name = item.toolName.split('.').pop() ?? ''
@@ -315,29 +310,6 @@ function projectTranscriptRows(items: RunTimelineItem[], phases: Map<RunTimeline
   return rows
 }
 
-function completedToolLabel(item: ToolItem) {
-  const status = toolActivityStatus(item)
-  const display = item.display ?? normalizeToolDisplay(item.step.metadata?.display)
-  if (status === 'error') return 'Tool call failed'
-  if (status === 'cancelled') return 'Tool call stopped'
-  if (status !== 'success') return 'Tool outcome unknown'
-  const web = webActionForItem(item)
-  if (web) return web === 'open_page' ? 'Read a page' : 'Searched sources'
-  const name = item.toolName.split('.').pop() ?? item.toolName
-  const action = TOOL_ACTIONS[name]?.completed
-  if (action) return action.charAt(0).toUpperCase() + action.slice(1)
-  const plugin = pluginForTool(item.toolName)
-  if (plugin) return `Used ${plugin.name}`
-  switch (display?.capability_kind) {
-    case 'skill': return 'Read a skill'
-    case 'read': return `Read ${display.user_facing_name || name.replaceAll('_', ' ')}`
-    case 'search': return 'Searched sources'
-    case 'command': return 'Ran a command'
-    case 'action': return 'Performed an action'
-    default: return 'Called a tool'
-  }
-}
-
 // Only homogeneous historical reads have a shared subject. A mixed phase gets a
 // short heading; the child receipts carry every operation and its outcome.
 function settledGroupLabel(items: ToolItem[], latest: string): string {
@@ -367,7 +339,6 @@ function presentTool(
   const running = active && rawStatus === 'running'
   const phase = rawStatus === 'running' ? active ? 'inProgress' : 'unknown'
     : rawStatus === 'success' || rawStatus === 'error' ? rawStatus : 'unknown'
-  const currentAction = TOOL_ACTIONS[selected.toolName.split('.').pop() ?? selected.toolName]
   const display = selected.display ?? normalizeToolDisplay(selected.step.metadata?.display)
   const webAction = webActionForItem(selected)
   const presentation = isNativeVqlTool(selected.toolName)
@@ -379,17 +350,10 @@ function presentTool(
   const prepare = presentation && phase === 'success'
     ? () => prepareNativeVqlPage(read, presentation, selected.details?.arguments ?? selected.step.metadata?.arguments, liveEvidence)
     : undefined
+  const authored = modelActivityTitle(display, phase)
   const analysis = isAnalysisTool(selected) ? analysisActivityPresentation(
-    selected.details ?? legacyToolActivityDetails(selected.step, selected.toolName), active,
+    selected.details ?? legacyToolActivityDetails(selected.step, selected.toolName), active, authored,
   ) : undefined
-  const domainAction = analysis && vqlActivity(analysis.output, analysis.status === 'failed' || analysis.status === 'cancelled')
-  const commandLabel = analysis ? (domainAction
-    || !analysis.formulaOnly
-    ? commandActivityLabel({
-        command: analysis.output.vql_activity ? 'command' : analysis.command, activity: domainAction,
-        status: phase === 'unknown' ? 'unknown' : analysis.status, expanded: false,
-      }, selected.details?.durationMs)
-    : `${analysis.verb} ${analysis.name}`) : undefined
   const output = selected.details?.output ?? selected.step.metadata?.output
   const source = output && typeof output === 'object' && !Array.isArray(output) ? output as Record<string, unknown> : {}
   const name = selected.toolName.split('.').pop()
@@ -400,19 +364,18 @@ function presentTool(
   const companion = name === 'Skill' && typeof resource === 'string' && resource !== 'SKILL.md' ? resource : null
   const labels = workStatusLabels()
   const readLabel = companion && phase === 'success' ? `${labels.read} ${companion}` : sourceTitle && phase === 'success' ? `${name === 'Skill' ? labels.learned : labels.read} ${sourceTitle}` : undefined
-  const authored = modelActivityTitle(display, phase)
   const marketLabel = marketActivityLabel(selected.toolName, args, output, rawStatus === 'cancelled' ? rawStatus : phase, authored)
-  const actionLabel = marketLabel ?? authored ?? readLabel ?? presentation?.label ?? commandLabel ??
-      (running ? (webAction === 'open_page' ? 'Reading a page' : webAction === 'search' ? 'Searching sources' : currentAction?.running)
-        || pluginActivityLabel(selected.toolName, rawStatus, selected.details?.arguments ?? selected.step.metadata?.arguments, selected.details?.output)
-        || display?.label || display?.user_facing_name || 'Using a tool'
-      : display?.label || completedToolLabel(selected))
+  const document = documentActivity(selected.toolName, args, output, phase)
+  const actionLabel = marketLabel ?? analysis?.label ?? authored ?? document?.label ?? readLabel ?? presentation?.label ??
+    (webAction ? webAction === 'open_page' ? (running ? 'Reading a page' : 'Read a page') : (running ? 'Searching sources' : 'Searched sources') : undefined) ??
+    pluginActivityLabel(selected.toolName, rawStatus, args, output) ??
+    toolActivityLabel(selected.toolName, display, phase, selected.step.action)
   const icon = itemToolIcon(selected)
   const hasGenericResult = selected.details?.output != null || selected.step.metadata?.output != null
     || selected.step.metadata?.result != null || Boolean(selected.details?.summary ?? selected.step.metadata?.summary)
     || Boolean(selected.details?.error ?? selected.step.metadata?.error)
   const hasDetails = (presentation && vqlMetricExpressions(selected.details?.arguments ?? selected.step.metadata?.arguments).length > 0) || (presentation ? phase === 'error' || (presentation.items.length > 0 && !presentation.emptyInHeader)
-    : analysis || hasGenericResult)
+    : document ? Boolean(document.detail || phase === 'error') : analysis || hasGenericResult)
   return { label: actionLabel, icon, active: running, hasDetails, prepare, callId: selected.callId, modelTitle: Boolean(modelActivityTitle(display, phase)) }
 }
 

@@ -1,3 +1,6 @@
+import { documentActivity, meaningfulToolLabel, toolActivityLabel } from './toolActivityDescription'
+import { ChatSourceLink } from '@/components/chat/ChatSourceLink'
+import { useChatWorkspaceSessionId } from './ChatCsvPreview'
 import { marketActivityLabel } from './marketActivity'
 import { WebSearchActivity, webToolAction } from './WebSearchActivity'
 import { pluginForTool } from '@/lib/pluginPresentation'
@@ -1742,12 +1745,6 @@ const renderMetaRow = (label: string, content: ReactNode) => (
   </div>
 )
 
-/** Verb shown when a tool finishes; wire format stays `Completed <tool>` for logs/API. */
-const TOOL_FINISHED_VERB = 'Executed'
-
-/** Success verb for tools whose capability contract is `skill`. */
-const RUNTIME_SKILL_SUCCESS_VERB = 'Learned'
-
 const toInProgressAction = (action: string): string => {
   if (/^(Failed|Question cancelled|Denied|Rejected|Expired)\b/.test(action)) {
     return action
@@ -1798,62 +1795,6 @@ const USER_HIDDEN_RUNTIME_SKILL_KEYS = new Set(['fact_citation', 'fact_citation_
 function isUserHiddenRuntimeSkillName(value: string | null | undefined): boolean {
   if (!value) return false
   return USER_HIDDEN_RUNTIME_SKILL_KEYS.has(looseToolIdentityKey(value))
-}
-
-const structuredToolVerb = (display: ToolDisplayMetadata, isActive = false): string => {
-  if (display.interaction_kind === 'permission') {
-    if (display.state === 'allow' || display.state === 'success') return 'Authorized'
-    if (display.state === 'deny' || display.state === 'error') return 'Denied'
-    if (display.state === 'passthrough') return 'Bypassed'
-    return 'Authorizing'
-  }
-  if (isActive || display.state === 'running') {
-    switch (display.capability_kind) {
-      case 'skill':
-        return 'Learning'
-      case 'read':
-        return 'Reading'
-      case 'search':
-        return 'Searching'
-      case 'command':
-      case 'action':
-        return 'Running'
-      case 'analysis':
-        return 'Loading'
-    }
-  }
-  if (display.state === 'success') {
-    switch (display.capability_kind) {
-      case 'skill':
-        return RUNTIME_SKILL_SUCCESS_VERB
-      case 'read':
-        return 'Read'
-      case 'search':
-        return 'Searched'
-      case 'command':
-        return 'Ran'
-      case 'analysis':
-        return 'Loaded'
-      case 'action':
-        return 'Completed'
-    }
-  }
-  if (display.state === 'error') return 'Failed'
-  if (display.state === 'pending' || display.state === 'ask') return 'Approval'
-  if (display.state === 'allow') return 'Approved'
-  if (display.state === 'deny') return 'Denied'
-  if (display.state === 'passthrough') return 'Bypassed'
-  const unreachableState: never = display.state
-  return unreachableState
-}
-
-const authoredToolLabel = (display: ToolDisplayMetadata): string | null => {
-  const label = display.label?.trim()
-  if (!label) return null
-  // Older snapshots stored these generated names in the same field as real activity labels.
-  if (['Calling', 'Completed', 'Failed'].some(verb => label === `${verb} ${display.user_facing_name}`))
-    return null
-  return label
 }
 
 const hasOwn = (value: Record<string, unknown>, key: string): boolean =>
@@ -1930,7 +1871,7 @@ export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<t
   )) {
     const running = isActive && details?.status !== 'success'
     const label = display
-      ? authoredToolLabel(display) ?? `${structuredToolVerb(display, running)} ${display.user_facing_name}`
+      ? toolActivityLabel(effectiveToolName, display, running ? 'inProgress' : details?.status)
       : step.action
     const labelContent = label.split(/(\b\d+\b)/).map((part, index) => index % 2
       ? <span key={index} className="text-foreground">{part}</span> : part)
@@ -1996,8 +1937,9 @@ function toolResultData(
   details: ToolActivityDetails | null, display: ToolDisplayMetadata | null, stepAction: string,
 ) {
   const summary = toolResultText(details, display)
-  const rowLabel = display ? authoredToolLabel(display) : stepAction
-  const resultText = summary?.trim() === rowLabel?.trim() ? null : summary
+  const document = documentActivity(effectiveToolName, details?.arguments ?? metadata.arguments, metadata, details?.status)
+  const rowLabel = display?.label ?? stepAction
+  const resultText = summary?.trim() === rowLabel?.trim() && details?.status !== 'error' ? null : meaningfulToolLabel(summary, effectiveToolName, display)
   const toolDisplay = extractToolDisplayData(effectiveToolName, metadata, reportingCurrency ?? '')
   const sources = uniqueStrings(toStringArray(metadata.sources))
   const sourceUris = uniqueStrings(toStringArray(metadata.source_uris))
@@ -2038,7 +1980,7 @@ function toolResultData(
   const showTickers = tickers.length > 0 && tickerValues.length === 0
   const showIndicators = indicators.length > 0 && indicatorValues.length === 0
   const hasMetadata = Boolean(
-    resultText ||
+    document?.detail || resultText ||
       sourceItems.length ||
       matchedSkills.length ||
       showTickers ||
@@ -2054,7 +1996,7 @@ function toolResultData(
       details?.artifacts?.length
   )
 
-  return { resultText, sourceItems, matchedSkills, showTickers, showIndicators, tickerValues, indicatorValues, artifactRef, reasoning, ledgerTransactionRows, ledgerAccountRows, goalPortfolioRows, standardToolTables, expenseTableData, tickers, indicators, sourceOverflowCount, hasMetadata }
+  return { document, resultText, sourceItems, matchedSkills, showTickers, showIndicators, tickerValues, indicatorValues, artifactRef, reasoning, ledgerTransactionRows, ledgerAccountRows, goalPortfolioRows, standardToolTables, expenseTableData, tickers, indicators, sourceOverflowCount, hasMetadata }
 }
 
 const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvidence }: {
@@ -2062,6 +2004,16 @@ const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvide
   details: ToolActivityDetails | null
   liveEvidence: MaterializedToolEvidence[]
 }) {
+  const sessionId = useChatWorkspaceSessionId()
+  const doc = data.document
+  const image = doc?.image
+  const sourceId = image?.source_id
+  const file = doc && sessionId && typeof sourceId === 'string' && typeof image?.sha256 === 'string' &&
+    typeof image.media_type === 'string' && typeof image.byte_length === 'number' ? {
+      id: sourceId, sourceId, name: doc.file, relativePath: doc.file, mediaType: image.media_type,
+      sha256: image.sha256, byteLength: image.byte_length,
+      contentHref: `/agents/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(sourceId.replace(/^attachment:/, ''))}/content`,
+    } : undefined
   const { resultText, sourceItems, matchedSkills, showTickers, showIndicators, tickerValues, indicatorValues, artifactRef, reasoning, ledgerTransactionRows, ledgerAccountRows, goalPortfolioRows, standardToolTables, expenseTableData, tickers, indicators, sourceOverflowCount } = data
   const hasStructuredPrimaryResult = Boolean(
       tickerValues.length ||
@@ -2078,6 +2030,8 @@ const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvide
   )
   return (
     <>
+      {doc?.detail && <div className="vcw-tool-result-summary">{file
+        ? <ChatSourceLink href={file.contentHref} attachment={file}>{doc.detail}</ChatSourceLink> : doc.detail}</div>}
       {hasPrimaryResult ? (
         <div
           className={`vcw-tool-result-surface${expenseTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
@@ -2255,9 +2209,8 @@ const GenericToolActivityRow = ({
   )
   const phase = details?.status ?? (shouldShimmer ? 'inProgress' : 'unknown')
   const headerAriaLabel = marketActivityLabel(effectiveToolName, details?.arguments ?? metadata.arguments,
-    details?.output ?? metadata, phase, modelActivityTitle(display, phase)) ?? (display
-    ? authoredToolLabel(display) ?? `${structuredToolVerb(display, shouldShimmer)} ${display.user_facing_name}`
-    : displayAction.replace(/^Completed\s+/, `${TOOL_FINISHED_VERB} `))
+    details?.output ?? metadata, phase, modelActivityTitle(display, phase)) ?? modelActivityTitle(display, phase)
+    ?? resultData.document?.label ?? toolActivityLabel(effectiveToolName, display, phase, displayAction)
   const header = (
     <span className="vcw-tool-header-contents">
       {leadingVisual}
@@ -2293,7 +2246,7 @@ const GenericToolActivityRow = ({
         </div>
       ) : (
         <div
-          className="vestry-type-normal flex items-center justify-between gap-4 text-strong"
+          className="vestry-type-normal flex items-center justify-between gap-4 text-[color:var(--vcw-body)]"
           data-work-status-text
         >
           <div className="min-w-0 flex-1">{header}</div>

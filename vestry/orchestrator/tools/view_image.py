@@ -74,6 +74,7 @@ def make_view_image_tool(service) -> ToolDef:
         display=ToolDisplaySpec(
             user_facing_name="View image",
             group="documents",
+            model_activity_title=True,
             capability_kind="read",
             collapse_kind="read",
             result_kind="document",

@@ -2229,11 +2229,7 @@ export class ChatTranscriptStore {
       step: {
         type: 'log',
         agent: 'orchestrator',
-        action: terminal
-          ? details.status === 'success'
-            ? `Completed ${toolName}`
-            : `Failed ${toolName}`
-          : `Running ${toolName}`,
+        action: terminal ? details.status === 'success' ? 'Completed work' : 'Tool call failed' : 'Working',
         timestamp: Date.now(),
         metadata: { ...metadata, status: details.status },
       },

@@ -42,7 +42,12 @@ type CommandSummaryProps = {
 export function commandActivityLabel({ command, status, expanded, activity }: CommandSummaryProps, durationMs?: number | null) {
   const elapsed = commandElapsedLabel(durationMs ?? 0)
   const interrupted = status === 'failed' || status === 'cancelled'
-  const target = activity?.target ?? (expanded ? 'command' : command || 'command')
+  // Only a simple executable/script is a readable subject. The disclosure owns the complete shell text.
+  const simple = /^([\w./-]+)(?: ([\w./-]+))?$/.exec(command)
+  const executable = /^[\w.-]+/.exec(command)?.[0]
+  const shortCommand = simple && command.length <= 60 ? command :
+    executable && !['cd', 'cat', 'export', 'env'].includes(executable) ? executable : 'command'
+  const target = activity?.target ?? (expanded ? 'command' : shortCommand || 'command')
   const interruptedLabel = activity
     ? `${activity.completed} ${target}, command ${status === 'failed' ? 'failed' : 'stopped'}`
     : `${status === 'failed' ? 'Failed' : 'Stopped'} ${target}`
@@ -67,7 +72,7 @@ export const CommandActivitySummary = memo(function CommandActivitySummary(props
   }, [props.status, start])
   const label = commandActivityLabel(props, props.status === 'running' && start != null ? now - start : props.durationMs)
   return (
-    <span className="min-w-0 truncate text-subtle" title={label}>
+    <span className="min-w-0 truncate" title={label}>
       {label}
     </span>
   )

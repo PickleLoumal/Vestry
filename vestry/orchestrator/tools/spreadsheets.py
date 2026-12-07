@@ -96,6 +96,7 @@ def make_spreadsheet_tool(service) -> ToolDef:
         display=ToolDisplaySpec(
             user_facing_name="Read spreadsheet",
             group="documents",
+            model_activity_title=True,
             capability_kind="read",
             collapse_kind="read",
             result_kind="document",

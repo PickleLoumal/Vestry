@@ -117,12 +117,12 @@ class ToolPermissionPreparationError(RuntimeError):
         self.error_code = error_code
 
 
-def _default_summary(tool_name: str, output: object) -> str:
+def _default_summary(output: object) -> str:
     if isinstance(output, Mapping):
         summary = output.get("summary")
         if isinstance(summary, str) and summary.strip():
             return summary.strip()
-    return f"Completed {tool_name}"
+    return "Tool completed"
 
 
 def _error_payload(
@@ -292,7 +292,7 @@ class ToolOutcome:
                 else ToolSideEffectState.POSSIBLE
             ),
             response_action=ToolResponseAction.CONTINUE,
-            summary=_default_summary(tool_name, output),
+            summary=_default_summary(output),
             _output_json=json.dumps(
                 output, ensure_ascii=False, separators=(",", ":"), allow_nan=False
             ),
@@ -332,7 +332,7 @@ class ToolOutcome:
                 )
             return output
         if isinstance(output, Mapping) and output.get("error") is True:
-            summary = _default_summary(tool_name, output)
+            summary = _default_summary(output)
             code = output.get("error_code")
             return cls(
                 tool_name=tool_name,
@@ -679,7 +679,7 @@ class ToolOutcome:
                 output, ensure_ascii=False, separators=(",", ":"), allow_nan=False
             ),
             summary=(
-                _default_summary(self.tool_name, output)
+                _default_summary(output)
                 if self.succeeded
                 else self.summary
             ),

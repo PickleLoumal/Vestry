@@ -13,10 +13,37 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
 
 import { RunActivityTimeline } from '../RunActivityTimeline'
 import { activePreparationLabel } from '../workActivity'
-import { mergeRunTimelineItems, runTimelineFromThinkingSteps } from '../chatStreamUtils'
+import { mergeRunTimelineItems, runTimelineFromThinkingSteps, runtimeEventToRunTimelineItems } from '../chatStreamUtils'
 import type { RunTimelineRenderContext } from '../RunActivityTimeline'
 import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
 import type { RunTimelineItem, WorkActivityItem } from '../types'
+
+it('replays document receipts through the same activity descriptions as live results', async () => {
+  const steps = [
+    {tool: 'view_image', output: {image: {name: 'Ticket.png', width: 19, height: 7}}},
+    {tool: 'spreadsheet_read', output: {name: 'Plan.xlsx', sheet: 'Travel', range: 'B4:C8', action: 'read'}},
+  ].map(({tool, output}) => ({
+    type: 'log' as const, agent: 'orchestrator', action: `Completed ${tool}`,
+    metadata: {tool, call_id: tool, status: 'success', output},
+  }))
+  const view = (history: boolean) => <ThinkingBlock steps={history ? steps : []}
+    runTimeline={history ? [] : steps.flatMap(({metadata}) => runtimeEventToRunTimelineItems({
+      event: 'tool_result', call_id: metadata.tool, tool_name: metadata.tool, output: metadata.output,
+      run_id: 'run', sequence: 1, status: 'success', summary: 'Tool completed', duration_ms: 1,
+    } as Parameters<typeof runtimeEventToRunTimelineItems>[0]))} startTime={0} isComplete={history} collapseOnComplete={false} />
+  for (const history of [false, true]) {
+    const rendered = render(view(history))
+    expect(screen.queryByText(/Completed (view_image|spreadsheet_read)/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', {name: 'Read Plan.xlsx · Travel!B4:C8'}))
+    for (const [title, detail] of [['Read Ticket.png', 'Ticket.png · 19 × 7'],
+      ['Read Plan.xlsx · Travel!B4:C8', 'Plan.xlsx · Travel!B4:C8']]) {
+      const row = screen.getAllByRole('button', {name: title}).at(-1)!
+      if (row.getAttribute('aria-expanded') !== 'true') await userEvent.click(row)
+      expect(screen.getByText(detail)).toBeVisible()
+    }
+    rendered.unmount()
+  }
+})
 
 it('distinguishes a rejected batch from a failed execution and counts each action', () => {
   const revise = { domain: 'transaction', action: 'revise' }
@@ -1245,7 +1272,7 @@ describe('mixed tool summaries', () => {
     expect(header).toHaveTextContent(runningLabel)
 
     rerender(timeline('success'))
-    const label = `Used ${name}`
+    const label = name === 'Gmail' ? 'Searched emails' : 'Searched messages'
     expect(screen.getByRole('button', { name: label })).toBe(header)
     expect(header.querySelector('[data-status-current]')).toHaveTextContent(label)
     expect(within(header).getByAltText(`${name} plugin icon`)).toBeVisible()
@@ -1270,8 +1297,9 @@ describe('mixed tool summaries', () => {
       }))}
       renderItem={renderTimelineItem}
     />)
-    const header = screen.getByRole('button', { name: `Used ${name}` })
-    expect(header.textContent).toBe(`Used ${name}`)
+    const label = name === 'Gmail' ? 'Searched emails' : 'Searched messages'
+    const header = screen.getByRole('button', { name: label })
+    expect(header.textContent).toBe(label)
     expect(within(header).getAllByAltText(`${name} plugin icon`)).toHaveLength(1)
   })
 })
@@ -1421,7 +1449,7 @@ it('summarizes actual actions without exposing scheduler counts', async () => {
     tool({callId:'read',label:null,collapseKind:'read',capabilityKind:'read'}),
     tool({callId:'cmd',label:null,collapseKind:'default',capabilityKind:'command'}),
   ]}/>)
-  const toggle = screen.getByRole('button',{name:'Ran a command'})
+  const toggle = screen.getByRole('button',{name:'Ran Tool cmd'})
   expect(toggle).toHaveAttribute('aria-expanded','false')
   expect(screen.queryByText(/tasks completed/)).not.toBeInTheDocument()
   await user.click(toggle)

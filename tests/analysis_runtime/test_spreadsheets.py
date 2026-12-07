@@ -13,6 +13,7 @@ from vestry.analysis_runtime import (
     AnalysisExecRequest,
     AnalysisExecutionPolicy,
     AnalysisWorkspaceService,
+    ResolvedNativeSandbox,
     resolve_native_analysis_sandbox,
 )
 from vestry.analysis_runtime.sdk.spreadsheet_client import executable, recalculate
@@ -118,7 +119,10 @@ async def test_uploaded_workbook_is_owned_by_actor_and_session(
     service = AnalysisWorkspaceService(
         tmp_path, execution_policy=AnalysisExecutionPolicy()
     )
-    await service.initialize(resolve_native_analysis_sandbox())
+    def no_process(*_args):
+        raise AssertionError("reading workbook cells must not launch a process")
+
+    await service.initialize(ResolvedNativeSandbox(builder=no_process))
     try:
         binding = await service.stage_session_data_file(
             owner_id="owner",

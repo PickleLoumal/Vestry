@@ -87,6 +87,7 @@ export const isEvidenceCheck = (item: RunTimelineItem): item is WorkActivityItem
 
 const statusLabels = {
   en: {
+    document: { search: ['Searching', 'Searched'], inspect: ['Inspecting', 'Inspected'] },
     compaction: { started: 'Compacting context', completed: 'Context compacted', automatic: 'Context automatically compacted', failed: 'Could not compact context' },
     thinking: 'Thinking', checking: 'Checking evidence', checked: 'Evidence checked',
     claims: (n: number) => `${n} claim${n === 1 ? '' : 's'}`,
@@ -98,6 +99,7 @@ const statusLabels = {
     calculation: { inProgress: 'Calculating metrics', success: 'Calculated metrics', error: 'Calculation failed', unknown: 'Calculation outcome unknown' },
   },
   Hans: {
+    document: { search: ['正在搜索', '已搜索'], inspect: ['正在查看', '已查看'] },
     compaction: { started: '正在压缩上下文', completed: '已压缩上下文', automatic: '上下文已自动压缩', failed: '上下文压缩失败' },
     thinking: '思考中', checking: '正在核对证据', checked: '已核对证据',
     claims: (n: number) => `${n} 项陈述`,
@@ -109,6 +111,7 @@ const statusLabels = {
     calculation: { inProgress: '正在计算指标', success: '已计算指标', error: '指标计算失败', unknown: '指标计算结果未知' },
   },
   Hant: {
+    document: { search: ['正在搜尋', '已搜尋'], inspect: ['正在查看', '已查看'] },
     compaction: { started: '正在壓縮上下文', completed: '已壓縮上下文', automatic: '上下文已自動壓縮', failed: '上下文壓縮失敗' },
     thinking: '思考中', checking: '正在核對證據', checked: '已核對證據',
     claims: (n: number) => `${n} 項陳述`,
