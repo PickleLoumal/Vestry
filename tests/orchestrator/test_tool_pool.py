@@ -911,15 +911,12 @@ def test_canonical_tool_registry_exposes_core_and_defers_searchable_capabilities
     assert "analysis_exec" in function_names
     assert "analysis_write" in function_names
     assert {"vql", "vql_write"}.isdisjoint(function_names)
-    assert "vql_propose" not in function_names
+    assert "vql_propose" in function_names
 
     assert "web_fetch" not in function_names
-    # Searchable proposal capabilities are intentionally absent from the
-    # provider's initial schema payload. The model resolves them through
-    # tool_search only when needed.
     proposal_def = registry.get_tool_def("vql_propose")
     assert proposal_def is not None
-    assert proposal_def.catalog.exposure == "searchable"
+    assert proposal_def.catalog.exposure == "direct"
     assert "vql_propose" in registry.handlers
     assert {"vql_query", "vql_write", "vql_propose"} <= registry.handlers.keys()
 
@@ -953,7 +950,8 @@ def test_normal_agent_tool_surface_keeps_specialized_flows_searchable(
     }
     assert all(registry.get(name) is None for name in retired_reads)
     assert {"vql", "vql_write"}.isdisjoint(direct_names)
-    specialized_names = {"vql_propose"}
+    assert "vql_propose" in direct_names
+    specialized_names = {"market_fx_rates"}
 
     assert {
         "analysis_exec",

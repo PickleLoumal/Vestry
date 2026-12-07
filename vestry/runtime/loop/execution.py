@@ -506,17 +506,10 @@ def _derive_permission_summary(
     *,
     actor_id: str | None = None,
 ) -> PermissionSummary | None:
-    """Summarize current and deferred proposals through canonical admission."""
+    """Describe the permissions of tools exposed on this turn."""
     if tool_registry is None or not tool_registry.tool_defs:
         return None
-    proposal_refs = (
-        tool.tool_ref
-        for tool in tool_registry.tool_defs
-        if tool.display.interaction_kind == "proposal"
-    )
-    rendered_names = set(
-        _rendered_tool_names(tool_registry.provider_tools(proposal_refs))
-    )
+    rendered_names = set(_rendered_tool_names(tool_registry.provider_tools()))
     if not rendered_names:
         return None
     req = tool_registry.request
@@ -544,7 +537,7 @@ def _derive_permission_summary(
             ask.append(td.name)
     return PermissionSummary(
         ask_gated_tools=tuple(ask),
-        unlimited=tool_registry.request.unlimited,
+        unlimited=req.unlimited and "vql_write" in rendered_names,
         has_propose_tools=any(
             td.name in rendered_names and td.display.interaction_kind == "proposal"
             for td in tool_registry.tool_defs

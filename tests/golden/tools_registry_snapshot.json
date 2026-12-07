@@ -64,6 +64,7 @@
     "update_running_summary",
     "view_image",
     "vql_describe",
+    "vql_propose",
     "vql_query"
   ],
   "handler_keys": [
@@ -306,7 +307,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nUse vql_query for ledger reads and calculations and vql_describe for their contracts.\nIf status is running, poll execution_id with analysis_write. On failure, inspect the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later script failure.\nWrite activity_title from the arguments of this specific call. Describe the operation and its target in plain language. Match the level of detail returned: sorting keeps individual records; grouping and calculating totals produces a summary. Describe a selection by what its filter actually tests. A keyword match establishes a text match only. Leave the broader purpose, inferred classifications, financial amounts and conclusions for the answer.",
+        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nUse vql_query for ledger reads and calculations and vql_describe for their contracts.\nNetwork access from this workspace is separate from provider-native tools. Use the relevant provider tool directly for external research.\nIf status is running, poll execution_id with analysis_write. On failure, inspect the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later script failure.\nWrite activity_title from the arguments of this specific call. Describe the operation and its target in plain language. Match the level of detail returned: sorting keeps individual records; grouping and calculating totals produces a summary. Describe a selection by what its filter actually tests. A keyword match establishes a text match only. Leave the broader purpose, inferred classifications, financial amounts and conclusions for the answer.",
         "name": "analysis_exec",
         "parameters": {
           "additionalProperties": false,
@@ -4740,7 +4741,7 @@
       "aliases": [],
       "catalog": {
         "contract_version": "7",
-        "exposure": "searchable",
+        "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
@@ -5495,7 +5496,7 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
-        "exposure": "searchable",
+        "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],

@@ -302,7 +302,7 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
         commands["pay_statement"].parameters.model_json_schema()["required"]
     )
     proposal = defs_by_name["vql_propose"]
-    assert proposal.catalog.exposure == "searchable"
+    assert proposal.catalog.exposure == "direct"
     assert proposal.display.interaction_kind == "proposal"
     assert defs_by_name["vql_write"].catalog.permission_class == "write"
 

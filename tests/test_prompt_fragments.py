@@ -114,7 +114,7 @@ def test_unlimited_changes_command_transport_not_financial_identity():
     assert "answer_token" not in identity_fragment(unlimited)
 
 
-def test_deferred_proposals_use_canonical_admission_in_permission_summary():
+def test_ledger_workflows_follow_tools_exposed_to_the_model():
     from dataclasses import replace
 
     from tests.test_tools_registry_golden import _build_registry
@@ -122,7 +122,7 @@ def test_deferred_proposals_use_canonical_admission_in_permission_summary():
     from vestry.runtime.loop.execution import _derive_permission_summary
 
     snapshot = _build_registry()
-    assert "vql_propose" not in {tool.name for tool in snapshot.exposed_tool_defs}
+    assert "vql_propose" in {tool.name for tool in snapshot.exposed_tool_defs}
     summary = _derive_permission_summary(snapshot)
     assert summary.has_propose_tools
     prompt = render_permissions_fragment(SystemPromptInputs(permissions=summary))
@@ -141,3 +141,15 @@ def test_deferred_proposals_use_canonical_admission_in_permission_summary():
     ):
         restricted = compile_tool_execution_snapshot(snapshot.registry, request)
         assert not _derive_permission_summary(restricted).has_propose_tools
+
+    restricted = compile_tool_execution_snapshot(
+        snapshot.registry,
+        replace(
+            snapshot.request,
+            unlimited=True,
+            disabled_tool_names=frozenset({"vql_write"}),
+        ),
+    )
+    summary = _derive_permission_summary(restricted)
+    assert not summary.unlimited
+    assert "vql_write" not in (render_permissions_fragment(SystemPromptInputs(permissions=summary)) or "")

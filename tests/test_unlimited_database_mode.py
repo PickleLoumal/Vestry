@@ -107,7 +107,9 @@ async def test_turn_admission_uses_saved_mode_and_restores_proposals_when_disabl
         service.get_approval_preferences.assert_awaited_once_with(actor=actor)
         assert admitted.tool_registry.request.unlimited is (mode == "unlimited")
         names = {t.name for t in admitted.tool_registry.exposed_tool_defs}
-        assert {"database_sql", "vql", "vql_write"}.isdisjoint(names)
+        assert {"database_sql", "vql"}.isdisjoint(names)
+        assert ("vql_write" in names) == (mode == "unlimited")
+        assert ("vql_propose" in names) == (mode != "unlimited")
         assert "analysis_exec" in names
         if mode == "unlimited":
             assert "vql_write" in admitted.system_prompt
