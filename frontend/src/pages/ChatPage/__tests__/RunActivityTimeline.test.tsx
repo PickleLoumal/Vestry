@@ -1,5 +1,5 @@
 import { VqlEvidenceReader } from '../vqlEvidence'
-import { vqlActivity } from '../vqlActivity'
+import { nativeVqlPresentation, vqlActivity } from '../vqlActivity'
 import { pluginActivityLabel } from '@/lib/pluginPresentation'
 import { WebSearchActivity } from '../WebSearchActivity'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
@@ -17,6 +17,15 @@ import { mergeRunTimelineItems, runTimelineFromThinkingSteps } from '../chatStre
 import type { RunTimelineRenderContext } from '../RunActivityTimeline'
 import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
 import type { RunTimelineItem, WorkActivityItem } from '../types'
+
+it('distinguishes a rejected batch from a failed execution and counts each action', () => {
+  const revise = { domain: 'transaction', action: 'revise' }
+  const args = { commands: [revise, {domain: 'transaction', action: 'insert'}, ...Array(5).fill(revise)] }
+  const title = 'Transactions revise × 6, Transactions insert'
+  expect(nativeVqlPresentation('vql_write', args, {}, 'error', {execution_state: 'not_started'}).label)
+    .toBe(title + ' · not started')
+  expect(nativeVqlPresentation('vql_write', args, {}, 'error').label).toBe(title + ' · failed')
+})
 
 it('does not rerender an unchanged timeline when its parent clock ticks', () => {
   const items: RunTimelineItem[] = [

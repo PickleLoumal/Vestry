@@ -373,7 +373,7 @@ function presentTool(
   const presentation = isNativeVqlTool(selected.toolName)
     ? nativeVqlPresentation(
         selected.toolName, selected.details?.arguments ?? selected.step.metadata?.arguments,
-        selected.details?.output ?? selected.step.metadata?.output ?? selected.step.metadata?.result, phase,
+        selected.details?.output ?? selected.step.metadata?.output ?? selected.step.metadata?.result, phase, toolOutcome(selected),
       )
     : undefined
   const prepare = presentation && phase === 'success'
