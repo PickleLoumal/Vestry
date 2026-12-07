@@ -632,3 +632,94 @@ async def test_event_coalescing_stops_at_the_configured_window(automation_db) ->
         (str(first.id),),
         (str(second.id), str(third.id)),
     }
+
+
+@pytest.mark.asyncio
+async def test_tool_pages_only_hydrate_returned_runs(automation_db, monkeypatch):
+    from contextlib import asynccontextmanager
+    import asyncio
+    from vestry.infrastructure.runtime_store.session_read_state import (
+        PostgresSessionReadStateStore,
+    )
+    from vestry.orchestrator.runtime_context import set_runtime_identity
+    from vestry.orchestrator.tools_automation import make_automation_tool_defs
+
+    memory, store, owner = automation_db
+    service = AutomationService(
+        store=store, session_read_store=PostgresSessionReadStateStore(memory=memory)
+    )
+    query = make_automation_tool_defs(service=service, catalog_provider=lambda: ())[
+        0
+    ].custom_handler
+    with (
+        ledger_owner_scope(owner),
+        set_runtime_identity(user_id=owner, session_id="audit"),
+    ):
+        async with memory._connection() as conn:
+            aid = await conn.fetchval(
+                """
+                INSERT INTO memory.automations (user_id, name, instruction, triggers)
+                VALUES ($1,'Weekly % review','Review finances','{}') RETURNING id
+            """,
+                owner,
+            )
+            await conn.execute(
+                """
+                INSERT INTO memory.automation_runs
+                    (user_id, automation_id, trigger, status, occurrence_key, available_at, instruction_snapshot)
+                SELECT $1, $2, 'manual', 'succeeded', n::text, now(), 'review' FROM generate_series(1,25) n
+            """,
+                owner,
+                aid,
+            )
+            await conn.execute(
+                """
+                INSERT INTO memory.automation_run_attempts
+                    (run_id, user_id, attempt_no, chat_run_id, session_id, status, lease_owner, lease_expires_at, heartbeat_at)
+                SELECT id, user_id, 1, 'chat-' || id, 'session-' || id, 'succeeded', 'audit', now(), now()
+                FROM memory.automation_runs WHERE user_id = $1 AND automation_id = $2
+            """,
+                owner,
+                aid,
+            )
+        statements = []
+        acquire = memory._transaction_connection
+
+        @asynccontextmanager
+        async def traced(**kw):
+            async with acquire(**kw) as conn:
+                with conn.query_logger(statements.append):
+                    yield conn
+
+        monkeypatch.setattr(memory, "_transaction_connection", traced)
+        assert (await query({"action": "list", "query": "%", "limit": 1}))["total"] == 1
+        args = {"action": "runs", "automation_id": str(aid), "limit": 10}
+        pages = [await query(args)]
+        while pages[-1]["has_more"]:
+            pages.append(await query({**args, "cursor": pages[-1]["next_cursor"]}))
+        await asyncio.sleep(0)
+        ids = [item["id"] for page in pages for item in page["runs"]]
+        assert all(
+            len(item["attempts"]) == 1 for page in pages for item in page["runs"]
+        )
+        assert len(set(ids)) == len(ids) == 25
+        assert [len(page["runs"]) for page in pages] == [10, 10, 5]
+        assert all(page["total"] == 25 for page in pages)
+        attempt_reads = [
+            entry
+            for entry in statements
+            if "FROM memory.automation_run_attempts" in entry.query
+        ]
+        assert [[str(key) for key in entry.args[1]] for entry in attempt_reads] == [
+            [item["id"] for item in page["runs"]] for page in pages
+        ]
+        bounded_reads = [
+            entry
+            for entry in statements
+            if "SELECT * FROM memory.automation_runs" in entry.query
+        ]
+        assert len(bounded_reads) == 3
+        assert all(
+            "LIMIT $5" in entry.query and entry.args[-1] == 10
+            for entry in bounded_reads
+        )

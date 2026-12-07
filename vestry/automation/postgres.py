@@ -215,6 +215,26 @@ def _runs_with_attempts(
     ]
 
 
+async def _read_page(conn, *, table, predicate, descending, scope, after, limit):
+    # SQL fragments are fixed by the two callers. All request values are bound.
+    direction, comparison = ("DESC", "<") if descending else ("ASC", ">")
+    boundary = (
+        f"($3::timestamptz IS NULL OR (created_at, id) {comparison} ($3, $4::uuid))"
+    )
+    source = f"FROM {table} WHERE {predicate}"
+    params = (*scope, *(after or (None, None)))
+    counts = await conn.fetchrow(
+        f"SELECT count(*) AS total, count(*) FILTER (WHERE {boundary}) AS remaining {source}",
+        *params,
+    )
+    rows = await conn.fetch(
+        f"SELECT * {source} AND {boundary} ORDER BY created_at {direction}, id {direction} LIMIT $5",
+        *params,
+        limit,
+    )
+    return rows, counts["total"], counts["remaining"] > len(rows)
+
+
 class PostgresAutomationStore:
     """Atomic persistence operations on the RuntimeStore PostgreSQL database."""
 
@@ -269,6 +289,38 @@ class PostgresAutomationStore:
                 user_id,
             )
         return [_automation_from_row(row) for row in rows]
+
+    async def automation_page(self, *, user_id, query, after, limit):
+        async with self._memory._transaction_connection(
+            isolation="repeatable_read"
+        ) as conn:
+            rows, total, more = await _read_page(
+                conn,
+                table="memory.automations",
+                predicate="""user_id = $1 AND kind = 'user'
+                    AND (strpos(lower(name), lower($2)) > 0
+                         OR strpos(lower(instruction), lower($2)) > 0)""",
+                descending=False,
+                scope=(user_id, query),
+                after=after,
+                limit=limit,
+            )
+            return [_automation_from_row(row) for row in rows], total, more
+
+    async def run_page(self, *, user_id, automation_id, after, limit):
+        async with self._memory._transaction_connection(
+            isolation="repeatable_read"
+        ) as conn:
+            rows, total, more = await _read_page(
+                conn,
+                table="memory.automation_runs",
+                predicate="user_id = $1 AND automation_id = $2",
+                descending=True,
+                scope=(user_id, automation_id),
+                after=after,
+                limit=limit,
+            )
+            return await self._runs_with_page_attempts(conn, rows, user_id), total, more
 
     async def get_automation(
         self,
@@ -1688,20 +1740,24 @@ class PostgresAutomationStore:
                 user_id,
                 run_id,
             )
-            attempts = (
-                await conn.fetch(
-                    """
-                SELECT *
-                FROM memory.automation_run_attempts
-                WHERE user_id = $1 AND run_id = ANY($2::uuid[])
-                ORDER BY attempt_no ASC
-                """,
-                    user_id,
-                    [row["id"] for row in rows],
-                )
-                if rows
-                else []
+            return await self._runs_with_page_attempts(conn, rows, user_id)
+
+    @staticmethod
+    async def _runs_with_page_attempts(conn, rows, user_id):
+        attempts = (
+            await conn.fetch(
+                """
+            SELECT *
+            FROM memory.automation_run_attempts
+            WHERE user_id = $1 AND run_id = ANY($2::uuid[])
+            ORDER BY attempt_no ASC
+            """,
+                user_id,
+                [row["id"] for row in rows],
             )
+            if rows
+            else []
+        )
         return _runs_with_attempts(rows, attempts)
 
     async def retire_system_chat_runs(

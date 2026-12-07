@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import binascii
 import hashlib
 import json
 from collections.abc import Callable, Sequence
@@ -186,49 +185,52 @@ def _pagination_scope(*parts: object) -> str:
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
-def _encode_cursor(*, offset: int, scope: str) -> str:
+def _encode_cursor(position, scope: str) -> str:
     raw = json.dumps(
-        {"version": 1, "offset": offset, "scope": scope},
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
+        {"position": position, "scope": scope}, separators=(",", ":")
+    ).encode()
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
-def _decode_cursor(value: object, *, scope: str) -> int:
-    cursor = str(value or "").strip()
-    if not cursor:
-        return 0
+def _cursor_position(value: object, scope: str):
+    if not value:
+        return None
     try:
-        padding = "=" * (-len(cursor) % 4)
+        cursor = str(value)
         raw = base64.b64decode(
-            cursor + padding,
-            altchars=b"-_",
-            validate=True,
+            cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True
         )
-        payload = json.loads(raw.decode("utf-8"))
-        if (
-            not isinstance(payload, dict)
-            or payload.get("version") != 1
-            or payload.get("scope") != scope
-            or isinstance(payload.get("offset"), bool)
-        ):
+        payload = json.loads(raw)
+        if payload["scope"] != scope:
             raise ValueError
-        offset = int(payload["offset"])
-        if offset < 0:
-            raise ValueError
-        return offset
-    except (
-        binascii.Error,
-        KeyError,
-        TypeError,
-        UnicodeDecodeError,
-        ValueError,
-        json.JSONDecodeError,
-    ) as exc:
+        return payload["position"] if "position" in payload else payload["offset"]
+    except (ValueError, KeyError, TypeError) as exc:
         raise ValueError(
             "cursor must be an unchanged opaque cursor returned by this query"
         ) from exc
+
+
+def _decode_cursor(value: object, *, scope: str) -> int:
+    offset = _cursor_position(value, scope)
+    if offset is None:
+        return 0
+    if type(offset) is not int or offset < 0:
+        raise ValueError("invalid page offset")
+    return offset
+
+
+def _page_boundary(value: object, scope: str):
+    position = _cursor_position(value, scope)
+    if position is None:
+        return None
+    try:
+        created_at, identifier = position
+        timestamp = datetime.fromisoformat(created_at)
+        if timestamp.tzinfo is None:
+            raise ValueError
+        return timestamp, UUID(identifier)
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise ValueError("invalid automation page boundary") from exc
 
 
 def _page(
@@ -244,9 +246,7 @@ def _page(
     page = list(items[offset : offset + limit])
     next_offset = offset + len(page)
     next_cursor = (
-        _encode_cursor(offset=next_offset, scope=scope)
-        if next_offset < len(items)
-        else None
+        _encode_cursor(next_offset, scope=scope) if next_offset < len(items) else None
     )
     return page, next_cursor
 
@@ -662,42 +662,47 @@ def make_automation_tool_defs(
     async def query_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         user_id = _require_user_id()
         action = str(arguments.get("action") or "list").strip()
-        if action in {"list", "search"}:
-            automations = await service.list_automations(user_id=user_id)
-            query = str(arguments.get("query") or "").strip().casefold()
-            if query:
-                automations = [
-                    item
-                    for item in automations
-                    if query in item.name.casefold()
-                    or query in item.instruction.casefold()
-                ]
+        if action in {"list", "search", "runs"}:
             limit = _bounded_int(
                 arguments.get("limit"),
                 default=_DEFAULT_QUERY_LIMIT,
                 maximum=_MAX_QUERY_LIMIT,
                 field="limit",
             )
-            scope = _pagination_scope(
-                "automations",
-                query,
-                [(item.id, item.version, item.updated_at) for item in automations],
+            is_runs = action == "runs"
+            target = (
+                _require_uuid(arguments.get("automation_id"), field="automation_id")
+                if is_runs
+                else str(arguments.get("query") or "").strip()
             )
-            page, next_cursor = _page(
-                automations,
-                cursor=arguments.get("cursor"),
-                limit=limit,
-                scope=scope,
+            key = "runs" if is_runs else "automations"
+            scope = _pagination_scope(key, user_id, target)
+            after = _page_boundary(arguments.get("cursor"), scope)
+            if is_runs:
+                page, total, more = await service.run_page(
+                    user_id=user_id, automation_id=target, after=after, limit=limit
+                )
+                items = [_run_payload(run) for run in page]
+            else:
+                page, total, more = await service.automation_page(
+                    user_id=user_id, query=target, after=after, limit=limit
+                )
+                items = [_automation_summary_payload(item) for item in page]
+            next_cursor = (
+                _encode_cursor(
+                    [page[-1].created_at.isoformat(), str(page[-1].id)], scope
+                )
+                if more
+                else None
             )
             return {
-                "summary": (
-                    f"Showing {len(page)} of {len(automations)} matching Automations."
-                ),
-                "automations": [_automation_summary_payload(item) for item in page],
-                "total": len(automations),
-                "has_more": next_cursor is not None,
+                "action": action,
+                key: items,
+                "total": total,
+                "has_more": more,
                 "next_cursor": next_cursor,
             }
+
         if action == "capabilities":
             request = ToolPoolRequest(route="/automations", mode="automation")
             items = [
@@ -737,7 +742,7 @@ def make_automation_tool_defs(
                 scope=scope,
             )
             return {
-                "summary": "Listed automation capabilities.",
+                "action": action,
                 "items": page,
                 "total": len(items),
                 "has_more": next_cursor is not None,
@@ -779,7 +784,7 @@ def make_automation_tool_defs(
                 scope=scope,
             )
             return {
-                "summary": f"Showing {len(page)} of {len(items)} skills.",
+                "action": action,
                 "items": page,
                 "total": len(items),
                 "has_more": next_cursor is not None,
@@ -795,37 +800,9 @@ def make_automation_tool_defs(
                 automation_id=automation_id,
             )
             return {
+                "action": action,
                 "summary": f"Loaded Automation {automation.name}.",
                 "automation": _automation_payload(automation),
-            }
-        if action == "runs":
-            runs = await service.list_runs(
-                user_id=user_id,
-                automation_id=automation_id,
-            )
-            limit = _bounded_int(
-                arguments.get("limit"),
-                default=_DEFAULT_QUERY_LIMIT,
-                maximum=_MAX_QUERY_LIMIT,
-                field="limit",
-            )
-            scope = _pagination_scope(
-                "runs",
-                automation_id,
-                [(run.id, run.updated_at) for run in runs],
-            )
-            page, next_cursor = _page(
-                runs,
-                cursor=arguments.get("cursor"),
-                limit=limit,
-                scope=scope,
-            )
-            return {
-                "summary": f"Showing {len(page)} of {len(runs)} runs.",
-                "runs": [_run_payload(run) for run in page],
-                "total": len(runs),
-                "has_more": next_cursor is not None,
-                "next_cursor": next_cursor,
             }
         if action == "memory":
             content = await service.get_memory(
@@ -846,11 +823,12 @@ def make_automation_tool_defs(
             start = max(0, end - max_chars)
             page = content[start:end]
             next_cursor = (
-                _encode_cursor(offset=consumed + len(page), scope=scope)
+                _encode_cursor(consumed + len(page), scope=scope)
                 if start > 0
                 else None
             )
             return {
+                "action": action,
                 "summary": (
                     f"Loaded {len(page)} of {len(content)} Automation memory "
                     "characters, "
@@ -1214,8 +1192,7 @@ def make_automation_tool_defs(
         },
         handler=manage_handler,
         description_builder=(
-            "Create or manage an Automation after gathering every required detail "
-            "and resolving its complete capability set with automation_query. The "
+            "Create or manage an Automation. Resolve capabilities when changing enabled tools. The "
             "enabled tool set is frozen for each run and cannot expand at runtime. "
             "For create, copy the exact version/root trigger AST declared in the "
             "triggers schema; never invent a flat schedule, trigger, or rrule shape. "
