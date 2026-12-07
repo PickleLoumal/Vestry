@@ -203,7 +203,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Discover or load a runtime Skill. Use action=search with query to find skills omitted from the initial catalog, or omit query to browse a bounded page. Then load an exact returned skill id with skill; read companion Markdown resources on demand with resource. Load before applying a skill's workflow.",
+        "description": "Discover or load a runtime Skill. Use action=search with query to find skills omitted from the initial catalog, or omit query to browse a bounded page. Load an exact skill id with skill. To read a companion Markdown file, include its relative path in resource. The first read also loads the skill entry point.",
         "name": "Skill",
         "parameters": {
           "additionalProperties": false,

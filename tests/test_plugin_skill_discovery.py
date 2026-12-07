@@ -325,16 +325,13 @@ async def test_durable_skill_restore_cannot_mix_package_revisions(
     token = set_active_tool_runtime_state(restored)
     try:
         with skill_invocation_scope(actor="alice", registry=new_registry):
+            loaded = await skill_tool_handler({
+                "skill": skill_id, **({"resource": "workflow.md"} if companion_first else {})
+            })
+            entry_key = "entry_protocol_markdown" if companion_first else "protocol_markdown"
+            assert "Complete entry protocol v2" in loaded[entry_key]
             if companion_first:
-                rejected = await skill_tool_handler(
-                    {"skill": skill_id, "resource": "workflow.md"}
-                )
-                assert rejected["error_code"] == "skill_revision_changed"
-                assert "protocol_markdown" not in rejected
-                assert skill_id not in restored.active_skills
-            loaded = await skill_tool_handler({"skill": skill_id})
-            assert not loaded.get("already_active")
-            assert "Complete entry protocol v2" in loaded["protocol_markdown"]
+                assert "Companion protocol v2" in loaded["protocol_markdown"]
             assert loaded["version"] == second_revision.revision_id
             repeated = await skill_tool_handler({"skill": skill_id})
             assert repeated["already_active"]

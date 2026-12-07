@@ -39,7 +39,20 @@ async def test_restored_turn_can_read_loaded_companion_without_reloading_entry()
             assert again["already_active"]
     finally:
         reset_active_tool_runtime_state(token)
-    assert ToolRuntimeState.from_dict(restored.to_session_dict()).active_skills == []
+    next_turn = ToolRuntimeState.from_dict(restored.to_session_dict())
+    assert not next_turn.active_skills
+    token = set_active_tool_runtime_state(next_turn)
+    try:
+        with skill_invocation_scope(actor="actor-1"):
+            fresh = await skill_tool_handler(
+                {"skill": "pf-savings-goals", "resource": "funding-plan.md"}
+            )
+            assert fresh["entry_protocol_markdown"]
+            assert fresh["protocol_markdown"] == companion["protocol_markdown"]
+            assert next_turn.active_skills == ["pf-savings-goals"]
+    finally:
+        reset_active_tool_runtime_state(token)
+
 
 
 @pytest.mark.parametrize(
@@ -130,24 +143,13 @@ async def test_assigned_skill_can_read_companion_without_inlining_it():
         with skill_invocation_scope(
             actor="actor-1", allowed_skill_ids=("pf-savings-goals",)
         ):
-            denied = await skill_tool_handler(
-                {"skill": "pf-savings-goals", "resource": "funding-plan.md"}
-            )
-            assert denied.get("error") is True
-            loaded = await skill_tool_handler({"skill": "pf-savings-goals"})
-            assert "funding-plan.md" in loaded["available_resources"]
-            companion = await skill_tool_handler(
-                {"skill": "pf-savings-goals", "resource": "funding-plan.md"}
-            )
-            assert not companion.get("error")
-            assert (
-                "# Goal funding from the personal ledger"
-                in companion["protocol_markdown"]
-            )
-            assert (
-                "# Goal funding from the personal ledger"
-                not in loaded["protocol_markdown"]
-            )
+            args = {"skill": "pf-savings-goals", "resource": "funding-plan.md"}
+            first = await skill_tool_handler(args)
+            assert "# Goal funding from the personal ledger" in first["protocol_markdown"]
+            assert "# Goal funding from the personal ledger" not in first["entry_protocol_markdown"]
+            again = await skill_tool_handler(args)
+            assert again["protocol_markdown"] == first["protocol_markdown"]
+            assert "entry_protocol_markdown" not in again
             traversal = await skill_tool_handler(
                 {"skill": "pf-savings-goals", "resource": "../SKILL.md"}
             )

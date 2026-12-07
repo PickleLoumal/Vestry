@@ -3357,9 +3357,6 @@ class AgentTurnExecutor:
         async def reload_citation_skill() -> str | None:
             from vestry.runtime.skills.skill_tool import skill_tool_handler
 
-            result = await skill_tool_handler({"skill": "citation", "args": "reload"})
-            if not result.get("protocol_markdown"):
-                return None
             revision = await skill_tool_handler({"skill": "citation", "resource": "revision.md"})
             return revision.get("protocol_markdown")
 

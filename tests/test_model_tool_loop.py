@@ -966,6 +966,9 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink(
 
     monkeypatch.setattr(ResponsesLoopState, "to_payload", forbid_history_round_trip)
 
+    from vestry.runtime.skills.skill_tool import skill_tool_handler
+
+    reads = []
     client = _FakeResponsesClient(
         streams=[
             [
@@ -980,6 +983,10 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink(
                 ),
             ],
             [
+                ResponseToolCall(call_id="after-compaction", tool_name="lookup", arguments="{}"),
+                ResponseCompleted(response_id="resp-after", usage={"input_tokens": 100}),
+            ],
+            [
                 *assistant_message_events("done"),
                 ResponseCompleted(
                     response_id="resp-final",
@@ -991,7 +998,9 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink(
 
     @_runtime_tool_handler
     async def lookup(_arguments: dict[str, object]) -> dict[str, object]:
-        return {"ok": True}
+        result = await skill_tool_handler({"skill": "bookkeeping", "resource": "payments.md"})
+        reads.append(result)
+        return result
 
     summary_item = response_item_from_message(
         role="user",
@@ -1024,6 +1033,8 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink(
     )
 
     async def compact(_state):
+        if len(reads) != 1:
+            return None
         return IntentFrontierCompaction(
             next_input=[{"role": "user", "content": "summary"}],
             response_items=(summary_item.model_dump(mode="json", exclude_none=True),),
@@ -1052,7 +1063,12 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink(
 
     assert client.create_calls[1]["previous_response_id"] is None
     assert client.create_calls[1]["input"] == [{"role": "user", "content": "summary"}]
-    assert len(committed) == 1
+    assert len(reads) == 2
+    assert reads[0]["entry_protocol_markdown"]
+    assert "entry_protocol_markdown" not in reads[1]
+    assert reads[0]["protocol_markdown"] == reads[1]["protocol_markdown"]
+    assert "payment.pay_statement" in reads[1]["protocol_markdown"]
+    assert sum(item.compacted for item in committed) == 1
     assert committed[0].compacted is True
     assert committed[0].frontier_index == 1
     assert committed[0].compaction_checkpoint == checkpoint
