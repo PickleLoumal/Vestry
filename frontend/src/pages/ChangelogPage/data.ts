@@ -7644,7 +7644,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     'Inspect what Chat actually read',
     'Completed activities show the files, spreadsheet ranges and commands used. Grouped activities include failures even when a later call succeeds.',
     [
-      group('Fixed', [
+      group('Highlights', [
         item('Open the image behind an answer', 'Image citations open the image Chat inspected. PDF attachments can be previewed again.'),
         item('Review workbook searches', 'Search details distinguish zero matches from a truncated result and retain cell-level sources.'),
         item('Continue work with skills and automations', 'Chat can read a companion skill file directly and request additional automation history when needed.'),
