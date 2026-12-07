@@ -57,6 +57,21 @@ def spreadsheet_model_view(output):
     return projected
 
 
+def spreadsheet_activity(output):
+    receipt = {key: output[key] for key in ("action", "source_id", "name")}
+    if output["action"] == "inspect":
+        receipt["sheets"] = [{"name": sheet["name"]} for sheet in output["sheets"]]
+    else:
+        receipt.update(sheet=output["sheet"], range=output["range"])
+        if output["action"] == "search":
+            receipt.update(
+                query=output["query"],
+                cell_count=len(output["cells"]),
+                truncated=output["truncated"],
+            )
+    return receipt
+
+
 def make_spreadsheet_tool(service) -> ToolDef:
     async def handler(arguments):
         context = get_active_tool_invocation_context()
@@ -90,12 +105,14 @@ def make_spreadsheet_tool(service) -> ToolDef:
             ).model_dump(mode="json"),
             never_persist=True,
             model_projector=spreadsheet_model_view,
+            event_projector=spreadsheet_activity,
             snapshot_policy=ToolResultSnapshotPolicy.REQUIRED,
         ),
         evidence=ToolEvidenceSpec(extractors=(spreadsheet_evidence,)),
         display=ToolDisplaySpec(
             user_facing_name="Read spreadsheet",
             group="documents",
+            model_activity_title=True,
             capability_kind="read",
             collapse_kind="read",
             result_kind="document",

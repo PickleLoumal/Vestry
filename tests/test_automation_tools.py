@@ -59,6 +59,9 @@ def test_automation_tool_contract_compiles_for_sidecar_startup() -> None:
     snapshot = compile_tool_execution_snapshot(ToolRegistry(tool_defs))
 
     assert snapshot.get_tool_def("automation_manage") is not None
+    for tool in tool_defs:
+        assert "activity_title" in tool.render_tool()["parameters"]["properties"]
+        assert "activity_title" not in tool.input_schema["properties"]
 
 
 def test_automation_manage_uses_catalog_discovery_while_query_stays_direct() -> None:
@@ -521,7 +524,7 @@ async def test_query_list_is_bounded_and_preserves_full_detail_lookup() -> None:
         for index in range(25)
     ]
     service = AsyncMock()
-    service.list_automations.return_value = automations
+    service.automation_page.side_effect = [(automations[:20], 25, True), (automations[20:], 25, False)]
     service.get_automation.return_value = automations[0]
     query, _manage, _memory = _defs(service)
     handler = query.custom_handler
@@ -534,6 +537,8 @@ async def test_query_list_is_bounded_and_preserves_full_detail_lookup() -> None:
             {"action": "get", "automation_id": str(automations[0].id)}
         )
 
+    assert first["action"] == second["action"] == "list"
+    assert detail["action"] == "get"
     assert len(first["automations"]) == 20
     assert first["total"] == 25
     assert first["has_more"] is True

@@ -1,6 +1,4 @@
-"""Goal intents use native VQL schemas, discovery, and the existing card boundary."""
-
-from dataclasses import replace
+"""Goal intents use native VQL schemas and the existing card boundary."""
 
 import pytest
 from jsonschema import Draft202012Validator
@@ -49,7 +47,8 @@ def test_goal_proposal_keeps_one_card_approval_boundary():
     )
     assert summary.has_propose_tools
     fragment = render_permissions_fragment(SystemPromptInputs(permissions=summary))
-    assert "Approve for me" in fragment
+    assert "Only approved items have executed" in fragment
+    assert "saved approval preference" in " ".join(tool.render_tool()["description"].split())
     assert tool.display.interaction_kind == "proposal"
     assert tool.results.model_view == "interaction_ref"
 
@@ -190,35 +189,21 @@ def test_goal_reads_and_writes_use_one_native_registry():
     )
     snapshot = compile_tool_execution_snapshot(registry)
     ledger = {t.name for t in snapshot.tool_defs if t.catalog.namespace == "ledger"}
-    assert ledger == {"vql_propose"}
+    assert ledger == {"vql_describe", "vql_query", "vql_propose", "vql_write"}
     direct = {
         t["name"] for t in snapshot.provider_tools() if t.get("type") == "function"
     }
     assert {"analysis_exec", "analysis_write"} <= direct
-    assert "vql_propose" not in direct
-    assert registry.get("vql_propose").catalog.exposure == "searchable"
+    assert "vql_propose" in direct
+    assert registry.get("vql_propose").catalog.exposure == "direct"
 
 
-def test_discovered_vql_accepts_factor_goal_without_dedicated_goal_tools():
+def test_direct_vql_proposal_accepts_factor_goal_without_dedicated_goal_tools():
     from vestry.orchestrator.tool_invocation import resolve_effective_tool_call
-    from vestry.orchestrator.tool_runtime_state import (
-        DiscoveredCapability,
-        ToolRuntimeState,
-    )
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 
     target = proposal_tool()
-    target = replace(target, catalog=replace(target.catalog, exposure="searchable"))
     registry = ToolRegistry((target,))
-    state = ToolRuntimeState()
-    state.grant_capability(
-        DiscoveredCapability(
-            tool_ref=target.tool_ref,
-            schema_digest=target.schema_digest,
-            catalog_revision=registry.discovery_catalog_revision,
-            discovered_at_turn=1,
-            source="exact",
-        )
-    )
     payload = {
         "domain": "goal",
         "action": "define",
@@ -249,7 +234,7 @@ def test_discovered_vql_accepts_factor_goal_without_dedicated_goal_tools():
         snapshot=compile_tool_execution_snapshot(
             registry, ToolPoolRequest(provider="xai")
         ),
-        runtime_state=state,
+        runtime_state=ToolRuntimeState(),
     )
     assert resolved.effective_tool_name == "vql_propose"
     assert resolved.arguments == payload

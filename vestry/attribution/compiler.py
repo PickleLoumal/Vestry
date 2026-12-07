@@ -1726,6 +1726,18 @@ def _value_label_parts(
                 ):
                     return "", label, ""
         return None
+    if quantity.dimension == "count" and quantity.canonical_unit.startswith("count:"):
+        # A named count is displayable at another decimal precision, but its
+        # pricing basis must survive the authored label.
+        basis = quantity.canonical_unit.removeprefix("count:")
+        suffix = f" {basis}" + (f"/{quantity.per_unit}" if quantity.per_unit else "")
+        if label.endswith(suffix):
+            parsed_count = parse_value_label(label.removesuffix(suffix))
+            if parsed_count:
+                number, before, after = parsed_count
+                if not before.strip() and not after.strip() and number.decimal_value == quantity.decimal_value:
+                    return "", label, ""
+        return None
     parsed = parse_value_label(label)
     if parsed is None:
         return None

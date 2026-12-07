@@ -1138,7 +1138,7 @@ describe('ChatTranscriptStore canonical projection', () => {
       callId: 'call-ledger-1',
       itemId: 'provider-item-1',
       step: {
-        action: 'Completed ledger_recent_spending_read',
+        action: 'Completed work',
         metadata: { status: 'success', summary: 'Loaded recent spending' },
       },
       details: {

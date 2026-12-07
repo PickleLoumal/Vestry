@@ -253,8 +253,9 @@ def test_generated_api_retains_shared_identifier_and_unit_vocabulary():
     assert "name: Identifier" in api and "unit: QuantityUnit" in api
     assert declared_quantity_signature(unit="1")[:2] == ("scalar", "1")
     assert declared_quantity_signature(unit="multiple")[:2] == ("ratio", "multiple")
+    assert declared_quantity_signature(unit="factor")[:2] == ("count", "count:factor")
     with pytest.raises(ValueError, match="Unknown quantity unit"):
-        declared_quantity_signature(unit="factor")
+        declared_quantity_signature(unit="two units")
 
 
 def test_derive_discriminators_are_required_in_discovery_and_executable_types():

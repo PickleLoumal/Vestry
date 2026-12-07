@@ -70,7 +70,7 @@ _ACTIVITY_PHASE_TOOL = ToolDef(
     name="update_running_summary",
     description_builder=(
         "Label each requested objective that takes several calls alongside its first tool. "
-        "Provide running and completed as complete short headings for the same objective in the user's language."
+        "Describe the ongoing objective with a short heading in the user's language."
     ),
     input_schema=ToolActivityTitle.model_json_schema(),
     handler=_update_running_summary,

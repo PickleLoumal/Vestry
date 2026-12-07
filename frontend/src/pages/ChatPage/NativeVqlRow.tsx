@@ -583,7 +583,7 @@ export function NativeVqlRow({
   const host = useContext(ToolActivityHost)
   const status = (timelineActive ?? host.timelineActive) === false && details?.status === 'inProgress' ? 'unknown' : details?.status
   const running = status === 'inProgress' && (isActive ?? host.foreground ?? true)
-  const presentation = nativeVqlPresentation(toolName, args, output, status)
+  const presentation = nativeVqlPresentation(toolName, args, output, status, details?.outcome ?? metadata.outcome)
   const { items, single, suggestion, emptyInHeader, label: operation } = presentation
   const label = status === 'inProgress' || status === 'success' ? activityTitle ?? operation : operation
   const fields = useMemo(() => matchingFields(single), [single])

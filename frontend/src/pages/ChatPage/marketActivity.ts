@@ -9,7 +9,7 @@ export function marketActivityLabel(name: string | undefined, args: unknown, out
   const tool = name?.split('.').pop()
   if (tool !== 'market_quote_history' && tool !== 'market_fx_rates' && tool !== 'market_macro_indicators') return
   const result = record(output)
-  const request = { ...result, ...record(record(result.query_scope).arguments), ...record(args) }
+  const request = { ...record(args), ...result, ...record(record(result.query_scope).arguments) }
   const labels = workStatusLabels().market
   let target: string
   if (tool === 'market_fx_rates') {

@@ -178,8 +178,9 @@ def check_citation_draft(markdown: str, evidence: AttributionRunSnapshot) -> dic
         )
         if issue.severity != "info"
     ]
+    needs_revision = not report.is_valid or any(is_local_citation_defect(issue) for issue in issues)
     return {
-        "status": "needs_revision" if issues or not report.is_valid else "passed",
+        "status": "needs_revision" if needs_revision else "flagged" if issues else "passed",
         "checked_values": report.checked_mention_count,
         "checked_formulas": report.checked_formula_count,
         "checked_citation_groups": report.checked_citation_group_count,

@@ -22,8 +22,6 @@ from vestry.orchestrator.tool_pool import (
 
 SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
     {
-        "vql_propose",
-        "vql_write",
         "dream_profile_snapshot_read",
         "dream_profile_commit",
         # Automation discovery/preflight remains direct, while the large,

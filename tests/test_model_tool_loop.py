@@ -966,6 +966,9 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink(
 
     monkeypatch.setattr(ResponsesLoopState, "to_payload", forbid_history_round_trip)
 
+    from vestry.runtime.skills.skill_tool import skill_tool_handler
+
+    reads = []
     client = _FakeResponsesClient(
         streams=[
             [
@@ -980,6 +983,10 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink(
                 ),
             ],
             [
+                ResponseToolCall(call_id="after-compaction", tool_name="lookup", arguments="{}"),
+                ResponseCompleted(response_id="resp-after", usage={"input_tokens": 100}),
+            ],
+            [
                 *assistant_message_events("done"),
                 ResponseCompleted(
                     response_id="resp-final",
@@ -991,7 +998,9 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink(
 
     @_runtime_tool_handler
     async def lookup(_arguments: dict[str, object]) -> dict[str, object]:
-        return {"ok": True}
+        result = await skill_tool_handler({"skill": "bookkeeping", "resource": "payments.md"})
+        reads.append(result)
+        return result
 
     summary_item = response_item_from_message(
         role="user",
@@ -1024,6 +1033,8 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink(
     )
 
     async def compact(_state):
+        if len(reads) != 1:
+            return None
         return IntentFrontierCompaction(
             next_input=[{"role": "user", "content": "summary"}],
             response_items=(summary_item.model_dump(mode="json", exclude_none=True),),
@@ -1052,7 +1063,12 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink(
 
     assert client.create_calls[1]["previous_response_id"] is None
     assert client.create_calls[1]["input"] == [{"role": "user", "content": "summary"}]
-    assert len(committed) == 1
+    assert len(reads) == 2
+    assert reads[0]["entry_protocol_markdown"]
+    assert "entry_protocol_markdown" not in reads[1]
+    assert reads[0]["protocol_markdown"] == reads[1]["protocol_markdown"]
+    assert "payment.pay_statement" in reads[1]["protocol_markdown"]
+    assert sum(item.compacted for item in committed) == 1
     assert committed[0].compacted is True
     assert committed[0].frontier_index == 1
     assert committed[0].compaction_checkpoint == checkpoint
@@ -1305,7 +1321,6 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
         declaration = definition.render_tool()["parameters"]
         assert set(declaration["properties"]["activity_title"]["required"]) == {
             "running",
-            "completed",
         }
         assert "activity_title" not in declaration.get("required", [])
         assert "activity_title" not in definition.input_schema["properties"]
@@ -1398,7 +1413,6 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
             summary="outcome",
             output=output,
             status=status,
-            activity_title=end.activity_title,
         )
 
     for name, title in zip(names, titles, strict=True):
@@ -1418,7 +1432,8 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
 
         done = terminal(end, end.outcome.event_status, end.output)
         assert (live["label_source"], live["label"]) == ("model", title["running"])
-        assert (done["label_source"], done["label"]) == ("model", title["completed"])
+        assert "label_source" not in done
+        assert done["label"] == "outcome"
         assert "label_source" not in terminal(end, "error", {"status": "failed"})
         if name == "analysis_exec":
             assert "label_source" not in terminal(end, "success", {"status": "running"})
@@ -7754,14 +7769,24 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
 
 
 @pytest.mark.asyncio
-async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only():
+@pytest.mark.parametrize("with_image", [False, True])
+async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only(
+    with_image,
+):
+    from functools import partial
+    from unittest.mock import AsyncMock, Mock
+
+    from vestry.attribution.run import AttributionRun
+    from vestry.runtime.loop.source_evidence import capture_image_citation
+    from vestry.runtime.loop.context import TurnContextSnapshot
+    from vestry.runtime.loop.execution import AgentTurnExecutor
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
     from vestry.runtime.loop_state import ResponsesLoopState
 
     from vestry.runtime.loop.source_evidence import DraftReview
 
     class Review:
-        async def review(self, text, _identity, *, allow_revision, structured):
+        async def review(self, text, _identity, *, allow_revision):
             if text == "verified":
                 return DraftReview(text)
             assert allow_revision
@@ -7782,11 +7807,49 @@ async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only
             for n, text in enumerate(("draft", "needs one correction", "verified"))
         ]
     )
+    user = {"role": "user", "content": "Confirm my lunch."}
+    executor = object.__new__(AgentTurnExecutor)
+    executor._provider_image_projector = AsyncMock()
+    image_url = "data:image/png;base64,YQ=="
+    executor._provider_image_projector.provider_image_data_url.return_value = image_url
+    context = TurnContextSnapshot.from_chat_stream(
+        run_id="image-edit",
+        query="Confirm my lunch.",
+        session_id="thread",
+        actor="owner",
+        provider="deepseek",
+        provider_model="deepseek-flash",
+    )
+    if with_image:
+        user["content"] = [
+            {"type": "input_text", "text": "Confirm my lunch."},
+            {
+                "type": "input_image_ref",
+                "sourceId": "receipt",
+                "mediaType": "image/png",
+                "sha256": "a" * 64,
+                "byteLength": 1,
+            },
+        ]
+    run = AttributionRun.open(run_id="image-edit", session_id="thread")
+    persist = AsyncMock()
+    publish = Mock()
+    cite = partial(
+        capture_image_citation,
+        run=run,
+        user_id="owner",
+        ledger_id=None,
+        snapshot_sink=persist,
+        publish=publish,
+    )
     events = [
         e
         async for e in ModelToolLoop(client=client, evidence_review=Review()).run(
             model="test-model",
-            input=[{"role": "user", "content": "Confirm my lunch."}],
+            input=[user],
+            provider_input_projector=lambda items: (
+                executor._materialize_provider_images(items, context, cite)
+            ),
         )
     ]
     assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == ["verified"]
@@ -7796,8 +7859,21 @@ async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only
     ):
         assert call["tool_choice"] == "none" and not call["tools"]
         assert call["previous_response_id"] is None and "continuation_state" not in call
-        assert call["input"][0] == {"role": "user", "content": "Confirm my lunch."}
+        assert call["input"][0] == client.create_calls[0]["input"][0]
         assert preceding in call["input"][-1]["content"]
+    if with_image:
+        assert (
+            client.create_calls[0]["input"][0]["content"][1]["image_url"] == image_url
+        )
+        assert user["content"][1]["type"] == "input_image_ref"
+        assert "[cite:v1]" in client.create_calls[0]["input"][0]["content"][2]["text"]
+        persist.assert_awaited_once()
+        publish.assert_called_once()
+        (item,) = run.freeze().evidence
+        assert item.metadata["image_attachment"]["sha256"] == "a" * 64
+        assert image_url not in str(persist.await_args)
+    else:
+        persist.assert_not_awaited()
     assert (
         ResponsesLoopState.create(
             citation_revision_requested=True
@@ -7905,3 +7981,37 @@ async def test_successive_native_tool_receipts_continue_the_same_author():
         assert "provider_tool_results" in str(call["input"])
         assert "runtime_provider_output_recovery" not in str(call["input"])
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == ["Compared all four manuals."]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("intervening_empty_response", [False, True])
+async def test_repeated_web_warning_preserves_answer_for_final_verification(intervening_empty_response):
+    from unittest.mock import AsyncMock
+
+    from vestry.attribution.run import AttributionRun
+    from vestry.attribution.verification import check_citation_draft
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
+    from vestry.runtime.loop.source_evidence import TurnEvidenceReview, native_search_evidence_sources
+
+    run = AttributionRun.open(run_id="trip", session_id="session")
+    receipt, = native_search_evidence_sources(({
+        "type": "web_search_call", "run_id": "trip", "item_id": "search", "status": "completed",
+        "action": {"sources": [{"url": "https://example.org/news", "snippet": "Bank news."}]},
+    },), run_id="trip")
+    run.ingest_tool_result(call_id="search", tool_name="web_search", drafts=receipt.drafts)
+    draft = "Which currency should I use?"
+    streams = [
+        [*assistant_message_events(draft, phase="final_answer", item_id=f"m{n}"),
+         ResponseCompleted(response_id=f"r{n}", usage={})]
+        for n in range(2)
+    ]
+    if intervening_empty_response:
+        streams.insert(1, [ResponseCompleted(response_id="empty", usage={})])
+    client = _FakeResponsesClient(streams)
+    review = TurnEvidenceReview(run, "owner", None, AsyncMock())
+    events = [event async for event in ModelToolLoop(client=client, evidence_review=review).run(
+        model="test-model", input=[{"role": "user", "content": "Help budget my trip."}],
+    )]
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [draft]
+    assert len(client.create_calls) == 2 + int(intervening_empty_response)
+    assert check_citation_draft(draft, run.freeze())["issue_counts"]["UNBOUND_WEB_RESEARCH"] == 1

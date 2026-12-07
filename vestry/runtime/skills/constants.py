@@ -13,8 +13,8 @@ SKILL_TOOL_NAME = "Skill"
 SKILL_TOOL_DESCRIPTION = (
     "Discover or load a runtime Skill. Use action=search with query to find skills "
     "omitted from the initial catalog, or omit query to browse a bounded page. "
-    "Then load an exact returned skill id with skill; read companion Markdown "
-    "resources on demand with resource. Load before applying a skill's workflow."
+    "Load an exact skill id with skill. To read a companion Markdown file, "
+    "include its relative path in resource. The first read also loads the skill entry point."
 )
 
 SKILL_INPUT_SCHEMA = {

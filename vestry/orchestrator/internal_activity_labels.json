@@ -1,0 +1,7 @@
+{
+  "tool_search": "Could not find an available tool",
+  "tool_result_fetch": "Could not read an earlier result",
+  "vql_describe": "Could not read the ledger fields",
+  "citation_check": "Could not check the answer's sources",
+  "citation_skill": "Could not load the citation guidance"
+}

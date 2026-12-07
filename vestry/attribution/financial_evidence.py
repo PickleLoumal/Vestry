@@ -155,7 +155,7 @@ def format_quantity(
     else:
         display = format_decimal(value)
         if unit not in {"1", "scalar", "ratio", "multiple", "x", "rate", "count"}:
-            display += f" {unit}"
+            display += f" {unit.removeprefix('count:')}"
     return f"{display}/{per_unit}" if per_unit else display
 
 

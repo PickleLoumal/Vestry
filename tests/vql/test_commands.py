@@ -480,7 +480,7 @@ def test_write_validates_command_shape_after_projecting_activity_title(
         definition,
         {
             **command,
-            "activity_title": {"running": "记录午餐", "completed": "已记录午餐"},
+            "activity_title": {"running": "记录午餐"},
         },
     )
     assert args == command

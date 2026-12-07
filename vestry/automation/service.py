@@ -135,6 +135,24 @@ class AutomationStore(Protocol):
 
     async def list_automations(self, *, user_id: str) -> list[Automation]: ...
 
+    async def automation_page(
+        self,
+        *,
+        user_id: str,
+        query: str,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
+    ) -> tuple[list[Automation], int, bool]: ...
+
+    async def run_page(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
+    ) -> tuple[list[AutomationRun], int, bool]: ...
+
     async def get_automation(
         self, *, user_id: str, automation_id: UUID
     ) -> Automation | None: ...
@@ -630,16 +648,43 @@ class AutomationService:
     async def list_automations(self, *, user_id: str) -> list[Automation]:
         automations = await self._store.list_automations(user_id=user_id)
         return [
-            replace(
-                automation,
-                meta=_normalize_automation_meta(
-                    automation.meta,
-                    fallback_seed=str(automation.id),
-                ),
-            )
-            for automation in automations
-            if automation.kind == "user"
+            self._normalized_automation(item)
+            for item in automations
+            if item.kind == "user"
         ]
+
+    @staticmethod
+    def _normalized_automation(item: Automation) -> Automation:
+        return replace(
+            item, meta=_normalize_automation_meta(item.meta, fallback_seed=str(item.id))
+        )
+
+    async def automation_page(
+        self,
+        *,
+        user_id: str,
+        query: str,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
+    ):
+        rows, total, more = await self._store.automation_page(
+            user_id=user_id, query=query, after=after, limit=limit
+        )
+        return [self._normalized_automation(item) for item in rows], total, more
+
+    async def run_page(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+        after: tuple[datetime, UUID] | None,
+        limit: int,
+    ):
+        await self.get_automation(user_id=user_id, automation_id=automation_id)
+        rows, total, more = await self._store.run_page(
+            user_id=user_id, automation_id=automation_id, after=after, limit=limit
+        )
+        return await self._with_read_states(user_id=user_id, runs=rows), total, more
 
     async def get_automation(self, *, user_id: str, automation_id: UUID) -> Automation:
         automation = await self._store.get_automation(
@@ -648,13 +693,7 @@ class AutomationService:
         )
         if automation is None:
             raise AutomationNotFoundError(str(automation_id))
-        return replace(
-            automation,
-            meta=_normalize_automation_meta(
-                automation.meta,
-                fallback_seed=str(automation.id),
-            ),
-        )
+        return self._normalized_automation(automation)
 
     async def rebase_user_timezone(
         self,

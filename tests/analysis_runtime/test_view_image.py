@@ -126,6 +126,55 @@ async def test_upload_prepared_once_and_replays_without_source_decode(
 
 
 @pytest.mark.asyncio
+async def test_cited_image_opens_the_exact_bytes_seen_by_the_model(service, scope):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from fastapi import HTTPException
+    from vestry.attribution.run import AttributionRun
+    from vestry.attribution.verification import check_citation_draft
+    from vestry.presentation.routers.agents import read_chat_attachment_content
+    from vestry.runtime.loop.source_evidence import capture_image_citation
+
+    raw = image_bytes()
+    original = await upload(service, raw)
+    viewed = await service.view_image(
+        owner_id="owner",
+        session_id="chat",
+        workspace_scope=scope,
+        request={"source_id": original.source_id},
+    )
+    (view,) = view_image_model_view(viewed)["tool_image_views"]
+    run = AttributionRun.open(run_id="image-run", session_id="chat")
+    marker = await capture_image_citation(
+        view,
+        run=run,
+        user_id="owner",
+        ledger_id=None,
+        snapshot_sink=AsyncMock(),
+        publish=Mock(),
+    )
+    report = check_citation_draft(
+        f"The image shows a white rectangle. {marker}", run.freeze()
+    )
+    assert report["checked_citation_groups"] == 1
+    assert report["status"] == "passed", report
+    (item,) = run.freeze().evidence
+    file = item.metadata["image_attachment"]
+    route_id = file["contentHref"].split("/")[-2]
+    response = await read_chat_attachment_content(
+        "chat", route_id, SimpleNamespace(actor="owner"), service
+    )
+    assert response.headers["etag"] == f'"{original.sha256}"'
+    assert b"".join([part async for part in response.body_iterator]) == raw
+    with pytest.raises(HTTPException) as denied:
+        await read_chat_attachment_content(
+            "chat", route_id, SimpleNamespace(actor="another"), service
+        )
+    assert denied.value.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_invalid_image_creates_no_success_reference(service, scope):
     await upload(service, b"damaged image")
     before, _ = await service.session_file_catalog(owner_id="owner", session_id="chat")

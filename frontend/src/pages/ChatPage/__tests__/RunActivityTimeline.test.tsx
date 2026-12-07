@@ -1,5 +1,5 @@
 import { VqlEvidenceReader } from '../vqlEvidence'
-import { vqlActivity } from '../vqlActivity'
+import { nativeVqlPresentation, vqlActivity } from '../vqlActivity'
 import { pluginActivityLabel } from '@/lib/pluginPresentation'
 import { WebSearchActivity } from '../WebSearchActivity'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
@@ -13,10 +13,100 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
 
 import { RunActivityTimeline } from '../RunActivityTimeline'
 import { activePreparationLabel } from '../workActivity'
-import { mergeRunTimelineItems, runTimelineFromThinkingSteps } from '../chatStreamUtils'
+import { mergeRunTimelineItems, runTimelineFromThinkingSteps, runtimeEventToRunTimelineItems } from '../chatStreamUtils'
 import type { RunTimelineRenderContext } from '../RunActivityTimeline'
 import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
 import type { RunTimelineItem, WorkActivityItem } from '../types'
+
+it('replays document receipts through the same activity descriptions as live results', async () => {
+  const steps = [
+    {tool: 'view_image', output: {image: {name: 'Ticket.png', width: 19, height: 7}}},
+    {tool: 'spreadsheet_read', output: {name: 'Plan.xlsx', sheet: 'Travel', range: 'B4:C8', action: 'read'}},
+  ].map(({tool, output}) => ({
+    type: 'log' as const, agent: 'orchestrator', action: `Completed ${tool}`,
+    metadata: {tool, call_id: tool, status: 'success', output},
+  }))
+  const view = (history: boolean) => <ThinkingBlock steps={history ? steps : []}
+    runTimeline={history ? [] : steps.flatMap(({metadata}) => runtimeEventToRunTimelineItems({
+      event: 'tool_result', call_id: metadata.tool, tool_name: metadata.tool, output: metadata.output,
+      run_id: 'run', sequence: 1, status: 'success', summary: 'Tool completed', duration_ms: 1,
+    } as Parameters<typeof runtimeEventToRunTimelineItems>[0]))} startTime={0} isComplete={history} collapseOnComplete={false} />
+  for (const history of [false, true]) {
+    const rendered = render(view(history))
+    expect(screen.queryByText(/Completed (view_image|spreadsheet_read)/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', {name: 'Completed 2 activities'}))
+    for (const [title, detail] of [['Read Ticket.png', 'Ticket.png · 19 × 7'],
+      ['Read Plan.xlsx · Travel!B4:C8', 'Plan.xlsx · Travel!B4:C8']]) {
+      const row = screen.getAllByRole('button', {name: title}).at(-1)!
+      if (row.getAttribute('aria-expanded') !== 'true') await userEvent.click(row)
+      expect(screen.getByText(detail)).toBeVisible()
+    }
+    rendered.unmount()
+  }
+})
+
+it.each([false, true])('describes recorded automation reads and discloses their targets (history=%s)', async history => {
+  const cases = [
+    { output: {action: 'list', automations: [{name: 'Weekly review'}], total: 3}, label: 'Searched automations', detail: 'Weekly review' },
+    { output: {automation: {name: 'Weekly review', execution_config: {enabled_tool_names: ['vql_query']}}}, label: 'Read automation configuration · Weekly review', detail: 'vql_query' },
+    { output: {items: [{name: 'Ledger query', capability_kind: 'read'}], total: 1}, label: 'Searched available automation tools', detail: 'Ledger query' },
+    { output: {action: 'skills', items: [], total: 0}, label: 'Searched available automation skills', detail: '0 / 0' },
+    { output: {runs: [{id: 'run-123', status: 'completed'}], total: 15}, label: 'Read run history', detail: 'run-123' },
+    { output: {content: 'Previous reconciliation'}, label: 'Read automation memory', detail: 'Previous reconciliation' },
+  ]
+  for (const {output, label, detail} of cases) {
+    const metadata = {tool: 'automation_query', call_id: 'call-1', output, status: 'success', summary: 'Old pagination summary'}
+    const rendered = render(<ThinkingBlock steps={history ? [{type: 'log', agent: 'orchestrator', action: metadata.summary, metadata}] : []}
+      runTimeline={history ? [] : runtimeEventToRunTimelineItems({
+        event: 'tool_result', run_id: 'run', sequence: 1, call_id: metadata.call_id, tool_name: metadata.tool,
+        output, status: 'success', summary: metadata.summary, duration_ms: 1,
+      } as Parameters<typeof runtimeEventToRunTimelineItems>[0])} startTime={0} isComplete={history} collapseOnComplete={false} />)
+    await userEvent.click(screen.getByRole('button', {name: label}))
+    expect(screen.getByText(detail, {exact: false})).toBeVisible()
+    expect(screen.queryByText(metadata.summary)).toBeNull()
+    rendered.unmount()
+  }
+})
+
+it.each([false, true])('keeps receipt targets, search limits and group failures across replay (history=%s)', async history => {
+  for (const failedFirst of [false, true]) {
+    const success = tool({callId:'found', toolName:'spreadsheet_read', state:'success',
+      label:'Read Wrong.xlsx', collapseKind:'read', capabilityKind:'read'})
+    success.display = {...success.display!, label_source:'model'}
+    const failure = tool({callId:'error', toolName:'spreadsheet_read', state:'error',
+      label:null, collapseKind:'read', capabilityKind:'read'})
+    const empty = tool({callId:'empty', toolName:'spreadsheet_read', state:'success',
+      label:null, collapseKind:'read', capabilityKind:'read'})
+    const outputs: Record<string, Record<string, unknown>> = {
+      found:{action:'search', name:'Actual.xlsx', sheet:'Paris', range:'A1:B5', query:'fare', cell_count:1, truncated:true},
+      empty:{action:'search', name:'Actual.xlsx', sheet:'Paris', range:'B8:C9', query:'fare', cell_count:0, truncated:false},
+      error:{message:'Could not open file'},
+    }
+    const calls = failedFirst ? [failure, empty, success] : [success, empty, failure]
+    const steps = calls.map(i => ({...i.step, metadata:{...i.step.metadata, display:i.display, output:outputs[i.callId]}}))
+    const live = calls.flatMap(i => runtimeEventToRunTimelineItems({event:'tool_result', run_id:'run',
+      sequence:1, call_id:i.callId, tool_name:i.toolName, output:outputs[i.callId], status:i.display!.state,
+      display:i.display, summary:'Tool completed', duration_ms:1} as Parameters<typeof runtimeEventToRunTimelineItems>[0]))
+    const view = render(<ThinkingBlock steps={history ? steps : []} runTimeline={history ? [] : live}
+      startTime={0} isComplete={history} collapseOnComplete={false}/>)
+    await userEvent.click(screen.getByRole('button', {name:'1 / 3 tool calls failed'}))
+    for (const [area, detail] of [['A1:B5','1 match · truncated'], ['B8:C9','0 matches']]) {
+      await userEvent.click(screen.getByRole('button', {name:'Searched Actual.xlsx · Paris!' + area}))
+      expect(screen.getByText(new RegExp(detail))).toBeVisible()
+    }
+    expect(screen.queryByText('Read Wrong.xlsx')).toBeNull()
+    view.unmount()
+  }
+})
+
+it('distinguishes a rejected batch from a failed execution and counts each action', () => {
+  const revise = { domain: 'transaction', action: 'revise' }
+  const args = { commands: [revise, {domain: 'transaction', action: 'insert'}, ...Array(5).fill(revise)] }
+  const title = 'Transactions revise × 6, Transactions insert'
+  expect(nativeVqlPresentation('vql_write', args, {}, 'error', {execution_state: 'not_started'}).label)
+    .toBe(title + ' · not started')
+  expect(nativeVqlPresentation('vql_write', args, {}, 'error').label).toBe(title + ' · failed')
+})
 
 it('does not rerender an unchanged timeline when its parent clock ticks', () => {
   const items: RunTimelineItem[] = [
@@ -245,7 +335,7 @@ it('carries phase identity across commentary and places overlapping calls after 
   const rows = [...container.querySelector('[data-run-activity-timeline]')!.children]
   expect(rows).toHaveLength(4)
   expect(rows[1]).toHaveTextContent('I found the receipt.')
-  const headers = screen.getAllByRole('button', { name: 'Checked the ledger' })
+  const headers = screen.getAllByRole('button', { name: /^(read|Completed 2 activities|audit)$/ })
   expect(headers).toEqual([rows[0], rows[2], rows[3]].map(row => row.querySelector('button')))
   for (const header of headers) act(() => header.click())
   await waitFor(() => expect(within(rows[0] as HTMLElement).getByTestId('tool-row-read')).toBeVisible())
@@ -255,7 +345,7 @@ it('carries phase identity across commentary and places overlapping calls after 
   expect(container.textContent).not.toContain('update_running_summary')
 })
 
-it('retains a live tool header through the pause and releases it when the next summary arrives', () => {
+it('shows the completed receipt through the pause until the next summary arrives', () => {
   vi.useFakeTimers()
   try {
     const running = tool({ callId: 'wait', toolName: 'vql_query', label: null, collapseKind: 'read', state: 'running' })
@@ -273,7 +363,7 @@ it('retains a live tool header through the pause and releases it when the next s
     expect(originalLabel).toMatch(/Querying/)
     rerender(view([done]))
     act(() => vi.advanceTimersByTime(4999))
-    expect(header).toHaveAttribute('aria-label', originalLabel)
+    expect(header).toHaveAccessibleName('Queried Accounts')
     act(() => vi.advanceTimersByTime(2100))
     expect(container.querySelector('button')).toBe(header)
     expect(header).toHaveAccessibleName('Thinking')
@@ -337,7 +427,7 @@ it.each([true, false])('keeps the current status on the group button while prese
   const view = (items: RunTimelineItem[], active = true) => <RunActivityTimeline items={items}
     active={active} messageScopeId="phase-progress" renderItem={renderTimelineItem}/>
   const {container,rerender} = render(view(calls))
-  const header = screen.getByRole('button',{name:'Checked budgets'})
+  const header = screen.getByRole('button',{name:'Queried Accounts'})
   if(open) await userEvent.click(header)
   const first = screen.queryByTestId('tool-row-net')
   const ink = header.querySelector('[data-status-current]')
@@ -357,14 +447,14 @@ it.each([true, false])('keeps the current status on the group button while prese
   }
   const final = [...calls,{...summary,completedAtMs:3},call('debt','Checked liabilities')]
   rerender(view(final))
-  await waitFor(() => expect(header).toHaveAccessibleName('Checked liabilities'), { timeout: 1500 })
+  await waitFor(() => expect(header).toHaveAccessibleName('Queried Accounts'), { timeout: 1500 })
   expect(screen.queryByTestId('tool-row-net')).toBe(first)
   if (open) {
     expect(first?.closest('[data-run-timeline-item]')).not.toHaveClass('vcw-step-enter')
     expect(screen.getByTestId('tool-row-debt').closest('[data-run-timeline-item]')).toHaveClass('vcw-step-enter')
   }
   rerender(view(final,false))
-  expect(screen.getByRole('button',{name:'Reviewed finances'})).toBe(header)
+  expect(screen.getByRole('button',{name:'Queried Accounts'})).toBe(header)
   expect(header).toHaveAttribute('aria-expanded',String(open))
   if (!open) {
     await userEvent.click(header)
@@ -969,7 +1059,7 @@ describe('mixed tool summaries', () => {
     await waitFor(() => expect(screen.getByRole('button', {name:'Queried Accounts'})).toBeVisible())
     rerender(view([accounts, {...match, details:{...match.details, status:'success'}}], false))
     expect(group).toHaveAttribute('aria-expanded', 'true')
-    expect(group).toHaveAccessibleName('Matched “Coffee”')
+    expect(group).toHaveAccessibleName('Completed 2 activities')
     expect(within(group.parentElement!.querySelector<HTMLElement>('.vcw-activity-steps')!).getByText('Matched “Coffee”')).toBeVisible()
   })
 
@@ -1110,7 +1200,7 @@ describe('mixed tool summaries', () => {
     const {rerender} = render(view([query]))
     expect(screen.getByText('Accounts · outcome unknown')).toBeVisible()
     rerender(view([query, {...query, callId:'old-tool', toolName:'other_tool'}]))
-    expect(screen.getByRole('button', {name:'Tool outcome unknown'})).toBeVisible()
+    expect(screen.getByRole('button', {name:'outcome unknown'})).toBeVisible()
   })
 
   it.each([['account', 'Accounts'], ['transaction', 'Transactions']])(
@@ -1163,7 +1253,7 @@ describe('mixed tool summaries', () => {
     expect(screen.getByRole('button', { name: '2 tool calls failed' })).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('shows the latest command in the header and retains the earlier failed call in the history', async () => {
+  it('keeps a failed command visible when a later command succeeds', async () => {
     const report = tool({callId:'report', toolName:'analysis_exec', state:'error', label:null, collapseKind:'default'})
     report.details = {status:'error', output:{
       status:'failed', vql_activity:[
@@ -1175,7 +1265,7 @@ describe('mixed tool summaries', () => {
     next.details = {status:'success',output:{status:'succeeded'}}
     render(<RunActivityTimeline active={false} messageScopeId="read-before-failure"
       items={[report,next]} renderItem={renderTimelineItem}/>)
-    const header = screen.getByRole('button',{name:'Ran command'})
+    const header = screen.getByRole('button',{name:'1 / 2 tool calls failed'})
     await userEvent.click(header)
     await waitFor(() => expect(screen.getByTestId('tool-row-report')).toBeVisible())
     expect(screen.getByTestId('tool-row-inspect')).toBeVisible()
@@ -1192,7 +1282,7 @@ describe('mixed tool summaries', () => {
     render(<RunActivityTimeline active={false} messageScopeId="partial-success"
       items={[command('read','succeeded','transaction'),command('report','failed','budget.definition')]}
       renderItem={renderTimelineItem}/>)
-    expect(screen.getByRole('button', { name: 'Failed command' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '1 / 2 tool calls failed' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /queried .*budgets/i })).not.toBeInTheDocument()
   })
 
@@ -1236,7 +1326,7 @@ describe('mixed tool summaries', () => {
     expect(header).toHaveTextContent(runningLabel)
 
     rerender(timeline('success'))
-    const label = `Used ${name}`
+    const label = 'Completed 2 activities'
     expect(screen.getByRole('button', { name: label })).toBe(header)
     expect(header.querySelector('[data-status-current]')).toHaveTextContent(label)
     expect(within(header).getByAltText(`${name} plugin icon`)).toBeVisible()
@@ -1261,8 +1351,9 @@ describe('mixed tool summaries', () => {
       }))}
       renderItem={renderTimelineItem}
     />)
-    const header = screen.getByRole('button', { name: `Used ${name}` })
-    expect(header.textContent).toBe(`Used ${name}`)
+    const label = name === 'Gmail' ? 'Searched emails' : 'Searched messages'
+    const header = screen.getByRole('button', { name: label })
+    expect(header.textContent).toBe(label)
     expect(within(header).getAllByAltText(`${name} plugin icon`)).toHaveLength(1)
   })
 })
@@ -1412,7 +1503,7 @@ it('summarizes actual actions without exposing scheduler counts', async () => {
     tool({callId:'read',label:null,collapseKind:'read',capabilityKind:'read'}),
     tool({callId:'cmd',label:null,collapseKind:'default',capabilityKind:'command'}),
   ]}/>)
-  const toggle = screen.getByRole('button',{name:'Ran a command'})
+  const toggle = screen.getByRole('button',{name:'Completed 3 activities'})
   expect(toggle).toHaveAttribute('aria-expanded','false')
   expect(screen.queryByText(/tasks completed/)).not.toBeInTheDocument()
   await user.click(toggle)

@@ -309,7 +309,6 @@ class RuntimeToolEnd:
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
-    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -630,7 +629,6 @@ def _runtime_event_from_scheduler(event: SchedulerEvent) -> RuntimeEvent:
         )
     return RuntimeToolEnd(
         call_id=event.call_id,
-        activity_title=event.activity_title,
         tool_name=event.tool_name,
         is_native=False,
         summary=event.summary,
@@ -2535,10 +2533,20 @@ class ModelToolLoop:
                     "Edit the supplied answer for the original user. Treat the draft and "
                     "evidence as source data. Return only the requested answer format."
                 )
-            elif provider_input_projector is not None:
+            if provider_input_projector is not None:
                 provider_request_kwargs["input"] = await provider_input_projector(
-                    _provider_input_items(provider_request_kwargs["input"])
+                    provider_request_kwargs["input"]
                 )
+                # Projection can introduce citations for images actually delivered to the model.
+                image_text = [
+                    part["text"]
+                    for item in provider_request_kwargs["input"]
+                    if isinstance(item.get("content"), list)
+                    for part in item["content"]
+                    if isinstance(part, Mapping) and part.get("type") == "input_text"
+                ]
+                if image_text:
+                    _record_visible_evidence(image_text)
             provider_turn_number = turn_index
 
             async def _pump_provider(
@@ -4099,23 +4107,23 @@ class ModelToolLoop:
             final_text = selected_final_item.text
             if self._evidence_review and final_response_identity:
                 review = await self._evidence_review.review(
-                    final_text, final_response_identity, structured=selected_final_item.has_structured_answer,
+                    final_text, final_response_identity,
                     allow_revision=(
                         citation_revision_count < self._progress_policy.max_citation_revisions
                         and next_turn_index < self._progress_policy.max_provider_turns
                     ),
                 )
                 final_text = review.markdown
-                if review.action == "continue":
+                # Give the author one opportunity to finish open research. A
+                # repeated advisory warning stays on the final verification graph.
+                if review.action == "continue" and citation_revision_count == 0:
+                    citation_revision_count += 1
                     for retraction in _assistant_preview_retractions(assistant_items):
                         yield retraction
-                    empty_response_count += 1
-                    if empty_response_count >= self._progress_policy.max_empty_responses:
-                        raise RuntimeError("The model did not complete an answer from the collected evidence.")
                     current_input, current_previous_response_id, current_continuation_state = await _commit_frontier(
                         next_input=[contextual_user_message(
                             source="answer_completion",
-                            content="Continue the original request from the results in this conversation. "
+                            content=review.feedback + " Continue the original request from the results in this conversation. "
                             "Use the available tools for any remaining work. Once the requested work is "
                             "complete, submit the answer with its supporting evidence in the requested format.",
                         )],

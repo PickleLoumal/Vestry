@@ -859,7 +859,6 @@ def _rollout_response_items(
     records: Sequence[Any],
     *,
     policy: TranscriptReplayPolicy,
-    assume_alias_frontiers: bool = False,
     rebind_references: bool = False,
     completed_outputs: dict[str, RunOutput | None] | None = None,
 ) -> _RolloutWindow:
@@ -879,13 +878,8 @@ def _rollout_response_items(
             checkpoint.replacement_history,
             policy=policy,
         )
-        base = (
-            projected_checkpoint
-            if assume_alias_frontiers
-            else _without_unbound_alias_tool_pairs(
-                projected_checkpoint,
-                frontier_run_ids=frontier_run_ids,
-            )
+        base = _checkpoint_items_with_evidence(
+            projected_checkpoint, frontier_run_ids=frontier_run_ids
         )
         start = index + 1
 
@@ -915,23 +909,12 @@ def _rollout_response_items(
                 for item in run.items
             )
         )
-        exposes_aliases = any(
-            isinstance(item, ModelFunctionCallOutputItem)
-            and _output_exposes_evidence_alias(item.output)
-            for item in run.items
-        )
-        exposes_run_local_refs = any(
-            _item_exposes_run_local_evidence_ref(item) for item in run.items
-        )
+        has_frontier = run.run_id in frontier_run_ids
         retain_provider_rollout = wants_provider_rollout and (
-            (
-                not exposes_run_local_refs
-                or (rebind_references and run.run_id in frontier_run_ids)
-            )
-            and (
-                not exposes_aliases
-                or assume_alias_frontiers
-                or run.run_id in frontier_run_ids
+            (rebind_references and has_frontier)
+            or not any(
+                _item_needs_evidence_frontier(item, include_legacy=not has_frontier)
+                for item in run.items
             )
         )
         if retain_provider_rollout and run.has_valid_provider_rollout:
@@ -944,40 +927,76 @@ def _rollout_response_items(
 _EVIDENCE_ALIAS_RE = re.compile(r"\be_[a-f0-9]{20}\b")
 
 
-def _output_exposes_evidence_alias(output: str) -> bool:
-    return _EVIDENCE_ALIAS_RE.search(output) is not None
+class _HistoricalReferences(dict[str, str]):
+    """An absent historic ordinal must never resolve to a current-turn fact."""
+
+    def __missing__(self, reference: str) -> str:
+        return f"unresolved_{reference}"
 
 
-def _item_exposes_run_local_evidence_ref(item: ModelRolloutItem) -> bool:
+def _legacy_output_aliases(output: str) -> frozenset[str]:
+    # Older tool envelopes used ordinal aliases in structured evidence cells.
+    # A source document may quote those same strings as ordinary text.
+    if not _EVIDENCE_ALIAS_RE.search(output):
+        return frozenset()
+    try:
+        payload = json.loads(output)
+    except ValueError:
+        return frozenset()
+    aliases = set()
+
+    def collect(value, field=""):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                collect(child, key)
+        elif isinstance(value, list):
+            for child in value:
+                collect(child, field)
+        elif isinstance(value, str) and field in {
+            "ref", "refs", "alias", "aliases", "model_ref", "evidence_ref",
+            "formula_ref", "answer_token", "citation_marker", "value_marker",
+        }:
+            aliases.update(_EVIDENCE_ALIAS_RE.findall(value))
+
+    collect(payload)
+    return frozenset(aliases)
+
+
+def _item_needs_evidence_frontier(item: ModelRolloutItem, *, include_legacy: bool = True) -> bool:
+    if isinstance(item, ModelResponseItem):
+        return item.role == "assistant" and item.phase != "final_answer" and bool(
+            model_references_in(item.content)
+        )
     if isinstance(item, ModelFunctionCallOutputItem):
-        return bool(model_references_in(item.output, field="tool_output"))
+        return bool(
+            model_references_in(item.output, field="tool_output")
+            or (include_legacy and _legacy_output_aliases(item.output))
+        )
     if isinstance(item, ModelFunctionCallItem):
         return bool(model_references_in(item.arguments, field="arguments"))
     return False
 
 
-def _without_unbound_alias_tool_pairs(
+def _checkpoint_items_with_evidence(
     items: Sequence[ModelRolloutItem],
     *,
     frontier_run_ids: set[str],
 ) -> list[ModelRolloutItem]:
-    blocked_call_ids = {
-        item.call_id
-        for item in items
-        if (
-            isinstance(item, ModelFunctionCallOutputItem)
-            and _output_exposes_evidence_alias(item.output)
-            and (item.run_id or "") not in frontier_run_ids
-        )
+    missing = {
+        index for index, item in enumerate(items)
+        if item.run_id not in frontier_run_ids and _item_needs_evidence_frontier(item)
     }
-    if not blocked_call_ids:
+    if not missing:
         return list(items)
+    blocked_calls = {
+        (item.run_id, item.call_id) for index in missing
+        if isinstance(item := items[index], ModelFunctionCallItem | ModelFunctionCallOutputItem)
+    }
     return [
-        item
-        for item in items
-        if not (
+        item for index, item in enumerate(items)
+        if index not in missing and not (
             isinstance(item, ModelFunctionCallItem | ModelFunctionCallOutputItem)
-            and item.call_id in blocked_call_ids
+            and (item.run_id, item.call_id) in blocked_calls
         )
     ]
 
@@ -1051,13 +1070,7 @@ def _replay_evidence_runs(records, *, policy, completed_outputs):
         item.run_id
         for item in items
         if item.run_id is not None
-        and (
-            (
-                isinstance(item, ModelFunctionCallOutputItem)
-                and _output_exposes_evidence_alias(item.output)
-            )
-            or _item_exposes_run_local_evidence_ref(item)
-        )
+        and _item_needs_evidence_frontier(item)
     }
     checkpoint = _latest_context_checkpoint(records)
     if checkpoint is not None and (
@@ -1405,7 +1418,7 @@ class CanonicalChatTranscriptStore:
         current = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
         frontiers = self._frontiers
         reference_maps = {
-            run_id: {
+            run_id: _HistoricalReferences({
                 old_ref: old_ref
                 if old_ref.startswith("vql://results/")
                 else current.reference_by_evidence_id[item.evidence_id]
@@ -1413,7 +1426,7 @@ class CanonicalChatTranscriptStore:
                     origin
                 ).evidence_by_reference.items()
                 if item.evidence_id in current.reference_by_evidence_id
-            }
+            })
             for run_id, origin in frontiers.items()
         }
         completed = self._completed_outputs
@@ -1431,7 +1444,9 @@ class CanonicalChatTranscriptStore:
                 changes.update(native_provider=None, provider_item=None)
             return item.model_copy(update=changes)
 
+        unresolved = _HistoricalReferences()
         for item in window:
+            references = reference_maps.get(item.run_id or "", unresolved)
             if (
                 isinstance(item, ModelResponseItem)
                 and item.role == "assistant"
@@ -1448,20 +1463,6 @@ class CanonicalChatTranscriptStore:
                     ),
                 )
             elif isinstance(item, ModelFunctionCallItem):
-                references = reference_maps.get(item.run_id or "", {})
-                # Failed historical calls may contain a ref that never existed.
-                # Keep it visibly unresolved instead of binding that ordinal to
-                # new evidence or making the entire next turn fail to assemble.
-                references = {
-                    **{
-                        ref: f"unresolved_{ref}"
-                        for ref in model_references_in(
-                            item.arguments, field="arguments"
-                        )
-                        if ref not in references
-                    },
-                    **references,
-                }
                 item = update(
                     item,
                     "arguments",
@@ -1481,7 +1482,7 @@ class CanonicalChatTranscriptStore:
                 original_output = output
                 output = rebind_model_references(
                     output,
-                    reference_maps.get(item.run_id or "", {}),
+                    references,
                     field="tool_output",
                 )
                 output = project_model_output(output, "full")
@@ -1507,7 +1508,7 @@ class CanonicalChatTranscriptStore:
                     item,
                     "content",
                     rebind_model_references(
-                        item.content, reference_maps.get(item.run_id or "", {})
+                        item.content, references
                     ),
                 )
             projected.append(item)
@@ -1590,7 +1591,14 @@ class CanonicalChatTranscriptStore:
             )
         request = ReplayEvidenceRequest(
             references=model_references_in(nonfinal),
-            aliases=frozenset(_EVIDENCE_ALIAS_RE.findall(_canonical_json(nonfinal))),
+            aliases=frozenset(
+                alias for item in nonfinal
+                for alias in (
+                    _legacy_output_aliases(item["output"])
+                    if item.get("type") == "function_call_output"
+                    else _EVIDENCE_ALIAS_RE.findall(_canonical_json(item))
+                )
+            ),
             evidence_ids=frozenset(selected),
             current_query=current_query,
         )

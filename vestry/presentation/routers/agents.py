@@ -1932,7 +1932,7 @@ async def read_chat_attachment_content(
         owner_id=current_user.actor,
         session_id=session_id,
         source_id=attachment_id
-        if attachment_id.startswith(("gmail-", "messages-image-"))
+        if attachment_id.startswith(("gmail-", "messages-image-", "view-image-"))
         else f"attachment:{attachment_id}",
     )
     if opened is None:

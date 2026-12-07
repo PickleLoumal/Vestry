@@ -10,6 +10,7 @@ from tests.vql.test_domain_protocol import engine
 from vestry.attribution.anchors import fact_anchor
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
+from vestry.vql import VqlQueryError
 from vestry.vql.coordinates import field_reference
 
 
@@ -478,9 +479,9 @@ async def test_external_quantity_uses_original_evidence_and_exact_decimal(source
 
 
 @pytest.mark.asyncio
-async def test_unknown_assumption_unit_is_not_silently_dimensionless():
+async def test_malformed_assumption_unit_is_rejected():
     service, calls = engine()
-    with pytest.raises(ValueError, match="Unknown quantity unit"):
+    with pytest.raises(VqlQueryError, match="Invalid unit for assumption .*Unknown quantity unit"):
         await NativeRuntime(service).query(
             {
                 "inputs": [
@@ -488,7 +489,7 @@ async def test_unknown_assumption_unit_is_not_silently_dimensionless():
                         "name": "duration",
                         "kind": "assumption",
                         "value": "2",
-                        "unit": "mounth",
+                        "unit": "two units",
                         "label": "Duration",
                         "scenario_id": "example",
                     }
@@ -608,3 +609,49 @@ async def test_stored_schema_is_preserved_and_checked_when_composed():
         ValueError, match="Unsupported VQL column data type 'unrecognized'"
     ):
         await service.execute_prepared(service.prepare(program, reused=restored))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("basis", ["night", "seat", "invoice"])
+async def test_prices_per_named_count_preserve_scenario_proofs(basis):
+    service, _ = engine()
+    native = NativeRuntime(service)
+    prices = {"economy": "100", "standard": "150", "premium": "230"}
+    inputs = [{"name": "stay", "kind": "assumption", "value": "3", "unit": basis,
+               "label": "住宿晚数", "scenario_id": "paris"}]
+    inputs.extend({"name": tier, "kind": "assumption", "value": price, "unit": f"EUR/{basis}",
+                   "label": tier, "scenario_id": "paris"} for tier, price in prices.items())
+    result = await native.query({
+        "inputs": inputs,
+        "metrics": [{"name": tier + "_total", "expression": tier + " * stay"} for tier in prices],
+    })
+    tokens = []
+    for tier, price in prices.items():
+        cell = returned_item(result, tier + "_total")["rows"][0]["value"]
+        assert Decimal(cell["value"]) == 3 * Decimal(price)
+        quantity = native.run.reference_index().evidence_for_reference(cell["ref"]).quantity
+        assert (quantity.currency, quantity.per_unit) == ("EUR", None)
+        tokens.append(cell["answer_token"])
+    answer = AnswerAttributor.compile(raw_markdown=" ".join(tokens), evidence=native.run.freeze())
+    checked = verify_answer_snapshot(
+        answer, interaction_id=native.run.run_id, source_snapshots=tuple(native.proofs)
+    )
+    assert checked.status == "passed", checked.model_dump_json()
+
+
+def test_distinct_pricing_bases_do_not_cancel_or_convert_to_time():
+    from vestry.attribution.formula_semantics import (
+        declared_quantity_signature, infer_formula_quantity_signature, period_conversion_expression,
+    )
+
+    def infer(expr, *units):
+        return infer_formula_quantity_signature(expr, tuple(declared_quantity_signature(unit=u) for u in units))
+
+    assert infer("x0 / x1", "EUR", "EUR/seat")[:2] == ("count", "count:seat")
+    assert infer("x0 / x1", "EUR", "count:seat")[3] == "seat"
+    with pytest.raises(ValueError, match="Unresolved product"):
+        infer("x0 * x1", "EUR/seat", "ticket")
+    with pytest.raises(ValueError, match="Unresolved product"):
+        infer("x0 * x1", "EUR/month", "mounth")
+    with pytest.raises(ValueError, match="typed recurring rate"):
+        period_conversion_expression("night", "day")

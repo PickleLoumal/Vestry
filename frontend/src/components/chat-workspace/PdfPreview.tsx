@@ -252,10 +252,10 @@ export default function PdfPreview({ blob, name }: { blob: Blob; name: string })
         transition={reducedMotion ? { duration: 0 } : sidebarTransition}
         onAnimationComplete={() => setSidebarReserved(sidebarOpen)}
         style={{ width: sidebarReserved ? `calc(100% - ${sidebarWidth}px)` : '100%' }}>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable PDF viewport needs keyboard scrolling. */}
-        <section ref={container} aria-label="PDF pages" className="cw-pdf-viewport absolute inset-0 overflow-auto" tabIndex={0}>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: PDF.js requires a DIV container, and its scrollable region needs keyboard focus. */}
+        <div ref={container} role="region" aria-label="PDF pages" className="cw-pdf-viewport absolute inset-0 overflow-auto" tabIndex={0}>
           <div ref={pages} className="pdfViewer" />
-        </section>
+        </div>
         {(loading || error || passwordPrompt) && <div className="cw-pdf-status absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background p-6">
           {error ? <><p role="alert">{error}</p><WorkspaceButton label="Retry PDF" onClick={() => setAttempt(attempt + 1)}>Retry</WorkspaceButton></> : passwordPrompt ?
             <form className="flex flex-col gap-3" onSubmit={event => {

@@ -117,17 +117,6 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         if loaded_version != manifest.version:
             state.active_skills.remove(skill_id)
             active = False
-            if requested_resource is not None:
-                return {
-                    "error": True,
-                    "error_code": "skill_revision_changed",
-                    "skill_id": skill_id,
-                    "summary": (
-                        "This skill changed while the turn was paused. "
-                        "Load its entry point before reading companion resources."
-                    ),
-                }
-
     # Idempotence guard: a skill already active this turn returns a short
     # acknowledgement instead of the full protocol body. Without this, a
     # model that re-plans after context compaction reloads the same skills,
@@ -135,20 +124,19 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
     # unbounded loop. `args` containing "reload" bypasses the guard for the
     # legitimate case where the protocol text was compacted out of context.
     wants_reload = "reload" in args_str.lower()
+    skill_dir = registry.skill_dir(skill_id)
+    result = {
+        "skill_id": skill_id,
+        "active_skill_id": skill_id,
+        "display_name": manifest.display_name,
+        "version": manifest.version,
+        "skill_root": str(skill_dir) if skill_dir is not None else None,
+    }
+    label = _skill_label_for_user(skill_id)
     if requested_resource is None and active and not wants_reload:
-        logger.info(
-            "skill_already_active",
-            skill_id=skill_id,
-            args=args_str,
-        )
-        skill_dir = registry.skill_dir(skill_id)
         return {
-            "summary": f"{_skill_label_for_user(skill_id)} skill is already loaded",
-            "skill_id": skill_id,
-            "active_skill_id": skill_id,
-            "display_name": manifest.display_name,
-            "version": manifest.version,
-            "skill_root": str(skill_dir) if skill_dir is not None else None,
+            **result,
+            "summary": f"{label} skill is already loaded",
             "already_active": True,
             "note": (
                 "Continue with the loaded protocol. To read it again after "
@@ -156,105 +144,52 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
             ),
         }
 
-    skill_dir = registry.skill_dir(skill_id)
+    prefix = f"Base directory for this skill: {skill_dir}\n" if skill_dir else ""
     if requested_resource is not None:
         if requested_resource == "SKILL.md":
             return {
                 "error": True,
-                "summary": (
-                    "Load the skill entry point without resource; resource is for "
-                    "companion Markdown files."
-                ),
+                "summary": "Load the skill entry point without resource; resource is for companion Markdown files.",
             }
-        if not active:
+        companion = registry.load_source_file_markdown(skill_id, requested_resource)
+        if not companion or not companion.strip():
             return {
                 "error": True,
-                "summary": (
-                    f"Load {_skill_label_for_user(skill_id)} before reading one of "
-                    "its companion resources."
-                ),
+                "resource": requested_resource,
+                "summary": f"Unknown or unreadable companion resource {requested_resource} for {label}.",
             }
-        body = registry.load_source_file_markdown(skill_id, requested_resource)
-        if body is None or not body.strip():
-            return {
-                "error": True,
-                "summary": (
-                    f"Unknown or unreadable companion resource {requested_resource} "
-                    f"for {_skill_label_for_user(skill_id)}."
-                ),
-            }
-        if skill_dir is not None:
-            body = (
-                f"Base directory for this skill: {skill_dir}\n"
-                f"Skill companion resource: {requested_resource}\n\n{body}"
-            )
-        logger.info(
-            "skill_resource_loaded",
-            skill_id=skill_id,
+        result.update(
             resource=requested_resource,
-            actor_prefix=actor[:12],
-            body_chars=len(body),
+            summary=f"Reading {label} resource {requested_resource}",
+            protocol_markdown=f"{prefix}Skill companion resource: {requested_resource}\n\n{companion}",
         )
-        return {
-            "summary": (
-                f"Reading {_skill_label_for_user(skill_id)} resource "
-                f"{requested_resource}"
-            ),
-            "skill_id": skill_id,
-            "active_skill_id": skill_id,
-            "display_name": manifest.display_name,
-            "version": manifest.version,
-            "skill_root": str(skill_dir) if skill_dir is not None else None,
-            "resource": requested_resource,
-            "protocol_markdown": body,
-        }
+        if active and not wants_reload:
+            return result
 
-    body = registry.load_body(skill_id)
-    if body is None or not body.strip():
-        return {
-            "error": True,
-            "summary": (
-                f"Skill {_skill_label_for_user(skill_id)} has no readable content."
-            ),
-        }
-    if skill_dir is not None:
-        body = f"Base directory for this skill: {skill_dir}\n\n{body}"
+    entry = registry.load_body(skill_id)
+    if not entry or not entry.strip():
+        return {"error": True, "summary": f"Skill {label} has no readable content."}
 
-    record = {
-        "skill_id": skill_id,
-        "version": manifest.version,
-        "invoked_at_ms": int(time.time() * 1000),
-        "args": args_str,
-    }
     if state is not None:
-        state.record_invoked_skill(record)
-        state.mark_skill_active(manifest.id)
+        state.record_invoked_skill({
+            "skill_id": skill_id,
+            "version": manifest.version,
+            "invoked_at_ms": int(time.time() * 1000),
+            "args": args_str,
+        })
+        state.mark_skill_active(skill_id)
 
-    logger.info(
-        "skill_invoked",
-        skill_id=skill_id,
-        actor_prefix=actor[:12],
-        body_chars=len(body),
-    )
-
-    summary = f"Learning {_skill_label_for_user(skill_id)} skill"
-
-    return {
-        "summary": summary,
-        "skill_id": skill_id,
-        "active_skill_id": skill_id,
-        "display_name": manifest.display_name,
-        "version": manifest.version,
-        "skill_root": str(skill_dir) if skill_dir is not None else None,
-        "available_resources": tuple(
-            name for name in registry.list_source_files(skill_id) if name != "SKILL.md"
-        ),
-        "resource_usage": (
-            "Read a companion on demand by calling Skill again with the same skill "
-            "id and its relative path in resource."
-        ),
-        "protocol_markdown": body,
-    }
+    if requested_resource is not None:
+        result["entry_protocol_markdown"] = entry
+    else:
+        result.update(
+            summary=f"Learning {label} skill",
+            available_resources=tuple(
+                name for name in registry.list_source_files(skill_id) if name != "SKILL.md"
+            ),
+            protocol_markdown=f"{prefix}\n{entry}" if prefix else entry,
+        )
+    return result
 
 
 def _search_skills(arguments: dict[str, Any]) -> dict[str, Any]:

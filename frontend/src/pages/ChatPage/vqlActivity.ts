@@ -253,7 +253,11 @@ export function nativeVqlActivity(name: string, args: unknown, output: unknown):
   }
   const selectors = Array.isArray(input.commands) ? input.commands.map(record) : [input]
   const targets = selectors.map(s => [s.domain, s.view ?? s.action].filter(Boolean).join('.')).filter(Boolean)
-  return { operation: 'write', target: targets.map(targetName).join(', ') || 'ledger changes',
+  const counts = new Map<string, number>()
+  for (const target of targets) counts.set(target, (counts.get(target) ?? 0) + 1)
+  const labels = Array.from(counts, ([target, count]) =>
+    count === 1 ? targetName(target) : `${targetName(target)} × ${count}`)
+  return { operation: 'write', target: labels.join(', ') || 'ledger changes',
     running: 'Writing', completed: 'Wrote', queries: [] }
 }
 
@@ -264,6 +268,7 @@ export function vqlRowCount(table: Record<string, unknown>) {
 
 export function nativeVqlPresentation(
   name: string, args: unknown, output: unknown, status?: 'inProgress' | 'success' | 'error' | 'unknown',
+  outcome?: unknown,
 ) {
   const input = record(args)
   const activity = nativeVqlActivity(name, input, output)
@@ -282,6 +287,7 @@ export function nativeVqlPresentation(
   let label: string
   if (!activity.queries.length && vqlMetricExpressions(input).length > 1) label = workStatusLabels().calculation[status ?? 'unknown']
   else if (status == null || status === 'unknown') label = `${subject} · outcome unknown`
+  else if (status === 'error' && activity.operation === 'write' && record(outcome).execution_state === 'not_started') label = `${subject} · not started`
   else if (status === 'error') label = `${subject} · failed`
   else if (emptyInHeader) label = suggestion ? `No match for ${subject}` : `${subject} · no matches`
   else if (suggestion) label = match ? `${status === 'inProgress' ? 'Matching' : 'Matched'} ${subject}` : subject

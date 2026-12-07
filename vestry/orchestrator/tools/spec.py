@@ -388,7 +388,6 @@ def _ask_user_question_tool_def(
             search_hint=description,
             result_kind="table",
             activity_description=_activity_description,
-            tool_use_summary=_activity_description,
             result_summary=_result_summary,
             error_summary=_error_summary,
         ),

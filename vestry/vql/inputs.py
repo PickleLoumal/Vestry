@@ -19,9 +19,10 @@ def bind_inputs(inputs, evidence):
     for node in inputs:
         path = f"sources.0.data.{node.name}.value"
         if isinstance(node, AssumptionInput):
-            _, unit, currency, per_unit, measure = declared_quantity_signature(
-                unit=node.unit
-            )
+            try:
+                _, unit, currency, per_unit, measure = declared_quantity_signature(unit=node.unit)
+            except ValueError as exc:
+                raise VqlQueryError(f"Invalid unit for assumption {node.name!r}: {exc}") from exc
             scope = {"scenario_id": node.scenario_id}
             observation = EvidenceObservation(
                 source="calc",

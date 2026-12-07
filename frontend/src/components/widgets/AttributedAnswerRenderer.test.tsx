@@ -1,3 +1,4 @@
+import { ChatSourceLinkContext } from '@/components/chat/ChatSourceLink'
 import * as runtimeContracts from '@vestry/runtime-contracts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router'
@@ -1748,6 +1749,31 @@ it('opens the captured web source from a citation pill in preview and final answ
   const pill = screen.getByRole('button', { name: 'Inspect 1 web sources' })
   fireEvent.click(pill)
   expect(screen.getByRole('link', { name: /Domestic rents/ })).toHaveAttribute('href', url)
+})
+
+it('opens the exact cited image from live and saved answers', () => {
+  const data = structuredClone(answer) as unknown as AttributedAnswer
+  const attachment = { id: 'ticket', sourceId: 'attachment:ticket', name: 'Ticket.png',
+    mediaType: 'image/png', byteLength: 10, sha256: 'a'.repeat(64), relativePath: 'uploads/ticket.png',
+    contentHref: '/agents/sessions/session/attachments/ticket/content' }
+  for (const item of data.attribution.evidence) {
+    item.source = 'document'
+    item.tool_name = 'image_input'
+    item.metadata = { image_attachment: attachment, source_title: attachment.name }
+  }
+  const item = data.attribution.evidence[0]!
+  const open = vi.fn(() => true)
+  const view = (source: AttributedAnswerSource) => <ChatSourceLinkContext.Provider value={open}>
+    <AttributedAnswerRenderer source={source} />
+  </ChatSourceLinkContext.Provider>
+  const { rerender } = render(view({ kind: 'preview', itemId: 'receipt', revealOrigin: 'immediate',
+    markdown: '见票面。[cite:v1]', liveEvidence: [{ model_ref: 'v1', item,
+      handle: { alias: 'v1', evidence_id: item.evidence_id, display_value: item.display_value } }]}))
+  expect(screen.getByRole('button', { name: 'Inspect 1 source' })).toHaveTextContent('Ticket.png')
+  rerender(view(canonicalSource(data)))
+  fireEvent.click(screen.getByRole('button', { name: 'Inspect 1 source' }))
+  fireEvent.click(screen.getByRole('link', { name: /Ticket.png/ }))
+  expect(open).toHaveBeenCalledWith(attachment.contentHref, attachment)
 })
 
 describe('Gmail source citations', () => {

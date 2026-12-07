@@ -1,4 +1,4 @@
-import { CommandActivitySummary } from './CommandActivitySummary'
+import { commandActivityLabel, CommandActivitySummary } from './CommandActivitySummary'
 import { analysisExecutionStatus } from './chatStreamUtils'
 import { vqlActivity } from './vqlActivity'
 import { Shimmer } from '@/components/ai-elements/shimmer'
@@ -20,12 +20,12 @@ const rows = (value: unknown): Record<string, unknown>[] =>
 const text = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 
-export function analysisActivityPresentation(details: ToolActivityDetails | null, timelineActive?: boolean) {
+export function analysisActivityPresentation(details: ToolActivityDetails | null, timelineActive?: boolean, activityTitle?: string) {
   const input = record(details?.arguments)
   const output = record(details?.output)
   const recipes = rows(input.values)
   const formulaOnly = recipes.length > 0 && !text(input.cmd)
-  const command = formulaOnly ? '' : text(input.cmd) || text(output.command)
+  const command = formulaOnly ? '' : text(output.command) || text(input.cmd)
   const recorded = analysisExecutionStatus(output, details?.status)
   const status = recorded === 'running' && timelineActive === false ? 'unknown' : recorded
   const verb =
@@ -43,7 +43,17 @@ export function analysisActivityPresentation(details: ToolActivityDetails | null
   const name = formulaOnly
     ? recipes.map((value) => text(value.label) || text(value.key)).join(', ')
     : command.split('\n').find((line) => line.trim()) || 'command'
-  return { output, formulaOnly, command, status, verb, name }
+  const control = input.execution_id && !input.cmd ? (
+    input.terminate || input.chars === '\u0003' ? 'Requested command stop' :
+      input.chars ? 'Sent command input' : 'Checked command output'
+  ) : undefined
+  const authored = status === 'running' ? activityTitle : undefined
+  const summary = { command: output.vql_activity ? 'command' : command, status,
+    activity: formulaOnly ? null : vqlActivity(output, status === 'failed' || status === 'cancelled'),
+    expanded: false, durationMs: typeof output.duration_ms === 'number' ? output.duration_ms : details?.durationMs,
+    startedAtMs: typeof output.started_at === 'string' ? Date.parse(output.started_at) : details?.startedAtMs }
+  const title = authored ?? (formulaOnly ? `${verb} ${name}` : control && details?.status === 'success' ? control : undefined)
+  return { command, status, summary, title, label: title ?? commandActivityLabel(summary, summary.durationMs) }
 }
 
 /** One execution owns its command, formula/ledger results and accumulated output. */
@@ -58,9 +68,8 @@ export function AnalysisActivity({ details, isActive, leadingVisual, activityTit
   const [expanded, setExpanded] = useState(host.initiallyExpanded)
   const panelId = useId()
   const layout = useChatScrollLayoutChange()
-  const { output, formulaOnly, command, status, verb, name } = analysisActivityPresentation(details, timelineActive ?? host.timelineActive)
-  const authored = !['failed', 'cancelled', 'unknown'].includes(status) ? activityTitle : undefined
-  const label = authored ?? `${verb} ${name}`
+  const { command, status, summary, title, label } = analysisActivityPresentation(
+    details, timelineActive ?? host.timelineActive, activityTitle)
   const open = host.direct || expanded
   return (
     <>
@@ -69,7 +78,7 @@ export function AnalysisActivity({ details, isActive, leadingVisual, activityTit
         className="vestry-type-normal flex min-w-0 items-center gap-1.5 text-left"
         aria-expanded={expanded}
         aria-controls={panelId}
-        aria-label={authored ?? (formulaOnly ? label : undefined)}
+        aria-label={title}
         onClick={() => {
           layout.beginLayoutChange({
             source: 'tool-row',
@@ -81,27 +90,9 @@ export function AnalysisActivity({ details, isActive, leadingVisual, activityTit
         }}
       >
         {leadingVisual}
-        {authored || formulaOnly ? (
-          <Shimmer as="span" cadenced className="min-w-0 truncate" active={isActive && status === 'running'}>
-            {authored || `${verb} ${name}`}
-          </Shimmer>
-        ) : (
-          <CommandActivitySummary
-            activity={vqlActivity(output, status === 'failed' || status === 'cancelled')}
-            command={output.vql_activity ? 'command' : command}
-            status={status}
-            expanded={expanded}
-            startedAtMs={
-              typeof output.started_at === 'string' &&
-              Number.isFinite(Date.parse(output.started_at))
-                ? Date.parse(output.started_at)
-                : details?.startedAtMs
-            }
-            durationMs={
-              typeof output.duration_ms === 'number' ? output.duration_ms : details?.durationMs
-            }
-          />
-        )}
+        {title
+          ? <Shimmer as="span" cadenced className="min-w-0 truncate" active={isActive && status === 'running'}>{title}</Shimmer>
+          : <CommandActivitySummary {...summary} />}
         <ChevronRightIcon
           className={`size-3 shrink-0 text-subtle ${expanded ? 'rotate-90' : ''}`}
         />

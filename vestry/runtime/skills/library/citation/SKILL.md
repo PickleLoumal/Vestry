@@ -63,7 +63,7 @@ In the actual answer, substitute only tokens returned in the current context. Th
 The runtime checks the submitted answer. Use draft preflight when diagnosing a binding or checking a complex table while you still have access to the tools.
 
 1. If needed, call `tool_search({"exact":"citation_check"})`. Pass the complete proposed Markdown as the `markdown` argument to `citation_check`.
-2. Read the returned `issues` and fix the identified occurrences.
+2. For `needs_revision`, fix the identified occurrences. A `flagged` draft reports advisory findings. Cite relevant sources, and submit when the question is answered.
 
    | Diagnostic | Action |
    | --- | --- |

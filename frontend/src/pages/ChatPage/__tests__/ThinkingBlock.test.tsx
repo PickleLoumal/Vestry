@@ -241,6 +241,15 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText(/jsonl|File|Type/)).not.toBeInTheDocument()
   })
 
+  it('describes a failed companion read using its filename and read verb', () => {
+    render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Tool call failed',
+      metadata: { tool: 'Skill' } }} details={{ status: 'error',
+      arguments: { skill: 'bookkeeping', resource: 'payments.md' }, error: 'File unavailable' }} />)
+    expect(screen.getByText('Failed to read')).toBeVisible()
+    expect(screen.getByText('payments.md')).toBeVisible()
+    expect(screen.getByText('File unavailable')).toBeVisible()
+  })
+
   it('updates a memory topic with a single source action instead of a repeated summary', () => {
     render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_save_page', metadata: { tool: 'memories_save_page' } }}
       details={{ status: 'success', summary: 'Updated installments.', output: { id: 'finance/installments', title: '分期计划', summary: 'Updated installments.', body: '记忆正文。' } }} />)
@@ -311,7 +320,7 @@ describe('ThinkingBlock', () => {
     )
 
     const disclosure = screen.getByRole('button', {
-      name: /Executed budget_history_read/,
+      name: 'Completed work',
     })
     expect(disclosure).toHaveAttribute('aria-expanded', 'false')
     expect(disclosure).toHaveClass('vcw-tool-row-header')
@@ -351,7 +360,7 @@ describe('ThinkingBlock', () => {
       </ChatScrollLayoutProvider>
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed diagnostic_tool/ }))
+    await user.click(screen.getByRole('button', { name: 'Completed work' }))
 
     expect(beginLayoutChange).toHaveBeenCalledWith(
       expect.objectContaining({ source: 'tool-row', action: 'expand' })
@@ -495,7 +504,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed analysis_exec/ }))
+    await user.click(screen.getByRole('button', { name: 'Completed work' }))
 
     const table = within(screen.getByRole('table', { name: 'Financial metrics' }))
     expect(table.getByRole('columnheader', { name: 'Group' })).toBeVisible()
@@ -596,7 +605,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed ledger_transactions_query/ }))
+    await user.click(screen.getByRole('button', { name: 'Completed work' }))
 
     const table = within(screen.getByRole('table', { name: 'Ledger transactions' }))
     expect(table.getByRole('rowheader', { name: 'MTR fare' })).toBeVisible()
@@ -629,7 +638,7 @@ describe('ThinkingBlock', () => {
         }}
       />
     )
-    await user.click(screen.getByRole('button', { name: /Executed ledger_card_statement_read/ }))
+    await user.click(screen.getByRole('button', { name: 'Completed work' }))
     const table = within(screen.getByRole('table', { name: 'Card statements' }))
     expect(table.getAllByRole('row')).toHaveLength(3)
     const october = table.getByText('2026-09-06 to 2026-10-06').closest('tr')
@@ -682,7 +691,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed ledger_accounts_read/ }))
+    await user.click(screen.getByRole('button', { name: 'Completed work' }))
 
     const table = within(screen.getByRole('table', { name: 'Ledger accounts' }))
     expect(table.getByRole('rowheader', { name: 'HSBC Everyday' }).closest('tr')).toHaveTextContent(
@@ -759,7 +768,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed subscription_search/ }))
+    await user.click(screen.getByRole('button', { name: 'Completed work' }))
 
     const table = within(screen.getByRole('table', { name: 'Subscription search results' }))
     expect(
@@ -802,7 +811,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed goal_portfolio_read/ }))
+    await user.click(screen.getByRole('button', { name: 'Completed work' }))
 
     const table = within(screen.getByRole('table', { name: 'Goal portfolio' }))
     expect(table.getByRole('rowheader', { name: 'Norway aurora trip' })).toBeVisible()
@@ -1254,7 +1263,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.queryByText('Executed example_read')).not.toBeInTheDocument()
+    expect(screen.queryByText('Completed work')).not.toBeInTheDocument()
     const work = screen.getByRole('button', { name: /Worked for 3s/ })
     const disclosure = document.getElementById(work.getAttribute('aria-controls')!)
     expect(disclosure).toHaveAttribute('aria-hidden', 'true')
@@ -1264,15 +1273,15 @@ describe('ThinkingBlock', () => {
     const timelineRegion = screen.getByRole('region', { name: 'Work timeline' })
     const timeline = within(timelineRegion)
     const text = timelineRegion.textContent ?? ''
-    expect(text.indexOf('example_read')).toBeLessThan(text.indexOf('Verification passed'))
-    const tool = timeline.getByText('Executed example_read')
+    expect(text.indexOf('Completed work')).toBeLessThan(text.indexOf('Verification passed'))
+    const tool = timeline.getByText('Completed work')
     expect(tool).toBeInTheDocument()
     expect(timeline.getByText('Verification passed')).toBeInTheDocument()
 
     await user.click(work)
 
     expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
-    expect(screen.getByText('Executed example_read')).toBe(tool)
+    expect(screen.getByText('Completed work')).toBe(tool)
     expect(disclosure).toHaveAttribute('aria-hidden', 'true')
   })
 
@@ -1794,10 +1803,10 @@ describe('ThinkingBlock', () => {
     )
 
     const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
-    await user.click(timeline.getByRole('button', { name: 'Read a skill' }))
+    await user.click(timeline.getByRole('button', { name: 'Completed 2 activities' }))
     const readRow = timeline.getByText('Ledger book').parentElement?.parentElement
     expect(readRow?.firstElementChild).toHaveTextContent('Learned')
-    expect(timeline.getByText('Learned finance-manager')).toBeVisible()
+    expect(timeline.getByRole('button', { name: 'Completed 2 activities', expanded: true })).toBeVisible()
   })
 
   it('does not price runs from a second frontend rate table', () => {
@@ -1878,7 +1887,7 @@ describe('ThinkingBlock', () => {
         <span data-testid="recorded-call" data-active={context.isActive}>{item.details?.summary}</span>
       )} />)
 
-    await user.click(screen.getByRole('button', { name: 'Called a tool' }))
+    await user.click(screen.getByRole('button', { name: 'Completed 2 activities' }))
     const rows = screen.getAllByTestId('recorded-call')
     expect(rows.map(row => row.textContent)).toEqual(['First result', 'Second result'])
     expect(rows.every(row => row.dataset.active === 'false')).toBe(true)

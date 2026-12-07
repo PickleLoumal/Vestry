@@ -1,7 +1,7 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { CommentaryBookIcon } from '@/components/ui/Icons'
 import { useContext, type ReactNode } from 'react'
-import { workStatusLabels } from './workActivity'
+import { skillReadDescription } from './toolActivityDescription'
 import { ToolActivityHost } from './ToolActivityHost'
 import { useChatSourcePreview } from './ChatCsvPreview'
 import type { ToolActivityDetails } from './types'
@@ -18,17 +18,11 @@ export function SkillActivity({ metadata, details, isActive, leadingVisual }: {
 }) {
   const { direct } = useContext(ToolActivityHost)
   const openSource = useChatSourcePreview()
-  const args = record(details?.arguments ?? metadata.arguments)
-  const id = text(metadata.skill_id) || text(args.skill)
-  const display = record(metadata.display)
-  const skillTitle = text(metadata.display_name) || text(display.user_facing_name) || id || 'Skill'
-  const resource = text(metadata.resource) || text(args.resource) || 'SKILL.md'
-  const companion = resource !== 'SKILL.md'
-  const title = companion ? resource : skillTitle
-  const failed = details?.status === 'error'
-  const running = !failed && isActive && details?.status !== 'success'
-  const labels = workStatusLabels()
-  const verb = failed ? labels.learnFailed : companion ? (running ? labels.reading : labels.read) : running ? labels.learning : labels.learned
+  const phase = details?.status ?? (isActive ? 'inProgress' : 'unknown')
+  const failed = phase === 'error'
+  const running = phase === 'inProgress'
+  const { id, resource, title, verb } = skillReadDescription(details?.arguments ?? metadata.arguments,
+    metadata, phase, text(record(metadata.display).user_facing_name))
   const caption = running && !direct ? <Shimmer as="span" cadenced>{`${verb} ${title}`}</Shimmer> : title
   return <div className="vestry-type-normal min-w-0">
     <div className="flex min-w-0 items-center gap-1.5 text-[color:var(--vcw-body)]">

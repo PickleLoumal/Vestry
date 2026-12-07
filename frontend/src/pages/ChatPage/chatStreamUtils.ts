@@ -1,3 +1,4 @@
+import internalLabels from '../../../../vestry/orchestrator/internal_activity_labels.json'
 import type { AnalysisOutcomes } from '@/shared/api/ws'
 import {
   type PostHocVerificationRecord,
@@ -287,7 +288,7 @@ export const runtimeEventToRunTimelineItems = (
           step: {
             type: 'log',
             agent: 'orchestrator',
-            action: `${event.status === 'success' ? 'Completed' : 'Failed'} ${event.tool_name}`,
+            action: event.status === 'success' ? 'Completed work' : 'Tool call failed',
             timestamp: context.timestamp,
             elapsed_ms: context.elapsedMs,
             metadata: {
@@ -838,7 +839,6 @@ const mergeToolRunTimelineItem = (
   }
 
   const resultStatus = nextTerminal ? nextStatus : null
-  const resultSummary = isNonEmptyString(nextMetadata.summary) ? nextMetadata.summary.trim() : null
   const mergedDisplayInput =
     previousDisplay || nextDisplay
       ? {
@@ -846,7 +846,7 @@ const mergeToolRunTimelineItem = (
           ...(nextDisplay ?? {}),
           ...(nextDisplay || resultStatus ? { label_source: nextDisplay?.label_source } : {}),
           ...(nextDisplay?.state ? {} : resultStatus ? { state: resultStatus } : {}),
-          ...(nextDisplay?.label ? {} : resultSummary ? { label: resultSummary } : {}),
+          ...(resultStatus ? { label: nextDisplay?.label ?? null } : {}),
         }
       : null
   const mergedDisplay = normalizeToolDisplay(mergedDisplayInput)
@@ -879,12 +879,7 @@ const PIPELINE_MILESTONES = new Set([
   'Analysis complete',
   'Response ready',
 ])
-const INTERNAL_TOOL_FAILURES = new Map([
-  ['tool_search', 'Could not find an available tool'],
-  ['tool_result_fetch', 'Could not read an earlier result'],
-  ['vql_describe', 'Could not read the ledger fields'],
-  ['citation_check', "Could not check the answer's sources"],
-])
+const internalFailureLabels: Record<string, string> = internalLabels
 
 /** A single display decision for live tool items, sidecar activities and legacy log steps. */
 export function presentToolActivityStep(
@@ -924,10 +919,11 @@ export function presentToolActivityStep(
   const args = recordValue(details?.arguments ?? metadata.arguments)
   const skillId = args.skill ?? result.skill_id
   const internalFailure = name === 'skill' && typeof skillId === 'string' && isUserHiddenSkillId(skillId)
-    ? 'Could not load the citation guidance'
-    : INTERNAL_TOOL_FAILURES.get(name ?? '')
+    ? internalLabels.citation_skill
+    : internalFailureLabels[name ?? '']
   if (internalFailure) {
     if (!failed || responseAction === 'repair_call') return null
+    if (display?.label === internalFailure && !display.hidden) return step
     return {
       ...step,
       action: internalFailure,
@@ -1279,7 +1275,7 @@ export function finishTimelineTools(
       details: { ...item.details, status: 'error', summary: errorSummary },
       step: {
         ...item.step,
-        action: `Failed ${item.toolName}: ${errorSummary}`,
+        action: errorSummary,
         metadata: {
           ...metadata,
           status: 'error',

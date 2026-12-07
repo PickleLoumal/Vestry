@@ -564,6 +564,10 @@ CREATE INDEX IF NOT EXISTS idx_automations_owner_status_next
     ON memory.automations (user_id, status, next_run_at);
 CREATE INDEX IF NOT EXISTS idx_automation_runs_owner_created
     ON memory.automation_runs (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_automation_page
+    ON memory.automations (user_id, created_at, id) WHERE kind = 'user';
+CREATE INDEX IF NOT EXISTS idx_automation_run_page
+    ON memory.automation_runs (user_id, automation_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_automation_runs_due
     ON memory.automation_runs (available_at, created_at)
     WHERE status = 'queued';

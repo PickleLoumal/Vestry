@@ -75,6 +75,7 @@ type Uploads = {
   busy: boolean
 }
 type WorkspaceContextValue = {
+  sessionId?: string
   files: ChatWorkspaceFile[]
   open: (file: ChatWorkspaceFile) => void
   openSource: (source: ChatSourceBrowseEntry) => void
@@ -82,6 +83,10 @@ type WorkspaceContextValue = {
   setUploads: (uploads: Uploads | null) => void
 }
 const PreviewContext = createContext<WorkspaceContextValue | null>(null)
+
+export function useChatWorkspaceSessionId() {
+  return useContext(PreviewContext)?.sessionId
+}
 
 export function useChatWorkspaceFile(sourceId: string) {
   return useContext(PreviewContext)?.files.find(file =>
@@ -326,7 +331,11 @@ function ChatWorkspace({
     open(file)
     void queryClient.invalidateQueries({ queryKey: ['chat-artifacts'] })
   }, [sessionId, sources, open, queryClient])
-  const openSourceLink = useCallback((url: string) => {
+  const openSourceLink = useCallback((url: string, attachment?: ChatFileAttachment) => {
+    if (attachment) {
+      open(attachment)
+      return true
+    }
     const linkedMail = gmailPreviewFromUrl(url)
     const existing = sourceEntries?.find(entry => entry.gmail &&
       (entry.url === url || (linkedMail && entry.gmail.id === linkedMail.id)))
@@ -334,8 +343,8 @@ function ChatWorkspace({
     if (!gmail) return false
     openSource({ url: gmail.url ?? `gmail:${gmail.id}`, domain: 'Gmail', kind: 'gmail', title: gmail.subject, gmail })
     return true
-  }, [sourceEntries, openSource])
-  const context = useMemo(() => ({ open, openSource, setUploads, files: sources,
+  }, [sourceEntries, openSource, open])
+  const context = useMemo(() => ({ open, openSource, setUploads, files: sources, sessionId,
     openGmailAttachment: sessionId ? openGmailAttachment : undefined,
   }), [open, openSource, openGmailAttachment, sessionId, sources])
   const closeTab = async (id: string) => {

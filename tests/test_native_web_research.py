@@ -301,7 +301,7 @@ def test_web_proof_preserves_resource_identity_and_rejects_unbacked_quantities()
 
 
 @pytest.mark.asyncio
-async def test_verification_reloads_citation_guidance_once_for_a_passing_draft():
+async def test_passing_draft_does_not_load_revision_guidance():
     from unittest.mock import AsyncMock
 
     from vestry.runtime.loop.source_evidence import TurnEvidenceReview
@@ -329,7 +329,7 @@ async def test_verification_reloads_citation_guidance_once_for_a_passing_draft()
     for allow_revision in (True, False):
         decision = await review.review(draft, {}, allow_revision=allow_revision)
         assert (decision.action, decision.markdown) == ("publish", draft)
-    reload_skill.assert_awaited_once_with()
+    reload_skill.assert_not_awaited()
 
 
 @pytest.mark.parametrize("literal_newlines", [False, True])
@@ -452,11 +452,36 @@ def test_ledger_binding_does_not_cover_retrieved_web_sources():
         "action": {"sources": [{"url": url, "snippet": "The bank updated its terms."}]},
     },), run_id="r")
     run.ingest_tool_result(call_id="search", tool_name="web_search", drafts=receipt.drafts)
-    ledger_sentence = f"The account is Savings{citation_anchor(ledger.model_reference)}."
+    ledger_sentence = f"The account is Savings{citation_anchor((ledger.model_reference,))}."
     report = check_citation_draft(ledger_sentence, run.freeze())
     assert report["checked_citation_groups"] == 1
+    assert report["status"] == "flagged"
     assert report["issue_counts"]["UNBOUND_WEB_RESEARCH"] == 1
     grounded = check_citation_draft(
         ledger_sentence + f" The bank updated its terms. [Notice]({url})", run.freeze()
     )
     assert "UNBOUND_WEB_RESEARCH" not in grounded["issue_counts"]
+
+
+@pytest.mark.asyncio
+async def test_unused_search_does_not_block_a_supported_ledger_answer():
+    from unittest.mock import AsyncMock
+    from vestry.attribution.anchors import citation_anchor
+    from vestry.attribution.contracts import EvidenceDraft
+    from vestry.runtime.loop.source_evidence import TurnEvidenceReview
+
+    run = AttributionRun.open(run_id="r", session_id="s")
+    handle, = run.ingest_tool_result(call_id="account", tool_name="vql", drafts=[EvidenceDraft(
+        source="ledger", kind="observation", label="Account", display_value="Savings",
+        source_revision="1", locator="/account",
+    )])
+    receipt, = native_search_evidence_sources(({
+        "type": "web_search_call", "run_id": "r", "item_id": "search", "status": "completed",
+        "action": {"sources": [{"url": "https://example.org/news", "snippet": "Bank news."}]},
+    },), run_id="r")
+    run.ingest_tool_result(call_id="search", tool_name="web_search", drafts=receipt.drafts)
+    skill = AsyncMock()
+    review = TurnEvidenceReview(run, "owner", None, AsyncMock(), skill)
+    draft = f"The account is Savings{citation_anchor((handle.model_reference,))}."
+    assert (await review.review(draft, {}, allow_revision=True)).action == "publish"
+    skill.assert_not_awaited()
