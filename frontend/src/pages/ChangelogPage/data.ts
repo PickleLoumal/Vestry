@@ -7652,4 +7652,18 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.47',
+    'December 8, 2026',
+    ['Chat', 'Budgets', 'Bookkeeping'],
+    'Follow ledger checks from start to finish',
+    'Chat keeps each ledger query’s action visible while it runs and when you reopen the conversation. Expand it to inspect the results.',
+    [
+      group('Fixed', [
+        item('Trace a cited figure', 'Repeated values retain their individual sources, and a cited table opens once.'),
+        item('Compare spending with its allocation', 'Budget execution uses spending and allocation for the same period and scope.'),
+        item('Inspect historical budget tags', 'Matched transactions show the tag recorded on each entry, including entries with no tag.'),
+      ]),
+    ]
+  ),
 ]

@@ -83,6 +83,7 @@ const PRODUCT_VERSIONS = [
   '0.5.41',
   '0.5.45',
   '0.5.46',
+  '0.5.47',
 ] as const
 
 const NON_PRODUCT_VERSIONS = [
