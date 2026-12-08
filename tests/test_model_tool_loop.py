@@ -1411,6 +1411,7 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
             end.tool_def,
             tool_name=end.tool_name,
             summary="outcome",
+            activity_title=end.activity_title,
             output=output,
             status=status,
         )
@@ -1434,6 +1435,7 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
         assert (live["label_source"], live["label"]) == ("model", title["running"])
         assert "label_source" not in done
         assert done["label"] == "outcome"
+        assert done["action_label"] == title["running"]
         assert "label_source" not in terminal(end, "error", {"status": "failed"})
         if name == "analysis_exec":
             assert "label_source" not in terminal(end, "success", {"status": "running"})

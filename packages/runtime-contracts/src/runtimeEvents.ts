@@ -466,6 +466,7 @@ const ToolDisplayBaseShape = {
   hidden: z.boolean().default(false),
   state: z.enum(['running', 'success', 'error', 'pending', 'ask', 'allow', 'deny', 'passthrough']),
   label: TrimmedStringSchema.nullable().optional().default(null),
+  action_label: NonBlankStringSchema.nullish(),
   label_source: z.literal('model').nullish(),
   group_title: runtimeObject({ running: NonBlankStringSchema, completed: NonBlankStringSchema }).nullish(),
   tag: TrimmedStringSchema.nullable().optional().default(null),
@@ -497,6 +498,9 @@ export const normalizeToolDisplay = (value: unknown): NormalizedToolDisplay | nu
   const parsed = ToolDisplayPayloadSchema.safeParse(value)
   if (!parsed.success) return null
   const display = parsed.data
+  if (display.state === 'running' && display.label_source === 'model' && display.label) {
+    return { ...display, action_label: display.label }
+  }
   if (display.label_source === 'model' && display.state !== 'running') {
     return { ...display, label: null }
   }

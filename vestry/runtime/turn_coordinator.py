@@ -2072,6 +2072,7 @@ class TurnCoordinator:
                         duration_ms=scheduler_update.duration_ms,
                         display=build_tool_result_display(
                             update_tool_def,
+                            activity_title=scheduler_update.activity_title,
                             tool_name=scheduler_update.tool_name,
                             summary=scheduler_update.summary,
                             output=scheduler_update.output,

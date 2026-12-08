@@ -174,6 +174,7 @@ class SchedulerToolResult:
     item_id: str | None = field(default=None, compare=False)
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
+    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
 
     @property
     def summary(self) -> str:
@@ -794,6 +795,7 @@ class ToolSchedulerV2:
             )
             event_output = live_prepared.event_output
         result_event = SchedulerToolResult(
+            activity_title=raw_result.call.activity_title,
             call_id=raw_result.call.call_id,
             tool_name=raw_result.call.effective_tool_name,
             outcome=outcome,

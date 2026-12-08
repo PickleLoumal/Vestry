@@ -1302,6 +1302,7 @@ class _RuntimeEventCollector:
             duration_ms=event.duration_ms,
             display=build_tool_result_display(
                 event.tool_def,
+                activity_title=event.activity_title,
                 tool_name=event.tool_name,
                 summary=event.summary,
                 output=event.output,

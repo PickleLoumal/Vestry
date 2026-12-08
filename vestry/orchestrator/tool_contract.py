@@ -940,15 +940,6 @@ class ToolDef:
             parameters["properties"]["activity_title"] = (
                 ToolActivityTitle.model_json_schema()
             )
-            description += (
-                "\nWrite activity_title from the arguments of this specific call. "
-                "Describe the operation and its target in plain language. Match the "
-                "level of detail returned: sorting keeps individual records; grouping "
-                "and calculating totals produces a summary. Describe a selection by "
-                "what its filter actually tests. A keyword match establishes a text "
-                "match only. Leave the broader purpose, inferred classifications, "
-                "financial amounts and conclusions for the answer."
-            )
         return {
             "type": "function",
             "name": self.name,

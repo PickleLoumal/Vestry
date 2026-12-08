@@ -309,6 +309,7 @@ class RuntimeToolEnd:
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -628,6 +629,7 @@ def _runtime_event_from_scheduler(event: SchedulerEvent) -> RuntimeEvent:
             ),
         )
     return RuntimeToolEnd(
+        activity_title=event.activity_title,
         call_id=event.call_id,
         tool_name=event.tool_name,
         is_native=False,

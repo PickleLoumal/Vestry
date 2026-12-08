@@ -212,6 +212,7 @@ def build_tool_result_display(
     summary: str | None,
     output: Any,
     status: str,
+    activity_title: ToolActivityTitle | None = None,
 ) -> dict[str, Any]:
     display_name = _display_name(tool_def)
     context = {
@@ -250,6 +251,8 @@ def build_tool_result_display(
         label=label,
         tag=_display_tag(tool_def, context),
     )
+    if activity_title is not None:
+        payload["action_label"] = activity_title.running
     result = output if isinstance(output, Mapping) else {}
     if tool_name == "update_running_summary" or (
         tool_name == "vql_query"

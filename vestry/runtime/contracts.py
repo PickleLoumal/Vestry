@@ -767,7 +767,7 @@ class ToolArtifactRef(RuntimeModel):
 
 
 class ToolActivityTitle(BaseModel):
-    """Optional in-progress description in the conversation's language."""
+    """Optional action description in the conversation's language."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
@@ -775,7 +775,11 @@ class ToolActivityTitle(BaseModel):
         min_length=1,
         max_length=80,
         pattern=r"^[^\x00-\x1f\x7f]+$",
-        description="Short title while this operation is in progress.",
+        description=(
+            "In the conversation language, name the action and target supported by this "
+            "call’s arguments. Use a short verb phrase suitable before and after execution. "
+            "Leave filter expressions, identifiers, dates and results in the details."
+        ),
     )
 
     @classmethod
@@ -820,6 +824,7 @@ class ToolDisplayPayload(RuntimeModel):
     hidden: bool = Field(default=False)
     state: ToolDisplayState
     label: str | None = Field(default=None)
+    action_label: str | None = None
     label_source: Literal["model"] | None = None
     group_title: ToolGroupTitle | None = None
     tag: str | None = Field(default=None)
