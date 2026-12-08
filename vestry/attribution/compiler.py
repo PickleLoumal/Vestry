@@ -719,16 +719,20 @@ class _MarkdownAttributionCompiler:
             raise AttributionContractError("Unclosed Markdown table")
         # Native selections own their cells. A hand-authored ledger table can
         # otherwise evade scalar verification by deleting the numeric claims.
-        origins = {
-            (item.origin_run_id, item.origin_call_id)
-            for item in self.state.snapshot.evidence
-            if isinstance(item.metadata.get("vql_result"), dict)
+        values = {
+            eid
+            for eid in cell_evidence
+            if self.state.evidence_by_id[eid].quantity is not None
         }
         uses_selection = any(
-            item.quantity is not None
-            and (item.origin_run_id, item.origin_call_id) in origins
-            for eid in cell_evidence
-            if (item := self.state.evidence_by_id.get(eid)) is not None
+            self.state.evidence_by_id[eid].tool_name == "vql" for eid in values
+        ) or (
+            bool(values)
+            and any(
+                not values.isdisjoint(manifest.get("evidence_bindings", {}).values())
+                for item in self.state.snapshot.evidence
+                if isinstance(manifest := item.metadata.get("vql_result"), dict)
+            )
         )
         if uses_selection or self._missing_table_measures(header, rows):
             self.state.issues.append(

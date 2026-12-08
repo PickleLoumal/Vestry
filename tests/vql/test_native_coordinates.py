@@ -559,3 +559,25 @@ async def test_financial_draft_and_format_followup_publish_the_selected_result()
         row[1].inlines[0].evidence_id for row in first.rows
     ]
     assert GuardianAgent().validate(corrected).is_valid
+
+
+@pytest.mark.asyncio
+async def test_imported_ledger_value_keeps_its_producer_and_claim_edit_location():
+    from vestry.attribution.verification import check_citation_draft
+
+    bundle = await engine()[0].execute(
+        {"queries": [{"name": "records", "domain": "transaction"}]}
+    )
+    snapshot, _ = materialize(bundle)
+    amount = next(item for item in snapshot.evidence if item.quantity)
+    later = AttributionRun.open(run_id="reformat", session_id=snapshot.session_id)
+    later.import_snapshot(snapshot, evidence_ids=(amount.evidence_id,))
+    anchor = value_anchor(later.handle_for_id(amount.evidence_id).model_reference)
+    snapshot = later.freeze()
+    table = f"| Entry | Observed |\n| --- | --- |\n| Lunch | {anchor} |"
+    assert "LEDGER_TABLE_REQUIRES_RESULT" in check_citation_draft(table, snapshot)["issue_counts"]
+    draft = f"Balance {anchor} plus 400 HKD.\n\nIndependent note."
+    report = check_citation_draft(draft, snapshot)
+    assert "BARE_QUANTITY" in report["issue_counts"]
+    ((start, end),) = report["edit_ranges"]
+    assert draft[start:end] == draft.split("\n\n")[0]
