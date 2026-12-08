@@ -128,3 +128,55 @@ async def test_history_route_rejects_incomplete_or_reversed_dates(start, end):
         await account_balance_history(repo, "account", start_date=start, end_date=end)
     assert error.value.status_code == 422
     repo.get_balance_history.assert_not_called()
+
+
+def test_monthly_history_reads_each_calendar_close_and_final_partial_month():
+    assert history.history_dates(date(2024, 1, 12), date(2024, 3, 3), monthly=True) == [
+        date(2024, 1, 31),
+        date(2024, 2, 29),
+        date(2024, 3, 3),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_monthly_change_uses_consecutive_observations_and_preserves_zero(
+    monkeypatch,
+):
+    days = [
+        date(2026, month, day)
+        for month, day in [(1, 31), (2, 28), (3, 31), (4, 30), (5, 4)]
+    ]
+    account = SimpleNamespace(
+        id="cash",
+        ledger_id="ledger",
+        opening_balance_as_of=days[0],
+        type="asset",
+        currency="HKD",
+    )
+    balances = [Decimal(2), None, Decimal(5), Decimal(5), Decimal(3)]
+    read = AsyncMock(
+        return_value={
+            day: {"cash": value} for day, value in zip(days, balances, strict=True)
+        }
+    )
+    monkeypatch.setattr(history, "account_history_starts", AsyncMock(return_value={}))
+    monkeypatch.setattr(history, "compute_account_balance_series", read)
+    monkeypatch.setattr(
+        history, "load_installment_exposure_series", AsyncMock(return_value={})
+    )
+    result = await history.read_account_balance_history(
+        session=object(),
+        account=account,
+        start=None,
+        end=days[-1],
+        fx=None,
+        monthly=True,
+    )
+    assert [point["change"] for point in result["points"]] == [
+        None,
+        None,
+        None,
+        Decimal(0),
+        Decimal(-2),
+    ]
+    assert read.await_args.kwargs["as_of_dates"] == days

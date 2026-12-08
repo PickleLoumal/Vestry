@@ -207,7 +207,9 @@ def make_vql_read_tools(engine, commands):
             input_schema=schema,
             description_builder=(
                 "Query the ledger directly. Set domain and optional view; put date and field filters "
-                "in where, then group_by and aggregates for totals. Each output table includes "
+                "in where, then group_by and aggregates for totals. financial.expense_categories returns "
+                "category amount, percentage and transaction count together. account.balance_history "
+                "returns monthly account balances and their changes. Each output table includes "
                 "a result_id for reuse. Its answer_token displays the table on a separate line. Use the cell's answer_token at each exact value in prose. rows_previewed marks a partial display; row_count covers the complete selected table. Use program for "
                 "joins, windows, metrics or multiple outputs. Reuse an existing result with "
                 "program.reuse when its snapshot, filters, columns, grain and limits cover the "

@@ -4222,6 +4222,9 @@ def _verify_compiled_answer(
     on_progress: Callable[[int, int], None] | None = None,
 ) -> VerificationOutcome:
     """Apply the one Guardian/fail-soft contract to any answer surface."""
+    for issue in answer.attribution.issues:
+        if issue.code == "LEDGER_TABLE_REQUIRES_RESULT":
+            raise AttributionContractError(issue.message)
 
     try:
         report = guardian_agent.validate(answer, on_progress=on_progress)

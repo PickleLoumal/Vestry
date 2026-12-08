@@ -193,7 +193,7 @@ def financial_relations(provider, columns):
                     "categories",
                     "expense_breakdown.categories",
                     ("path",),
-                    "path amount percentage currency",
+                    "path amount percentage transaction_count currency",
                 ),
                 (
                     "financial",

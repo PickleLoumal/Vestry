@@ -1203,6 +1203,28 @@ def _append_expense_breakdown_evidence(
         category_path = str(item.get("path") or cat_name).strip()
         record_key = category_id or category_path or cat_name
         category_locator = f"expense_breakdown.categories.{record_key}"
+        count = _coerce_int(item.get("transaction_count"))
+        if count is not None:
+            rows.append(
+                {
+                    "source": "ledger",
+                    "kind": "metric",
+                    "unit": "count",
+                    "label": f"Transaction count: {cat_name}",
+                    "numeric_value": Decimal(count),
+                    "display_value": str(count),
+                    "locator": f"{category_locator}.transaction_count",
+                    "entity_scope": f"category:{record_key}",
+                    "measure": "transaction_count",
+                    "aggregation": "count",
+                    "raw_fields": item,
+                    "metadata": {
+                        **period_metadata,
+                        "source_record_key": record_key,
+                        "raw_fields_binding": "source_record",
+                    },
+                }
+            )
 
         rows.append(
             {

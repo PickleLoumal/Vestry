@@ -206,6 +206,7 @@ async def test_period_reduces_in_postgres_and_keeps_all_requested_details(
     if group_by == "category":
         assert len(result["categories"]) == 1
         assert result["categories"][0]["amount"] == Decimal(1290)
+        assert result["categories"][0]["transaction_count"] == 1001
         assert (
             result["categories"][0]["percentage"] == Decimal(1290) / Decimal(2570) * 100
         )

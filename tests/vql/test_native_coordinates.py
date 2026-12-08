@@ -94,7 +94,7 @@ async def test_public_fields_keep_original_source_paths_without_alias_entries(nu
         ("Caption\n{marker}\nFollowing text", 1),
         ("- Caption\n  {marker}\n  Following text", 1),
         ("> Caption\n> {marker}\n> Following text", 1),
-        ("See {marker} for details.", 0),
+        ("See {marker} for details.", 1),
         ("```text\n{marker}\n```", 0),
         ("    {marker}", 0),
     ],
@@ -135,8 +135,7 @@ async def test_native_result_link_uses_markdown_block_ownership(
         payload=payload,
     )
     if template.startswith("See"):
-        assert [i.code for i in answer.attribution.issues] == ["INVALID_RESULT_POSITION"]
-        assert label == "Result" or label in answer.document.plain_text
+        assert not answer.attribution.issues
     assert verify_answer_snapshot(
         answer, interaction_id="vql-test", source_snapshots=(proof,)
     ).status == ("passed" if expected_tables else "not_applicable")
@@ -489,7 +488,7 @@ async def test_native_table_inline_placement_and_followup_keep_one_result_identi
 
 
 @pytest.mark.asyncio
-async def test_result_expands_once_on_its_own_line_and_cannot_bind_inline_claims():
+async def test_result_expands_once_in_paragraphs_and_cannot_bind_table_cells():
     bundle = await engine()[0].execute(
         {"queries": [{"name": "records", "domain": "transaction"}]}
     )
@@ -510,6 +509,53 @@ async def test_result_expands_once_on_its_own_line_and_cannot_bind_inline_claims
     assert "Recorded expenses ." in answer.document.plain_text
     assert "The same source ." in answer.document.plain_text
     issues = [i for i in answer.attribution.issues if i.code == "INVALID_RESULT_POSITION"]
-    assert len({issue.claim_id for issue in issues}) == 3
+    assert len({issue.claim_id for issue in issues}) == 1
     rejected_claims = {issue.claim_id for issue in issues}
     assert all(rejected_claims.isdisjoint(group.claim_ids) for group in answer.attribution.citation_groups)
+
+
+@pytest.mark.asyncio
+async def test_financial_draft_and_format_followup_publish_the_selected_result():
+    from vestry.agents.guardian import GuardianAgent
+    from vestry.attribution.verification import check_citation_draft
+    from vestry.runtime.loop.source_evidence import TurnEvidenceReview
+    from tests.support.vql_publication import NativeRuntime
+
+    native = NativeRuntime(engine()[0])
+    receipt = await native.query(
+        {"domain": "transaction", "columns": ["description", "amount"]}
+    )
+    selected = receipt.result["items"]["selected"]
+    snapshot = native.run.freeze()
+    # The amount is genuine, but citing it cannot turn commentary into a share.
+    wrong = (
+        "| Description | Share |\n| --- | --- |\n| Meal | Explanation "
+        + selected["rows"][0]["amount"]["answer_token"]
+        + " |"
+    )
+    assert check_citation_draft(wrong, snapshot)["status"] == "needs_revision"
+    review = await TurnEvidenceReview(native.run, "user", None, native.persist).review(
+        wrong, {}, allow_revision=True
+    )
+    assert review.action == "select_result"
+    answer = AnswerAttributor.compile(
+        raw_markdown="汇总（" + selected["answer_token"] + "）。", evidence=snapshot
+    )
+    replay = model_visible_answer_text(answer.document, answer.attribution)
+    followup = AttributionRun.open(
+        run_id="format-correction", session_id=snapshot.session_id
+    )
+    followup.import_snapshot(
+        snapshot, evidence_ids=tuple(e.evidence_id for e in answer.attribution.evidence)
+    )
+    corrected = AnswerAttributor.compile(
+        raw_markdown=replay, evidence=followup.freeze()
+    )
+    (first,) = [b for b in answer.document.blocks if b.type == "table"]
+    (second,) = [b for b in corrected.document.blocks if b.type == "table"]
+    assert first.result_evidence_id == second.result_evidence_id
+    assert first.result_columns == second.result_columns == ("description", "amount")
+    assert [row[1].inlines[0].evidence_id for row in second.rows] == [
+        row[1].inlines[0].evidence_id for row in first.rows
+    ]
+    assert GuardianAgent().validate(corrected).is_valid

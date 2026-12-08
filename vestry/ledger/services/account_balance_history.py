@@ -1,5 +1,6 @@
 """Bounded native-currency account history from the canonical posting basis."""
 
+from calendar import monthrange
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -12,8 +13,17 @@ from vestry.ledger.services.installment_exposure import (
 )
 
 
-def history_dates(start: date, end: date) -> list[date]:
-    """Keep both endpoints and at most 367 observations, including for ALL."""
+def history_dates(start: date, end: date, *, monthly: bool = False) -> list[date]:
+    """Choose actual month closes or the bounded observation dates for a chart."""
+    if monthly:
+        dates = []
+        while start <= end:
+            close = min(end, start.replace(day=monthrange(start.year, start.month)[1]))
+            dates.append(close)
+            if close == end:
+                break
+            start = close + timedelta(days=1)
+        return dates
     days = (end - start).days
     if days < 0:
         return []
@@ -23,11 +33,11 @@ def history_dates(start: date, end: date) -> list[date]:
     return [start + timedelta(days=days * i // count) for i in range(count + 1)]
 
 
-async def read_account_balance_history(*, session, account, start, end, fx):
+async def read_account_balance_history(*, session, account, start, end, fx, monthly=False):
     starts = await account_history_starts(session, account.ledger_id)
     covered_from = account.opening_balance_as_of or starts.get(account.id)
     dates = (
-        history_dates(max(start or covered_from, covered_from), end)
+        history_dates(max(start or covered_from, covered_from), end, monthly=monthly)
         if covered_from
         else []
     )
@@ -77,6 +87,14 @@ async def read_account_balance_history(*, session, account, start, end, fx):
                 "balance": quantize_currency_amount(balance, account.currency),
             }
         )
+    if monthly:
+        previous = None
+        for point in points:
+            balance = point["balance"]
+            point["change"] = (
+                balance - previous if balance is not None and previous is not None else None
+            )
+            previous = balance
     return {
         "account_id": str(account.id),
         "currency": account.currency,
