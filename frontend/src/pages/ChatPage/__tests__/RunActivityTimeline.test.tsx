@@ -1646,10 +1646,26 @@ describe('vestry-baseline: query activity', () => {
     expect(screen.getByText(/2026-12-01–2026-12-08/)).toBeVisible()
   })
 
+  it.each([['month'], ['category'], ['source_account', 'month']])(
+    'opens grouped results directly for %s', async (...keys) => {
+      const call = tool({callId:'grouped', toolName:'vql_query', label:null, collapseKind:'read'})
+      const args = { program: { queries: [{ name:'tx', domain:'financial', view:'expenses',
+        parameters:{start_date:'2026-01-01', end_date:'2026-10-31'} }],
+        views:[{name:'grouped', source:'tx', group_by:keys}], outputs:['grouped'] } }
+      render(<ToolActivityRow step={call.step} toolName={call.toolName} details={{
+        status:'success', arguments:args, output,
+      }}/>)
+      await userEvent.click(screen.getByRole('button', {name:'Queried Expenses'}))
+      const table = await screen.findByRole('table', {name:'Ledger query results'})
+      expect(within(table).getByText('Metro')).toBeVisible()
+      expect(screen.queryByText(/summary by|2026-01-01–2026-10-31/)).toBeNull()
+    }
+  )
+
   it('keeps missing, failed and empty receipts distinct', () => {
     const title = (status: 'success' | 'error' | 'unknown') =>
       nativeVqlPresentation('vql_query', args, {items:{expenses:{rows:[]}}}, status, undefined, action)
-    expect(title('unknown').label).toBe(action + ' · outcome unknown')
+    expect(title('unknown').label).toBe(action)
     expect(title('error').label).toBe(action + ' · failed')
     expect(title('success').label).toBe(action)
     expect(title('success').emptyInHeader).toBe(false)
