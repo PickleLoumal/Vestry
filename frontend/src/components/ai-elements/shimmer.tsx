@@ -123,8 +123,7 @@ const ShimmerComponent = ({
       if (cadenced) nextSweep = window.setTimeout(runSweep, 4000)
     }
     sweepNow.current = runSweep
-    if (cadenced) nextSweep = window.setTimeout(runSweep, 600)
-    else runSweep()
+    runSweep()
     return () => {
       sweepNow.current = null
       window.clearTimeout(nextSweep)

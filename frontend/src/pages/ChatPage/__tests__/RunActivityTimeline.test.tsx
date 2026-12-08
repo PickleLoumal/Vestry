@@ -124,7 +124,7 @@ it.each([false, true])('keeps receipt targets, search limits and group failures 
     await userEvent.click(screen.getByRole('button', {name:'Documents'}))
     for (const [area, detail] of [['A1:B5','1 match · truncated'], ['B8:C9','0 matches']]) {
       await userEvent.click(screen.getByRole('button', {name:'Searched Actual.xlsx · Paris!' + area}))
-      expect(screen.getByText(new RegExp(detail))).toBeVisible()
+      await waitFor(() => expect(screen.getByText(new RegExp(detail))).toBeVisible())
     }
     expect(screen.queryByText('Read Wrong.xlsx')).toBeNull()
     view.unmount()
@@ -1305,7 +1305,7 @@ describe('mixed tool summaries', () => {
     const query = screen.getByRole('button', {name:'Accounts'})
     expect(screen.queryByText('outcome unknown')).toBeNull()
     await userEvent.click(query)
-    expect(screen.getByText('outcome unknown')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('outcome unknown')).toBeVisible())
     expect(query).toHaveAccessibleName('Accounts')
   })
 
@@ -1663,7 +1663,7 @@ describe('vestry-baseline: query activity', () => {
         mode === 'late start' ? [result, start] : [start, result])
     render(<RunActivityTimeline items={items} active={false} messageScopeId="baseline-expenses"
       renderItem={item => item.kind === 'tool' && <ToolActivityRow step={item.step}
-        toolName={item.toolName} details={item.details}/>} />)
+        toolName={item.toolName} display={item.display} details={item.details}/>} />)
     await userEvent.click(screen.getByRole('button', {name:'Ledger'}))
     const heading = screen.getByRole('button', {name:action})
     expect(screen.queryByText('Metro')).toBeNull()

@@ -106,17 +106,18 @@ describe('Shimmer', () => {
     try {
       const title = (text: string) => <Shimmer cadenced>{text}</Shimmer>
       const view = render(title('准备'))
+      expect(sweeps()).toHaveLength(1)
       act(() => vi.advanceTimersByTime(300))
       view.rerender(title('核对标题'))
-      expect(sweeps()).toHaveLength(1)
-      expect(sweeps()[0][1]).toEqual(
+      expect(sweeps()).toHaveLength(2)
+      expect(sweeps()[1][1]).toEqual(
         expect.objectContaining({ duration: 1000, easing: 'steps(48, end)' })
       )
       view.rerender(title('核对标题过渡'))
       act(() => vi.advanceTimersByTime(3999))
-      expect(sweeps()).toHaveLength(1)
-      act(() => vi.advanceTimersByTime(1))
       expect(sweeps()).toHaveLength(2)
+      act(() => vi.advanceTimersByTime(1))
+      expect(sweeps()).toHaveLength(3)
       view.unmount()
     } finally {
       vi.useRealTimers()
@@ -132,6 +133,7 @@ describe('Shimmer', () => {
       </Shimmer>
     )
     const original = screen.getByText('调整标题')
+    animate.mockClear()
     view.rerender(
       <Shimmer as="span" cadenced>
         调整标题动态过渡
