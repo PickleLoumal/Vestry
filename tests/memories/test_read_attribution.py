@@ -290,3 +290,41 @@ def test_role_filtered_search_proves_only_delivered_source_lines(tmp_path):
     assert [row.metadata["start_line_number"] for row in observations] == [1, 3]
     assert all(row.metadata["rollout_ids"] == [session] for row in observations)
     assert all("hidden" not in row.literal.lexical_value for row in observations)
+
+
+@pytest.mark.parametrize(
+    "kind", ["quote", "fact"], ids=["current", "saved-before-upgrade"]
+)
+def test_captured_wiki_excerpt_has_one_authoring_role_after_compaction(kind):
+    from vestry.attribution.references import model_evidence_cell
+    from vestry.runtime.loop.evidence_catalog import format_evidence_catalog
+
+    tool = next(
+        t
+        for t in memory_tools(
+            SimpleNamespace(config=SimpleNamespace(use_memories=True))
+        )
+        if t.name == "memories_read"
+    )
+    raw = {
+        "path": "knowledge/trips/seats.md",
+        "start_line_number": 18,
+        "content": "Prefers window seats. [cite:1]",
+        "truncated": False,
+    }
+    materialized = materialize_tool_evidence(tool.name, raw, tool.evidence)
+    (draft,) = materialized.drafts
+    assert draft.kind == "quote"
+    run = AttributionRun.open(run_id="read", session_id="trips")
+    (handle,) = run.ingest_tool_result(
+        call_id="capture",
+        tool_name=tool.name,
+        drafts=(draft.model_copy(update={"kind": kind}),),
+    )
+    (item,) = run.freeze().evidence
+    cell = model_evidence_cell(handle.model_reference, item.model_dump(mode="json"))
+    assert cell["value"] == "Prefers window seats. "
+    assert "value_marker" not in cell
+    catalog = format_evidence_catalog(run.freeze())
+    assert cell["citation_marker"] in catalog and "[cite:1]" not in catalog
+    assert item.literal.lexical_value == raw["content"]

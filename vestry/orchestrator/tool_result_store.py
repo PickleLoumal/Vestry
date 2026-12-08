@@ -411,8 +411,6 @@ def _project_model_evidence(
         for name in ("source", "source_authority"):
             if item.get(name) is not None:
                 cell[name] = item[name]
-        if metadata.get("url"):
-            cell["url"] = metadata["url"]
         if item.get("source") == "web":
             published_at = metadata.get("published_at") or metadata.get("page_age")
             if published_at:

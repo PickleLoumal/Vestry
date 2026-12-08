@@ -27,6 +27,4 @@ selected file separately. Follow next_cursor only when the needed scope extends
 beyond the returned page. Source snapshots may lag ongoing conversations; they
 are not a live list of all chats.
 
-A successful memories_save_page result includes the saved passage and its citation.
-
 {{ memory_summary }}

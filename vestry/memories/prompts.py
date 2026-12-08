@@ -15,8 +15,6 @@ def render(name: str, **values: str) -> str:
         lambda match: values[match[1]],
         (_ROOT / name).read_text(),
     )
-    if name in {"consolidation.md", "read_path.md"}:
-        text += "\n" + (_ROOT / "content.md").read_text()
     return text
 
 
@@ -72,4 +70,6 @@ def extraction_input(
 
 
 def consolidation_prompt(root: Path) -> str:
-    return render("consolidation.md", memory_root=str(root))
+    return (
+        render("consolidation.md", memory_root=str(root)) + "\n" + render("content.md")
+    )
