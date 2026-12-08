@@ -439,6 +439,16 @@ jobs:
             tests/test_account_liquidity_migration.py \
             tests/test_desktop_migration_upgrade.py \
             tests/test_model_tool_loop.py::test_model_activity_title_follows_its_tool_call_only \
+            tests/test_vestry_loop_engine.py::test_evidence_checking_tracks_publication \
+            tests/vql/test_native_query_tool.py::test_exhausted_budget_keeps_every_native_result_and_commit_receipt \
+            tests/vql/test_native_query_tool.py::test_native_and_python_goal_reads_use_the_catalog_projection \
+            tests/vql/test_bookkeeping_candidates.py::test_defaults_require_a_description_or_typed_amount \
+            tests/test_budget_repository.py::test_budget_execution_uses_the_allocated_amount_as_its_denominator \
+            tests/test_bookkeeping_defaults_service.py::test_matching_history_keeps_each_recorded_budget_tag \
+            tests/test_model_tool_loop.py::test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools \
+            tests/test_model_tool_loop.py::test_agent_cannot_reopen_ledger_json_from_a_previous_session_version \
+            tests/vql/test_citation_skill.py::test_visible_unbound_markers_are_reported_even_beside_a_valid_amount \
+            tests/vql/test_native_coordinates.py::test_result_expands_once_on_its_own_line_and_cannot_bind_inline_claims \
             tests/test_desktop_release_contract.py \
             tests/test_sentry_record_privacy.py \
             tests/test_sentry_diagnostics.py \
