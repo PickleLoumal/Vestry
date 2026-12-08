@@ -5,8 +5,10 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 
-from vestry.attribution.anchors import REFERENCE_LINK_RE
-from vestry.attribution.references import UNBOUND_REFERENCE_RE
+from markdown_it.common.utils import unescapeAll
+
+from vestry.attribution.anchors import MARKER_RE, REFERENCE_LINK_RE
+from vestry.attribution.references import ModelEvidenceReferenceIndex, UNBOUND_REFERENCE_RE
 from vestry.attribution.web_sources import WEB_REFERENCE_MARKER
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import AttributionGraphSnapshot, AttributionIssue, AttributionRunSnapshot
@@ -166,7 +168,12 @@ def apply_validation_issues(
     return updated
 
 
-def _claim_edit_ranges(markdown, graph, issues):
+_ANSWER_REFERENCE = re.compile(
+    f"{REFERENCE_LINK_RE.pattern}|{MARKER_RE.pattern}", re.IGNORECASE
+)
+
+
+def _claim_edit_ranges(markdown, graph, issues, evidence):
     """Map compiler-owned claim quotes back to their authored Markdown."""
     if not issues:
         return []
@@ -180,18 +187,38 @@ def _claim_edit_ranges(markdown, graph, issues):
     visible = []
     offsets = []
     pos = 0
-    for link in REFERENCE_LINK_RE.finditer(markdown):
-        for i in range(pos, link.start()):
+    references = None
+    for marker in _ANSWER_REFERENCE.finditer(markdown):
+        if marker["label"] is not None:
+            label = unescapeAll(marker["label"])
+        else:
+            kind = marker["kind"].casefold()
+            if kind not in {"value", "fact", "cite"}:
+                continue
+            if references is None:
+                references = ModelEvidenceReferenceIndex.from_snapshot(evidence)
+            if kind == "cite":
+                if not all(
+                    references.evidence_for_reference(ref.strip())
+                    for ref in marker["ids"].split(",")
+                ):
+                    continue
+                label = ""
+            else:
+                item = references.evidence_for_reference(marker["ids"].strip())
+                if item is None:
+                    continue
+                label = (
+                    item.display_value
+                    if kind == "value"
+                    else f"{item.label}: {item.display_value}"
+                )
+        for i in range(pos, marker.start()):
             visible.append(markdown[i])
             offsets.append((i, i + 1))
-        label = link["label"]
-        for i, char in enumerate(label):
-            visible.append(char)
-            offsets.append((
-                link.start() if i == 0 else link.start("label") + i,
-                link.end() if i == len(label) - 1 else link.start("label") + i + 1,
-            ))
-        pos = link.end()
+        visible.extend(label)
+        offsets.extend([marker.span()] * len(label))
+        pos = marker.end()
     visible.extend(markdown[pos:])
     offsets.extend((i, i + 1) for i in range(pos, len(markdown)))
     text = "".join(visible)
@@ -264,7 +291,7 @@ def check_citation_draft(markdown: str, evidence: AttributionRunSnapshot) -> dic
         "edit_ranges": _claim_edit_ranges(markdown, graph, [
             issue for issue in raw_issues if issue.severity != "info" and
             is_local_citation_defect({"code": issue.code, "claim": claims.get(issue.claim_id)})
-        ]),
+        ], evidence),
         "status": "needs_revision" if needs_revision else "flagged" if issues else "passed",
         "checked_values": report.checked_mention_count,
         "checked_formulas": report.checked_formula_count,

@@ -254,6 +254,7 @@ async def expenses(
                     },
                     "amount": item["current_amount"],
                     "percentage": item["current_percentage"],
+                    "transaction_count": 0,
                 },
             )
             for item in category_comparison

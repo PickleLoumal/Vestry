@@ -715,6 +715,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         account_id: str,
         *,
         months: int | None,
+        monthly: bool = False,
         start_date: date | None = None,
         end_date: date | None = None,
     ) -> dict[str, Any] | None:
@@ -744,6 +745,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 account=account,
                 start=start,
                 end=end,
+                monthly=monthly,
                 fx=LedgerFxService(
                     market_data_provider=self._market_data_provider,
                     ledger_id=self._ledger_id,

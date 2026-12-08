@@ -4,6 +4,8 @@ This is the application composition boundary. The VQL library has no knowledge
 of agents, tool registries, proposal workflows, or application repositories.
 """
 
+from decimal import Decimal
+
 from pydantic_core import to_jsonable_python
 
 from vestry.application.services import ledger_evidence as provenance
@@ -24,6 +26,9 @@ from vestry.application.services.budget_plan import (
     BudgetPlanTagItem,
     SpendingForecastRecord,
 )
+from vestry.application.services.financial_analysis_contract import (
+    MonthlyAccountBalance,
+)
 from vestry.application.services.goal_assessment import GoalAssessmentService
 from vestry.application.services.ledger_read_contract import (
     LedgerAccountsReadResponse,
@@ -35,12 +40,15 @@ from vestry.application.services.ledger_read_contract import (
     LedgerUpcomingPaymentsReadResponse,
 )
 from vestry.application.services.ledger_reads import LedgerReadService
+from vestry.attribution.financial_evidence import format_currency
 from vestry.attribution.scope import scope_payload_with_fingerprint
+from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.data_contract import columns_for_model
 from vestry.domain.goals import goal_factor_catalog_payload
 from vestry.financial.evidence import extract_goal_evidence
 from vestry.ledger.business_date import get_actor_timezone, ledger_business_date
 from vestry.ledger.db import session_scope as relational_session
+from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.ledger.repositories.category import LedgerCategoryRepository
@@ -190,6 +198,46 @@ def build_catalog(market_data_provider, workspace=None):
                 LedgerBudgetRepository(market_data_provider=market_data_provider)
             ).get_definition(month=args.month, as_of_date=args.as_of)
         ).model_dump(mode="python")
+
+    async def account_balance_history(args):
+        ledger = LedgerAnalyticsRepository(market_data_provider=market_data_provider)
+        repository = LedgerAccountRepository(
+            ledger_id=str(await ledger.resolved_ledger_id()),
+            market_data_provider=market_data_provider,
+        )
+        data = await repository.get_balance_history(
+            args.account_id,
+            months=None,
+            start_date=args.start_date,
+            end_date=args.as_of,
+            monthly=True,
+        )
+        if data is None:
+            raise ValueError("Account not found")
+        return await scoped(data, ledger, args, args.as_of)
+
+    def balance_history_evidence(data):
+        currency = data["currency"]
+        for index, point in enumerate(data["points"]):
+            for field in ("balance", "change"):
+                value = point[field]
+                if value is None:
+                    continue
+                yield EvidenceObservation(
+                    source="ledger",
+                    kind="metric",
+                    label="Account balance"
+                    if field == "balance"
+                    else "Monthly balance change",
+                    numeric_value=Decimal(str(value)),
+                    unit=currency,
+                    currency=currency,
+                    display_value=format_currency(value, currency),
+                    entity_scope=f"account:{data['account_id']}",
+                    measure=f"account_{field}",
+                    temporal_scope=str(point["date"]),
+                    locator=f"points.{index}.{field}",
+                )
 
     async def scoped(data, repository, args, as_of, *, selection=None):
         scope = scope_payload_with_fingerprint(
@@ -1013,6 +1061,43 @@ def build_catalog(market_data_provider, workspace=None):
         "factors",
         "key label unit_kind",
         "Supported goal factors and legal observation windows.",
+    )
+    relation(
+        "account",
+        "balance_history",
+        "account.balance_history",
+        p.AccountBalanceHistory,
+        account_balance_history,
+        balance_history_evidence,
+        "points",
+        "date",
+        MonthlyAccountBalance,
+        "",
+        "date balance change",
+        "Account-currency balance at each calendar month end from opening coverage. "
+        "Includes the final partial month through as_of and outstanding card installments.",
+        parents=(
+            ParentColumn(
+                name="currency",
+                rows="",
+                field="currency",
+                schema={"type": "string"},
+                key=False,
+            ),
+            ParentColumn(
+                name="account_id",
+                rows="",
+                field="account_id",
+                schema={"type": "string"},
+            ),
+            ParentColumn(
+                name="covered_from",
+                rows="",
+                field="covered_from",
+                schema={"type": "string", "format": "date"},
+                key=False,
+            ),
+        ),
     )
     relation(
         "account",

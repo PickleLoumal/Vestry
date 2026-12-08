@@ -375,6 +375,22 @@ def _attribution_marker(state: StateInline, silent: bool) -> bool:
     return True
 
 
+_MEASURE_HEADERS = (
+    (
+        "percentage",
+        re.compile(r"^(?:占比|佔比|百分比|percentage|share)(?:$|\s|[（(])|^%$", re.I),
+    ),
+    (
+        "count",
+        re.compile(r"^(?:笔数|筆數|(?:transaction\s+)?count)(?:$|\s|[（(])", re.I),
+    ),
+    (
+        "currency",
+        re.compile(r"^(?:金额|金額|余额|餘額|amount|balance)(?:$|\s|[（(])", re.I),
+    ),
+)
+
+
 class _MarkdownAttributionCompiler:
     def __init__(
         self,
@@ -622,6 +638,7 @@ class _MarkdownAttributionCompiler:
         in_header = False
         structural_ordinal_columns: set[int] = set()
         date_columns: set[int] = set()
+        cell_evidence: set[str] = set()
         index += 1
         cell_seq = 0
         while index < len(tokens) and tokens[index].type != "table_close":
@@ -648,6 +665,8 @@ class _MarkdownAttributionCompiler:
                     raise AttributionContractError("Markdown table cell outside a row")
                 column_index = len(current_row)
                 raw = self._parse_inlines(inline.children or [])
+                if not in_header:
+                    cell_evidence.update(eid for item in raw for eid in item.evidence_ids)
                 if in_header and _is_structural_ordinal_table_header(
                     raw,
                     self.state.evidence_by_id,
@@ -698,9 +717,55 @@ class _MarkdownAttributionCompiler:
             index += 1
         if index >= len(tokens):
             raise AttributionContractError("Unclosed Markdown table")
+        # Native selections own their cells. A hand-authored ledger table can
+        # otherwise evade scalar verification by deleting the numeric claims.
+        values = {
+            eid
+            for eid in cell_evidence
+            if self.state.evidence_by_id[eid].quantity is not None
+        }
+        uses_selection = any(
+            self.state.evidence_by_id[eid].tool_name == "vql" for eid in values
+        ) or (
+            bool(values)
+            and any(
+                not values.isdisjoint(manifest.get("evidence_bindings", {}).values())
+                for item in self.state.snapshot.evidence
+                if isinstance(manifest := item.metadata.get("vql_result"), dict)
+            )
+        )
+        if uses_selection or self._missing_table_measures(header, rows):
+            self.state.issues.append(
+                AttributionIssue(
+                    code="LEDGER_TABLE_REQUIRES_RESULT",
+                    severity="error",
+                    message="Publish the selected ledger table using its VQL result token.",
+                )
+            )
         return TableBlock(
             block_id=block_id, header=tuple(header), rows=tuple(rows)
         ), index + 1
+
+    def _missing_table_measures(self, header, rows):
+        # Markdown has no column types. Explicit financial measure headings
+        # still declare a value even when the author removes its last digit.
+        for index, cell in enumerate(header):
+            label = _inline_visible_text(cell.inlines, self.state.evidence_by_id)
+            dimension = next(
+                (kind for kind, pattern in _MEASURE_HEADERS if pattern.search(label)),
+                None,
+            )
+            if dimension is None:
+                continue
+            for row in rows:
+                if not any(
+                    isinstance(node, EvidenceValueInline)
+                    and (quantity := self.state.evidence_by_id[node.evidence_id].quantity)
+                    and quantity.dimension == dimension
+                    for node in row[index].inlines
+                ):
+                    return True
+        return False
 
     def _paragraph_blocks(
         self, block_id: str, raw: list[_RawInline]
@@ -964,18 +1029,6 @@ class _MarkdownAttributionCompiler:
                         )
                 elif href.lower().startswith("result:"):
                     root = self._result_root(href[7:])
-                    own_line = (
-                        result_blocks
-                        and (
-                            index == 0
-                            or tokens[index - 1].type in {"softbreak", "hardbreak"}
-                        )
-                        and (
-                            close_index + 1 == len(tokens)
-                            or tokens[close_index + 1].type
-                            in {"softbreak", "hardbreak"}
-                        )
-                    )
                     if root is None or not isinstance(
                         root.metadata.get("vql_result"), dict
                     ):
@@ -987,7 +1040,7 @@ class _MarkdownAttributionCompiler:
                                 issue_code="UNKNOWN_EVIDENCE_ALIAS",
                             )
                         )
-                    elif own_line:
+                    elif result_blocks:
                         result.append(
                             _RawInline(type="result", evidence_ids=(root.evidence_id,))
                         )

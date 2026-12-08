@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import quote
 
-from vestry.attribution.anchors import citation_anchor
+from vestry.attribution.anchors import citation_anchor, result_anchor
 from vestry.attribution.contracts import EvidenceDraft, EvidenceItem
 from vestry.attribution.quantity_parser import parse_visible_quantities
 from vestry.attribution.references import UNBOUND_REFERENCE_RE, model_evidence_cell, model_references_in
@@ -34,6 +34,7 @@ from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
 from vestry.runtime.loop.assistant_text import MarkdownFieldDecoder, decode_answer_json
 
 from vestry.runtime.loop_state import CitationRevision
+from vestry.vql.coordinates import result_reference
 
 CurrentTurnSourceSnapshotSink = Callable[
     [ToolResultSnapshot],
@@ -425,7 +426,7 @@ def native_search_evidence_sources(
 @dataclass(frozen=True, slots=True)
 class DraftReview:
     markdown: str
-    action: Literal["publish", "continue", "revise"] = "publish"
+    action: Literal["publish", "continue", "revise", "select_result"] = "publish"
     feedback: str = ""
     revision: CitationRevision | None = None
 
@@ -491,6 +492,7 @@ class TurnEvidenceReview:
         if not (
             any(item.source != "user" for item in visible)
             or cited_refs
+            or "|" in markdown
             or UNBOUND_REFERENCE_RE.search(markdown)
             or WEB_REFERENCE_MARKER.search(markdown)
         ):
@@ -504,6 +506,24 @@ class TurnEvidenceReview:
         report = await asyncio.to_thread(
             check_citation_draft, markdown, self.run.freeze()
         )
+        if "LEDGER_TABLE_REQUIRES_RESULT" in report["issue_counts"]:
+            results = [
+                {
+                    "token": result_anchor(result_reference(manifest["presentation_id"])),
+                    "columns": manifest.get("default_columns") or list(manifest["columns"]),
+                }
+                for item in visible
+                if isinstance(manifest := item.metadata.get("vql_result"), dict)
+            ]
+            return DraftReview(
+                markdown,
+                "select_result",
+                "Use the returned table token for the requested rows and columns. "
+                "If necessary, use VQL to compute missing measures using the original "
+                "filters. Put explanations outside the table. For a format correction, "
+                "reuse the original result. Available results: "
+                + json.dumps(results, ensure_ascii=False),
+            )
         defects = [
             issue for issue in report["issues"] if is_local_citation_defect(issue)
         ]

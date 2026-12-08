@@ -132,6 +132,12 @@ class Account(Observation):
     account_id: str | None = None
 
 
+class AccountBalanceHistory(Observation):
+    temporal_basis = "observation_window"
+    account_id: str
+    start_date: date | None = None
+
+
 class Merchants(Observation):
     temporal_basis = "observation_window"
 

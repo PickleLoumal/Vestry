@@ -105,6 +105,14 @@ def _catalog_line(
     *,
     reference: str,
 ) -> str:
+    manifest = item.metadata.get("vql_result")
+    if isinstance(manifest, dict):
+        from vestry.attribution.anchors import result_anchor
+        from vestry.vql.coordinates import result_reference
+
+        token = result_anchor(result_reference(manifest["presentation_id"]))
+        columns = manifest.get("default_columns") or list(manifest["columns"])
+        return f"- {item.label}: {token}; columns={', '.join(columns)}"
     scope = item.quantity
     cell = model_evidence_cell(reference, item.model_dump(mode="json"))
     qualifiers = [f"field={item.locator}", f"origin_run={item.origin_run_id}"]

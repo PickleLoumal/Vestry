@@ -255,6 +255,7 @@ def category_breakdown_relation(flows, category_view):
         path = flows.category_path
     return flows.aggregate(
         amount=flows.amount_base.sum(),
+        transaction_count=flows.count(),
         missing_category_history=flows.missing_category_history.any(),
         by={
             "category_id": identifier,

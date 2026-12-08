@@ -2000,6 +2000,12 @@ class ModelToolLoop:
                     current_input[review_index] = contextual_user_message(
                         source="citation_review_draft", content=review.feedback
                     )
+                elif review and review.action == "select_result":
+                    current_input = list(context_items)
+                    current_input[review_index] = contextual_user_message(
+                        source="answer_completion", content=review.feedback
+                    )
+                    editing_answer = False
                 else:
                     final_body = review.markdown if review else original
             if final_body is not None:
@@ -2550,7 +2556,12 @@ class ModelToolLoop:
                 provider_request_kwargs["previous_response_id"] = None
                 provider_request_kwargs.pop("continuation_state", None)
                 provider_request_kwargs["text"] = citation_revision.response_format()
-                provider_request_kwargs.pop("instructions", None)
+                provider_request_kwargs["instructions"] = (
+                    "Edit only the supplied claim fragments. Each JSON field replaces its "
+                    "named span verbatim inside an existing answer. Return one inline "
+                    "replacement per field in the original language, preserving supported "
+                    "values and their units. The surrounding answer and tables already exist."
+                )
             if provider_input_projector is not None:
                 provider_request_kwargs["input"] = await provider_input_projector(
                     provider_request_kwargs["input"]
@@ -4145,7 +4156,10 @@ class ModelToolLoop:
                 final_text = review.markdown
                 # Give the author one opportunity to finish open research. A
                 # repeated advisory warning stays on the final verification graph.
-                if review.action == "continue" and citation_revision_count == 0:
+                if review.action == "select_result" or (
+                    review.action == "continue" and citation_revision_count == 0
+                ):
+                    citation_revision = None
                     citation_revision_count += 1
                     for retraction in _assistant_preview_retractions(assistant_items):
                         yield retraction

@@ -101,6 +101,15 @@ class FinancialBreakdownFilters(StrictFinancialModel):
     respect_ei_exclusion: bool
 
 
+class MonthlyAccountBalance(StrictFinancialModel):
+    date: BusinessDate
+    balance: FinancialAmount | None
+    change: FinancialAmount | None = Field(
+        description="Balance less the preceding observed month close. Unavailable "
+        "for the first point and across gaps in balance coverage."
+    )
+
+
 class FinancialCategoryAmount(StrictFinancialModel):
     category_id: str | None = None
     root_category_id: str | None = None
@@ -108,6 +117,7 @@ class FinancialCategoryAmount(StrictFinancialModel):
     path: str
     amount: FinancialAmount
     percentage: FinancialPercent
+    transaction_count: int | None = Field(default=None, ge=0)
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     category_view: Literal["root", "leaf", "full_path"] | None = None
 

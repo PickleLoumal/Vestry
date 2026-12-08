@@ -7666,4 +7666,17 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.48',
+    'December 8, 2026',
+    ['Chat', 'Bookkeeping'],
+    'Trace financial tables to their ledger results',
+    'Spending breakdowns show the amount, share and transaction count for each category. Monthly account balances use the ledger position at each month end.',
+    [
+      group('Highlights', [
+        item('Check a financial table', 'Each value in a ledger table retains its source when Chat checks citations or reformats an answer.'),
+        item('Read a monthly balance history', 'The final month includes the balance through the selected date.'),
+      ]),
+    ]
+  ),
 ]

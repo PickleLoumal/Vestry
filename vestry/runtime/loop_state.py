@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from pydantic import Field, field_serializer, field_validator, model_validator
 
+from vestry.attribution.anchors import MARKER_RE, REFERENCE_LINK_RE
 from vestry.attribution.contracts import SuggestedAction
 from vestry.runtime.contracts import RuntimeModel
 from vestry.runtime.transcript_items import ModelRolloutItem
@@ -61,10 +62,19 @@ class CitationRevision(RuntimeModel):
 
     def response_format(self) -> dict:
         names = list(self.claims)
-        return {"format": {"type": "json_schema", "name": "citation_edits", "strict": True,
-                           "schema": {"type": "object", "properties": {
-                               name: {"type": "string"} for name in names
-                           }, "required": names, "additionalProperties": False}}}
+        return {
+            "format": {
+                "type": "json_schema",
+                "name": "citation_edits",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "properties": {name: {"type": "string"} for name in names},
+                    "required": names,
+                    "additionalProperties": False,
+                },
+            }
+        }
 
     def apply(self, edits: object) -> str:
         if not isinstance(edits, dict) or edits.keys() != self.claims.keys():
@@ -74,7 +84,23 @@ class CitationRevision(RuntimeModel):
         parts = []
         previous = 0
         for key, (start, end) in zip(self.claims, self.ranges, strict=True):
-            parts.extend((self.draft[previous:start], edits[key]))
+            replacement = edits[key]
+            # Each target belongs to one inline container. A citation edit cannot
+            # create another paragraph, an embedded table or a sibling cell.
+            if replacement != self.draft[start:end] and (
+                any(char in replacement for char in ("\n", "\r", "\u2028", "\u2029"))
+                or "|" in replacement
+                or any(
+                    link["link_kind"].lower() == "result"
+                    for link in REFERENCE_LINK_RE.finditer(replacement)
+                )
+                or any(
+                    marker["kind"].lower() in {"artifact", "proposal"}
+                    for marker in MARKER_RE.finditer(replacement)
+                )
+            ):
+                replacement = self.draft[start:end]
+            parts.extend((self.draft[previous:start], replacement))
             previous = end
         revised = "".join((*parts, self.draft[previous:]))
         return revised if revised.strip() else self.draft
