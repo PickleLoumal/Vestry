@@ -206,14 +206,14 @@ class BudgetPlanCategoryItem(BaseModel):
     allocated_amount: ExactDecimal
     spent: ExactDecimal
     remaining: ExactDecimal
-    utilization_pct: float = Field(
+    utilization_pct: float | None = Field(
         description=(
             "Actual budget utilization: spent / allocated budget * 100; "
             "monetary usage, not elapsed calendar time."
         )
     )
     overspend_amount: ExactDecimal
-    overspend_pct: float
+    overspend_pct: float | None
     allocation_pct: float
     period_daily_budget_amount: ExactDecimal
     daily_budget_amount: ExactDecimal
@@ -239,14 +239,14 @@ class BudgetPlanTagItem(BaseModel):
     allocated_amount: ExactDecimal
     spent: ExactDecimal
     remaining: ExactDecimal
-    utilization_pct: float = Field(
+    utilization_pct: float | None = Field(
         description=(
             "Actual budget utilization: spent / allocated budget * 100; "
             "monetary usage, not elapsed calendar time."
         )
     )
     overspend_amount: ExactDecimal
-    overspend_pct: float
+    overspend_pct: float | None
     allocation_pct: float
     period_daily_budget_amount: ExactDecimal
     daily_budget_amount: ExactDecimal
@@ -320,7 +320,7 @@ class BudgetPlanAvailable(_BudgetPlanIdentity):
     unallocated_amount: ExactDecimal
     spent: ExactDecimal
     remaining: ExactDecimal
-    utilization_pct: float = Field(
+    utilization_pct: float | None = Field(
         description=(
             "Actual budget utilization: spent / allocated budget * 100; "
             "monetary usage, not elapsed calendar time."
@@ -489,7 +489,7 @@ class BudgetHistoryPoint(BaseModel):
         ),
     )
     total_amount: ExactDecimal
-    utilization_pct: float = Field(
+    utilization_pct: float | None = Field(
         description=(
             "Actual budget utilization: spent / allocated budget * 100; "
             "monetary usage, not elapsed calendar time."

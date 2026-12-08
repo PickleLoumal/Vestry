@@ -56,7 +56,6 @@ from vestry.presentation.schemas.goals import (
     GoalHealthSeriesPoint,
     GoalResponse,
 )
-from vestry.query_session import read_source
 from vestry.vql import parameters as p
 from vestry.vql.catalog import Catalog, ParentColumn, Relation
 from vestry.vql.native_plan import NativeSource
@@ -159,17 +158,11 @@ def build_catalog(market_data_provider, workspace=None):
             },
         )
 
-    async def budget_read(args):
-        async def load():
-            return await BudgetPlanService(
-                LedgerBudgetRepository(market_data_provider=market_data_provider)
-            ).get_plan(month=args.month, as_of_date=args.as_of)
-
-        result, _ = await read_source(("budget.plan", args.month, args.as_of), load)
-        return result
-
     async def budget(args):
-        return (await budget_read(args)).model_dump(mode="python")
+        plan = await BudgetPlanService(
+            LedgerBudgetRepository(market_data_provider=market_data_provider)
+        ).get_plan(month=args.month, as_of_date=args.as_of)
+        return plan.model_dump(mode="python")
 
     async def spending_forecast(args):
         result = await BudgetPlanService(
@@ -681,6 +674,12 @@ def build_catalog(market_data_provider, workspace=None):
             "Effective monthly allocation and execution at the cut-off. "
             "Category and tag scopes overlap and must not be added "
             "together.",
+            column_paths={
+                "spent": "forecast.spent",
+                "utilization_pct": "forecast.actual_pct",
+                "daily_budget_amount": "forecast.daily_budget_amount",
+                "period_daily_budget_amount": "forecast.even_daily_amount",
+            },
             parents=(
                 ParentColumn(
                     name="currency",

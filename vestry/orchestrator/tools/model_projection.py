@@ -202,21 +202,6 @@ def project_macro_indicators_for_model(output: Any) -> Any:
     return projection
 
 
-_EXECUTION_CORE = {
-    "allocated_amount": "budget",
-    "spent": "spent",
-    "remaining": "remaining",
-    "utilization_pct": "utilization",
-}
-_EXECUTION_DETAIL = {
-    "period_daily_budget_amount": "planned_daily_budget",
-    "daily_budget_amount": "remaining_daily_budget",
-    "allocation_pct": "allocation_share",
-    "overspend_amount": "overspend_amount",
-    "overspend_pct": "overspend_pct",
-}
-
-
 __all__ = [
     "project_macro_indicators_for_model",
 ]

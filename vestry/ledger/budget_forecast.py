@@ -67,6 +67,12 @@ def budget_scope_forecast(
     )
 
 
+def allocation_percentage(value, allocated):
+    if value is None or allocated <= 0:
+        return None
+    return round(float(value / allocated * 100), 2)
+
+
 def assess_projection(
     *,
     projection,
@@ -92,17 +98,10 @@ def assess_projection(
     def money(x):
         return None if x is None else quantize_currency_amount(x, currency)
 
-    def pct(x):
-        return (
-            None
-            if x is None or allocated <= 0
-            else round(float(x / allocated * 100), 2)
-        )
-
     spent = projection.spent
     total = projection.total
     expected = allocated * Decimal(complete) / days
-    actual_pct, expected_pct = pct(spent), pct(expected)
+    actual_pct, expected_pct = allocation_percentage(spent, allocated), allocation_percentage(expected, allocated)
     delta_pct = (
         None
         if actual_pct is None or expected_pct is None
@@ -256,7 +255,7 @@ def assess_projection(
                 "actual_cumulative_spend": actual,
                 "forecast_spend": future_amount,
                 "forecast_cumulative_spend": projected,
-                "utilization_pct": pct(value),
+                "utilization_pct": allocation_percentage(value, allocated),
                 "is_over_budget": value is not None
                 and allocated > 0
                 and value >= allocated,
@@ -312,7 +311,7 @@ def assess_projection(
         "remaining_daily_amount": money(remaining_daily),
         "projected_month_end_amount": total,
         "projected_remaining_spend": projection.remaining,
-        "projected_utilization_pct": pct(total),
+        "projected_utilization_pct": allocation_percentage(total, allocated),
         "actual_pct": actual_pct,
         "expected_amount": money(expected),
         "expected_pct": expected_pct,
