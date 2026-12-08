@@ -1,7 +1,7 @@
 ---
 title: Evidence
 description: Inspect the sources behind an answer, verify cited numbers, and understand what the checks establish.
-lastUpdated: 2026-11-01
+lastUpdated: 2026-12-08
 ---
 
 Evidence connects an answer's claims and values to the records, documents, or calculations used to produce them. It lets you inspect the source and check whether a cited value can be reproduced from the saved information.
@@ -68,7 +68,8 @@ A query can successfully observe zero activity within its stated period. That is
 | --- | --- | --- |
 | Ledger | Captured records and scoped financial calculations | Coverage, date, filters, currency, and later changes |
 | Your message | What you supplied in the request | User-supplied assumptions are not independently verified |
-| Memory | Saved personal context and source references | Remembered amounts may be out of date |
+| Memory | The saved passage used by the answer | Remembered amounts may be out of date |
+| Image | The image inspected in Chat | Open the image to check small text, cropped details or ambiguous amounts |
 | PDF | Captured page text, tables, and page references | OCR errors, unreadable sections, and incomplete page coverage |
 | Spreadsheet | Captured sheet/cell values and formulas | Cached values can be stale; recalculation must be checked separately |
 | Gmail | Retrieved message material and attachment references | A snippet or message read does not establish full attachment coverage |
@@ -82,11 +83,7 @@ Working can show source reads and calculation activity before the answer is read
 
 After an interrupted run, successful saved results can remain available for follow-up work. A published file or completed tool step does not by itself establish that the final answer passed its checks.
 
-## Memory sources and verification availability
 
-A Memory topic can retain references to the conversations or records behind it. Inspect those sources when their dates or assumptions matter. A missing source remains unavailable; it must not be replaced with an invented proof.
-
-Verify cited numbers is available only for eligible visible numerical bindings. A source can still provide useful qualitative context without supporting numerical replay.
 
 ## Compare displayed numbers with their source
 
