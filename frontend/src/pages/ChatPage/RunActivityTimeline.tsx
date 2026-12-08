@@ -357,7 +357,7 @@ function presentTool(
   const prepare = presentation && phase === 'success'
     ? () => prepareNativeVqlPage(read, presentation, selected.details?.arguments ?? selected.step.metadata?.arguments, liveEvidence)
     : undefined
-  const output = selected.details?.output ?? selected.step.metadata?.output ?? selected.step.metadata?.result
+  const output = selected.details?.output ?? selected.step.metadata?.output ?? selected.step.metadata?.result ?? selected.step.metadata
   const args = selected.details?.arguments ?? selected.step.metadata?.arguments
   const receipt = describeActivity(selected.toolName, args, output, phase, display, selected.details, rawStatus === 'cancelled')
   const analysis = isAnalysisTool(selected) ? analysisActivityPresentation(
@@ -378,7 +378,7 @@ function presentTool(
     || Boolean(selected.details?.error ?? selected.step.metadata?.error)
   const hasDetails = (presentation && vqlMetricExpressions(selected.details?.arguments ?? selected.step.metadata?.arguments).length > 0) || (presentation ? phase === 'error' || (presentation.items.length > 0 && !presentation.emptyInHeader)
     : receipt.read ? receipt.hasReadDetails : analysis || hasGenericResult)
-  return { label: actionLabel, icon, active: running, hasDetails, prepare, callId: selected.callId, modelTitle: Boolean(receipt.runningTitle) }
+  return { label: actionLabel, icon, active: running, hasDetails, prepare, callId: selected.callId, receipt, modelTitle: Boolean(receipt.runningTitle) }
 }
 
 type WorkRowProps = {
@@ -486,6 +486,7 @@ function WorkRow({ group, live, foreground, renderItem, liveEvidence }: WorkRowP
   const candidate = useMemo(() => ({ label: title, source, lastCall, icon, thinking, active, waiting }),
     [title, source, lastCall, icon, thinking, active, waiting])
   const immediateFailure = failures > 0
+          receipt: member === selected ? tool?.receipt : undefined,
   const heading = usePresentedHeading(candidate, live && active && !single && !compaction && !waiting && !immediateFailure,
     live && !foreground && !compaction)
   const disclosure = useCoordinatedDisclosure({

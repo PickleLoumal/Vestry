@@ -1,4 +1,5 @@
-import { describeActivity, meaningfulToolLabel, toolActivityLabel } from './toolActivityDescription'
+import type { ChatFileAttachment } from '@/components/chat/chatTurnQueue'
+import { type StandardToolTableCell, type StandardToolTableData, describeActivity, meaningfulToolLabel, toolActivityLabel } from './toolActivityDescription'
 import { ChatSourceLink } from '@/components/chat/ChatSourceLink'
 import { useChatWorkspaceSessionId } from './ChatCsvPreview'
 import { WebSearchActivity, webToolAction } from './WebSearchActivity'
@@ -25,7 +26,7 @@ import { AnalysisActivity } from './AnalysisActivity'
 import { legacyToolActivityDetails, presentToolActivityStep, runTimelineFromThinkingSteps } from './chatStreamUtils'
 import { activePreparationLabel } from './workActivity'
 import { NativeVqlRow } from './NativeVqlRow'
-import { modelActivityTitle, ToolActivityHost, ToolResultDisclosure } from './ToolActivityHost'
+import { modelActivityTitle, ActivityArtifacts, ToolActivityHost, ToolResultDisclosure } from './ToolActivityHost'
 import { isNativeVqlTool } from './vqlActivity'
 import { useChatScrollLayoutChange, useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
@@ -106,21 +107,6 @@ type GoalPortfolioDisplayRow = {
   priority: string | null
   fundingAmount: number | string | null
   fundingCurrency: string | null
-}
-
-type StandardToolTableCell = {
-  value: number | string | null
-  currency?: string | null
-  format?: 'money' | 'state' | 'percent' | 'text' | 'evidence'
-  href?: string
-}
-
-type StandardToolTableData = {
-  ariaLabel: string
-  caption?: string
-  emptyMessage?: string
-  columns: Array<{ key: string; label: string; align?: 'left' | 'right' }>
-  rows: Array<{ key: string; cells: Record<string, StandardToolTableCell> }>
 }
 
 type ToolDisplayMetadata = NormalizedToolDisplay
@@ -341,9 +327,10 @@ const renderExpenseAmount = (
 
 const renderStandardToolTable = (
   table: StandardToolTableData,
-  liveEvidence: MaterializedToolEvidence[]
+  liveEvidence: MaterializedToolEvidence[],
+  attachment?: ChatFileAttachment,
 ): ReactNode => (
-  <VestryDataTable aria-label={table.ariaLabel} className="min-w-[640px]">
+  <VestryDataTable activity aria-label={table.ariaLabel}>
     {table.caption ? (
       <caption className="px-4 py-2.5 text-left text-muted-foreground [overflow-wrap:anywhere]">
         {table.caption}
@@ -387,7 +374,9 @@ const renderStandardToolTable = (
                           <EvidenceMarkdownInline markdown={cell.value} liveEvidence={liveEvidence} />
                         )
                       : (cell.value ?? '—')
-            const linkedContent = cell.href ? (
+            const linkedContent = cell.format === 'attachment' && attachment ? (
+              <ChatSourceLink href={attachment.contentHref} attachment={attachment}>{content}</ChatSourceLink>
+            ) : cell.href ? (
               <a
                 key={`link-${column.key}`}
                 href={cell.href}
@@ -564,7 +553,7 @@ const renderExpenseTable = (data: ExpenseTableData): ReactNode => {
   const showDateRange = Boolean(data.totalDateRange || data.rows.some((row) => row.dateRange))
 
   return (
-    <VestryDataTable aria-label="Expense breakdown">
+    <VestryDataTable activity aria-label="Expense breakdown">
       <colgroup>
         <col className={showDateRange ? 'w-[38%]' : 'w-[58%]'} />
         {showDateRange ? <col className="w-[26%]" /> : null}
@@ -647,7 +636,7 @@ const ledgerTransactionRowsFromMetadata = (
 }
 
 const renderLedgerTransactionsTable = (rows: LedgerTransactionDisplayRow[]): ReactNode => (
-  <VestryDataTable aria-label="Ledger transactions" className="min-w-[680px]">
+  <VestryDataTable activity aria-label="Ledger transactions">
     <colgroup>
       <col className="w-[16%]" />
       <col className="w-[29%]" />
@@ -726,7 +715,7 @@ const ledgerAccountRowsFromMetadata = (
 }
 
 const renderLedgerAccountsTable = (rows: LedgerAccountDisplayRow[]): ReactNode => (
-  <VestryDataTable aria-label="Ledger accounts" className="min-w-[640px]">
+  <VestryDataTable activity aria-label="Ledger accounts">
     <colgroup>
       <col className="w-[40%]" />
       <col className="w-[20%]" />
@@ -1434,7 +1423,7 @@ const goalPortfolioRowsFromMetadata = (
 }
 
 const renderGoalPortfolioTable = (rows: GoalPortfolioDisplayRow[]): ReactNode => (
-  <VestryDataTable aria-label="Goal portfolio">
+  <VestryDataTable activity aria-label="Goal portfolio">
     <colgroup>
       <col className="w-[34%]" />
       <col className="w-[16%]" />
@@ -1486,7 +1475,7 @@ const renderIndicatorValuesContent = (items: IndicatorValueItem[]): ReactNode =>
   const hasAnyGroup = items.some((x) => x.group != null && String(x.group).trim() !== '')
   const groups = groupIndicatorsByKey(items)
   return (
-    <VestryDataTable aria-label="Financial metrics">
+    <VestryDataTable activity aria-label="Financial metrics">
       <colgroup>
         {hasAnyGroup ? <col className="w-[22%]" /> : null}
         <col className={hasAnyGroup ? 'w-[42%]' : 'w-[58%]'} />
@@ -1527,7 +1516,7 @@ const renderIndicatorValuesContent = (items: IndicatorValueItem[]): ReactNode =>
 }
 
 const renderTickerValuesTable = (items: TickerValueItem[]): ReactNode => (
-  <VestryDataTable aria-label="Market quotes">
+  <VestryDataTable activity aria-label="Market quotes">
     <colgroup>
       <col className="w-[24%]" />
       <col className="w-[28%]" />
@@ -1847,8 +1836,18 @@ const toolResultText = (
   return null
 }
 
+type ToolActivityRowProps = {
+  step: LogChunk
+  toolName?: string
+  liveEvidence?: MaterializedToolEvidence[]
+  isActive?: boolean
+  timelineActive?: boolean
+  details?: ToolActivityDetails
+  leadingVisual?: ReactNode
+}
+
 /** Route specialized activities before computing generic tool tables and metadata. */
-export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<typeof GenericToolActivityRow>[0]) {
+export const ToolActivityRow = memo(function ToolActivityRow(props: ToolActivityRowProps) {
   const {isActive = false, leadingVisual} = props
   const rawMetadata = (props.step.metadata ?? {}) as MetadataValue
   const toolName = props.toolName ?? toStringValue(rawMetadata.tool_name) ?? toStringValue(rawMetadata.tool)
@@ -1859,8 +1858,10 @@ export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<t
   const metadata = mergeToolResultMetadata(eventMetadata, asRecord(details?.output))
   const effectiveToolName = props.toolName ?? toStringValue(metadata.tool_name) ?? toolName
   const display = toToolDisplayMetadata(metadata.display)
+  const generic = () => <GenericToolActivityRow {...props} step={step} effectiveToolName={effectiveToolName}
+    metadata={metadata} details={details} display={display} />
   if (display?.interaction_kind === 'permission') {
-    return <GenericToolActivityRow {...props} step={step} />
+    return generic()
   }
   // Proposal details already have their own approval surface in the answer.
   // The timeline records preparation only, without a second result disclosure.
@@ -1927,16 +1928,17 @@ export const ToolActivityRow = memo(function ToolActivityRow(props: Parameters<t
       activityTitle={modelActivityTitle(display, details?.status)} />
   }
 
-  return <GenericToolActivityRow {...props} step={step}/>
+  return generic()
 })
 
 /** Shared tool row used by both the legacy Thinking block and the ordered run timeline. */
 function toolResultData(
   effectiveToolName: string | null, metadata: MetadataValue, reportingCurrency: string | null,
   details: ToolActivityDetails | null, display: ToolDisplayMetadata | null, stepAction: string, phase: ToolActivityDetails['status'],
+  selectedReceipt?: ReturnType<typeof describeActivity>,
 ) {
   const summary = toolResultText(details, display)
-  const receipt = describeActivity(effectiveToolName, details?.arguments ?? metadata.arguments,
+  const receipt = selectedReceipt ?? describeActivity(effectiveToolName, details?.arguments ?? metadata.arguments,
     details?.output ?? metadata, phase, display, details)
   const activity = receipt.read
   const rowLabel = display?.label ?? stepAction
@@ -2007,8 +2009,8 @@ const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvide
   liveEvidence: MaterializedToolEvidence[]
 }) {
   const sessionId = useChatWorkspaceSessionId()
-  const doc = data.activity && 'image' in data.activity ? data.activity : undefined
-  const image = doc?.image
+  const doc = data.activity?.image
+  const image = doc?.metadata
   const sourceId = image?.source_id
   const file = doc && sessionId && typeof sourceId === 'string' && typeof image?.sha256 === 'string' &&
     typeof image.media_type === 'string' && typeof image.byte_length === 'number' ? {
@@ -2032,8 +2034,7 @@ const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvide
   )
   return (
     <>
-      {data.activity?.detail && <div className="vcw-tool-result-summary whitespace-pre-wrap">{file
-        ? <ChatSourceLink href={file.contentHref} attachment={file}>{data.activity.detail}</ChatSourceLink> : data.activity.detail}</div>}
+      {data.activity?.table && renderStandardToolTable(data.activity.table, liveEvidence, file)}
       {hasPrimaryResult ? (
         <div
           className={`vcw-tool-result-surface${expenseTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
@@ -2081,19 +2082,7 @@ const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvide
           ))}
         </div>
       ) : null}
-      {details?.artifacts &&
-        details.artifacts.length > 0 &&
-        renderMetaRow(
-          'Artifacts',
-          <div className="space-y-1">
-            {details.artifacts.map((artifact) => (
-              <div key={artifact.artifact_id} className="text-secondary-text">
-                {artifact.name}
-                <span className="ml-2 text-subtle">{artifact.kind}</span>
-              </div>
-            ))}
-          </div>
-        )}
+      <ActivityArtifacts artifacts={details?.artifacts} />
       {sourceItems.length > 0 &&
         renderMetaRow(
           'Sources',
@@ -2153,20 +2142,13 @@ const ToolResultPanel = memo(function ToolResultPanel({ data, details, liveEvide
 })
 
 const GenericToolActivityRow = ({
-  step,
-  toolName: canonicalToolName,
-  liveEvidence = EMPTY_TOOL_EVIDENCE,
-  isActive = false,
-  details: canonicalDetails,
-  leadingVisual,
-}: {
-  step: LogChunk
-  toolName?: string
-  liveEvidence?: MaterializedToolEvidence[]
-  isActive?: boolean
-  timelineActive?: boolean
-  details?: ToolActivityDetails
-  leadingVisual?: ReactNode
+  step, effectiveToolName, metadata, details, display,
+  liveEvidence = EMPTY_TOOL_EVIDENCE, isActive = false, leadingVisual,
+}: Omit<ToolActivityRowProps, 'details'> & {
+  effectiveToolName: string | null
+  metadata: MetadataValue
+  details: ToolActivityDetails | null
+  display: ToolDisplayMetadata | null
 }) => {
   const host = useContext(ToolActivityHost)
   const [isExpanded, setIsExpanded] = useState(host.initiallyExpanded)
@@ -2175,15 +2157,6 @@ const GenericToolActivityRow = ({
   const shouldReduceMotion = useReducedMotion()
   const { currency: reportingCurrency } = useReportingCurrency()
 
-  const eventMetadata = (step.metadata ?? {}) as MetadataValue
-  const toolName = canonicalToolName ?? toStringValue(eventMetadata.tool)
-  const details = useMemo(() => canonicalDetails ?? legacyToolActivityDetails(step, toolName),
-    [canonicalDetails, step, toolName])
-  const outputMetadata = asRecord(details?.output)
-  const metadata = useMemo(() => mergeToolResultMetadata(eventMetadata, outputMetadata),
-    [eventMetadata, outputMetadata])
-  const effectiveToolName = canonicalToolName ?? toStringValue(metadata.tool_name) ?? toolName
-  const display = useMemo(() => toToolDisplayMetadata(metadata.display), [metadata.display])
   const shouldShimmer =
     isActive &&
     display?.state !== 'error' &&
@@ -2191,8 +2164,8 @@ const GenericToolActivityRow = ({
   const displayAction = shouldShimmer ? toInProgressAction(step.action) : step.action
   const phase = details?.status ?? (shouldShimmer ? 'inProgress' : 'unknown')
   const resultData = useMemo(
-    () => toolResultData(effectiveToolName, metadata, reportingCurrency, details, display, step.action, phase),
-    [effectiveToolName, metadata, reportingCurrency, details, display, step.action, phase]
+    () => toolResultData(effectiveToolName, metadata, reportingCurrency, details, display, step.action, phase, host.receipt),
+    [effectiveToolName, metadata, reportingCurrency, details, display, step.action, phase, host.receipt]
   )
   const { hasMetadata } = resultData
 

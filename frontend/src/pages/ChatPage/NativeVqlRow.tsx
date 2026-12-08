@@ -3,6 +3,7 @@ import { LinearGoalHealthStatus } from '@/components/goals/LinearGoalHealthStatu
 import { BudgetHealthStatus } from '@/components/budgeting/BudgetHealthStatus'
 import { GoalHealth } from '@/shared/api/generated/model/goalHealth'
 import { BudgetForecastHealth } from '@/shared/api/generated/model/budgetForecastHealth'
+import { workStatusLabels } from './workActivity'
 import { CodexAnalysisShell } from '@/components/codex/CodexAnalysisShell'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { ConfidenceMeter } from '@/components/common/ConfidenceMeter'
@@ -208,6 +209,18 @@ function resultQuery(args: Fields, name: string): Fields {
   const view = views.find(view => view.name === name)
   const query = queries.find(query => query.name === (view?.source ?? name))
   return view ? { ...query, ...view } : query ?? args
+}
+
+// Search operands belong with the selected result, including an empty result.
+function descriptionSearchTerms(predicates: unknown): string[] {
+  if (!Array.isArray(predicates)) return []
+  return predicates.flatMap(value => {
+    const predicate = record(value)
+    if (predicate.negate) return []
+    if (predicate.predicates) return descriptionSearchTerms(predicate.predicates)
+    return predicate.field === 'description' && predicate.op === 'contains' && typeof predicate.value === 'string'
+      ? [predicate.value] : []
+  })
 }
 
 const moneyFields = new Set([
@@ -440,12 +453,15 @@ function ResultTable({
   )
   const hasMore = count != null && pages * PAGE_SIZE < count
   if (table.availability === 'unavailable') return <p>Result unavailable</p>
-  if (count === 0) return <p>No matches</p>
+  const terms = [...new Set(descriptionSearchTerms(query.where))].join(' · ')
+  if (count === 0) return <><p>No matches</p>{terms && <p>{terms}</p>}</>
   if (count == null || !Number.isSafeInteger(count) || count < 0) return <p>Result unavailable</p>
   if (!visibleColumns.length && !sharedRange) return null
   return (
-    <VestryDataTable data-vql-scroll aria-label="Ledger query results" className="vestry-answer-table" shellClassName="max-h-80 overflow-auto">
-      {sharedRange && <caption className="px-4 py-2 text-left text-muted-foreground">Period range · {sharedRange}</caption>}
+    <VestryDataTable data-vql-scroll aria-label="Ledger query results" activity>
+      {(terms || sharedRange) && <caption className="px-4 py-2 text-left text-muted-foreground">
+        {[terms, sharedRange && `Period range · ${sharedRange}`].filter(Boolean).join(' · ')}
+      </caption>}
       <thead><tr>{visibleColumns.map(column => <th key={column.field} scope="col"
         className={column.numeric ? 'text-right' : undefined}>
         {column.label}
@@ -501,11 +517,12 @@ function BookingSuggestion({
   if (!matches.length) return pending ? <output>Loading…</output>
     : <p>{partial ? 'Result unavailable' : 'No suggestions'}</p>
   return (
-    <dl>
+    <VestryDataTable activity aria-label="Booking suggestions">
+      <tbody>
       {matches.map(([name, value, confidence]) => (
-        <div key={name} className="flex flex-wrap items-baseline gap-x-2">
-          <dt className="text-subtle">{name}</dt>
-          <dd className="inline-flex items-baseline gap-1.5">
+        <tr key={name}>
+          <th scope="row">{name}</th>
+          <td><span className="inline-flex items-baseline gap-1.5">
             {value}
             {(confidence === 'low' || confidence === 'medium' || confidence === 'high') && (
               <ConfidenceMeter
@@ -516,10 +533,11 @@ function BookingSuggestion({
                 aria-label={`${confidence} confidence`}
               />
             )}
-          </dd>
-        </div>
+          </span></td>
+        </tr>
       ))}
-    </dl>
+      </tbody>
+    </VestryDataTable>
   )
 }
 
@@ -611,7 +629,7 @@ export function NativeVqlRow({
   return (
     <ActivityDisclosure
       className="vestry-type-normal min-w-0"
-      detailRail={!metrics.length && !hasResultTable}
+      detailRail={!metrics.length && !hasResultTable && !suggestion}
       data-vql-activity=""
       label={label}
       prepare={prepare}
@@ -623,7 +641,7 @@ export function NativeVqlRow({
       }
     >
       {metrics.length > 0 ? (
-        <CodexAnalysisShell prompt="VQL" command={metrics.map(m => `${m.name} = ${m.expression}`).join('\n')}
+        <CodexAnalysisShell labels={workStatusLabels().table} prompt="VQL" command={metrics.map(m => `${m.name} = ${m.expression}`).join('\n')}
           status={failed ? 'failed' : status === 'success' ? 'succeeded' : status === 'inProgress' ? 'running' : 'unknown'}
           exitCode={null} validationMessage={failed ? 'Calculation failed' : undefined}
           output={failed ? error || '' : scalars.length ? scalars.map(([name, value]) =>

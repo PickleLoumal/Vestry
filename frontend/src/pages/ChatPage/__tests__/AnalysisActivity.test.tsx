@@ -153,3 +153,14 @@ it('keeps the command output when reopening a result during its collapse', async
   await act(async () => finishOpen())
   expect(coordinator.finishLayoutChange).toHaveBeenCalledTimes(2)
 })
+
+
+it('shows a command rejection from the call receipt once, inside the command table', async () => {
+  const user = userEvent.setup()
+  render(<AnalysisActivity isActive={false} details={{status: 'error', arguments: {cmd: 'sleep 30'},
+    error: {message: 'Command rejected'}}}/>)
+  await user.click(screen.getByRole('button', {name: 'Failed sleep 30'}))
+  const table = within(screen.getByRole('table', {name: 'Command'}))
+  expect(table.getByText('sleep 30')).toBeVisible()
+  expect(table.getAllByText('Command rejected')).toHaveLength(1)
+})

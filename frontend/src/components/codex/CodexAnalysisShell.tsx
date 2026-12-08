@@ -1,3 +1,4 @@
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { useMemo } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import './CodexAnalysisShell.css'
@@ -5,8 +6,10 @@ import './CodexAnalysisShell.css'
 type TerminalStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'
 
 export type CodexAnalysisShellProps = {
+  labels: { command: string; output: string; result: string }
   command: string
   output: ReactNode
+  outputDetails?: ReactNode
   prompt?: string
   status: TerminalStatus
   exitCode: number | null
@@ -289,32 +292,28 @@ const terminalFooter = (
   return <span>Exit code {exitCode ?? 'unknown'}</span>
 }
 
-/**
- * Source-faithful adaptation of Codex's embedded Shell/Shell.Footer surface.
- * The host owns only the canonical Vestry result projection; DOM, tokens,
- * ANSI treatment, scroll geometry, footer labels, and SVG follow the recovered component.
- */
 export const CodexAnalysisShell = ({
+  labels,
   command,
   output,
+  outputDetails,
   status,
   exitCode,
   validationMessage = null,
   prompt = '$',
 }: CodexAnalysisShellProps) => {
-  const visibleOutput = typeof output === 'string' && !output.trim() && status !== 'running' ? 'No output' : output
+  const footer = terminalFooter(status, exitCode, validationMessage)
+  const hasOutput = typeof output === 'string' ? Boolean(output.trim()) : output != null
   return (
-    <div className="cw-terminal-block" data-analysis-command-surface>
-      <div aria-label={`${prompt} ${command}`} className="cw-terminal-command">
-        <span className="cw-terminal-prompt">{prompt}</span>
-        <AnsiCode>{command}</AnsiCode>
-      </div>
-      <div className="cw-terminal-output" data-analysis-command-output>
-        {typeof visibleOutput === 'string'
-          ? <AnsiCode className="cw-terminal-output-inner">{visibleOutput}</AnsiCode>
-          : <code className="cw-terminal-output-inner">{visibleOutput}</code>}
-      </div>
-      <div className="cw-terminal-footer">{terminalFooter(status, exitCode, validationMessage)}</div>
-    </div>
+    <VestryDataTable activity aria-label={labels.command} data-analysis-command-surface>
+      <tbody>
+        <tr><th scope="row">{prompt === '$' ? labels.command : prompt}</th><td aria-label={`${prompt} ${command}`} className="whitespace-pre-wrap [overflow-wrap:anywhere]"><AnsiCode>{command}</AnsiCode></td></tr>
+        {(hasOutput || outputDetails) && <tr><th scope="row">{labels.output}</th><td data-analysis-command-output className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {typeof output === 'string' ? <AnsiCode>{output}</AnsiCode> : output}
+          {outputDetails}
+        </td></tr>}
+        {footer && <tr><th scope="row">{labels.result}</th><td>{footer}</td></tr>}
+      </tbody>
+    </VestryDataTable>
   )
 }

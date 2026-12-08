@@ -1,3 +1,5 @@
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
+import { humanizeToolName } from '@/features/automations/capabilityName'
 import { modelActivityTitle } from './ToolActivityHost'
 import { marketActivityLabel } from './marketActivity'
 import type { NormalizedToolDisplay } from '@/shared/api/streaming'
@@ -90,6 +92,49 @@ export function skillReadDescription(args: unknown, output: unknown, phase: Tool
   return { id, resource, title, verb, label: `${verb} ${title}` }
 }
 
+export type StandardToolTableCell = {
+  value: number | string | null
+  currency?: string | null
+  format?: 'money' | 'state' | 'percent' | 'text' | 'evidence' | 'attachment'
+  href?: string
+}
+
+export type StandardToolTableData = {
+  ariaLabel: string
+  caption?: string
+  emptyMessage?: string
+  columns: Array<{ key: string; label: string; align?: 'left' | 'right' }>
+  rows: Array<{ key: string; cells: Record<string, StandardToolTableCell> }>
+}
+
+type ReceiptCell = string | number | undefined
+
+// Omit columns the receipt did not supply. An explicitly empty collection still has a result.
+function receiptTable(ariaLabel: string, headings: string[], records: ReceiptCell[][],
+  caption?: string, attachmentColumn?: number): StandardToolTableData {
+  const columns = headings.map((label, index) => ({key: String(index), label, index})).filter(
+    column => records.length === 0 || records.some(row => row[column.index] != null && row[column.index] !== '')
+  )
+  const rows = records.map((values, index) => {
+    const cells: Record<string, StandardToolTableCell> = {}
+    for (const column of columns) {
+      cells[column.key] = {
+        value: values[column.index] === '' ? null : values[column.index] ?? null,
+        format: column.index === attachmentColumn ? 'attachment' : 'text',
+      }
+    }
+    return { key: String(index), cells }
+  })
+  return { ariaLabel, caption, emptyMessage: workStatusLabels().table.empty, columns, rows }
+}
+
+function displayTime(value: unknown) {
+  const iso = text(value)
+  if (!iso) return undefined
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString(navigator.language, {dateStyle: 'medium', timeStyle: 'short', timeZone: getActiveProfileTimezone()})
+}
+
 function documentActivity(name: string | null, args: unknown, output: unknown, phase: ToolActivityDetails['status'] | undefined) {
   if (name !== 'view_image' && name !== 'spreadsheet_read') return undefined
   const input = record(args), result = record(output), image = record(result.image)
@@ -102,13 +147,24 @@ function documentActivity(name: string | null, args: unknown, output: unknown, p
   const verb = operation === 'search' ? labels.document.search : operation === 'inspect' ? labels.document.inspect : [labels.reading, labels.read]
   const label = phase === 'success' ? `${verb[1]} ${target}` : phase === 'inProgress' ? `${verb[0]} ${target}`
     : `${target} · ${phase === 'error' ? labels.market.error : labels.market.unknown}`
-  const sheets = operation === 'inspect' && Array.isArray(result.sheets) ? result.sheets.map(s => text(record(s).name)).join(', ') : ''
+  const h = labels.table
   const path = text(input.path)
   const location = path && path.split('/').pop() === file ? path : file
   const cellCount = typeof result.cell_count === 'number' ? result.cell_count : Array.isArray(result.cells) ? result.cells.length : undefined
-  const matches = operation === 'search' && cellCount !== undefined ? labels.matches(cellCount, result.truncated === true) : ''
-  const detail = [location, area, sheets, text(result.query ?? input.query), matches, image.width && image.height ? `${image.width} × ${image.height}` : ''].filter(Boolean).join(' · ')
-  return { label, detail, image, file }
+  let table: StandardToolTableData | undefined
+  if (isImage && location) {
+    table = receiptTable(h.file, [h.file, h.dimensions], [[location, image.width && image.height ? `${image.width} × ${image.height}` : undefined]], undefined, 0)
+  } else if (Array.isArray(result.sheets) && operation === 'inspect') {
+    table = receiptTable(h.sheet, [h.sheet, h.rows, h.columns], result.sheets.map(sheet => {
+      const s = record(sheet)
+      return [text(s.name), typeof s.rows === 'number' ? s.rows : undefined, typeof s.columns === 'number' ? s.columns : undefined]
+    }))
+  } else if (!isImage && (area || location || cellCount !== undefined)) {
+    table = receiptTable(h.sheet, [h.file, h.sheet, h.range, h.query, h.result], [[location, text(result.sheet ?? input.sheet),
+      text(result.range ?? input.range), text(result.query ?? input.query),
+      operation === 'search' && cellCount !== undefined ? labels.matches(cellCount, result.truncated === true) : undefined]])
+  }
+  return { label, table, image: isImage ? { metadata: image, file } : undefined }
 }
 
 const automationQueryIcons = {
@@ -139,42 +195,77 @@ export function readActivityIcon(name: string, args: unknown, output: unknown) {
   return key ? automationQueryIcons[key] : 'book'
 }
 
-function automationQueryActivity(name: string | null, args: unknown, output: unknown,
-  phase?: ToolActivityDetails['status']) {
-  if (name !== 'automation_query') return undefined
+function automationActivity(name: string | null, args: unknown, output: unknown, phase?: ToolActivityDetails['status']) {
+  if (name !== 'automation_query' && name !== 'automation_manage' && name !== 'automation_finalize') return
   const input = record(args), result = record(output)
+  const config = record(result.automation)
+  const labels = workStatusLabels(), h = labels.table
   const key = automationQueryKey(input, result)
-  const search = key === 'list' || key === 'capabilities' || key === 'skills'
-  const labels = workStatusLabels()
   const subject = key ? labels.automation[key] : labels.automation.list
-  const target = text(record(result.automation).name) || text(input.query)
+  const target = text(config.name) || text(input.query)
   const title = target ? `${subject} · ${target}` : subject
+  const search = key === 'list' || key === 'capabilities' || key === 'skills'
   const [running, completed] = search ? labels.document.search : [labels.reading, labels.read]
-  const label = phase === 'success' ? `${completed} ${title}` : phase === 'inProgress' ? `${running} ${title}`
-    : `${title} · ${phase === 'error' ? labels.market.error : labels.market.unknown}`
-  const rows = result.automations ?? result.items ?? result.runs
-  const lines = Array.isArray(rows) ? rows.map(row => {
-    const item = record(row)
-    return text(item.display_name ?? item.name) || [item.status, item.created_at ?? item.id].filter(Boolean).join(' · ')
-  }).filter(Boolean) : []
-  if (Array.isArray(rows) && typeof result.total === 'number') lines.unshift(`${rows.length} / ${result.total}`)
-  if (key === 'get') {
-    const config = record(result.automation)
-    lines.push(text(config.name))
-    const tools = record(config.execution_config).enabled_tool_names
-    if (Array.isArray(tools)) lines.push(...tools.map(text))
+  const state = (value: unknown) => labels.states[text(value) as keyof typeof labels.states] ?? humanizeToolName(text(value))
+  let label: string | undefined
+  if (name === 'automation_query') {
+    if (phase === 'success') label = `${completed} ${title}`
+    else if (phase === 'inProgress') label = `${running} ${title}`
+    else label = `${title} · ${phase === 'error' ? labels.market.error : labels.market.unknown}`
+  } else if (phase === 'success') {
+    const action = name === 'automation_finalize' ? 'finalize' : result.run ? 'run_now' : text(input.action)
+    const description = labels.automationChanges[action as keyof typeof labels.automationChanges]
+    const target = result.run ? state(record(result.run).status) : text(config.name)
+    label = description ? [description, target].filter(Boolean).join(' · ') : text(result.summary) || undefined
   }
-  if (key === 'memory') lines.push(text(result.content))
-  return { label, detail: lines.filter(Boolean).join('\n') }
+  let table: StandardToolTableData | undefined
+  const paged = result.automations ?? result.items ?? result.runs
+  const entries = Array.isArray(paged) ? paged.map(record) : result.run ? [record(result.run)] : undefined
+  const caption = entries && typeof result.total === 'number' && entries.length < result.total ? h.page(entries.length, result.total) : undefined
+  if (entries) {
+    if (key === 'runs' || result.run) {
+      table = receiptTable(labels.automation.runs, [h.status, h.time, h.run, h.error], entries.map(run =>
+        [state(run.status), displayTime(run.created_at), run.created_at ? undefined : text(run.id), text(run.error)]), caption)
+    } else if (key === 'list') {
+      table = receiptTable(subject, [h.name, h.status, h.next], entries.map(item =>
+        [text(item.name), state(item.status), displayTime(item.next_run_at)]), caption)
+    } else {
+      table = receiptTable(subject, [h.name, h.description], entries.map(item =>
+        [text(item.display_name) || (key === 'capabilities' && text(item.name).includes('_') ? humanizeToolName(text(item.name)) : text(item.name)) || text(item.id), text(item.description)]), caption)
+    }
+  } else if (result.automation) {
+    const execution = record(config.execution_config)
+    const fields = [[h.status, state(config.status)], [h.next, displayTime(config.next_run_at)], [h.instruction, text(config.instruction)],
+      [h.model, text(execution.model)], [h.tools, Array.isArray(execution.enabled_tool_names) ? execution.enabled_tool_names.map(v => humanizeToolName(text(v))).join('\n') : ''],
+      [h.skills, Array.isArray(execution.skill_ids) ? execution.skill_ids.map(v => humanizeToolName(text(v))).join('\n') : '']]
+      .filter(([, value]) => value)
+    if (fields.length) table = receiptTable(subject, [h.field, h.value], fields)
+  } else if (typeof result.content === 'string') {
+    table = receiptTable(labels.automation.memory, [h.content], result.content ? [[result.content]] : [])
+  } else if (result.finalization) {
+    const publication = record(result.finalization)
+    table = receiptTable(h.result, [h.name, h.description], [[text(publication.title), text(publication.summary)]])
+  }
+  return { label, table }
 }
 
-/** A recorded read has the same subject and disclosure in a group or a standalone row. */
-export function readActivity(name: string | null, args: unknown, output: unknown, phase?: ToolActivityDetails['status'], summary?: string | null) {
-  const activity = documentActivity(name, args, output, phase) ?? automationQueryActivity(name, args, output, phase)
-  if (!activity) return undefined
+type ReceiptActivity = {
+  label?: string
+  table?: StandardToolTableData
+  image?: { metadata: Record<string, unknown>; file: string }
+}
+
+/** Live calls and saved receipts use the same projection. */
+function readActivity(name: string | null, args: unknown, output: unknown, phase: ToolActivityDetails['status'], details?: ToolActivityDetails | null): ReceiptActivity | undefined {
+  const activity = documentActivity(name, args, output, phase) ?? automationActivity(name, args, output, phase)
+  if (!activity) return
   if (phase === 'error') {
-    const error = text(record(output).message) || text(record(output).error) || meaningfulToolLabel(summary, name)
-    if (error) return { ...activity, detail: [activity.detail, error].filter(Boolean).join(' · ') }
+    const error = text(record(output).message) || text(record(output).error) || text(record(details?.error).message)
+      || text(details?.error) || meaningfulToolLabel(details?.summary, name)
+    if (error) {
+      const field = workStatusLabels().table.error
+      return { ...activity, table: receiptTable(field, [field], [[error]]) }
+    }
   }
   return activity
 }
@@ -184,9 +275,9 @@ export function describeActivity(name: string | null, args: unknown, output: unk
   phase: ToolActivityDetails['status'], display: NormalizedToolDisplay | null | undefined,
   details?: ToolActivityDetails | null, cancelled = false) {
   const runningTitle = modelActivityTitle(display, phase)
-  const read = readActivity(name, args, output, phase, details?.summary)
+  const read = display?.interaction_kind === 'permission' ? undefined : readActivity(name, args, output, phase, details)
   const label = marketActivityLabel(name ?? undefined, args, output, cancelled ? 'cancelled' : phase, runningTitle)
     ?? runningTitle ?? read?.label
-  const hasReadDetails = Boolean(read?.detail || display?.artifact_ref || details?.artifacts?.length)
+  const hasReadDetails = Boolean(read?.table || display?.artifact_ref || details?.artifacts?.length)
   return { read, label, runningTitle, hasReadDetails }
 }

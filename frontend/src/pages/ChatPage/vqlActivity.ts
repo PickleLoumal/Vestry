@@ -7,6 +7,7 @@ type QueryDescription = {
   qualifiers: string[]
   selection: string
   comparison: boolean
+  detail?: string
 }
 export type VqlActivity = {
   operation: Operation
@@ -91,21 +92,9 @@ function summarizeQueries(descriptions: QueryDescription[]): string {
   }
   const labels = [...groups.values()].map(item => {
     const period = joinNames(item.periods, item.comparison ? ' vs ' : ' and ')
-    return `${period ? `${period} ` : ''}${item.subject}${item.qualifiers.length ? ` (${item.qualifiers.join(', ')})` : ''}`
+    return `${period ? `${period} ` : ''}${item.subject}${item.qualifiers.length ? ` (${item.qualifiers.join(', ')})` : ''}${item.detail ? ' · ' + item.detail : ''}`
   })
   return [...new Set(labels)].join('; ')
-}
-
-export function vqlGroupTarget(activities: VqlActivity[]): string {
-  if (activities.length > 1 && activities.every(activity => activity.operation === 'query')) {
-    const subjects = new Set(activities.flatMap(activity =>
-      activity.queries.length ? activity.queries.map(query => query.subject) : [activity.target]
-    ))
-    return subjectList.format([...subjects])
-  }
-  const queries = activities.flatMap(activity => activity.queries)
-  return queries.length ? summarizeQueries(queries)
-    : [...new Set(activities.map(activity => activity.target))].join('; ')
 }
 
 /** A comparison is named only when the executed plan actually joins the periods. */
@@ -147,17 +136,26 @@ function queryNames(operation: Record<string, unknown>): QueryDescription[] {
   }
   for (const query of queries) {
     if (consumed.has(query.name)) continue
-    const filtered = views.filter(view => view.source === query.name && list(view.where).length)
+    const filtered = views.filter(view => view.source === query.name)
     if (!filtered.length || list(operation.outputs).includes(query.name)) labels.push(describe(query))
     for (const view of filtered) {
       const parameters = { ...record(query.parameters) }
+      const conditions = new Set<string>()
       const apply = (value: unknown) => {
         const predicate = record(value)
-        if (predicate.negate) return
+        if (predicate.negate) { conditions.add('filtered selection'); return }
         if (predicate.op === 'and') { list(predicate.predicates).forEach(apply); return }
-        if (typeof predicate.value !== 'string') return
+        if (predicate.op === 'or') {
+          conditions.add(list(predicate.predicates).every(p => record(p).field === 'description') ? 'description search' : 'filtered selection')
+          return
+        }
+        const field = String(predicate.field ?? '').replaceAll('_', ' ')
+        if (predicate.op === 'is_null') {
+          conditions.add(field === 'category' ? 'uncategorized' : `missing ${field}`)
+          return
+        }
         const op = predicate.op ?? 'eq'
-        if (predicate.field === 'transaction_date') {
+        if (predicate.field === 'transaction_date' && typeof predicate.value === 'string' && ['gte','ge','eq','lte','le'].includes(String(op))) {
           // Completed activity stores the authored predicate, including older transcripts.
           if (op === 'gte' || op === 'ge' || op === 'eq') parameters.start_date =
             typeof parameters.start_date === 'string' && parameters.start_date > predicate.value
@@ -165,14 +163,22 @@ function queryNames(operation: Record<string, unknown>): QueryDescription[] {
           if (op === 'lte' || op === 'le' || op === 'eq') parameters.end_date =
             typeof parameters.end_date === 'string' && parameters.end_date < predicate.value
               ? parameters.end_date : predicate.value
-        } else if (op === 'eq' && ['transaction_type', 'category', 'category_name', 'account_name', 'merchant', 'currency'].includes(String(predicate.field))) {
+        } else if (op === 'eq' && typeof predicate.value === 'string' && ['transaction_type', 'category', 'category_name', 'account_name', 'merchant', 'currency'].includes(String(predicate.field))) {
           parameters[String(predicate.field)] = predicate.value
+        } else if (field) {
+          conditions.add(field === 'description' ? 'description search' :
+            field === 'transaction id' ? 'selected transactions' : `filtered by ${field}`)
         }
       }
       list(view.where).forEach(apply)
       const description = describe({ ...query, parameters })
-      // Unshown predicates still distinguish selections for comparison/deduplication.
-      labels.push({ ...description, selection: JSON.stringify([description.selection, view.where]) })
+      const aggregates = list(view.aggregates).map(record)
+      const keys = list(view.group_by).map(key => String(key).replaceAll('_', ' '))
+      if (aggregates.length || keys.length) conditions.add(keys.length ? `summary by ${keys.join(', ')}` : 'summary')
+      if (query.domain === 'account' && (!query.view || query.view === 'default') &&
+          list(view.columns).some(column => column === 'card_network' || column === 'card_last4')) conditions.add('card details')
+      labels.push({ ...description, detail: [...conditions].join(' · '),
+        selection: JSON.stringify([description.selection, view.where, view.aggregates, view.group_by, [...conditions]]) })
     }
   }
   return labels
@@ -191,22 +197,6 @@ export function committedVqlReceipts(value: unknown, callId: string): string[] {
   })
 }
 
-/** Preserve the distinction between an exact match, a text search and a range. */
-function filterCaption(value: unknown): string {
-  const p = record(value)
-  if (p.op === 'and' || p.op === 'or') {
-    const nested = list(p.predicates).map(filterCaption).filter(Boolean)
-    return nested.length ? `${p.negate ? 'except ' : ''}(${nested.join(` ${p.op} `)})` : ''
-  }
-  if (p.negate) return `except ${filterCaption({ ...p, negate: false })}`
-  const field = String(p.field ?? '').replaceAll('_', ' ')
-  const operand = Array.isArray(p.value) ? p.value.join(', ') : String(p.value ?? '')
-  if (p.op === 'contains' && p.field === 'description') return `matching “${operand}”`
-  const op = String(p.op ?? 'eq')
-  const signs: Record<string, string> = { eq: '=', ne: '≠', gt: '>', gte: '≥', lt: '<', lte: '≤' }
-  return [field, signs[op] ?? op.replaceAll('_', ' '), operand].filter(Boolean).join(' ')
-}
-
 export function isNativeVqlTool(name: string | null | undefined) {
   return ['vql_query', 'vql_write'].includes(name?.split('.').pop() ?? '')
 }
@@ -222,32 +212,12 @@ export function nativeVqlActivity(name: string, args: unknown, output: unknown):
   const tool = name.split('.').pop()
   const input = record(args)
   if (tool === 'vql_query') {
-    const plan = input.program ?? { queries: [{ ...input, name: 'source' }], views: [{source: 'source', where: input.where}] }
+    const plan = input.program ?? { queries: [{ ...input, name: 'source' }], views: [{ ...input, source: 'source' }] }
     const activity = summarizeOperations([{ ...record(plan), operation: 'query' }])
     if (!activity.queries.length) {
       const fromResult = vqlActivity(output)
       const names = list(record(plan).outputs).filter((value): value is string => typeof value === 'string')
       activity.target = fromResult?.queries.length ? fromResult.target : names.join(', ') || 'ledger data'
-    }
-    if (!input.program) {
-      // The shared query caption already names the category, period and transaction type.
-      const qualifiers = list(input.where).flatMap(value => {
-        const p = record(value)
-        const op = p.op ?? 'eq'
-        if (!p.negate && typeof p.value === 'string' &&
-          ((op === 'eq' && ['category','category_name','account_name','merchant','currency'].includes(String(p.field))) ||
-           (p.field === 'transaction_type' && op === 'eq' && ['expense','income'].includes(p.value)) ||
-           (p.field === 'transaction_date' && ['gte','lte','eq','ge','le'].includes(String(op))))) return []
-        return [filterCaption(value)]
-      })
-      const aggregates = list(input.aggregates).map(record)
-      const measures = aggregates.map(a => a.op === 'sum' && ['amount','reporting_amount.amount'].includes(String(a.field))
-        ? 'total' : a.op === 'count' && !a.field ? 'count' : [a.op, a.field].filter(Boolean).join(' ').replaceAll('_', ' '))
-      if (qualifiers.length) activity.target += ` ${qualifiers.join(' and ')}`
-      if (measures.length) activity.target += ` · ${measures.join(' and ')}`
-      if (list(input.group_by).length) activity.target += ` by ${list(input.group_by).join(', ').replaceAll('_',' ')}`
-      if (input.domain === 'account' && !input.view && !qualifiers.length && !measures.length &&
-          list(input.columns).some(c => c === 'card_network' || c === 'card_last4')) activity.target += ' · card details'
     }
     return activity
   }
@@ -274,19 +244,27 @@ export function nativeVqlPresentation(
   const activity = nativeVqlActivity(name, input, output)
   const items = Object.entries(record(record(output).items))
   const single = items.length === 1 ? record(items[0][1]) : null
+  const sources = list(record(input.program).queries).map(record)
+  const source = sources.length === 1 ? sources[0] : input
   const suggestion = activity.operation === 'query' && (
-    (input.domain === 'transaction' && input.view === 'defaults') ||
+    (source.domain === 'transaction' && source.view === 'defaults') ||
     Object.hasOwn(record(single?.columns), 'top_category_confidence')
   )
   const emptyInHeader = (suggestion || activity.operation !== 'query') && single !== null &&
     vqlRowCount(single) === 0 && single.availability !== 'unavailable'
-  const query = record(input.parameters).query
+  const query = record(source.parameters).query
   const match = typeof query === 'string' ? query.trim() : ''
   const subject = suggestion ? (match ? `“${match}”` : 'Booking suggestions')
     : activity.target.replace(/^./, (char) => char.toUpperCase())
   let label: string
-  if (!activity.queries.length && vqlMetricExpressions(input).length > 1) label = workStatusLabels().calculation[status ?? 'unknown']
-  else if (status == null || status === 'unknown') label = `${subject} · outcome unknown`
+  const metrics = !activity.queries.length ? vqlMetricExpressions(input) : []
+  if (metrics.length) {
+    const outputs = list(record(input.program).outputs)
+    const selected = metrics.filter(metric => !outputs.length || outputs.includes(metric.name))
+    const names = (selected.length ? selected : metrics).map(metric => metric.name.replaceAll('_', ' '))
+    const verb = workStatusLabels().calculation[status ?? 'unknown']
+    label = `${verb}${status === 'success' || status === 'inProgress' ? ' ' : ' · '}${subjectList.format(names)}`
+  } else if (status == null || status === 'unknown') label = `${subject} · outcome unknown`
   else if (status === 'error' && activity.operation === 'write' && record(outcome).execution_state === 'not_started') label = `${subject} · not started`
   else if (status === 'error') label = `${subject} · failed`
   else if (emptyInHeader) label = suggestion ? `No match for ${subject}` : `${subject} · no matches`

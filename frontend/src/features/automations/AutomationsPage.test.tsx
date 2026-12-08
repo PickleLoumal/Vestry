@@ -20,7 +20,7 @@ vi.mock('sonner', () => ({ toast: toastMocks }))
 vi.mock('@/contexts/UserAuthContext', () => ({
   useUserAuth: () => ({ me: { id: 'user-1' }, status: 'authed' }),
 }))
-vi.mock('@/lib/supabaseClient', () => ({ getSupabaseAccessToken: vi.fn() }))
+vi.mock('@/lib/supabaseClient', () => ({ supabase: null, getSupabaseAccessToken: vi.fn() }))
 
 vi.mock('@/hooks/useProfileTimezone', () => ({
   useProfileTimezone: () => 'Asia/Hong_Kong',

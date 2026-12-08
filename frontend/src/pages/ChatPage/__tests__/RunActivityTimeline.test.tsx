@@ -34,9 +34,9 @@ it('replays document receipts through the same activity descriptions as live res
   for (const history of [false, true]) {
     const rendered = render(view(history))
     expect(screen.queryByText(/Completed (view_image|spreadsheet_read)/)).toBeNull()
-    await userEvent.click(screen.getByRole('button', {name: 'Completed 2 activities'}))
-    for (const [title, detail] of [['Read Ticket.png', 'Ticket.png · 19 × 7'],
-      ['Read Plan.xlsx · Travel!B4:C8', 'Plan.xlsx · Travel!B4:C8']]) {
+    await userEvent.click(screen.getByRole('button', {name: 'Documents'}))
+    for (const [title, detail] of [['Read Ticket.png', '19 × 7'],
+      ['Read Plan.xlsx · Travel!B4:C8', 'B4:C8']]) {
       const row = screen.getAllByRole('button', {name: title}).at(-1)!
       if (row.getAttribute('aria-expanded') !== 'true') await userEvent.click(row)
       expect(screen.getByText(detail)).toBeVisible()
@@ -48,9 +48,9 @@ it('replays document receipts through the same activity descriptions as live res
 it.each([false, true])('describes recorded automation reads and discloses their targets (history=%s)', async history => {
   const cases = [
     { output: {action: 'list', automations: [{name: 'Weekly review'}], total: 3}, label: 'Searched automations', detail: 'Weekly review' },
-    { output: {automation: {name: 'Weekly review', execution_config: {enabled_tool_names: ['vql_query']}}}, label: 'Read automation configuration · Weekly review', detail: 'vql_query' },
+    { output: {automation: {name: 'Weekly review', execution_config: {enabled_tool_names: ['vql_query']}}}, label: 'Read automation configuration · Weekly review', detail: 'VQL Query' },
     { output: {items: [{name: 'Ledger query', capability_kind: 'read'}], total: 1}, label: 'Searched available automation tools', detail: 'Ledger query' },
-    { output: {action: 'skills', items: [], total: 0}, label: 'Searched available automation skills', detail: '0 / 0' },
+    { output: {action: 'skills', items: [], total: 0}, label: 'Searched available automation skills', detail: 'No results' },
     { output: {runs: [{id: 'run-123', status: 'completed'}], total: 15}, label: 'Read run history', detail: 'run-123' },
     { output: {content: 'Previous reconciliation'}, label: 'Read automation memory', detail: 'Previous reconciliation' },
   ]
@@ -62,10 +62,42 @@ it.each([false, true])('describes recorded automation reads and discloses their 
         output, status: 'success', summary: metadata.summary, duration_ms: 1,
       } as Parameters<typeof runtimeEventToRunTimelineItems>[0])} startTime={0} isComplete={history} collapseOnComplete={false} />)
     await userEvent.click(screen.getByRole('button', {name: label}))
-    expect(screen.getByText(detail, {exact: false})).toBeVisible()
+    const table = screen.getByRole('table')
+    expect(table).toHaveClass('vestry-answer-table')
+    expect(within(table).getByText(detail, {exact: false})).toBeVisible()
+    if (output.action === 'list') expect(table).toHaveTextContent('Showing 1 of 3')
+    if ('automation' in output) expect(table).not.toHaveTextContent('Weekly review')
+    expect(table).not.toHaveTextContent(/0 \/ 0|1 \/ 1|vql_query/)
     expect(screen.queryByText(metadata.summary)).toBeNull()
     rendered.unmount()
   }
+})
+
+it.each([false, true])('shows a queued automation and its recorded run history in tables (history=%s)', async history => {
+  const created = '2026-12-07T13:00:40.533189+00:00'
+  const run = { id: 'run-1', status: 'queued', created_at: created }
+  const calls = [
+    { tool: 'automation_manage', arguments: {action: 'run_now'}, output: {summary: 'Queued Automation run.', run} },
+    { tool: 'automation_query', arguments: {action: 'runs'}, output: {runs: [{...run, status: 'failed', error: 'Stopped by owner'}], total: 17} },
+  ]
+  const steps = calls.map(call => ({type: 'log' as const, agent: 'orchestrator', action: 'Tool completed',
+    metadata: {...call, call_id: call.tool, status: 'success'}}))
+  const timeline = steps.flatMap(({metadata}, sequence) => runtimeEventToRunTimelineItems({
+    ...metadata, event: 'tool_result', run_id: 'run', sequence, tool_name: metadata.tool, duration_ms: 1,
+  } as Parameters<typeof runtimeEventToRunTimelineItems>[0]))
+  render(<ThinkingBlock steps={history ? steps : []} runTimeline={history ? [] : timeline}
+    startTime={0} isComplete={history} collapseOnComplete={false}/>)
+  await userEvent.click(screen.getByRole('button', {name: 'Automations'}))
+  for (const title of ['Automation run · Queued', 'Read run history']) {
+    await userEvent.click(screen.getByRole('button', {name: title}))
+  }
+  const [queued, runs] = screen.getAllByRole('table')
+  const localTime = new Date(created).toLocaleString(navigator.language, {dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Hong_Kong'})
+  expect(queued).toHaveTextContent('Queued')
+  expect(queued).toHaveTextContent(localTime)
+  expect(runs).toHaveTextContent('Showing 1 of 17')
+  expect(runs).toHaveTextContent('Stopped by owner')
+  expect(runs).not.toHaveTextContent(created)
 })
 
 it.each([false, true])('keeps receipt targets, search limits and group failures across replay (history=%s)', async history => {

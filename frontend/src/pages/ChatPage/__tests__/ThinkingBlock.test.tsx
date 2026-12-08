@@ -155,7 +155,7 @@ describe('ThinkingBlock', () => {
         }}
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Searched for 储蓄率 · 旅行 in memory topics' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Searched memory topics' }))
     expect(screen.getByRole('button', { name: 'Preview 旅行计划' })).toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     expect(screen.queryByText(/Any term|knowledge\/|Match line|安排出行/)).not.toBeInTheDocument()
@@ -165,7 +165,7 @@ describe('ThinkingBlock', () => {
   it('names the searched conversation without requiring expansion', () => {
     render(<ToolActivityRow step={{ type: 'log', agent: 'orchestrator', action: 'Completed memories_search', metadata: { tool: 'memories_search' } }}
       details={{ status: 'success', output: { path: 'sessions/source-session.jsonl', title: '分期计划与自动扣款', queries: ['提前还款'], matches: [] } }} />)
-    expect(screen.getByRole('button', { name: 'Searched for 提前还款 in 分期计划与自动扣款' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Searched 分期计划与自动扣款' })).toBeInTheDocument()
   })
 
   it('shows the canonical failure reason when a memory call is rejected before execution', () => {
@@ -212,7 +212,7 @@ describe('ThinkingBlock', () => {
       details={{ status: 'success', output: { path: ['sessions/first.jsonl', 'sessions/second.jsonl'], role: 'user', queries: [], matches: [
         { path: 'sessions/first.jsonl', title: '预算偏好' }, { path: 'sessions/second.jsonl', title: '旅行计划' },
       ] } }} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Searched your messages in 2 past conversations' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Searched your messages in past conversations' }))
     expect(screen.getByRole('button', { name: 'Preview 预算偏好' })).toBeInTheDocument()
     expect(screen.queryByText(/jsonl|session_meta|"role"/)).not.toBeInTheDocument()
   })
@@ -1803,10 +1803,10 @@ describe('ThinkingBlock', () => {
     )
 
     const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
-    await user.click(timeline.getByRole('button', { name: 'Completed 2 activities' }))
+    await user.click(timeline.getByRole('button', { name: 'Skills' }))
     const readRow = timeline.getByText('Ledger book').parentElement?.parentElement
     expect(readRow?.firstElementChild).toHaveTextContent('Learned')
-    expect(timeline.getByRole('button', { name: 'Completed 2 activities', expanded: true })).toBeVisible()
+    expect(timeline.getByRole('button', { name: 'Skills', expanded: true })).toBeVisible()
   })
 
   it('does not price runs from a second frontend rate table', () => {
@@ -1887,7 +1887,7 @@ describe('ThinkingBlock', () => {
         <span data-testid="recorded-call" data-active={context.isActive}>{item.details?.summary}</span>
       )} />)
 
-    await user.click(screen.getByRole('button', { name: 'Completed 2 activities' }))
+    await user.click(screen.getByRole('button', { name: 'Work' }))
     const rows = screen.getAllByTestId('recorded-call')
     expect(rows.map(row => row.textContent)).toEqual(['First result', 'Second result'])
     expect(rows.every(row => row.dataset.active === 'false')).toBe(true)

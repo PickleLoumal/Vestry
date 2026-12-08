@@ -51,6 +51,7 @@ function useChatTableStickyHeader(enabled: boolean) {
 
 type VestryDataTableProps = ComponentPropsWithoutRef<'table'> & {
   shellClassName?: string
+  activity?: boolean
   stickyChatHeader?: boolean
 }
 
@@ -62,6 +63,7 @@ type VestryDataTableProps = ComponentPropsWithoutRef<'table'> & {
 export function VestryDataTable({
   className,
   shellClassName,
+  activity = false,
   stickyChatHeader = false,
   children,
   ...props
@@ -72,11 +74,12 @@ export function VestryDataTable({
       ref={shellRef}
       className={cn(
         'vestry-data-table-shell',
+        activity && 'max-h-80 overflow-auto',
         stickyChatHeader && 'vestry-chat-table-shell',
         shellClassName
       )}
     >
-      <table className={cn('vestry-data-table', className)} {...props}>
+      <table className={cn('vestry-data-table', activity && 'vestry-answer-table', className)} {...props}>
         {children}
       </table>
     </div>
