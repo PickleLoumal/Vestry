@@ -240,7 +240,7 @@ def build_batch_classifier(workspace, market_data_provider, *, store=None):
                     output=value,
                     summary="Reusable classification judgments",
                     reference_kind="json_ref",
-                    fetch_tool_name="tool_result_fetch",
+                    fetch_tool_name=None,
                     reference_id=journal_ref,
                 )
 
@@ -271,7 +271,7 @@ def build_batch_classifier(workspace, market_data_provider, *, store=None):
                     output=value,
                     summary="Batch classification",
                     reference_kind="json_ref",
-                    fetch_tool_name="tool_result_fetch",
+                    fetch_tool_name=None,
                     reference_id=ref,
                 )
 

@@ -439,7 +439,7 @@ def build_catalog(market_data_provider, workspace=None):
             "matching_history",
             "recent_matches",
             "transaction_id",
-            "transaction_id description amount currency category source_account",
+            "transaction_id description amount currency category source_account budget_tag",
         ),
     ):
         relation(
@@ -457,6 +457,11 @@ def build_catalog(market_data_provider, workspace=None):
             "History-derived booking suggestions. transaction.defaults returns the "
             "leading category and budget tag, each with its confidence. Candidate "
             "views expose alternatives and matching_history identifies source rows.",
+            fields=(
+                ("match_count", "match_basis", "top_category_confidence", "tag_confidence",
+                 "suggested_title", "title_confidence", "top_account_confidence", "candidate_source")
+                if view == "defaults" else None
+            ),
             parents=booking_fields if view == "defaults" else (),
             column_paths={"category_id": "id"}
             if view == "candidate_categories"

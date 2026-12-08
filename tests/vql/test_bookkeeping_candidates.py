@@ -89,7 +89,7 @@ async def test_candidate_counts_and_scores_survive_shared_defaults_projection():
     assert Decimal(data["candidate_accounts"]["rows"][0]["score"]) == Decimal("0.9")
     defaults = data["defaults"]["rows"][0]
     assert "top_category.score" not in defaults
-    assert Decimal(defaults["overall_score"]) == Decimal("0.9")
+    assert "overall_score" not in defaults
     assert defaults["tag_confidence"] == "high"
     assert [row["tag"] for row in data["suggested_tags"]["rows"]] == [
         "Daily Expenses",
@@ -123,17 +123,27 @@ async def test_candidate_counts_and_scores_survive_shared_defaults_projection():
 
 
 def test_defaults_require_a_description_or_typed_amount():
+    from jsonschema import Draft202012Validator
+
     contract = build_catalog(None).resolve("transaction", "defaults").parameters
+    schema = Draft202012Validator(contract.model_json_schema())
     as_of = {"as_of": "2026-12-02"}
     dollar = contract.model_validate({**as_of, "amount": "49", "currency": "usd"})
     assert (dollar.query, dollar.amount, dollar.currency) == ("", Decimal("49"), "USD")
     assert contract.model_validate({**as_of, "query": "711"}).query == "711"
+    for valid in ({"query": "711"}, {"amount": "49", "currency": "USD"},
+                  {"query": "711", "amount": "49", "currency": "USD"}):
+        assert schema.is_valid(as_of | valid)
+        contract.model_validate(as_of | valid)
     for incomplete in (
         {},
         {"query": " "},
         {"amount": "49"},
         {"currency": "USD"},
-        {"amount": "49", "currency": "ZZZ"},
+        {"tags": ["Daily Expenses"]},
     ):
+        assert not schema.is_valid(as_of | incomplete)
         with pytest.raises(ValueError):
             contract.model_validate(as_of | incomplete)
+    with pytest.raises(ValueError):
+        contract.model_validate(as_of | {"amount": "49", "currency": "ZZZ"})
