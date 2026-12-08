@@ -1,6 +1,6 @@
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import { humanizeToolName } from '@/features/automations/capabilityName'
-import { modelActivityTitle } from './ToolActivityHost'
+import { activityAction } from './ToolActivityHost'
 import { marketActivityLabel } from './marketActivity'
 import type { NormalizedToolDisplay } from '@/shared/api/streaming'
 import type { ToolActivityDetails } from './types'
@@ -274,7 +274,7 @@ function readActivity(name: string | null, args: unknown, output: unknown, phase
 export function describeActivity(name: string | null, args: unknown, output: unknown,
   phase: ToolActivityDetails['status'], display: NormalizedToolDisplay | null | undefined,
   details?: ToolActivityDetails | null, cancelled = false) {
-  const runningTitle = modelActivityTitle(display, phase)
+  const runningTitle = phase === 'inProgress' ? activityAction(display) : undefined
   const read = display?.interaction_kind === 'permission' ? undefined : readActivity(name, args, output, phase, details)
   const label = marketActivityLabel(name ?? undefined, args, output, cancelled ? 'cancelled' : phase, runningTitle)
     ?? runningTitle ?? read?.label

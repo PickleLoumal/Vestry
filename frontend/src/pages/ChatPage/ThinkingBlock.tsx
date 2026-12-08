@@ -26,7 +26,7 @@ import { AnalysisActivity } from './AnalysisActivity'
 import { legacyToolActivityDetails, presentToolActivityStep, runTimelineFromThinkingSteps } from './chatStreamUtils'
 import { activePreparationLabel } from './workActivity'
 import { NativeVqlRow } from './NativeVqlRow'
-import { modelActivityTitle, ActivityArtifacts, ToolActivityHost, ToolResultDisclosure } from './ToolActivityHost'
+import { activityAction, ActivityArtifacts, ToolActivityHost, ToolResultDisclosure } from './ToolActivityHost'
 import { isNativeVqlTool } from './vqlActivity'
 import { useChatScrollLayoutChange, useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
@@ -1883,7 +1883,7 @@ export const ToolActivityRow = memo(function ToolActivityRow(props: ToolActivity
   if (effectiveToolName && isNativeVqlTool(effectiveToolName)) {
     return <NativeVqlRow toolName={effectiveToolName} details={details} metadata={metadata}
       timelineActive={props.timelineActive} isActive={props.isActive}
-      activityTitle={modelActivityTitle(display, details?.status)}
+      activityTitle={activityAction(display)}
       leadingVisual={leadingVisual} liveEvidence={props.liveEvidence} />
   }
   if (effectiveToolName?.split('.').pop() === 'ask_user_question' || metadata.kind === 'ask_user_question_result') {
@@ -1925,7 +1925,7 @@ export const ToolActivityRow = memo(function ToolActivityRow(props: ToolActivity
   if (['analysis_exec', 'analysis_write'].includes(effectiveToolName?.split('.').pop() ?? '') && !(details?.output && typeof details.output === 'object' && 'indicator_values' in details.output && Array.isArray(details.output.indicator_values))) {
     return <AnalysisActivity details={details} isActive={isActive} leadingVisual={leadingVisual}
       timelineActive={props.timelineActive}
-      activityTitle={modelActivityTitle(display, details?.status)} />
+      activityTitle={activityAction(display)} />
   }
 
   return generic()

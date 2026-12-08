@@ -601,9 +601,8 @@ export function NativeVqlRow({
   const host = useContext(ToolActivityHost)
   const status = (timelineActive ?? host.timelineActive) === false && details?.status === 'inProgress' ? 'unknown' : details?.status
   const running = status === 'inProgress' && (isActive ?? host.foreground ?? true)
-  const presentation = nativeVqlPresentation(toolName, args, output, status, details?.outcome ?? metadata.outcome)
-  const { items, single, suggestion, emptyInHeader, label: operation } = presentation
-  const label = status === 'inProgress' || status === 'success' ? activityTitle ?? operation : operation
+  const presentation = nativeVqlPresentation(toolName, args, output, status, details?.outcome ?? metadata.outcome, activityTitle)
+  const { items, single, suggestion, emptyInHeader, label, selection } = presentation
   const fields = useMemo(() => matchingFields(single), [single])
   const evidence = useMemo(() => createLiveEvidenceIndex(liveEvidence ?? []), [liveEvidence])
   const { read } = useContext(VqlEvidenceReader)
@@ -640,6 +639,7 @@ export function NativeVqlRow({
         </>
       }
     >
+      {selection && <p>{selection}</p>}
       {metrics.length > 0 ? (
         <CodexAnalysisShell labels={workStatusLabels().table} prompt="VQL" command={metrics.map(m => `${m.name} = ${m.expression}`).join('\n')}
           status={failed ? 'failed' : status === 'success' ? 'succeeded' : status === 'inProgress' ? 'running' : 'unknown'}

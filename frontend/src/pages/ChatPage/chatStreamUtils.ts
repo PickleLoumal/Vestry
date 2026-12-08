@@ -807,23 +807,41 @@ const mergeToolRunTimelineItem = (
 ): Extract<RunTimelineItem, { kind: 'tool' }> => {
   const previousMetadata = isPlainRecord(previous.step.metadata) ? previous.step.metadata : {}
   const nextMetadata = isPlainRecord(next.step.metadata) ? next.step.metadata : {}
-  const previousDisplay = previous.display ?? normalizeToolDisplay(previousMetadata.display)
-  const nextDisplay = next.display ?? normalizeToolDisplay(nextMetadata.display)
+  const previousDisplay = normalizeToolDisplay(previous.display ?? previousMetadata.display)
+  const nextDisplay = normalizeToolDisplay(next.display ?? nextMetadata.display)
   const previousStatus = toolCallStatus(previous)
   const previousTerminal = previousStatus === 'success' || previousStatus === 'error'
   const nextStatus = toolCallStatus(next)
   const nextTerminal = nextStatus === 'success' || nextStatus === 'error'
 
+  const lateStart = previousTerminal && !nextTerminal
+  const firstDisplay = lateStart ? nextDisplay : previousDisplay
+  const lastDisplay = lateStart ? previousDisplay : nextDisplay
+  const resultStatus = lateStart ? previousStatus : nextTerminal ? nextStatus : null
+  const mergedDisplayInput =
+    firstDisplay || lastDisplay
+      ? {
+          ...(firstDisplay ?? {}),
+          ...(lastDisplay ?? {}),
+          action_label: lastDisplay?.action_label ?? firstDisplay?.action_label,
+          ...(lastDisplay || resultStatus ? { label_source: lastDisplay?.label_source } : {}),
+          ...(lastDisplay?.state ? {} : resultStatus ? { state: resultStatus } : {}),
+          ...(resultStatus ? { label: lastDisplay?.label ?? null } : {}),
+        }
+      : null
+  const mergedDisplay = normalizeToolDisplay(mergedDisplayInput)
+
+
   // Replay/live races can deliver a duplicate call after its result. Preserve
   // useful call metadata without reopening a terminal tool lifecycle.
-  if (previousTerminal && !nextTerminal) {
+  if (lateStart) {
     const nextEvidenceFrontierMetadata = Object.fromEntries(
       Object.entries(nextMetadata).filter(([key]) => key.startsWith('evidence_'))
     )
     return {
       ...next,
       ...previous,
-      display: previousDisplay,
+      display: mergedDisplay,
       details: mergeToolActivityDetails(next.details, previous.details),
       step: {
         ...next.step,
@@ -832,24 +850,12 @@ const mergeToolRunTimelineItem = (
           ...nextMetadata,
           ...previousMetadata,
           ...nextEvidenceFrontierMetadata,
-          ...(previousDisplay ? { display: previousDisplay } : {}),
+          ...(mergedDisplay ? { display: mergedDisplay } : {}),
         },
       },
     }
   }
 
-  const resultStatus = nextTerminal ? nextStatus : null
-  const mergedDisplayInput =
-    previousDisplay || nextDisplay
-      ? {
-          ...(previousDisplay ?? {}),
-          ...(nextDisplay ?? {}),
-          ...(nextDisplay || resultStatus ? { label_source: nextDisplay?.label_source } : {}),
-          ...(nextDisplay?.state ? {} : resultStatus ? { state: resultStatus } : {}),
-          ...(resultStatus ? { label: nextDisplay?.label ?? null } : {}),
-        }
-      : null
-  const mergedDisplay = normalizeToolDisplay(mergedDisplayInput)
 
   return {
     ...previous,

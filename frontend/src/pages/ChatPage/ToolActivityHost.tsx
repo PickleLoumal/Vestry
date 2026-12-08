@@ -14,9 +14,9 @@ export const ToolActivityHost = createContext<{
   receipt?: ReturnType<typeof describeActivity>
 }>({ direct: false, initiallyExpanded: false })
 
-export function modelActivityTitle(display: NormalizedToolDisplay | null | undefined, status: ToolActivityDetails['status'] | undefined): string | undefined {
-  return status === 'inProgress' && display?.state === 'running' && display.label_source === 'model'
-    ? display.label?.trim() || undefined : undefined
+export function activityAction(display: NormalizedToolDisplay | null | undefined): string | undefined {
+  return display?.action_label ?? (display?.state === 'running' && display.label_source === 'model'
+    ? display.label?.trim() || undefined : undefined)
 }
 
 export function ActivityArtifacts({ artifacts }: Pick<ToolActivityDetails, 'artifacts'>) {

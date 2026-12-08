@@ -49,7 +49,7 @@ export function analysisActivityPresentation(details: ToolActivityDetails | null
     input.terminate || input.chars === '\u0003' ? 'Requested command stop' :
       input.chars ? 'Sent command input' : 'Checked command output'
   ) : undefined
-  const authored = status === 'running' ? activityTitle : undefined
+  const authored = status === 'running' || status === 'succeeded' ? activityTitle : undefined
   const summary = { command: output.vql_activity ? 'command' : command, status,
     activity: formulaOnly ? null : vqlActivity(output, status === 'failed' || status === 'cancelled'),
     expanded: false, durationMs: typeof output.duration_ms === 'number' ? output.duration_ms : details?.durationMs,

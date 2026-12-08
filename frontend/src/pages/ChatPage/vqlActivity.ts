@@ -17,6 +17,12 @@ export type VqlActivity = {
   queries: QueryDescription[]
 }
 
+export function vqlActionSubject(activity: VqlActivity): string {
+  const subjects = [...new Set(activity.queries.map(query => query.subject))]
+  if (subjects.length > 1) return 'ledger data'
+  return subjects[0] ?? activity.target
+}
+
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown> : {}
@@ -217,6 +223,7 @@ export function nativeVqlActivity(name: string, args: unknown, output: unknown):
     if (!activity.queries.length) {
       const fromResult = vqlActivity(output)
       const names = list(record(plan).outputs).filter((value): value is string => typeof value === 'string')
+      if (fromResult?.queries.length) activity.queries = fromResult.queries
       activity.target = fromResult?.queries.length ? fromResult.target : names.join(', ') || 'ledger data'
     }
     return activity
@@ -238,7 +245,7 @@ export function vqlRowCount(table: Record<string, unknown>) {
 
 export function nativeVqlPresentation(
   name: string, args: unknown, output: unknown, status?: 'inProgress' | 'success' | 'error' | 'unknown',
-  outcome?: unknown,
+  outcome?: unknown, actionTitle?: string,
 ) {
   const input = record(args)
   const activity = nativeVqlActivity(name, input, output)
@@ -254,8 +261,9 @@ export function nativeVqlPresentation(
     vqlRowCount(single) === 0 && single.availability !== 'unavailable'
   const query = record(source.parameters).query
   const match = typeof query === 'string' ? query.trim() : ''
+  const shortTarget = vqlActionSubject(activity)
   const subject = suggestion ? (match ? `“${match}”` : 'Booking suggestions')
-    : activity.target.replace(/^./, (char) => char.toUpperCase())
+    : shortTarget.replace(/^./, (char) => char.toUpperCase())
   let label: string
   const metrics = !activity.queries.length ? vqlMetricExpressions(input) : []
   if (metrics.length) {
@@ -264,13 +272,17 @@ export function nativeVqlPresentation(
     const names = (selected.length ? selected : metrics).map(metric => metric.name.replaceAll('_', ' '))
     const verb = workStatusLabels().calculation[status ?? 'unknown']
     label = `${verb}${status === 'success' || status === 'inProgress' ? ' ' : ' · '}${subjectList.format(names)}`
+  } else if (actionTitle && activity.operation === 'query' && !suggestion) {
+    if (status === 'success' || status === 'inProgress') label = actionTitle
+    else label = `${actionTitle} · ${status === 'error' ? workStatusLabels().market.error : workStatusLabels().market.unknown}`
   } else if (status == null || status === 'unknown') label = `${subject} · outcome unknown`
   else if (status === 'error' && activity.operation === 'write' && record(outcome).execution_state === 'not_started') label = `${subject} · not started`
   else if (status === 'error') label = `${subject} · failed`
   else if (emptyInHeader) label = suggestion ? `No match for ${subject}` : `${subject} · no matches`
   else if (suggestion) label = match ? `${status === 'inProgress' ? 'Matching' : 'Matched'} ${subject}` : subject
   else label = `${status === 'inProgress' ? activity.running : activity.completed} ${activity.operation === 'query' ? subject : activity.target}`
-  return { items, single, suggestion, emptyInHeader, label }
+  const selection = !metrics.length && !suggestion && activity.queries.length > 0 && activity.target !== shortTarget ? activity.target : undefined
+  return { items, single, suggestion, emptyInHeader, label, selection }
 }
 
 function receiptOperations(output: Record<string, unknown>) {

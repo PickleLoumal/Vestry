@@ -1,6 +1,6 @@
 import { readActivityIcon, describeActivity, skillReadDescription, toolActivityLabel } from './toolActivityDescription'
 import { Shimmer } from '@/components/ai-elements/shimmer'
-import { ToolActivityHost } from './ToolActivityHost'
+import { activityAction, ToolActivityHost } from './ToolActivityHost'
 import { analysisActivityPresentation } from './AnalysisActivity'
 import { prepareNativeVqlPage } from './NativeVqlRow'
 import { type ReadVqlEvidence, VqlEvidenceReader } from './vqlEvidence'
@@ -369,7 +369,7 @@ function presentTool(
   const presentation = isNativeVqlTool(selected.toolName)
     ? nativeVqlPresentation(
         selected.toolName, selected.details?.arguments ?? selected.step.metadata?.arguments,
-        selected.details?.output ?? selected.step.metadata?.output ?? selected.step.metadata?.result, phase, toolOutcome(selected),
+        selected.details?.output ?? selected.step.metadata?.output ?? selected.step.metadata?.result, phase, toolOutcome(selected), activityAction(display),
       )
     : undefined
   const prepare = presentation && phase === 'success'
@@ -379,14 +379,14 @@ function presentTool(
   const args = selected.details?.arguments ?? selected.step.metadata?.arguments
   const receipt = describeActivity(selected.toolName, args, output, phase, display, selected.details, rawStatus === 'cancelled')
   const analysis = isAnalysisTool(selected) ? analysisActivityPresentation(
-    selected.details ?? legacyToolActivityDetails(selected.step, selected.toolName), active, receipt.runningTitle,
+    selected.details ?? legacyToolActivityDetails(selected.step, selected.toolName), active, activityAction(display),
   ) : undefined
   const source = output && typeof output === 'object' && !Array.isArray(output) ? output as Record<string, unknown> : {}
   const name = selected.toolName.split('.').pop()
   const readLabel = name === 'Skill' ? skillReadDescription(args, source, phase, display?.user_facing_name).label
     : name === 'memories_read' && phase === 'success' && typeof source.title === 'string'
       ? `${workStatusLabels().read} ${source.title}` : undefined
-  const actionLabel = analysis?.label ?? receipt.label ?? readLabel ?? presentation?.label ??
+  const actionLabel = analysis?.label ?? presentation?.label ?? receipt.label ?? readLabel ??
     (webAction ? webAction === 'open_page' ? (running ? 'Reading a page' : 'Read a page') : (running ? 'Searching sources' : 'Searched sources') : undefined) ??
     pluginActivityLabel(selected.toolName, rawStatus, args, output) ??
     toolActivityLabel(selected.toolName, display, phase, selected.step.action)

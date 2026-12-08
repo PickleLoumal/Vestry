@@ -17,7 +17,7 @@ it.each([['gte','lte'], ['ge','le']])('renders completed activity with inclusive
       outputs: ['november'],
     }]},
   }}/>)
-  expect(screen.getByRole('button', {name: 'Queried November 2026 Transactions'})).toBeVisible()
+  expect(screen.getByRole('button', {name: 'Queried Transactions'})).toBeVisible()
 })
 
 it('does not infer a completed VQL query from an attempted target or stdout', () => {

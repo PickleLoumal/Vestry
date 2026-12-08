@@ -144,13 +144,13 @@ it('uses the same selection title for relation shorthand and its normalized prog
     views: [{ name: 'selected', source: 'source', ...selection }] }
   for (const args of [{ domain: 'transaction', ...selection }, { program: canonical }]) {
     expect(nativeVqlPresentation('vql_query', args, {}, 'success').label)
-      .toBe('Queried November 2026 expenses · uncategorized · summary')
+      .toBe('Queried Expenses')
   }
   const ids = ['d940e6ab-057d-4ce7-b3b8-11c66746e4e9']
   const alternatives = ['Lane Crawford', 'Cova', '松本清'].map(value => ({ field: 'description', op: 'contains', value }))
   const args = { domain: 'transaction', where: [{ op: 'or', predicates: alternatives }, { field: 'transaction_id', op: 'in', value: ids }] }
   expect(nativeVqlPresentation('vql_query', args, {}, 'success').label)
-    .toBe('Queried Transactions · description search · selected transactions')
+    .toBe('Queried Transactions')
 })
 
 it('names the published calculation and leaves intermediate expressions in its detail', () => {
@@ -1068,9 +1068,9 @@ describe('mixed tool summaries', () => {
     expect(read).not.toHaveBeenCalled()
     expect(screen.queryByText('No matches')).not.toBeInTheDocument()
     await user.click(group)
-    await user.click(screen.getAllByRole('button',{name:'Queried Transactions · description search'})[1])
+    await user.click(screen.getAllByRole('button',{name:'Queried Transactions'}).at(-1)!)
     await waitFor(() => expect(screen.getByText('No matches')).toBeVisible())
-    await user.click(screen.getAllByRole('button',{name:'Queried Transactions · description search'})[0])
+    await user.click(screen.getAllByRole('button',{name:'Queried Transactions'}).at(-2)!)
     await waitFor(() => expect(screen.getByText('Museum ticket')).toBeVisible())
     expect(screen.getAllByText('867.49 HKD')).toHaveLength(1)
     expect(read.mock.calls[0][0]).not.toContain(`vql://results/${resultId}#/rows/0/source_id`)
@@ -1127,8 +1127,8 @@ describe('mixed tool summaries', () => {
     selection.addRange(range)
     const icon = single.querySelector('[data-tool-icon-slot] svg')
     rerender(view([accounts, match], true))
-    const group = screen.getByRole('button', {name:'Matching “Coffee”'})
-    expect(group).toBe(single)
+    const group = single
+    expect(group).toHaveAccessibleName('Matching “Coffee”')
     expect(group).toHaveFocus()
     expect(group).toHaveAttribute('aria-expanded', 'true')
     expect(group.querySelector('[data-tool-icon-slot] svg')).toBe(icon)
@@ -1198,8 +1198,8 @@ describe('mixed tool summaries', () => {
     rerender(view([complete, command], true))
     await waitFor(() => expect(primary).toHaveAccessibleName('Checking the fare total'), { timeout: 4000 })
     rerender(view([first], false))
-    expect(primary).toHaveAccessibleName('Transactions · outcome unknown')
-    expect(primary.querySelector('[data-status-current]')).toHaveTextContent('Transactions · outcome unknown')
+    expect(primary).toHaveAccessibleName('Checking travel charges · outcome unknown')
+    expect(primary.querySelector('[data-status-current]')).toHaveTextContent('Checking travel charges · outcome unknown')
   })
 
   it('summarizes repeated queries by subject and keeps every selection available', async () => {
@@ -1219,8 +1219,8 @@ describe('mixed tool summaries', () => {
     const header = screen.getByRole('button', {name:'Queried Transactions'})
     expect(screen.getAllByRole('button')).toEqual([header])
     await user.click(header)
-    for (const category of categories) {
-      await user.click(screen.getByRole('button', {name:`Queried Transactions (${category})`}))
+    for (const [index, category] of categories.entries()) {
+      await user.click(screen.getAllByRole('button', {name:'Queried Transactions'})[index + 1])
       await waitFor(() => expect(screen.getByText(`Posted ${category}`)).toBeVisible())
     }
   })
@@ -1323,7 +1323,8 @@ describe('mixed tool summaries', () => {
     expect(screen.getByText('旅行')).toContainElement(screen.getByLabelText('low confidence'))
     expect(screen.getByText('Daily Expenses')).toContainElement(screen.getByLabelText('high confidence'))
     expect(container.textContent).not.toMatch(/confidence|%/)
-    expect(container.textContent?.match(/卢浮宫门票/g)).toHaveLength(1)
+    const details = document.getElementById(header.getAttribute('aria-controls')!)
+    expect(details).not.toHaveTextContent('卢浮宫门票')
     expect(container.textContent).not.toContain(row.category_id)
   })
 
@@ -1614,4 +1615,44 @@ it('labels a malformed historical plan and a local Gmail rejection', () => {
   const rejected = { recovery: { code: 'search_required' } }
   expect(pluginActivityLabel('gmail_search_emails', 'error', {}, rejected))
     .toBe('Gmail tool was not active')
+})
+
+describe('vestry-baseline: query activity', () => {
+  const action = '核对本月支出'
+  const args = { domain: 'financial', view: 'expenses', parameters: {
+    start_date: '2026-12-01', end_date: '2026-12-08',
+  } }
+  const output = { items: { expenses: { columns: { name: {} }, rows: [{ name: 'Metro' }] } } }
+
+  it.each(['live', 'history', 'late start', 'result only'])('keeps the action through %s delivery', async mode => {
+    const base = tool({callId:'expenses', toolName:'vql_query', label:action, state:'running', collapseKind:'read'})
+    const start = {...base, display:{...base.display!, label_source:'model' as const},
+      details:{status:'inProgress' as const, arguments:args}}
+    const result = {...base, display:{...base.display!, label:'Tool completed', state:'success' as const,
+      ...(mode === 'result only' && {action_label:action})},
+      details:{status:'success' as const, arguments:args, output}}
+    const steps = [start, result].map(item => ({...item.step, metadata:{...item.step.metadata,
+      ...item.details, display:item.display}}))
+    const items = mode === 'history' ? runTimelineFromThinkingSteps(steps) :
+      mergeRunTimelineItems([], mode === 'result only' ? [result] :
+        mode === 'late start' ? [result, start] : [start, result])
+    render(<RunActivityTimeline items={items} active={false} messageScopeId="baseline-expenses"
+      renderItem={item => item.kind === 'tool' && <ToolActivityRow step={item.step}
+        toolName={item.toolName} details={item.details}/>} />)
+    const heading = screen.getByRole('button', {name:action})
+    expect(screen.queryByText('Metro')).toBeNull()
+    await userEvent.click(heading)
+    await waitFor(() => expect(screen.getByText('Metro')).toBeVisible())
+    expect(screen.getByText(/2026-12-01–2026-12-08/)).toBeVisible()
+  })
+
+  it('keeps missing, failed and empty receipts distinct', () => {
+    const title = (status: 'success' | 'error' | 'unknown') =>
+      nativeVqlPresentation('vql_query', args, {items:{expenses:{rows:[]}}}, status, undefined, action)
+    expect(title('unknown').label).toBe(action + ' · outcome unknown')
+    expect(title('error').label).toBe(action + ' · failed')
+    expect(title('success').label).toBe(action)
+    expect(title('success').emptyInHeader).toBe(false)
+    expect(nativeVqlPresentation('vql_query', args, output, 'success').label).toBe('Queried Expenses')
+  })
 })
