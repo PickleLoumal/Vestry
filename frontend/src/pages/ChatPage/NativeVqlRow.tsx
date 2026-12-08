@@ -640,7 +640,7 @@ export function NativeVqlRow({
       }
     >
       {metrics.length > 0 ? (
-        <CodexAnalysisShell labels={workStatusLabels().table} prompt="VQL" command={metrics.map(m => `${m.name} = ${m.expression}`).join('\n')}
+        <CodexAnalysisShell prompt="VQL" command={metrics.map(m => `${m.name} = ${m.expression}`).join('\n')}
           status={failed ? 'failed' : status === 'success' ? 'succeeded' : status === 'inProgress' ? 'running' : 'unknown'}
           exitCode={null} validationMessage={failed ? 'Calculation failed' : undefined}
           output={failed ? error || '' : scalars.length ? scalars.map(([name, value]) =>

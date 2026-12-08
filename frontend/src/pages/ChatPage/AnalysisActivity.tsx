@@ -236,7 +236,6 @@ const AnalysisDetails = memo(function AnalysisDetails({
       })}
       {command ? (
         <CodexAnalysisShell
-          labels={h}
           command={command}
           output={diagnostics}
           outputDetails={fullStderr}

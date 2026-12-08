@@ -155,12 +155,29 @@ it('keeps the command output when reopening a result during its collapse', async
 })
 
 
-it('shows a command rejection from the call receipt once, inside the command table', async () => {
+it('renders a multiline Python command with its output in the native terminal', async () => {
+  const command = "python3 - <<'PY'\nprint(2 + 3)\nPY"
+  render(<AnalysisActivity isActive={false} details={{status: 'success', arguments: {cmd: command},
+    output: {status: 'succeeded', exit_code: 0, stdout: {text: '5'}}}} />)
+  await userEvent.click(screen.getByRole('button', {name: 'Ran python3'}))
+  const block = screen.getByText('print(2 + 3)', {exact: false, selector: '.cw-terminal-command code span'})
+    .closest('.cw-terminal-block')!
+  expect(block.querySelector('.cw-terminal-command code')?.textContent).toBe(command)
+  expect(block.querySelector('.cw-terminal-output')).toHaveTextContent('5')
+  expect(block.querySelector('.cw-terminal-footer')).toHaveTextContent('Success')
+  expect(screen.queryByRole('table')).toBeNull()
+})
+
+it('shows a command rejection from the call receipt once, inside the terminal', async () => {
   const user = userEvent.setup()
   render(<AnalysisActivity isActive={false} details={{status: 'error', arguments: {cmd: 'sleep 30'},
     error: {message: 'Command rejected'}}}/>)
   await user.click(screen.getByRole('button', {name: 'Failed sleep 30'}))
-  const table = within(screen.getByRole('table', {name: 'Command'}))
-  expect(table.getByText('sleep 30')).toBeVisible()
-  expect(table.getAllByText('Command rejected')).toHaveLength(1)
+  const command = screen.getByLabelText('$ sleep 30')
+  const terminal = command.closest('.cw-terminal-block')!
+  expect(command).toBeVisible()
+  expect(command.closest('table')).toBeNull()
+  expect(terminal.querySelector('.cw-terminal-output')).toHaveTextContent('Command rejected')
+  expect(terminal.querySelector('.cw-terminal-footer')).toHaveTextContent('Exit code unknown')
+  expect(screen.getAllByText('Command rejected')).toHaveLength(1)
 })
