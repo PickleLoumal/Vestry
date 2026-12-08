@@ -101,6 +101,7 @@ from vestry.runtime.accounting_barrier import (
     accounting_barrier_store_for,
     open_accounting_manifest,
 )
+from vestry.runtime.contracts import ToolActivityTitle
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
     DurableIntentLeaseLost,
@@ -1884,6 +1885,7 @@ class TurnCoordinator:
             output_index=pending.output_index,
             provider_turn=pending.provider_turn,
             raw_arguments=pending.raw_arguments,
+            activity_title=ToolActivityTitle.from_wire(pending.raw_arguments) if tool_def and tool_def.display.model_activity_title else None,
         )
         calls: list[BufferedToolCall] = [call] if execute_current else []
         from vestry.orchestrator.tool_policy import AutomationToolPolicyEngine
@@ -1949,6 +1951,7 @@ class TurnCoordinator:
                     output_index=deferred.output_index,
                     provider_turn=deferred.provider_turn,
                     raw_arguments=deferred.raw_arguments,
+                    activity_title=ToolActivityTitle.from_wire(deferred.raw_arguments) if deferred_tool_def and deferred_tool_def.display.model_activity_title else None,
                 )
             )
         queue: asyncio.Queue[

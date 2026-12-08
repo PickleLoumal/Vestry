@@ -21,6 +21,7 @@ from pydantic import (
     JsonValue,
     PlainSerializer,
     StringConstraints,
+    TypeAdapter,
     field_validator,
     model_serializer,
     model_validator,
@@ -766,24 +767,28 @@ class ToolArtifactRef(RuntimeModel):
     fetch_tool_name: str | None = Field(default=None)
 
 
-class ToolActivityTitle(BaseModel):
-    """Optional action description in the conversation's language."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
-
-    running: str = Field(
-        min_length=1,
-        max_length=80,
+ActivityDescription = Annotated[
+    str,
+    StringConstraints(
+        strict=True, strip_whitespace=True, min_length=1, max_length=80,
         pattern=r"^[^\x00-\x1f\x7f]+$",
-        description=(
-            "In the conversation language, name the action and target supported by this "
-            "call’s arguments. Use a short verb phrase suitable before and after execution. "
-            "Leave filter expressions, identifiers, dates and results in the details."
-        ),
-    )
+    ),
+    Field(description=(
+        "In the conversation language, name this action and its specific target "
+        "with a short verb phrase suitable before and after execution."
+    )),
+]
+activity_description = TypeAdapter(ActivityDescription)
+
+
+class ToolActivityTitle(BaseModel):
+    """An explicit Working phase."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    running: ActivityDescription
 
     @classmethod
-    def from_wire(cls, arguments: str | None) -> ToolActivityTitle | None:
+    def from_wire(cls, arguments: str | None) -> str | None:
         if arguments is None:
             return None
         try:
@@ -794,7 +799,8 @@ class ToolActivityTitle(BaseModel):
             ):
                 title = envelope["activity_title"]
                 if isinstance(title, dict):
-                    return cls(running=title.get("running"))
+                    title = title.get("running")
+                return activity_description.validate_python(title)
         except ValueError:
             pass
         return None

@@ -19,7 +19,7 @@ from vestry.attribution.contracts import (
 )
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.tool_evidence import EvidenceObservation
-from vestry.runtime.contracts import ExecutionMode, ToolActivityTitle, ToolLogicalIdentity
+from vestry.runtime.contracts import ExecutionMode, ToolLogicalIdentity, activity_description
 from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 
 if TYPE_CHECKING:
@@ -644,13 +644,8 @@ class ToolDef:
     def schema_digest(self) -> str:
         if self._schema_digest is not None:
             return self._schema_digest
-        input_schema = (
-            self.input_schema
-            if self.input_schema is not None
-            else {"type": "object", "properties": {}}
-        )
         encoded = json.dumps(
-            thaw_json_value(input_schema),
+            self.model_input_schema(),
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -923,28 +918,23 @@ class ToolDef:
             or candidate in self.semantics.aliases
         )
 
+    def model_input_schema(self) -> dict[str, Any]:
+        parameters = thaw_json_value(self.input_schema or {"type": "object", "properties": {}})
+        if not isinstance(parameters, dict):
+            raise TypeError("tool input schema must be a JSON object")
+        if self.display.model_activity_title:
+            parameters["properties"]["activity_title"] = activity_description.json_schema()
+            parameters.setdefault("required", []).append("activity_title")
+        return parameters
+
     def render_tool(self, context: Any = None) -> dict[str, Any]:
         if isinstance(self.handler, NativeToolAdapter):
             return self.handler.render(context)
-
-        input_schema = (
-            self.input_schema
-            if self.input_schema is not None
-            else {"type": "object", "properties": {}}
-        )
-        parameters = thaw_json_value(input_schema)
-        if not isinstance(parameters, dict):
-            raise TypeError("tool input schema must be a JSON object")
-        description = self.render_description(context)
-        if self.display.model_activity_title:
-            parameters["properties"]["activity_title"] = (
-                ToolActivityTitle.model_json_schema()
-            )
         return {
             "type": "function",
             "name": self.name,
-            "description": description,
-            "parameters": parameters,
+            "description": self.render_description(context),
+            "parameters": self.model_input_schema(),
             "strict": False,
         }
 

@@ -270,7 +270,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:eebe37fb4cfb4e74aa76490e00da361efb12fcf8379149e772b3799eca0777d3",
+        "schema_digest": "sha256:ccfe3966d7e9fb14447afef2e5d6198a25865695a86ef6eea3e8a1e70d4d075c",
         "tool_ref": "analysis_exec@147"
       },
       "display": {
@@ -311,23 +311,11 @@
           "additionalProperties": false,
           "properties": {
             "activity_title": {
-              "additionalProperties": false,
-              "description": "Optional action description in the conversation's language.",
-              "properties": {
-                "running": {
-                  "description": "In the conversation language, name the action and target supported by this call’s arguments. Use a short verb phrase suitable before and after execution. Leave filter expressions, identifiers, dates and results in the details.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Running",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "running"
-              ],
-              "title": "ToolActivityTitle",
-              "type": "object"
+              "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+              "type": "string"
             },
             "cmd": {
               "description": "Shell command to execute.",
@@ -363,7 +351,8 @@
             }
           },
           "required": [
-            "cmd"
+            "cmd",
+            "activity_title"
           ],
           "type": "object"
         },
@@ -3251,7 +3240,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:157a0d60f24ae9d03a1060d129de7b1e5a5d803ccb245a2978d12a85d1cf6f17",
+        "schema_digest": "sha256:309d5eb480fc67362081850b618cc4be37f2e902afb16fbf4be4ddffef16265e",
         "tool_ref": "market_fx_rates@3"
       },
       "display": {
@@ -3292,23 +3281,11 @@
           "additionalProperties": false,
           "properties": {
             "activity_title": {
-              "additionalProperties": false,
-              "description": "Optional action description in the conversation's language.",
-              "properties": {
-                "running": {
-                  "description": "In the conversation language, name the action and target supported by this call’s arguments. Use a short verb phrase suitable before and after execution. Leave filter expressions, identifiers, dates and results in the details.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Running",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "running"
-              ],
-              "title": "ToolActivityTitle",
-              "type": "object"
+              "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+              "type": "string"
             },
             "base_currency": {
               "description": "Currency to convert from (one unit).",
@@ -3323,7 +3300,8 @@
           },
           "required": [
             "base_currency",
-            "quote_currency"
+            "quote_currency",
+            "activity_title"
           ],
           "type": "object"
         },
@@ -3340,7 +3318,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:cccfd6e4dda7bb1064c88dca4fb188edd11eab8b098b358d00a02e8aae722ddb",
+        "schema_digest": "sha256:32a95a8c5e2c6be9e1d1d04b2391e7ccbe194bfe87faf5c48a372047ff032efc",
         "tool_ref": "market_macro_indicators@2"
       },
       "display": {
@@ -3381,23 +3359,11 @@
           "additionalProperties": false,
           "properties": {
             "activity_title": {
-              "additionalProperties": false,
-              "description": "Optional action description in the conversation's language.",
-              "properties": {
-                "running": {
-                  "description": "In the conversation language, name the action and target supported by this call’s arguments. Use a short verb phrase suitable before and after execution. Leave filter expressions, identifiers, dates and results in the details.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Running",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "running"
-              ],
-              "title": "ToolActivityTitle",
-              "type": "object"
+              "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+              "type": "string"
             },
             "as_of": {
               "description": "Required current ledger business date (YYYY-MM-DD). This tool does not serve historical macro observations; provider retrieval time is returned separately.",
@@ -3406,7 +3372,8 @@
             }
           },
           "required": [
-            "as_of"
+            "as_of",
+            "activity_title"
           ],
           "type": "object"
         },
@@ -3423,7 +3390,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:f1d2538f856965b2a924a83e3f89dc646c30d38a04df27f3d033ac26e384214a",
+        "schema_digest": "sha256:52b94a1f43590794578b68c84066f3b5863245e30bd3c083a97de3aed4f6f30d",
         "tool_ref": "market_quote_history@2"
       },
       "display": {
@@ -3465,23 +3432,11 @@
           "additionalProperties": false,
           "properties": {
             "activity_title": {
-              "additionalProperties": false,
-              "description": "Optional action description in the conversation's language.",
-              "properties": {
-                "running": {
-                  "description": "In the conversation language, name the action and target supported by this call’s arguments. Use a short verb phrase suitable before and after execution. Leave filter expressions, identifiers, dates and results in the details.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Running",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "running"
-              ],
-              "title": "ToolActivityTitle",
-              "type": "object"
+              "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+              "type": "string"
             },
             "period": {
               "default": "3mo",
@@ -3497,7 +3452,8 @@
             }
           },
           "required": [
-            "tickers"
+            "tickers",
+            "activity_title"
           ],
           "type": "object"
         },
@@ -4104,7 +4060,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:83a2f2d8d06dd2465bec6d6de5a982a6c4c4d5bd5e300850b226809dabaef3f3",
+        "schema_digest": "sha256:384b79480e941939f8a86f08769a1148a469e18db2f0b27401f220d3458d152a",
         "tool_ref": "spreadsheet_read@1"
       },
       "display": {
@@ -4155,23 +4111,11 @@
               "type": "string"
             },
             "activity_title": {
-              "additionalProperties": false,
-              "description": "Optional action description in the conversation's language.",
-              "properties": {
-                "running": {
-                  "description": "In the conversation language, name the action and target supported by this call’s arguments. Use a short verb phrase suitable before and after execution. Leave filter expressions, identifiers, dates and results in the details.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Running",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "running"
-              ],
-              "title": "ToolActivityTitle",
-              "type": "object"
+              "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+              "type": "string"
             },
             "max_matches": {
               "default": 50,
@@ -4217,7 +4161,8 @@
             }
           },
           "required": [
-            "source_id"
+            "source_id",
+            "activity_title"
           ],
           "title": "SpreadsheetRequest",
           "type": "object"
@@ -4420,7 +4365,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:4b2627e6d3b2b4d4364ef68c785597d656284b6b2c34d5d50c486ce1253b9aaa",
+        "schema_digest": "sha256:a2affc83b8726f8807ba0766accf37868d26493229eecaaf65999b8ae6782b67",
         "tool_ref": "update_running_summary@1"
       },
       "display": {
@@ -4457,10 +4402,10 @@
         "name": "update_running_summary",
         "parameters": {
           "additionalProperties": false,
-          "description": "Optional action description in the conversation's language.",
+          "description": "An explicit Working phase.",
           "properties": {
             "running": {
-              "description": "In the conversation language, name the action and target supported by this call’s arguments. Use a short verb phrase suitable before and after execution. Leave filter expressions, identifiers, dates and results in the details.",
+              "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
               "maxLength": 80,
               "minLength": 1,
               "pattern": "^[^\\x00-\\x1f\\x7f]+$",
@@ -4487,7 +4432,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:4ff38532c75259d7e396040322270f8457187e0e35f61b0f54761e9a9e770453",
+        "schema_digest": "sha256:0c8977a5f11c56fe849cfe7b6ff3a68906ba8f246902700244bb552140d89843",
         "tool_ref": "view_image@1"
       },
       "display": {
@@ -4526,23 +4471,11 @@
           "additionalProperties": false,
           "properties": {
             "activity_title": {
-              "additionalProperties": false,
-              "description": "Optional action description in the conversation's language.",
-              "properties": {
-                "running": {
-                  "description": "In the conversation language, name the action and target supported by this call’s arguments. Use a short verb phrase suitable before and after execution. Leave filter expressions, identifiers, dates and results in the details.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Running",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "running"
-              ],
-              "title": "ToolActivityTitle",
-              "type": "object"
+              "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+              "type": "string"
             },
             "detail": {
               "default": "high",
@@ -4580,6 +4513,9 @@
               "title": "Source Id"
             }
           },
+          "required": [
+            "activity_title"
+          ],
           "title": "ViewImageRequest",
           "type": "object"
         },
@@ -4676,7 +4612,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:0b4da3b4656f0d1d98f48431e8d937a10c46e279fa2d53b180cb67dfe2566f8b",
+        "schema_digest": "sha256:082c9562cb698a454385b6f50c2d6a6fe99f26e59d7dfa4ff508e9b04d5b10f0",
         "tool_ref": "vql_propose@7"
       },
       "display": {
@@ -4733,23 +4669,11 @@
               "type": "string"
             },
             "activity_title": {
-              "additionalProperties": false,
-              "description": "Optional action description in the conversation's language.",
-              "properties": {
-                "running": {
-                  "description": "In the conversation language, name the action and target supported by this call’s arguments. Use a short verb phrase suitable before and after execution. Leave filter expressions, identifiers, dates and results in the details.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Running",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "running"
-              ],
-              "title": "ToolActivityTitle",
-              "type": "object"
+              "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+              "type": "string"
             },
             "bindings": {
               "additionalProperties": {
@@ -4785,7 +4709,8 @@
           "required": [
             "domain",
             "action",
-            "parameters"
+            "parameters",
+            "activity_title"
           ],
           "type": "object"
         },
@@ -4802,7 +4727,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:e771c97cb9367742ff543dc154e2c2cf1d63a979cefc8abe7ec1f20bddcba114",
+        "schema_digest": "sha256:97692658cd1afa0992d878a30d216be57dc3ce8d4dfd295175c1daa549c27dc1",
         "tool_ref": "vql_query@1"
       },
       "display": {
@@ -5233,23 +5158,11 @@
           "additionalProperties": false,
           "properties": {
             "activity_title": {
-              "additionalProperties": false,
-              "description": "Optional action description in the conversation's language.",
-              "properties": {
-                "running": {
-                  "description": "In the conversation language, name the action and target supported by this call’s arguments. Use a short verb phrase suitable before and after execution. Leave filter expressions, identifiers, dates and results in the details.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Running",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "running"
-              ],
-              "title": "ToolActivityTitle",
-              "type": "object"
+              "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+              "type": "string"
             },
             "aggregates": {
               "items": {
@@ -5398,6 +5311,9 @@
               "type": "array"
             }
           },
+          "required": [
+            "activity_title"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -5413,7 +5329,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:7169dffaee3e2581052f42c182ad120d9087e0accddce6917daaa3c376ddeeb9",
+        "schema_digest": "sha256:a722456d5e626c71a93131acc6a1a31a373158f52fa552808fdcc2b62ab7c596",
         "tool_ref": "vql_write@1"
       },
       "display": {
@@ -5521,23 +5437,11 @@
           "description": "Named domain commands and field dependencies in one ledger transaction.",
           "properties": {
             "activity_title": {
-              "additionalProperties": false,
-              "description": "Optional action description in the conversation's language.",
-              "properties": {
-                "running": {
-                  "description": "In the conversation language, name the action and target supported by this call’s arguments. Use a short verb phrase suitable before and after execution. Leave filter expressions, identifiers, dates and results in the details.",
-                  "maxLength": 80,
-                  "minLength": 1,
-                  "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                  "title": "Running",
-                  "type": "string"
-                }
-              },
-              "required": [
-                "running"
-              ],
-              "title": "ToolActivityTitle",
-              "type": "object"
+              "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+              "type": "string"
             },
             "commands": {
               "items": {
@@ -5564,7 +5468,8 @@
             }
           },
           "required": [
-            "commands"
+            "commands",
+            "activity_title"
           ],
           "title": "MutationProgram",
           "type": "object"

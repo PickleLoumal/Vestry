@@ -22,7 +22,6 @@ from vestry.orchestrator.ask_user_question import (
 from vestry.orchestrator.tool_contract import (
     ExecutionMode,
     ResourceClaim,
-    ToolActivityTitle,
     ToolDef,
     ToolHandler,
 )
@@ -112,17 +111,7 @@ class BufferedToolCall:
     output_index: int | None = None
     provider_turn: int = 0
     raw_arguments: str | None = field(default=None, compare=False, repr=False)
-    activity_title: ToolActivityTitle | None = field(
-        init=False, default=None, compare=False
-    )
-
-    def __post_init__(self) -> None:
-        # Frozen provider arguments also survive permission checkpoints. Business
-        # arguments remain the sole inputs to handlers, policies and cache keys.
-        if self.tool_def is not None and self.tool_def.display.model_activity_title:
-            object.__setattr__(
-                self, "activity_title", ToolActivityTitle.from_wire(self.raw_arguments)
-            )
+    activity_title: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,7 +153,7 @@ class SchedulerToolStart:
     item_id: str | None = field(default=None, compare=False)
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
-    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
+    activity_title: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +168,7 @@ class SchedulerToolResult:
     item_id: str | None = field(default=None, compare=False)
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
-    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
+    activity_title: str | None = field(default=None, compare=False)
 
     @property
     def summary(self) -> str:

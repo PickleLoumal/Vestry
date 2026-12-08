@@ -54,7 +54,6 @@ from vestry.orchestrator.ask_user_question import (
 )
 from vestry.orchestrator.stream_coalescing import coalesce_response_stream
 from vestry.orchestrator.tool_contract import (
-    ToolActivityTitle,
     ToolApprovalResolutionContext,
     ToolDef,
 )
@@ -108,6 +107,7 @@ from vestry.orchestrator.tool_scheduler import (
     SchedulerToolStart,
     ToolSchedulerV2,
 )
+from vestry.runtime.contracts import ToolActivityTitle
 from vestry.runtime.durable_intent import (
     IntentFrontierCompaction,
     IntentFrontierState,
@@ -266,7 +266,7 @@ class RuntimeToolStart:
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
-    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
+    activity_title: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -310,7 +310,7 @@ class RuntimeToolEnd:
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
-    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
+    activity_title: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1076,6 +1076,7 @@ class ModelToolLoop:
                 else index,
                 provider_turn=provider_turn,
                 raw_arguments=item.arguments,
+                activity_title=ToolActivityTitle.from_wire(item.arguments) if target and target.display.model_activity_title else None,
             )
         tool_def = effective_call.tool_def
         arguments = dict(effective_call.arguments)
@@ -1152,6 +1153,7 @@ class ModelToolLoop:
                 else index,
                 provider_turn=provider_turn,
                 raw_arguments=item.arguments,
+                activity_title=effective_call.activity_title,
             )
         logger.info(
             "tool_invocation_resolved",
@@ -1195,6 +1197,7 @@ class ModelToolLoop:
             output_index=output_index,
             provider_turn=provider_turn,
             raw_arguments=item.arguments,
+            activity_title=effective_call.activity_title,
         )
 
     async def _execute_tool_result_fetch(

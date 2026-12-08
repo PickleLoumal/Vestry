@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from typing import Any
 
 from vestry.orchestrator.tool_contract import (
-    ToolActivityTitle,
     ToolDef,
     ToolDisplaySpec,
 )
@@ -156,7 +155,7 @@ def build_tool_call_display(
     *,
     tool_name: str,
     arguments: dict[str, Any],
-    activity_title: ToolActivityTitle | None = None,
+    activity_title: str | None = None,
 ) -> dict[str, Any]:
     display_name = _display_name(tool_def)
     if tool_name == SKILL_TOOL_NAME and isinstance(arguments.get("skill"), str):
@@ -184,7 +183,7 @@ def build_tool_call_display(
     if is_user_hidden_tool_call(tool_name=tool_name, arguments=arguments):
         payload["hidden"] = True
     if activity_title is not None:
-        payload.update(label=activity_title.running, label_source="model")
+        payload["action_label"] = activity_title
     if tool_name == SKILL_TOOL_NAME:
         payload["user_facing_name"] = display_name
     return payload
@@ -212,7 +211,7 @@ def build_tool_result_display(
     summary: str | None,
     output: Any,
     status: str,
-    activity_title: ToolActivityTitle | None = None,
+    activity_title: str | None = None,
 ) -> dict[str, Any]:
     display_name = _display_name(tool_def)
     context = {
@@ -252,13 +251,9 @@ def build_tool_result_display(
         tag=_display_tag(tool_def, context),
     )
     if activity_title is not None:
-        payload["action_label"] = activity_title.running
+        payload["action_label"] = activity_title
     result = output if isinstance(output, Mapping) else {}
-    if tool_name == "update_running_summary" or (
-        tool_name == "vql_query"
-        and status == "error"
-        and result.get("response_action") == "repair_call"
-    ):
+    if tool_name == "update_running_summary":
         payload["hidden"] = True
     internal_failure = _internal_failure_label(tool_name, result)
     if internal_failure:

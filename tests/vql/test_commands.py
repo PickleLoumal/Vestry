@@ -471,14 +471,14 @@ def test_write_validates_command_shape_after_projecting_activity_title(
     definition = _build_registry().registry.get("vql_write")
     assert "activity_title" in definition.render_tool()["parameters"]["properties"]
     schema = definition.render_tool()["parameters"]
-    assert schema["required"] == ["commands"]
+    assert schema["required"] == ["commands", "activity_title"]
     assert set(schema["properties"]) == {"commands", "outputs", "activity_title"}
     command = {"commands": [{**dinner_command, "name": f"row{i}"} for i in range(count)]}
     args = validate_tool_arguments(
         definition,
         {
             **command,
-            "activity_title": {"running": "记录午餐"},
+            "activity_title": "记录午餐",
         },
     )
     assert args == command

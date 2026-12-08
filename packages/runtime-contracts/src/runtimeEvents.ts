@@ -499,7 +499,7 @@ export const normalizeToolDisplay = (value: unknown): NormalizedToolDisplay | nu
   if (!parsed.success) return null
   const display = parsed.data
   if (display.state === 'running' && display.label_source === 'model' && display.label) {
-    return { ...display, action_label: display.label }
+    return { ...display, action_label: display.action_label ?? display.label }
   }
   if (display.label_source === 'model' && display.state !== 'running') {
     return { ...display, label: null }

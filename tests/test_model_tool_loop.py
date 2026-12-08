@@ -1319,10 +1319,8 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
     names = ("analysis_exec", "vql_query")
     for definition in (execute, query):
         declaration = definition.render_tool()["parameters"]
-        assert set(declaration["properties"]["activity_title"]["required"]) == {
-            "running",
-        }
-        assert "activity_title" not in declaration.get("required", [])
+        assert declaration["properties"]["activity_title"]["type"] == "string"
+        assert "activity_title" in declaration["required"]
         assert "activity_title" not in definition.input_schema["properties"]
     for definition in (write, describe):
         assert (
@@ -1336,10 +1334,7 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
     )
     with pytest.raises(ToolInvocationResolutionError):
         validate_tool_arguments(execute, {"cmd": "true", "undeclared": "input"})
-    titles = (
-        {"running": "核对月度收支", "completed": "已核对月度收支"},
-        {"running": "读取历史交易", "completed": "已读取历史交易"},
-    )
+    titles = ("核对月度收支", "读取历史交易")
     calls = [
         ResponseToolCall(
             call_id=name,
@@ -1385,21 +1380,21 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
         provider_turn=0,
         advertised_names=loop._resolved_tools().function_names,
     )
-    restored = replace(
-        buffered,
-        raw_arguments=json.dumps({**arguments[1], "activity_title": titles[0]}),
-    )
-    assert buffered.arguments == restored.arguments == arguments[1]
-    assert _operation_key(buffered) == _operation_key(restored)
-    assert restored.activity_title.running == titles[0]["running"]
-    assert replace(buffered, raw_arguments="{}").activity_title is None
-    assert (
-        replace(
-            buffered,
-            raw_arguments=json.dumps({"activity_title": {"running": "bad\nlabel"}}),
-        ).activity_title
-        is None
-    )
+    assert buffered.arguments == arguments[1]
+    assert buffered.activity_title == titles[1]
+    assert _operation_key(buffered) == _operation_key(replace(buffered, activity_title=titles[0]))
+    for value in ({}, {"activity_title": " "}, {"activity_title": {"running": titles[1]}}):
+        rejected = await loop._buffer_tool_call(
+            replace(calls[1], arguments=json.dumps({**arguments[1], **value})),
+            metadata=None,
+            index=1,
+            provider_turn=0,
+            advertised_names=loop._resolved_tools().function_names,
+        )
+        outcome = await rejected.handler(rejected.arguments, call_id=rejected.call_id)
+        assert outcome.response_action == "repair_call"
+        assert outcome.execution_state == "not_started"
+    assert received == []
 
     events = [
         event
@@ -1436,10 +1431,10 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
         )
 
         done = terminal(end, end.outcome.event_status, end.output)
-        assert (live["label_source"], live["label"]) == ("model", title["running"])
+        assert live["action_label"] == title
         assert "label_source" not in done
         assert done["label"] == "outcome"
-        assert done["action_label"] == title["running"]
+        assert done["action_label"] == title
         assert "label_source" not in terminal(end, "error", {"status": "failed"})
         if name == "analysis_exec":
             assert "label_source" not in terminal(end, "success", {"status": "running"})

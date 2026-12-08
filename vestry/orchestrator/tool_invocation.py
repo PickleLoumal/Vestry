@@ -28,6 +28,7 @@ from vestry.orchestrator.tool_runtime_state import (
     DiscoveredCapability,
     ToolRuntimeState,
 )
+from vestry.runtime.contracts import activity_description
 from vestry.runtime.json_types import thaw_json_value
 
 _SEARCH_GRANT_SOURCES = frozenset({"exact", "browse", "bm25"})
@@ -317,6 +318,7 @@ class EffectiveToolCall:
     arguments: dict[str, Any]
     tool_def: ToolDef
     discovery_provenance: dict[str, Any] | None = None
+    activity_title: str | None = None
 
 
 def validate_tool_arguments(
@@ -576,6 +578,17 @@ def resolve_effective_tool_call(
             f"{tool_def.name!r} is unavailable in this turn. Use an advertised tool.",
             details={"tool_ref": tool_ref},
         )
+    title = None
+    if tool_def.display.model_activity_title:
+        try:
+            title = activity_description.validate_python(arguments.get("activity_title"))
+        except PydanticValidationError as exc:
+            error = exc.errors(include_input=False, include_url=False)[0]
+            raise ToolInvocationResolutionError.invalid_schema(tool_ref, [{
+                "path": "$.activity_title",
+                "code": error["type"] if "activity_title" in arguments else "required",
+                "message": error["msg"] if "activity_title" in arguments else "a short action description is required",
+            }]) from None
     arguments = validate_tool_arguments(tool_def, arguments)
     return EffectiveToolCall(
         call_id=call_id,
@@ -585,6 +598,7 @@ def resolve_effective_tool_call(
         arguments=dict(arguments),
         tool_def=tool_def,
         discovery_provenance=grant.to_dict() if grant else None,
+        activity_title=title,
     )
 
 

@@ -120,8 +120,62 @@ async def resolve_archived_answer_drafts(memory, user_id, thread_id, records):
     return tuple(result)
 
 
+async def _restore_call_descriptions(memory, user_id, thread_id, records):
+    from vestry.runtime.contracts import ToolActivityTitle
+
+    candidates = {}
+    for record in records:
+        item = record.payload.get("item") or {}
+        display = item.get("display") or {}
+        if (
+            record.record_kind in ("item_started", "item_completed")
+            and item.get("type") == "dynamicToolCall"
+            and item.get("tool") in ("analysis_exec", "vql_query", "vql_write")
+            and item.get("callId")
+            and not display.get("action_label")
+            and not (
+                display.get("state") == "running"
+                and display.get("label_source") == "model"
+                and display.get("label")
+            )
+        ):
+            candidates[record.sequence] = (record.turn_id, item["callId"])
+    if not candidates:
+        return records
+    async with memory._connection() as conn:
+        rows = await conn.fetch(
+            """SELECT r.turn_id, r.payload#>>'{item,call_id}' AS call_id,
+                      r.payload#>>'{item,arguments}' AS arguments
+                 FROM chat_visible_records r
+                WHERE r.user_id=$1 AND r.thread_id=$2 AND r.turn_id=ANY($3::text[])
+                  AND r.record_kind='context_marker' AND r.payload->>'markerKind'='response_item'
+                  AND r.payload#>>'{item,type}'='function_call'
+                  AND r.payload#>>'{item,call_id}'=ANY($4::text[])
+                ORDER BY r.sequence""",
+            user_id, thread_id, list({turn for turn, _ in candidates.values()}),
+            list({call for _, call in candidates.values()}),
+        )
+    titles = {
+        (row["turn_id"], row["call_id"]): title
+        for row in rows
+        if row["call_id"] and (title := ToolActivityTitle.from_wire(row["arguments"]))
+    }
+    restored = []
+    for record in records:
+        key = candidates.get(record.sequence)
+        if key:
+            item = record.payload["item"]
+            title = titles.get(key)
+            if title:
+                display = {**(item.get("display") or {}), "action_label": title}
+                record = replace(record, payload={**record.payload, "item": {**item, "display": display}})
+        restored.append(record)
+    return tuple(restored)
+
+
 async def hydrate_visible_history(memory, user_id, thread_id, records):
     records = await resolve_archived_answer_drafts(memory, user_id, thread_id, records)
+    records = await _restore_call_descriptions(memory, user_id, thread_id, records)
     return await hydrate_legacy_reasoning_summaries(memory, user_id, thread_id, records)
 
 
