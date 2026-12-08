@@ -1,3 +1,5 @@
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
+import { workStatusLabels } from './workActivity'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { CommentaryBookIcon } from '@/components/ui/Icons'
 import { useContext, type ReactNode } from 'react'
@@ -19,7 +21,7 @@ export function SkillActivity({ metadata, details, isActive, leadingVisual }: {
   const { direct } = useContext(ToolActivityHost)
   const openSource = useChatSourcePreview()
   const phase = details?.status ?? (isActive ? 'inProgress' : 'unknown')
-  const failed = phase === 'error'
+  const error = phase === 'error' && (text(details?.error) || text(record(details?.error).message) || text(details?.summary))
   const running = phase === 'inProgress'
   const { id, resource, title, verb } = skillReadDescription(details?.arguments ?? metadata.arguments,
     metadata, phase, text(record(metadata.display).user_facing_name))
@@ -35,6 +37,8 @@ export function SkillActivity({ metadata, details, isActive, leadingVisual }: {
           body: text(metadata.protocol_markdown) || undefined,
         })}>{caption}</button> : <span className="min-w-0 truncate vcw-source-name">{caption}</span>}
     </div>
-    {failed && <p className="vcw-activity-detail-rail text-red-ink">{text(details?.error) || text(record(details?.error).message) || text(details?.summary)}</p>}
+    {error && <VestryDataTable activity aria-label={workStatusLabels().table.error}>
+      <tbody><tr><th scope="row">{workStatusLabels().table.error}</th><td>{error}</td></tr></tbody>
+    </VestryDataTable>}
   </div>
 }

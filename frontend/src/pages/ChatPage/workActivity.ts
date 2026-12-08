@@ -87,8 +87,6 @@ export const isEvidenceCheck = (item: RunTimelineItem): item is WorkActivityItem
 
 const statusLabels = {
   en: {
-    completedActivities: (n: number) => `Completed ${n} activities`,
-    failedCalls: (n: number, total: number, allTools: boolean) => `${n === total ? n : n + ' / ' + total} ${allTools ? 'tool calls' : 'activities'} failed`,
     automationChanges: {
       create: 'Created automation', update: 'Updated automation', pause: 'Paused automation', resume: 'Resumed automation',
       delete: 'Deleted automation', reset_memory: 'Reset automation memory', finalize: 'Finalized automation report', run_now: 'Automation run',
@@ -121,8 +119,6 @@ const statusLabels = {
     calculation: { inProgress: 'Calculating', success: 'Calculated', error: 'Calculation failed', unknown: 'Calculation outcome unknown' },
   },
   Hans: {
-    completedActivities: (n: number) => `已完成 ${n} 项活动`,
-    failedCalls: (n: number, total: number, allTools: boolean) => `${n === total ? n : n + ' / ' + total} 项${allTools ? '调用' : '活动'}失败`,
     automationChanges: {
       create: '已创建自动化任务', update: '已更新自动化任务', pause: '已暂停自动化任务', resume: '已恢复自动化任务',
       delete: '已删除自动化任务', reset_memory: '已重置自动化记忆', finalize: '已完成自动化报告', run_now: '自动化运行',
@@ -155,8 +151,6 @@ const statusLabels = {
     calculation: { inProgress: '正在计算', success: '已计算', error: '指标计算失败', unknown: '指标计算结果未知' },
   },
   Hant: {
-    completedActivities: (n: number) => `已完成 ${n} 項活動`,
-    failedCalls: (n: number, total: number, allTools: boolean) => `${n === total ? n : n + ' / ' + total} 項${allTools ? '呼叫' : '活動'}失敗`,
     automationChanges: {
       create: '已建立自動化任務', update: '已更新自動化任務', pause: '已暫停自動化任務', resume: '已恢復自動化任務',
       delete: '已刪除自動化任務', reset_memory: '已重設自動化記憶', finalize: '已完成自動化報告', run_now: '自動化執行',

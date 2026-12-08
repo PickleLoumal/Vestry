@@ -975,6 +975,8 @@ function recordedToolStatus(step: LogChunk, display?: NormalizedToolDisplay | nu
     case 'failed':
     case 'declined':
       return 'error'
+    case 'unknown':
+      return 'unknown'
     case 'calling':
     case 'executing':
     case 'running':
@@ -1248,7 +1250,7 @@ export const mergeRunTimelineItems = (
  * how a yielded command exited; a missing poll does not establish cancellation. */
 export function finishTimelineTools(
   items: RunTimelineItem[] | undefined,
-  { outcomes, errorSummary }: { outcomes?: AnalysisOutcomes; errorSummary?: string }
+  { outcomes }: { outcomes?: AnalysisOutcomes } = {}
 ): RunTimelineItem[] | undefined {
   return items?.map((item) => {
     if (item.kind !== 'tool') return item
@@ -1262,27 +1264,19 @@ export function finishTimelineTools(
         ...item,
         details: {
           ...item.details,
-          status: receipt?.status === 'succeeded' ? 'success' : 'error',
+          status: receipt?.status === 'succeeded' ? 'success' : receipt ? 'error' : 'unknown',
           durationMs: receipt?.duration_ms ?? null,
           output: { ...output, ...(receipt ?? { status: 'unknown', duration_ms: null }) },
         },
       }
     }
-    if (status !== 'running' || errorSummary === undefined) return item
-    const metadata = recordValue(item.step.metadata)
-    const display = metadata.display
+    if (status !== 'running') return item
     return {
       ...item,
-      details: { ...item.details, status: 'error', summary: errorSummary },
+      details: { ...item.details, status: 'unknown' },
       step: {
         ...item.step,
-        action: errorSummary,
-        metadata: {
-          ...metadata,
-          status: 'error',
-          summary: errorSummary,
-          ...(isPlainRecord(display) ? { display: { ...display, state: 'error', label: errorSummary } } : {}),
-        },
+        metadata: { ...item.step.metadata, status: 'unknown' },
       },
     }
   })

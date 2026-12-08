@@ -608,9 +608,7 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => {
         const hasVisibleAnswer =
           message.content.trim().length > 0 || Boolean(message.document && message.attribution)
-        const settledTimeline = finishTimelineTools(message.runTimeline, {
-          errorSummary: action.errorMessage,
-        })
+        const settledTimeline = finishTimelineTools(message.runTimeline)
         return {
           ...message,
           isLoading: false,

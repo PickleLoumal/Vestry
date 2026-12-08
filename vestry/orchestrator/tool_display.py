@@ -65,7 +65,7 @@ _GROUP_TITLES = {
     "web": ("Reviewing web sources", "Reviewed web sources"),
     "ledger": ("Reviewing the ledger", "Reviewed the ledger"),
     "market": ("Checking market data", "Checked market data"),
-    "memory": ("Reading preferences", "Read preferences"),
+    "memory": ("Reviewing memory", "Reviewed memory"),
     "automation": ("Reviewing automations", "Reviewed automations"),
 }
 _CAPABILITY_TITLES = {

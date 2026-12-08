@@ -142,21 +142,14 @@ export function MemoryActivity({
     : operation === 'save_page' && edits[0]?.change.kind === 'added'
       ? 'Created'
       : completedVerb
-  const queries = (
-    Array.isArray(metadata.queries)
-      ? metadata.queries
-      : Array.isArray(args.queries)
-        ? args.queries
-        : []
-  )
-    .map(text)
-    .filter(Boolean)
   const target =
     requestedPaths.length > 1
-      ? `${requestedPaths.length} ${collectionName(path)}`
+      ? collectionName(path)
       : conversationId(path) || topicId(path)
         ? sourceFor({ path, title: metadata.title }).title
-        : collectionName(path)
+        : path.startsWith('knowledge/') && path.replace(/\/$/, '') !== 'knowledge'
+          ? directoryName(path)
+          : collectionName(path)
   const role = text(metadata.role) || text(args.role)
   const label = failed
     ? organization ? 'Memory update failed' : 'Memory action failed'
@@ -164,11 +157,9 @@ export function MemoryActivity({
       ? running
         ? 'Organizing memories'
         : organizationLabels[text(metadata.stage)] || 'Memory update queued'
-      : operation === 'search' && role && !queries.length
+      : operation === 'search' && role
         ? `${verb} ${role === 'user' ? 'your' : 'assistant'} messages in ${target}`
-        : operation === 'search' && queries.length
-          ? `${verb} for ${queries.join(' · ')} in ${target}`
-          : `${verb} ${target}`
+        : `${verb} ${target}`
 
   function sourceFor(row: Record<string, unknown>): ChatSourceBrowseEntry {
     const sourcePath = text(row.path)
@@ -265,7 +256,6 @@ export function MemoryActivity({
           {failed || collection || organization ? label : verb}
         </span>
       )}
-      {collection && rows.length > 0 && <span className="text-subtle">· {rows.length}</span>}
       {!collection && hasDetails && (
         <>
           <span className="min-w-0 truncate vcw-source-name">

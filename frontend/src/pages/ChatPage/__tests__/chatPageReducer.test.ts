@@ -348,7 +348,7 @@ describe('chatPageReducer', () => {
       runTimeline: expect.arrayContaining([
         expect.objectContaining({
           kind: 'tool',
-          step: expect.objectContaining({ metadata: expect.objectContaining({ status: 'error' }) }),
+          step: expect.objectContaining({ metadata: expect.objectContaining({ status: 'unknown' }) }),
         }),
         expect.objectContaining({ kind: 'error', message: 'Provider failed' }),
       ]),
