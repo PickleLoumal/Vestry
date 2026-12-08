@@ -58,17 +58,6 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: ${{ inputs.accepted_recovery_source_sha && '0' || '1' }}
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /VERSION
-            /uv.lock
-            /pyproject.toml
-            /vestry/_version.py
-            /desktop/package.json
-            /desktop/package-lock.json
-            /desktop/scripts/sync-release-version.mjs
-            /desktop/scripts/render-changelog-release-notes.mjs
-            /frontend/src/pages/ChangelogPage/data.ts
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
