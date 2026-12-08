@@ -46,6 +46,7 @@ def is_local_citation_defect(issue: dict) -> bool:
         and (bool(issue["claim"]) or code in {
             "UNRESOLVED_WEB_CITATION", "INVALID_CITATION_MARKER", "INVALID_VALUE_MARKER",
             "UNKNOWN_EVIDENCE_ALIAS", "DETACHED_CITATION_MARKER", "DETACHED_VALUE_MARKER",
+            "MALFORMED_ATTRIBUTION_MARKER",
         })
     )
 

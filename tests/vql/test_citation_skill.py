@@ -201,6 +201,8 @@ def test_draft_check_returns_the_flagged_claim_and_accepts_its_repair():
     "unbound",
     [
         "【cite:v1】",
+        "【v1】",
+        "【v1†L22-L26】",
         "［cite：v1］",  # noqa: RUF001 - exercise the original delimiters
         "【24.00 HKD](value:v1)",
         "【24.00 HKD】(value:v1)",

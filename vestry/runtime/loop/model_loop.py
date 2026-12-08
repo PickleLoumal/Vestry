@@ -4108,6 +4108,7 @@ class ModelToolLoop:
             if self._evidence_review and final_response_identity:
                 review = await self._evidence_review.review(
                     final_text, final_response_identity,
+                    visible_evidence_ids=visible_evidence_ids,
                     allow_revision=(
                         citation_revision_count < self._progress_policy.max_citation_revisions
                         and next_turn_index < self._progress_policy.max_provider_turns

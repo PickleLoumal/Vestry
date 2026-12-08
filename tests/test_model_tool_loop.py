@@ -7766,7 +7766,7 @@ async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only
     from vestry.runtime.loop.source_evidence import DraftReview
 
     class Review:
-        async def review(self, text, _identity, *, allow_revision):
+        async def review(self, text, _identity, *, allow_revision, visible_evidence_ids):
             if text == "verified":
                 return DraftReview(text)
             assert allow_revision

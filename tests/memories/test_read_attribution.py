@@ -328,3 +328,41 @@ def test_captured_wiki_excerpt_has_one_authoring_role_after_compaction(kind):
     catalog = format_evidence_catalog(run.freeze())
     assert cell["citation_marker"] in catalog and "[cite:1]" not in catalog
     assert item.literal.lexical_value == raw["content"]
+
+
+async def test_follow_up_revision_uses_only_retained_passages():
+    from unittest.mock import AsyncMock
+
+    from vestry.runtime.loop.source_evidence import TurnEvidenceReview
+
+    previous = AttributionRun.open(run_id="old", session_id="session")
+    old_handles = previous.ingest_tool_result(
+        call_id="read",
+        tool_name="document",
+        drafts=tuple(
+            EvidenceDraft(
+                source="document",
+                kind="observation",
+                label=subject,
+                display_value=subject * size,
+                source_revision="revision",
+                locator=subject,
+            )
+            for subject, size in [("meeting", 2500), ("unrelated", 1)]
+        ),
+    )
+    run = AttributionRun.open(run_id="new", session_id="session")
+    retained, _ = run.import_snapshot(
+        previous.freeze(), evidence_ids=tuple(h.evidence_id for h in old_handles)
+    )
+    result = await TurnEvidenceReview(run, "reader", None, AsyncMock()).review(
+        f"碰面地点见通知。【{retained.model_reference}】",
+        {},
+        allow_revision=True,
+        visible_evidence_ids={retained.evidence_id},
+    )
+    assert result.action == "revise"
+    (cell,) = json.loads(result.feedback)["evidence"]
+    assert cell["ref"] == retained.model_reference
+    assert cell["truncated"] and cell["value"].startswith("meeting")
+    assert "unrelated" not in result.feedback

@@ -4,4 +4,4 @@ Return the complete answer in the user's language and requested response format.
 
 For a completed action, confirm the requested outcome in one sentence using the committed receipt. Include the description and amount when confirming a transaction. Leave out lookup statistics and internal identifiers unless the user asked for them.
 
-Copy the value_marker exactly where its source value belongs in the sentence. The marker replaces the entire value, including its unit or label text. For example, write “金额 [value:v1]，分类 [value:v2]” when those two evidence cells hold the amount and category. The renderer displays each value in place. For a qualitative claim, use the supporting citation_marker or retrieved page URL. Retain material findings that the evidence supports and omit unsupported details.
+Copy the value_marker exactly where its source value belongs in the sentence. The marker replaces the entire value, including its unit or label text. For a qualitative claim, use the supporting citation_marker or retrieved page URL. Retain material findings that the evidence supports and omit unsupported details.
