@@ -5,8 +5,7 @@ parses out of model/tool answer text:
 
 - inline anchors: ``[fact:<alias>]`` renders the source-owned label and value;
   ``[value:<alias>]`` renders a value and ``[cite:<alias>[,<alias>...]]`` a citation.
-- result anchors: ``[Result](result:<reference>)`` embed a table as a standalone block
-  or cite that result when used inline.
+- result anchors: ``[Result](result:<reference>)`` embed a table as a standalone block.
 - block anchors: ``[artifact:<artifact_id>]`` and ``[proposal:<group_id>]``
   compile into ``ArtifactRefBlock`` / ``ProposalRefBlock`` at their authored
   position, separating any surrounding paragraph text.

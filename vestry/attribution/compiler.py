@@ -74,7 +74,9 @@ from vestry.attribution.quantity_parser import (
     source_entity_spans,
 )
 from vestry.attribution.references import (
+    UNBOUND_REFERENCE_RE,
     ModelEvidenceReferenceIndex,
+    is_model_evidence_reference,
 )
 
 from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
@@ -150,7 +152,6 @@ class _CompilationState:
     evidence_by_alias: dict[str, EvidenceItem] = field(init=False)
     formula_by_output: dict[str, FormulaRecord] = field(init=False)
     result_evidence_ids: list[str] = field(default_factory=list)
-    result_presentation_ids: set[str] = field(default_factory=set)
     entity_names: tuple[str, ...] = field(init=False)
     references: ModelEvidenceReferenceIndex = field(init=False)
 
@@ -739,6 +740,8 @@ class _MarkdownAttributionCompiler:
                 )
                 block_id = self.state.next_id("block")
             elif item.type in {"result", "records"}:
+                if item.evidence_ids[0] in self.state.result_evidence_ids:
+                    continue
                 flush()
                 if blocks and blocks[-1].block_id == block_id:
                     block_id = self.state.next_id("block")
@@ -752,15 +755,6 @@ class _MarkdownAttributionCompiler:
                 segment.append(item)
         flush()
         return blocks
-
-    def _result_citation(self, reference: str) -> _RawInline:
-        root = self._result_root(reference)
-        exists = root is not None and isinstance(root.metadata.get("vql_result"), dict)
-        return _RawInline(
-            type="citation",
-            evidence_ids=(root.evidence_id,) if exists else (),
-            issue_code=None if exists else "UNKNOWN_EVIDENCE_ALIAS",
-        )
 
     def _result_root(self, reference: str) -> EvidenceItem | None:
         return (
@@ -781,8 +775,6 @@ class _MarkdownAttributionCompiler:
         if not isinstance(manifest, dict):
             raise AttributionContractError("Table layout requires a VQL result")
         self.state.result_evidence_ids.append(root.evidence_id)
-        if presentation_id := manifest.get("presentation_id"):
-            self.state.result_presentation_ids.add(presentation_id)
         columns = manifest.get("default_columns") or list(manifest["columns"])
         if not columns or any(c not in manifest["columns"] for c in columns):
             raise AttributionContractError("Unknown result column")
@@ -861,8 +853,6 @@ class _MarkdownAttributionCompiler:
             raise AttributionContractError("Record layout requires a VQL result")
         columns = manifest.get("default_columns") or list(manifest["columns"])
         self.state.result_evidence_ids.append(root.evidence_id)
-        if identity := manifest.get("presentation_id"):
-            self.state.result_presentation_ids.add(identity)
         blocks = []
         for row in manifest["rows"]:
             raw = []
@@ -973,36 +963,63 @@ class _MarkdownAttributionCompiler:
                             )
                         )
                 elif href.lower().startswith("result:"):
-                    if result_blocks:
-                        root = self._result_root(href[7:])
-                        if root is not None and isinstance(
-                            root.metadata.get("vql_result"), dict
-                        ):
-                            result.append(
-                                _RawInline(
-                                    type="result",
-                                    text=label,
-                                    evidence_ids=(root.evidence_id,),
-                                )
+                    root = self._result_root(href[7:])
+                    own_line = (
+                        result_blocks
+                        and (
+                            index == 0
+                            or tokens[index - 1].type in {"softbreak", "hardbreak"}
+                        )
+                        and (
+                            close_index + 1 == len(tokens)
+                            or tokens[close_index + 1].type
+                            in {"softbreak", "hardbreak"}
+                        )
+                    )
+                    if root is None or not isinstance(
+                        root.metadata.get("vql_result"), dict
+                    ):
+                        result.append(
+                            _RawInline(
+                                type="text",
+                                text=label,
+                                marks=tuple(marks),
+                                issue_code="UNKNOWN_EVIDENCE_ALIAS",
                             )
-                        else:
-                            result.append(
-                                _RawInline(
-                                    type="text",
-                                    text=label,
-                                    marks=tuple(marks),
-                                    issue_code="UNKNOWN_EVIDENCE_ALIAS",
-                                )
-                            )
+                        )
+                    elif own_line:
+                        result.append(
+                            _RawInline(type="result", evidence_ids=(root.evidence_id,))
+                        )
                     else:
+                        if label.casefold() != "result":
+                            result.append(
+                                _RawInline(type="text", text=label, marks=tuple(marks))
+                            )
+                        result.append(
+                            _RawInline(
+                                type="citation",
+                                text=href,
+                                issue_code="INVALID_RESULT_POSITION",
+                            )
+                        )
+                elif href.lower().startswith("citation:"):
+                    if label and not is_model_evidence_reference(label):
                         result.append(
                             _RawInline(type="text", text=label, marks=tuple(marks))
                         )
-                        result.append(self._result_citation(href[7:]))
-                elif href.lower().startswith("cite:"):
                     result.append(
-                        _RawInline(type="text", text=label, marks=tuple(marks))
+                        _RawInline(
+                            type="citation",
+                            text=href,
+                            issue_code="MALFORMED_ATTRIBUTION_MARKER",
+                        )
                     )
+                elif href.lower().startswith("cite:"):
+                    if label and not is_model_evidence_reference(label):
+                        result.append(
+                            _RawInline(type="text", text=label, marks=tuple(marks))
+                        )
                     result.extend(
                         self._split_text_markers(f"[cite:{href[5:]}]", tuple(marks))
                     )
@@ -1039,10 +1056,28 @@ class _MarkdownAttributionCompiler:
     ) -> list[_RawInline]:
         result: list[_RawInline] = []
         cursor = 0
+
+        def append_text(value: str) -> None:
+            start = 0
+            for marker in UNBOUND_REFERENCE_RE.finditer(value):
+                if prefix := value[start : marker.start()] + (
+                    marker.group("label") or ""
+                ):
+                    result.append(_RawInline(type="text", text=prefix, marks=marks))
+                result.append(
+                    _RawInline(
+                        type="citation",
+                        text=marker.group(),
+                        issue_code="MALFORMED_ATTRIBUTION_MARKER",
+                    )
+                )
+                start = marker.end()
+            if start < len(value):
+                result.append(_RawInline(type="text", text=value[start:], marks=marks))
+
         for match in _MARKER_RE.finditer(text):
             if match.start() > cursor:
-                prefix = text[cursor : match.start()]
-                result.append(_RawInline(type="text", text=prefix, marks=marks))
+                append_text(text[cursor : match.start()])
             kind = match.group("kind").lower()
             raw_ids = tuple(
                 item.strip() for item in match.group("ids").split(",") if item.strip()
@@ -1105,8 +1140,7 @@ class _MarkdownAttributionCompiler:
                 )
             cursor = match.end()
         if cursor < len(text):
-            suffix = text[cursor:]
-            result.append(_RawInline(type="text", text=suffix, marks=marks))
+            append_text(text[cursor:])
         return result
 
     def _claim_sentences(self, raw: list[_RawInline]) -> list[list[_RawInline]]:
@@ -1166,9 +1200,8 @@ class _MarkdownAttributionCompiler:
                         if not bound:
                             self.state.issues.append(AttributionIssue(
                                 code="UNRESOLVED_WEB_CITATION", severity="warning",
-                                message="A provider reference has no captured page binding.",
+                                message=f"Provider reference {marker[0]!r} has no captured page binding.",
                             ))
-                            break
                         cursor = marker.end()
                     item = replace(item, text=WEB_REFERENCE_MARKER.sub("", item.text))
             if item.type != "text" or item.text:
@@ -1224,18 +1257,7 @@ class _MarkdownAttributionCompiler:
                 ).strip()
                 if not visible_text:
                     for item in segment:
-                        if item.issue_code:
-                            self.state.issues.append(
-                                AttributionIssue(
-                                    code=item.issue_code,
-                                    evidence_id=item.issue_evidence_id,
-                                    severity="warning",
-                                    message=(
-                                        "A textless reference cannot supply "
-                                        "a visible quantity."
-                                    ),
-                                )
-                            )
+                        self._record_binding_issue(item)
                     detached_evidence_ids = tuple(
                         dict.fromkeys(
                             evidence_id
@@ -1557,6 +1579,27 @@ class _MarkdownAttributionCompiler:
             container_id=block_id,
         )
 
+    def _record_binding_issue(
+        self, item: _RawInline, claim_id: str | None = None
+    ) -> None:
+        if item.issue_code is None:
+            return
+        if item.issue_code == "INVALID_RESULT_POSITION":
+            message = f"Table reference {item.text!r} occurs inside a claim. Use the supporting field token here."
+        elif item.issue_code == "MALFORMED_ATTRIBUTION_MARKER":
+            message = f"Invalid evidence reference {item.text!r}."
+        else:
+            message = "Value binding failed; check the source token."
+        self.state.issues.append(
+            AttributionIssue(
+                code=item.issue_code,
+                evidence_id=item.issue_evidence_id,
+                severity="warning",
+                claim_id=claim_id,
+                message=message,
+            )
+        )
+
     def _materialize_structural(
         self,
         raw: list[_RawInline],
@@ -1565,15 +1608,7 @@ class _MarkdownAttributionCompiler:
 
         nodes: list[InlineNode] = []
         for item in raw:
-            if item.issue_code:
-                self.state.issues.append(
-                    AttributionIssue(
-                        code=item.issue_code,
-                        evidence_id=item.issue_evidence_id,
-                        severity="warning",
-                        message=("Value binding failed; authored text was preserved."),
-                    )
-                )
+            self._record_binding_issue(item)
             if item.type == "citation":
                 continue
             leaf_id = self.state.next_id("leaf")
@@ -1636,16 +1671,7 @@ class _MarkdownAttributionCompiler:
         evidence_ids: list[str] = []
         value_nodes: dict[str, list[str]] = defaultdict(list)
         for item in raw:
-            if item.issue_code:
-                self.state.issues.append(
-                    AttributionIssue(
-                        code=item.issue_code,
-                        evidence_id=item.issue_evidence_id,
-                        severity="warning",
-                        claim_id=claim_id,
-                        message=("Value binding failed; authored text was preserved."),
-                    )
-                )
+            self._record_binding_issue(item, claim_id)
             for evidence_id in item.evidence_ids:
                 if evidence_id not in evidence_ids:
                     evidence_ids.append(evidence_id)

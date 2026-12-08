@@ -13,7 +13,7 @@ from urllib.parse import quote
 from vestry.attribution.anchors import citation_anchor
 from vestry.attribution.contracts import EvidenceDraft, EvidenceItem
 from vestry.attribution.quantity_parser import parse_visible_quantities
-from vestry.attribution.references import model_evidence_cell, model_references_in
+from vestry.attribution.references import UNBOUND_REFERENCE_RE, model_evidence_cell, model_references_in
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.source_snapshot import (
@@ -29,7 +29,6 @@ from vestry.attribution.user_evidence import (
     user_quantity_evidence,
     user_query_source_payload,
 )
-from vestry.attribution.validation import UNBOUND_REFERENCE_RE
 from vestry.attribution.verification import check_citation_draft, is_local_citation_defect
 from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
 from vestry.runtime.loop.assistant_text import MarkdownFieldDecoder, decode_answer_json

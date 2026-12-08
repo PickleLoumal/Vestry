@@ -1200,7 +1200,7 @@ async def test_last_query_page_totals_stay_incomplete() -> None:
         cells = evidence_cells(snapshot)
         returned = cells["returned_count"]
         assert re.fullmatch(r"v[1-9][0-9]*", returned["ref"])
-        assert returned["value_marker"] == value_anchor(
+        assert returned["answer_token"] == value_anchor(
             returned["ref"], str(payload["returned_count"])
         )
         page_count = next(
@@ -1684,8 +1684,8 @@ async def test_installment_metadata_survives_query_evidence_and_suggestion_facts
         if key in count_fields and value is not None:
             cell = cells[f"items.0.{key}"]
             assert re.fullmatch(r"v[1-9][0-9]*", cell["ref"])
-            assert cell["value_marker"] == value_anchor(cell["ref"], str(value))
-            count_markers.append(cell["value_marker"])
+            assert cell["answer_token"] == value_anchor(cell["ref"], str(value))
+            count_markers.append(cell["answer_token"])
             item = next(e for e in snapshot.evidence if e.locator == f"items.0.{key}")
             assert item.quantity.dimension == "count"
             assert item.quantity.semantic_key.entity_id == "installment:plan-kyoto"

@@ -201,6 +201,7 @@ def test_draft_check_returns_the_flagged_claim_and_accepts_its_repair():
     "unbound",
     [
         "【cite:v1】",
+        "[v1](citation:v1)",
         "【v1】",
         "【v1†L22-L26】",
         "［cite：v1］",  # noqa: RUF001 - exercise the original delimiters
@@ -219,10 +220,12 @@ def test_visible_unbound_markers_are_reported_even_beside_a_valid_amount(unbound
         item for item in report.issues if item.code == "MALFORMED_ATTRIBUTION_MARKER"
     ]
     assert malformed.claim_id
+    assert mistaken not in document.document.plain_text
     assert report.checked_mention_count == 1
     assert report.checked_citation_group_count == 0
 
     literal = publish(run, f"本月【住宿】合计 {token}。示例语法是 `{mistaken}`。")
+    assert mistaken in literal.document.plain_text
     assert "MALFORMED_ATTRIBUTION_MARKER" not in {
         item.code for item in GuardianAgent().validate(literal).issues
     }

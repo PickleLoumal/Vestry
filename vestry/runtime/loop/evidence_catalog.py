@@ -95,7 +95,7 @@ def _catalog_cell_display(cell: dict) -> str:
         f"{key}={json.dumps(cell[key], ensure_ascii=False)}"
         if key != "ref"
         else f"ref={cell[key]}"
-        for key in ("ref", "value_marker", "value", "citation_marker", "url")
+        for key in ("ref", "answer_token", "value", "citation_marker", "url")
         if key in cell
     )
 

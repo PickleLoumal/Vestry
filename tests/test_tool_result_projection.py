@@ -164,7 +164,7 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
     assert result["evidence"] == [
         {
             "ref": "v1",
-            "value_marker": "[HKD 163,850](value:v1)",
+            "answer_token": "[HKD 163,850](value:v1)",
             "dimension": "currency",
             "unit": "HKD",
             "label": "Liquid Assets",
@@ -232,7 +232,7 @@ def test_evidence_catalog_preserves_matcher_scope_facets() -> None:
     assert "measure=gross_inflow" in catalog
     assert "aggregation=monthly" in catalog
     assert "scenario=forecast" in catalog
-    assert 'ref=v1; value_marker="[GBP 2,046.58](value:v1)"' in catalog
+    assert 'ref=v1; answer_token="[GBP 2,046.58](value:v1)"' in catalog
     assert "GBP 2,046.58" in catalog
 
 

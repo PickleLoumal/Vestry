@@ -19,7 +19,7 @@ Bind each published claim to the evidence that establishes it.
 
 ## 1. Collect the fields you will publish
 
-Match the claim's entity, time window, measure, currency and basis. A coincidentally equal amount from a parent category, another period or an unrelated transaction cannot support the claim. From `vql_query` take `items[output].rows[i][field].answer_token`. A one-relation query uses `selected` as its output. The evidence catalog calls a field's token `value_marker`. Copy the whole token, including its label. For a preference or source passage, take the matching `citation_marker`.
+Match the claim's entity, time window, measure, currency and basis. A coincidentally equal amount from a parent category, another period or an unrelated transaction cannot support the claim. From `vql_query` take `items[output].rows[i][field].answer_token`. A one-relation query uses `selected` as its output. Copy the whole token, including its label. For a preference or source passage, take the matching `citation_marker`.
 
 Use the visible cells when their scope and units support the claim. To filter, aggregate or read more rows of the same selection, pass its `result_id` to `vql_query` through `program.reuse`. Query the original relation for additional columns, broader scope or current state. In the Python SDK, print the selected cells themselves to keep their tokens.
 
@@ -56,7 +56,7 @@ For web claims, keep the provider's native citation when supplied. Otherwise cit
 ## 4. Submit the sourced answer
 
 - At each ledger or calculated amount, count, percentage, date and exact quoted field, point to the matching token **at that occurrence**. Replace bare or doubled displays with the token. Keep prose and punctuation outside its delimiters.
-- A result token on its own line displays the table. For prose, bind the selected cells inline. For a requested breakdown, publish it once using a view with the intended rows and columns. Check each populated financial cell and the total row.
+- The table’s answer_token displays the table on its own line. For prose, bind the selected cells inline. For a requested breakdown, publish it once using a view with the intended rows and columns. Check each populated financial cell and the total row.
 - If a source is missing, retrieve the field, state an explicit assumption for a scenario, or omit the unsupported claim. A reference for an entire script printout supports what the script printed. It cannot provide a verified value token for an individual number inside it.
 
 Submit the sourced Markdown. The runtime checks the draft against the collected evidence. If it requests a revision, correct the flagged claims using the supplied sources.

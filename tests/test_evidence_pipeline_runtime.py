@@ -193,7 +193,7 @@ class _ScriptedResponsesClient:
 
             def collect(value):
                 if isinstance(value, dict):
-                    if "value_marker" in value:
+                    if "answer_token" in value:
                         cells.append(value)
                     for item in value.values():
                         collect(item)
@@ -209,10 +209,10 @@ class _ScriptedResponsesClient:
                 matching = [
                     cell
                     for cell in cells
-                    if cell["value_marker"] == value_anchor(cell["ref"], value)
+                    if cell["answer_token"] == value_anchor(cell["ref"], value)
                 ]
                 assert matching, f"Tool projection did not expose {value}"
-                markers[value] = matching[0]["value_marker"]
+                markers[value] = matching[0]["answer_token"]
             # One replacement pass: 0.00 HKD is also a suffix of 20,000.00 HKD.
             draft = re.sub(
                 "|".join(
@@ -490,7 +490,7 @@ def _assert_pipeline_outcome(
     assert len(model_output["evidence"]) == len(DISPLAY_VALUES)
     assert all(
         any(
-            entry["value_marker"] == value_anchor(entry["ref"], value)
+            entry["answer_token"] == value_anchor(entry["ref"], value)
             for entry in model_output["evidence"]
         )
         for value in DISPLAY_VALUES

@@ -59,18 +59,8 @@ from vestry.attribution.quantity_parser import (
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit as _normalize_unit,
 )
-from vestry.attribution.references import MODEL_EVIDENCE_REFERENCE_PATTERN
+from vestry.attribution.references import UNBOUND_REFERENCE_RE
 from vestry.attribution.web_trends import conflicting_trend, quantity_trend, subject_directions
-
-# A parsed Markdown anchor has already left the text node. A reserved reference
-# still visible here is prose the user would see, including mixed CJK delimiters.
-UNBOUND_REFERENCE_RE = re.compile(
-    rf"[\[\u3010\uff3b](?:cite|fact|value)[:\uff1a]{MODEL_EVIDENCE_REFERENCE_PATTERN}"
-    rf"(?:\s*,\s*{MODEL_EVIDENCE_REFERENCE_PATTERN})*[\]\u3011\uff3d]"
-    r"|【v[1-9][0-9]*(?:†L[1-9][0-9]*(?:-L?[1-9][0-9]*)?)?】"
-    rf"|[\]\u3011\uff3d][(\uff08](?:value|result)[:\uff1a]{MODEL_EVIDENCE_REFERENCE_PATTERN}[)\uff09]",
-    re.IGNORECASE,
-)
 
 # CanonicalQuantity stores percentages with canonical_unit "percent"; visible
 # prose renders them with the "%" sign.

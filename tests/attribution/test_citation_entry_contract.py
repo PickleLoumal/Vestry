@@ -95,8 +95,8 @@ def test_provenance_entry_policy_is_shared_by_layout_and_visibility(
 ):
     snapshot, cells = sources
     content = {
-        "numeric": cells[0]["value_marker"],
-        "literal": cells[2]["value_marker"],
+        "numeric": cells[0]["answer_token"],
+        "literal": cells[2]["answer_token"],
         "citation": "Available." + cells[3]["citation_marker"],
     }[operation]
     documents = []
@@ -125,7 +125,7 @@ def test_mixed_numeric_and_literal_has_one_terminal_entry_without_duplicate_valu
 ):
     snapshot, cells = sources
     answer = AnswerAttributor.compile(
-        raw_markdown=f"{cells[2]['value_marker']} costs {cells[0]['value_marker']}.",
+        raw_markdown=f"{cells[2]['answer_token']} costs {cells[0]['answer_token']}.",
         evidence=snapshot,
     )
     nodes = list(_nodes(answer.document.model_dump(mode="json")))
@@ -145,7 +145,7 @@ def test_equal_numbers_keep_distinct_scopes_and_explicit_claims_keep_separate_en
     snapshot, cells = sources
     answer = AnswerAttributor.compile(
         raw_markdown=(
-            f"A: {cells[0]['value_marker']}. B: {cells[1]['value_marker']}. "
+            f"A: {cells[0]['answer_token']}. B: {cells[1]['answer_token']}. "
             "Available.[cite:v4,v4] Available again.[cite:v4] "
             "[Visit source](https://example.com/announcement)"
         ),

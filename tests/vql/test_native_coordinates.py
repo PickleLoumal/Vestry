@@ -94,7 +94,7 @@ async def test_public_fields_keep_original_source_paths_without_alias_entries(nu
         ("Caption\n{marker}\nFollowing text", 1),
         ("- Caption\n  {marker}\n  Following text", 1),
         ("> Caption\n> {marker}\n> Following text", 1),
-        ("See {marker} for details.", 1),
+        ("See {marker} for details.", 0),
         ("```text\n{marker}\n```", 0),
         ("    {marker}", 0),
     ],
@@ -134,9 +134,12 @@ async def test_native_result_link_uses_markdown_block_ownership(
         arguments={},
         payload=payload,
     )
+    if template.startswith("See"):
+        assert [i.code for i in answer.attribution.issues] == ["INVALID_RESULT_POSITION"]
+        assert label == "Result" or label in answer.document.plain_text
     assert verify_answer_snapshot(
         answer, interaction_id="vql-test", source_snapshots=(proof,)
-    ).status == ("not_applicable" if template.startswith(("```", "    ")) else "passed")
+    ).status == ("passed" if expected_tables else "not_applicable")
 
 
 @pytest.mark.asyncio
@@ -486,7 +489,7 @@ async def test_native_table_inline_placement_and_followup_keep_one_result_identi
 
 
 @pytest.mark.asyncio
-async def test_result_references_expand_native_rows_in_document_flow():
+async def test_result_expands_once_on_its_own_line_and_cannot_bind_inline_claims():
     bundle = await engine()[0].execute(
         {"queries": [{"name": "records", "domain": "transaction"}]}
     )
@@ -500,20 +503,13 @@ async def test_result_references_expand_native_rows_in_document_flow():
         evidence=snapshot,
     )
     tables = [b for b in answer.document.blocks if b.type == "table"]
-    assert len(tables) == 4
-    assert all(
-        len(t.rows) == len(bundle["items"]["records"]["rows"]) for t in tables[:3]
-    )
-    assert len(tables[3].rows) == 1
-    assert sum(b.type == "paragraph" for b in answer.document.blocks) == 4
-    assert "Table unavailable" not in answer.document.plain_text
-    assert not any(
-        i.code
-        in {
-            "INVALID_RESULT_POSITION",
-            "UNKNOWN_EVIDENCE_ALIAS",
-            "UNCITED_VERIFIABLE_CLAIM",
-        }
-        for i in answer.attribution.issues
-    )
-    assert len([b for b in tables if b.result_evidence_id]) == 3
+    assert len(tables) == 2
+    assert len(tables[0].rows) == len(bundle["items"]["records"]["rows"])
+    assert tables[0].result_evidence_id and not tables[1].result_evidence_id
+    assert len(tables[1].rows) == 1
+    assert "Recorded expenses ." in answer.document.plain_text
+    assert "The same source ." in answer.document.plain_text
+    issues = [i for i in answer.attribution.issues if i.code == "INVALID_RESULT_POSITION"]
+    assert len({issue.claim_id for issue in issues}) == 3
+    rejected_claims = {issue.claim_id for issue in issues}
+    assert all(rejected_claims.isdisjoint(group.claim_ids) for group in answer.attribution.citation_groups)

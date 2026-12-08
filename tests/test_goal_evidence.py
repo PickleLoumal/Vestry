@@ -639,7 +639,7 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
 
     cells = evidence_cells(snapshot)
     weakest = cells["series.0.points.0.weakest_factor_rule_id"]
-    assert weakest["value_marker"] == value_anchor(weakest["ref"], "factor-b")
+    assert weakest["answer_token"] == value_anchor(weakest["ref"], "factor-b")
     assert (
         ModelEvidenceReferenceIndex.from_snapshot(snapshot)
         .evidence_for_reference(weakest["ref"])
@@ -652,7 +652,7 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
         ("availability", "partial"),
     ):
         cell = cells[f"series.0.points.0.health_inputs.1.{field}"]
-        assert cell["value_marker"] == value_anchor(cell["ref"], value)
+        assert cell["answer_token"] == value_anchor(cell["ref"], value)
 
 
 def test_goal_unavailable_observation_keeps_reason_literal_evidence() -> None:
@@ -961,7 +961,7 @@ def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) 
 
     cells = evidence_cells(run.freeze())
     flag = cells["goal.funding.include_account_balance"]
-    assert flag["value_marker"] == value_anchor(
+    assert flag["answer_token"] == value_anchor(
         flag["ref"], str(include_balance).lower()
     )
     for _name, locator, expected in (

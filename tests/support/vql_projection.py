@@ -145,7 +145,7 @@ def evidence_projection(payload):
 def _query_cell(reference, item, result_scope):
     """Field metadata is independent of scalar values and native coordinates."""
     cell = model_evidence_cell(reference, item)
-    for field in ("ref", "value", "value_marker", "citation_marker"):
+    for field in ("ref", "value", "answer_token", "citation_marker"):
         cell.pop(field, None)
     # Native rows already carry their entity fields and column labels. A
     # per-cell display label repeats both, while the canonical proof retains it.

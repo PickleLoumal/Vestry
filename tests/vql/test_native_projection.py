@@ -155,7 +155,7 @@ async def test_row_metadata_and_raw_values_preserve_every_selected_cell():
             )
             expected["scope"] = payload["query_scope"]
             expected.pop("label", None)
-            for key in ("value_marker", "citation_marker", "value"):
+            for key in ("answer_token", "citation_marker", "value"):
                 expected.pop(key, None)
             assert {
                 key: value for key, value in cell.items() if key != "value"
