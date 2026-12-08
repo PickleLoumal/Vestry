@@ -456,7 +456,9 @@ jobs:
             tests/test_model_tool_loop.py::test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools \
             tests/test_model_tool_loop.py::test_agent_cannot_reopen_ledger_json_from_a_previous_session_version \
             tests/vql/test_citation_skill.py::test_visible_unbound_markers_are_reported_even_beside_a_valid_amount \
-            tests/vql/test_native_coordinates.py::test_result_expands_once_on_its_own_line_and_cannot_bind_inline_claims \
+            tests/vql/test_native_coordinates.py::test_result_expands_once_in_paragraphs_and_cannot_bind_table_cells \
+            tests/test_account_balance_history.py \
+            tests/attribution/test_financial_table_publication.py \
             tests/test_desktop_release_contract.py \
             tests/test_sentry_record_privacy.py \
             tests/test_sentry_diagnostics.py \
