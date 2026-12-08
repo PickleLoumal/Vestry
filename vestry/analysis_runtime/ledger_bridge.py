@@ -60,7 +60,7 @@ class LedgerExecutionBridge:
 
     def _record_activity(self, operation, program, *, completed):
         program = program if isinstance(program, Mapping) else {}
-        sources = (program,) if operation == "catalog" else program.get("queries", ())
+        sources = (program,) if operation == "catalog" or "domain" in program else program.get("queries", ())
         if not isinstance(sources, (tuple, list)):
             sources = ()
         targets = tuple(
@@ -133,6 +133,8 @@ class LedgerExecutionBridge:
                 operation = "query"
                 coordinates = request["program"]
                 result = await self.domain_query(coordinates)
+                if "domain" in coordinates:
+                    coordinates = result.bundle["plan"]
                 if result.receipt["result"]["items"]:
                     self.results.append(result.receipt)
                 response = result.result
@@ -145,7 +147,8 @@ class LedgerExecutionBridge:
                 "error": {
                     "type": type(exc).__name__,
                     "message": (
-                        str(exc.orig) if isinstance(exc, DBAPIError) else str(exc)
+                        str(exc.orig) if isinstance(exc, DBAPIError)
+                        else getattr(exc, "summary", None) or str(exc)
                     ),
                     "details": normalize_json_input(getattr(exc, "details", {})),
                 }

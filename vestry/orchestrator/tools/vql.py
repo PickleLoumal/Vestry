@@ -133,7 +133,6 @@ def make_vql_read_tools(engine, commands):
     )
     from vestry.orchestrator.vql_runtime import execute_vql
     from vestry.vql.catalog import describe_catalog, parameter_schema
-    from vestry.vql.sdk.ledger_client import read_program
 
     selection = parameter_schema(Selection)
     sources = parameter_schema(Query)["properties"]
@@ -165,14 +164,7 @@ def make_vql_read_tools(engine, commands):
                 raise ToolInputRepairError(
                     "Pass a relation domain, or a program for a query graph"
                 )
-            source = dict(arguments)
-            program = read_program(
-                source.pop("domain"),
-                source.pop("view", "default"),
-                source.pop("parameters", {}),
-                source.pop("all_rows", False),
-                source,
-            )
+            program = arguments
         return PreparedToolArguments(
             handler_arguments={"program": program, "context": context},
             snapshot_arguments=arguments,

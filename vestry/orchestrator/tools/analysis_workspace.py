@@ -447,7 +447,6 @@ def _command_diagnostics(value):
         if (
             error.get("type") == "ToolInputRepairError"
             and details.get("errors")
-            and str(error.get("message", "")).startswith("Invalid VQL plan: ")
         ):
             projected.append({"type": error["type"], **details})
         else:

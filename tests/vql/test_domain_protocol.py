@@ -317,7 +317,8 @@ def test_goal_assessment_rules_and_funding_are_separate_native_relations():
     catalog = build_catalog(None)
     overview = catalog.resolve("goal")
     assert "lifecycle_state" in overview.default_columns
-    assert "assessment.health" in overview.default_columns
+    assert overview.default_columns == ("definition.title", "lifecycle_state")
+    assert "assessment.health" in overview.columns
     assert "definition.funding_plan.target_amount" not in overview.default_columns
     rules = catalog.resolve("goal", "rules")
     factors = catalog.resolve("goal", "factors")

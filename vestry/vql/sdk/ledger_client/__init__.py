@@ -20,16 +20,24 @@ from .data import RuntimeResult as RuntimeResult
 from .data import RuntimeTable as RuntimeTable
 from .data import RuntimeValueCell as RuntimeValueCell
 from .program import *  # noqa: F403 -- the generated module defines the public request types.
-from .program import Program, View
+from .program import Program
 from .references import SourceReference as SourceReference
 from .references import reference as reference
+
+
+def diagnostic_message(summary, details):
+    fields = [
+        f"{'.'.join(map(str, item.get('loc', ()))) or '$'}: {item['msg']}"
+        for item in details.get("errors", ()) if isinstance(item, dict) and "msg" in item
+    ]
+    return f"{summary}: {'; '.join(fields)}" if fields else summary
 
 
 class VQLError(RuntimeError):
     """A concise diagnostic with structured locations available to code."""
 
     def __init__(self, error):
-        super().__init__(error["message"])
+        super().__init__(diagnostic_message(error["message"], error["details"]))
         self.error_type = error["type"]
         self.details = error["details"]
 
@@ -92,27 +100,15 @@ def read(
     request all_rows=True to export an entire detail source.
     """
     return _request(
-        "vql", program=read_program(domain, view, parameters, all_rows, selection)
+        "vql",
+        program={
+            "domain": domain,
+            "view": view,
+            "parameters": {} if parameters is None else parameters,
+            "all_rows": all_rows,
+            **selection,
+        },
     )["items"]["selected"]
-
-
-def read_program(domain, view, parameters, all_rows, selection) -> Program:
-    """Lower one relation selection into the same graph for all query transports."""
-    source = "source" if selection else "selected"
-    program: Program = {
-        "queries": [
-            {
-                "name": source,
-                "domain": domain,
-                "view": view,
-                "parameters": {} if parameters is None else parameters,
-                "all_rows": all_rows,
-            }
-        ],
-    }
-    if selection:
-        program["views"] = [View(name="selected", source=source, **selection)]
-    return program
 
 
 def _decode_result(result):

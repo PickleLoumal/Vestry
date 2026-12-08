@@ -329,14 +329,32 @@ def _validation_error(error, *, arguments=None, plan=None, catalog=None):
                 relation = catalog.resolve(query.domain, query.view)
                 names = ", ".join(relation.parameters.model_fields) or "(none)"
                 item["msg"] += f"; accepted parameters: {names}"
-    return ToolInputRepairError(
-        "Invalid VQL plan: "
-        + "; ".join(
-            f"{'.'.join(map(str, item['loc'])) or '$'}: {item['msg']}"
-            for item in errors
-        ),
-        details={"errors": errors},
-    )
+    return ToolInputRepairError("Invalid VQL plan", details={"errors": errors})
+
+
+def relation_program(arguments, catalog):
+    selection = dict(arguments)
+    domain = selection.pop("domain")
+    view = selection.pop("view", "default")
+    query = {
+        "name": "source", "domain": domain, "view": view,
+        "parameters": selection.pop("parameters", {}),
+        "all_rows": selection.pop("all_rows", False),
+    }
+    if (
+        isinstance(domain, str)
+        and isinstance(view, str)
+        and selection.get("columns") is None
+        and not any(selection.get(k) for k in ("derive", "group_by", "aggregates"))
+    ):
+        try:
+            relation = catalog.resolve(domain, view)
+        except ValueError as exc:
+            raise ToolInputRepairError(str(exc)) from exc
+        if not selection and tuple(relation.columns) == tuple(relation.default_columns):
+            return {"queries": [{**query, "name": "selected"}]}
+        selection["columns"] = list(relation.default_columns)
+    return {"queries": [query], "views": [{"name": "selected", "source": "source", **selection}]}
 
 
 async def prepare_vql(arguments, context, *, engine):
@@ -346,6 +364,12 @@ async def prepare_vql(arguments, context, *, engine):
     sources = get_suggestion_sources()
     if sources is not None and "ledger" not in sources:
         raise PermissionError("Ledger is not selected for this suggestion run")
+    if (
+        isinstance(arguments, dict)
+        and "domain" in arguments
+        and arguments.keys().isdisjoint((*Program.model_fields, "name", "source"))
+    ):
+        arguments = relation_program(arguments, engine.catalog)
     try:
         plan = Program.model_validate(arguments)
     except ValidationError as exc:

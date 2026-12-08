@@ -112,7 +112,6 @@ def goal_rule_relation(provider):
             if name == "lifecycle_state"
             else "definition_valid_and_recorded_time"
         )
-    fields = {name: name.replace(".", "_") for name in columns}
 
     async def execute(args):
         repository = LedgerGoalRepository(market_data_provider=provider)
@@ -124,31 +123,12 @@ def goal_rule_relation(provider):
             **args.model_dump(mode="json"),
         }
 
-        def capture(records):
-            return {
-                "query_scope": scope,
-                "rules": [
-                    {
-                        **{
-                            k: v
-                            for k, v in record.items()
-                            if k not in {"scope_type", "window_kind", "window_months"}
-                        },
-                        "scope": {"type": record["scope_type"]},
-                        "window": {
-                            "kind": record["window_kind"],
-                            "months": record["window_months"],
-                        },
-                    }
-                    for record in records
-                ],
-            }
-
         return NativeSource(
             repository.rule_relation(ledger_id, **args.model_dump()),
             ("goal_id", "id"),
-            capture,
-            fields,
+            nested_records("rules", scope),
+            scope=scope,
+            unique_keys=(("goal_id", "id"),),
         )
 
     return Relation(

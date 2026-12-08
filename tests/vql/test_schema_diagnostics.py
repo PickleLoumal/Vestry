@@ -471,7 +471,10 @@ async def test_parameter_error_returns_locations_and_accepted_names_without_sche
     assert accepted in contract["properties"]
     assert missing not in contract["properties"]
     names = ", ".join(service.catalog.resolve(domain, view).parameters.model_fields)
-    assert f"accepted parameters: {names}" in error["message"]
+    from vestry.vql.sdk.ledger_client import VQLError
+
+    assert error["message"] == "Invalid VQL plan"
+    assert f"accepted parameters: {names}" in str(VQLError(error))
     assert all(f"accepted parameters: {names}" in e["msg"] for e in details["errors"])
 
 
@@ -687,13 +690,13 @@ async def test_source_projection_points_to_view_and_unknown_columns_report_toget
 
 
 def test_account_projection_reports_only_the_currency_outside_the_relation():
-    from vestry.vql.sdk.ledger_client import read_program
+    from vestry.orchestrator.vql_runtime import relation_program
 
     engine = DomainQueryEngine(build_catalog(None), session_scope=relational_session)
     columns = ["name", "account_type", "default_currency"]
 
     def prepare():
-        program = read_program("account", "default", {}, False, {"columns": columns})
+        program = relation_program({"domain": "account", "columns": columns}, engine.catalog)
         return engine.prepare(Program.model_validate(program))
 
     with pytest.raises(ValidationError) as raised:

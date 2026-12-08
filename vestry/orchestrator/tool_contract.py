@@ -21,6 +21,7 @@ from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSna
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.runtime.contracts import ExecutionMode, ToolLogicalIdentity, activity_description
 from vestry.runtime.json_types import freeze_json_value, thaw_json_value
+from vestry.vql.sdk.ledger_client import diagnostic_message
 
 if TYPE_CHECKING:
     from vestry.attribution.authoring import EvidenceAuthoringResolver
@@ -362,9 +363,9 @@ class ToolInputRepairError(ValueError):
         normalized = summary.strip()
         if not normalized:
             raise ValueError("tool input repair error requires a summary")
-        super().__init__(normalized)
         self.summary = normalized
         self.details = dict(details or {})
+        super().__init__(diagnostic_message(normalized, self.details))
 
 
 @dataclass(frozen=True, slots=True)

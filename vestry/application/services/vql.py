@@ -192,7 +192,6 @@ def build_catalog(market_data_provider, workspace=None):
         ).model_dump(mode="python")
 
     async def scoped(data, repository, args, as_of, *, selection=None):
-        data = to_jsonable_python(data)
         scope = scope_payload_with_fingerprint(
             {
                 "ledger_id": str(await repository.resolved_ledger_id()),
@@ -871,8 +870,7 @@ def build_catalog(market_data_provider, workspace=None):
             "definition.funding_plan.monthly_contribution funding.current_amount"
             if view == "funding"
             else (
-                "definition.title lifecycle_state definition.purpose "
-                "assessment.health assessment.availability assessment.completeness"
+                "definition.title lifecycle_state"
             ),
             {
                 "funding": "Optional contribution plan and allocated funds. "

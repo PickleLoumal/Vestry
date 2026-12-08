@@ -147,7 +147,19 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         ]
         message = "Unknown VQL field {field} in {scope}"
         context = {"field": repr(name), "scope": scope}
-        if qualified:
+        related = next(
+            (r for r in catalog if isinstance(relation, Query)
+             and r.domain == relation.domain and r.view == name and r.view != relation.view),
+            None,
+        )
+        if related is not None:
+            keys = [key for key in related.grain if key in schema]
+            message += "; read {related}"
+            context["related"] = f"{related.domain}.{related.view}"
+            if keys:
+                message += " joined on {keys}"
+                context["keys"] = ", ".join(keys)
+        elif qualified:
             message += "; qualify the field: {available}"
             context["available"] = ", ".join(qualified)
         elif (owner, scope) not in described_scopes:
