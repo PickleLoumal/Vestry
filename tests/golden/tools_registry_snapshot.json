@@ -72,7 +72,6 @@
     "analysis_exec",
     "analysis_write",
     "ask_user_question",
-    "citation_check",
     "gmail_apply_labels_to_emails",
     "gmail_archive_emails",
     "gmail_batch_modify_email",
@@ -118,7 +117,6 @@
     "analysis_exec",
     "analysis_write",
     "ask_user_question",
-    "citation_check",
     "gmail_apply_labels_to_emails",
     "gmail_archive_emails",
     "gmail_batch_modify_email",
@@ -575,67 +573,6 @@
           },
           "required": [
             "questions"
-          ],
-          "type": "object"
-        },
-        "strict": false,
-        "type": "function"
-      }
-    },
-    {
-      "aliases": [],
-      "catalog": {
-        "contract_version": "1",
-        "exposure": "searchable",
-        "namespace": "skills",
-        "permission_class": "read",
-        "provider_compatibility": [],
-        "readiness": "ready",
-        "schema_digest": "sha256:d19614ebe106b7c2728550f0252340fa63527fbb4bf5ba8e12b21bee95d46c9c",
-        "tool_ref": "citation_check@1"
-      },
-      "display": {
-        "activity_surface": "work",
-        "capability_kind": "read",
-        "collapse_kind": "default",
-        "group": "skills",
-        "interaction_kind": "none",
-        "result_kind": "text",
-        "result_surface": "work",
-        "user_facing_name": "Check answer citations"
-      },
-      "evidence": {
-        "default_summary": "",
-        "extractors": [],
-        "source_override": null
-      },
-      "is_native": false,
-      "name": "citation_check",
-      "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
-      },
-      "results": {
-        "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
-        "never_persist": false,
-        "persist_above_chars": 40000,
-        "reference_kind": "json_ref"
-      },
-      "spec": {
-        "description": "Check the exact Markdown draft against this turn's evidence before answering. Returns citation and quantity issues with the affected claims.",
-        "name": "citation_check",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "markdown": {
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          "required": [
-            "markdown"
           ],
           "type": "object"
         },

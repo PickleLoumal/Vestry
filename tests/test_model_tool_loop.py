@@ -7677,7 +7677,6 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
     from vestry.attribution.run import AttributionRun
     from vestry.attribution.source_snapshot import ToolResultProofPersistenceResult
     from vestry.attribution.verification import check_citation_draft
-    from vestry.orchestrator.tools.citation import CITATION_CHECK_TOOL
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
     from vestry.runtime.loop.source_evidence import TurnEvidenceReview
 
@@ -7687,7 +7686,6 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
     )
     draft = "Exports rose by 2.37%. [Source](https://example.org/trade)"
     archived = []
-    checks = []
     skill_loads = []
 
     async def save(snapshot):
@@ -7698,19 +7696,9 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
         skill_loads.append(True)
         return "Bind each claim to the retrieved source."
 
-    async def check(args, **_context):
-        result = check_citation_draft(args["markdown"], run.freeze())
-        checks.append(result)
-        return result
-
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseToolCall(
-                    call_id="check",
-                    tool_name="citation_check",
-                    arguments=json.dumps({"markdown": draft}),
-                ),
                 ResponseWebSearchActivity(
                     item_id="receipt",
                     status="completed",
@@ -7718,9 +7706,6 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
                     action=ResponseWebSearchAction(kind="search"),
                     sources=(source,),
                 ),
-                ResponseCompleted(response_id="search", usage={}),
-            ],
-            [
                 *assistant_message_events(
                     "Exports rose by 9%. 【0†L1-L2】",
                     phase="final_answer",
@@ -7736,17 +7721,11 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
             ],
         ]
     )
-    check_tool = replace(
-        CITATION_CHECK_TOOL,
-        catalog=replace(CITATION_CHECK_TOOL.catalog, exposure="direct"),
-        handler=check,
-    )
     loop = ModelToolLoop(
         client=client,
         evidence_review=TurnEvidenceReview(run, "owner", None, save, load_skill),
         tool_registry=_tool_snapshot(
-            {"citation_check": check},
-            tool_defs=(check_tool,),
+            {},
             include_native_web_search=True,
         ),
     )
@@ -7759,10 +7738,11 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
         )
     ]
     assert archived == ["receipt"]
-    assert checks[0]["checked_citation_groups"] == 1
-    assert checks[0]["status"] == "passed"
+    checked = check_citation_draft(draft, run.freeze())
+    assert checked["checked_citation_groups"] == 1
+    assert checked["status"] == "passed"
     assert skill_loads == [True]
-    assert len(client.create_calls) == 3
+    assert len(client.create_calls) == 2
     assert client.create_calls[-1]["tool_choice"] == "none"
     assert "citation_review" in str(client.create_calls[-1]["input"])
     assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == [draft]

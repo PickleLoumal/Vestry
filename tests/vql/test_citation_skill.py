@@ -12,12 +12,12 @@ from vestry.agents.guardian import GuardianAgent
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.references import rebind_model_references
 from vestry.attribution.run import AttributionRun
+from vestry.attribution.verification import check_citation_draft
 from vestry.orchestrator.tool_runtime_context import (
     reset_active_tool_runtime_state,
     set_active_tool_runtime_state,
 )
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
-from vestry.orchestrator.tools.citation import CITATION_CHECK_TOOL
 from vestry.runtime.loop.execution import _compile_answer_for_delivery
 from vestry.runtime.skills.context import skill_invocation_scope
 from vestry.runtime.skills.skill_tool import skill_tool_handler
@@ -169,7 +169,7 @@ async def test_comparison_recipe_keeps_the_unexplained_residual(guides):
     assert len({gap["ref"], residual["ref"], *refs.values()}) == 5
 
 
-async def test_draft_check_returns_the_flagged_claim_and_accepts_its_repair():
+def test_draft_check_returns_the_flagged_claim_and_accepts_its_repair():
     run = AttributionRun.open(run_id="citation-check", session_id="example")
     (handle,) = run.ingest_tool_result(
         call_id="source",
@@ -177,24 +177,20 @@ async def test_draft_check_returns_the_flagged_claim_and_accepts_its_repair():
         drafts=[quantity("total", "24.00", "24.00 HKD", "HKD")],
     )
     ref = run.reference_index().reference_for_evidence_id(handle.evidence_id)
-    native = NativeRuntime(run=run)
     before = run.freeze()
 
-    async def check(draft):
-        args = {"markdown": draft}
-        prepared = CITATION_CHECK_TOOL.runtime.prepare_arguments(args, native.context)
-        assert prepared.snapshot_arguments == args
-        return await CITATION_CHECK_TOOL.handler(prepared.handler_arguments)
+    def check(draft):
+        return check_citation_draft(draft, run.freeze())
 
     good = f"本月支出 [24.00 HKD](value:{ref})。"
-    flagged = await check(good + "\n\n本月支出 24.00 HKD。")
+    flagged = check(good + "\n\n本月支出 24.00 HKD。")
     assert flagged["status"] == "needs_revision"
     assert flagged["checked_values"] == 1
     assert flagged["issue_counts"]["BARE_QUANTITY"] == 1
     assert any("24.00 HKD" in issue["claim"] for issue in flagged["issues"])
-    wrong = await check(f"每晚 [8.00 HKD](value:{ref})。")
+    wrong = check(f"每晚 [8.00 HKD](value:{ref})。")
     assert wrong["issue_counts"]["VALUE_LABEL_MISMATCH"] == 1
-    repaired = await check(good)
+    repaired = check(good)
     assert repaired["status"] == "passed"
     assert repaired["checked_values"] == 1
     assert repaired["issues"] == []

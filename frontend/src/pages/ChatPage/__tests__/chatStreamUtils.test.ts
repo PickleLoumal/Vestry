@@ -1107,6 +1107,13 @@ it.each([
   const row: RunTimelineItem = { kind: 'activity', itemId: 'maintenance', step }
   expect(mergeRunTimelineItems([row], [row])).toEqual([])
 })
+it('keeps historical draft-tool discovery outside the answer verification timeline', () => {
+  const step = { type:'log' as const, agent:'orchestrator', action:'Failed citation_check',
+    metadata:{tool:'citation_check', status:'error', outcome:{response_action:'discover'},
+      summary:"Discover 'citation_check' with tool_search before calling it."} }
+  expect(presentToolActivityStep(step)).toBeNull()
+})
+
 
 it('keeps a failed lookup and its permission through a late start without exposing the internal name', () => {
   const start: Extract<RunTimelineItem, { kind: 'tool' }> = {

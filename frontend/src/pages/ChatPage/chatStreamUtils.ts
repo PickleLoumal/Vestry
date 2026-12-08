@@ -879,7 +879,7 @@ const PIPELINE_MILESTONES = new Set([
   'Analysis complete',
   'Response ready',
 ])
-const internalFailureLabels: Record<string, string> = internalLabels
+const internalFailureLabels: Record<string, string> = internalLabels.failure_labels
 
 /** A single display decision for live tool items, sidecar activities and legacy log steps. */
 export function presentToolActivityStep(
@@ -910,6 +910,7 @@ export function presentToolActivityStep(
   const responseAction = details?.outcome?.response_action
     ?? recordValue(metadata.outcome).response_action
     ?? result.response_action
+  if (name === 'citation_check') return null
   if (name === 'vql_query' && failed) {
     const summary = details?.summary ?? result.summary ?? metadata.summary
     if (responseAction === 'repair_call' ||
@@ -919,10 +920,10 @@ export function presentToolActivityStep(
   const args = recordValue(details?.arguments ?? metadata.arguments)
   const skillId = args.skill ?? result.skill_id
   const internalFailure = name === 'skill' && typeof skillId === 'string' && isUserHiddenSkillId(skillId)
-    ? internalLabels.citation_skill
+    ? internalLabels.failure_labels.citation_skill
     : internalFailureLabels[name ?? '']
   if (internalFailure) {
-    if (!failed || responseAction === 'repair_call') return null
+    if (!failed || internalLabels.model_recovery.includes(String(responseAction))) return null
     if (display?.label === internalFailure && !display.hidden) return step
     return {
       ...step,

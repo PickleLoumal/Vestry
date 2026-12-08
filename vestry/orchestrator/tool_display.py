@@ -12,7 +12,7 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
-_INTERNAL_TOOL_FAILURE_LABELS = json.loads(
+_INTERNAL_ACTIVITY = json.loads(
     Path(__file__).with_name("internal_activity_labels.json").read_text(encoding="utf-8")
 )
 
@@ -21,8 +21,8 @@ def _internal_failure_label(tool_name: str, payload: Mapping[str, Any]) -> str |
     if tool_name == SKILL_TOOL_NAME:
         skill = payload.get("skill") or payload.get("skill_id")
         if skill in ("citation", "fact-citation"):
-            return _INTERNAL_TOOL_FAILURE_LABELS["citation_skill"]
-    return _INTERNAL_TOOL_FAILURE_LABELS.get(tool_name)
+            return _INTERNAL_ACTIVITY["failure_labels"]["citation_skill"]
+    return _INTERNAL_ACTIVITY["failure_labels"].get(tool_name)
 
 
 def _normalized_string(value: Any) -> str | None:
@@ -259,7 +259,8 @@ def build_tool_result_display(
         payload["hidden"] = True
     internal_failure = _internal_failure_label(tool_name, result)
     if internal_failure:
-        if status == "error" and result.get("response_action") != "repair_call":
+        recovery = result.get("response_action") in _INTERNAL_ACTIVITY["model_recovery"]
+        if status == "error" and not recovery:
             payload["label"] = internal_failure
         else:
             payload["hidden"] = True

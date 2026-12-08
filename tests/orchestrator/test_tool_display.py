@@ -211,7 +211,6 @@ def test_build_tool_permission_request_display_does_not_use_rejection_copy() -> 
         ("tool_search", {}, {}),
         ("tool_result_fetch", {}, {}),
         ("vql_describe", {}, {}),
-        ("citation_check", {}, {}),
         ("Skill", {"skill": "citation"}, {"skill_id": "citation"}),
     ],
 )
@@ -242,6 +241,7 @@ def test_lookup_failures_and_permissions_remain_visible() -> None:
         )
 
     assert failure("repair_call")["hidden"]
+    assert failure("discover")["hidden"]
     error = failure("continue_without_result")
     assert "hidden" not in error
     assert error["label"] == "Could not read an earlier result"

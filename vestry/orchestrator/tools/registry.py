@@ -29,7 +29,6 @@ from vestry.orchestrator.tool_search import (
     CapabilitySearchHandler,
     apply_catalog_exposure_policy,
 )
-from vestry.orchestrator.tools.citation import CITATION_CHECK_TOOL
 from vestry.orchestrator.tools.handlers import (
     build_market_handlers,
     build_skill_handler,
@@ -106,7 +105,6 @@ def create_tool_registry(
     tool_defs: list[ToolDef] = [
         _ACTIVITY_PHASE_TOOL,
         WEB_SEARCH_TOOL,
-        CITATION_CHECK_TOOL,
         _tool_result_fetch_def(),
     ]
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
