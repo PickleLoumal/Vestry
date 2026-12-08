@@ -26,6 +26,10 @@ from vestry.orchestrator.tool_contract import (
     ToolDef,
     ToolHandler,
 )
+from vestry.orchestrator.tool_invocation import (
+    record_search_result,
+    record_skill_dependencies,
+)
 from vestry.orchestrator.tool_outcome import (
     ToolDependencyUnavailableError,
     ToolOutcome,
@@ -38,6 +42,7 @@ from vestry.orchestrator.tool_outcome import (
     serialize_model_output,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
+from vestry.orchestrator.tool_pool import ToolExecutionSnapshot
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
     prepare_tool_result,
@@ -276,15 +281,54 @@ class ToolSchedulerV2:
         tool_result_store: FileToolResultStore | None = None,
         aggregate_result_budget_chars: int | None = None,
         max_concurrency: int = 4,
-        record_discovery_grants: (
-            Callable[[BufferedToolCall, ToolOutcome], None] | None
-        ) = None,
+        discovery_snapshot: ToolExecutionSnapshot | None = None,
     ) -> None:
         self._tool_runtime_state = tool_runtime_state
         self._tool_result_store = tool_result_store
         self._aggregate_result_budget_chars = aggregate_result_budget_chars
         self._max_concurrency = max(1, max_concurrency)
-        self._record_discovery_grants = record_discovery_grants
+        self._discovery_snapshot = discovery_snapshot
+
+    def _record_discovery_grants(
+        self, call: BufferedToolCall, outcome: ToolOutcome
+    ) -> None:
+        snapshot = self._discovery_snapshot
+        name = call.wire_tool_name
+        if (
+            snapshot is None
+            or name not in {"Skill", "tool_search"}
+            or not outcome.succeeded
+        ):
+            return
+        tool = snapshot.registry.get(name)
+        if (
+            tool is None
+            or call.effective_tool_name != name
+            or call.tool_ref != tool.tool_ref
+        ):
+            return
+        payload = outcome.canonical_payload()
+        if name == "tool_search":
+            record_search_result(
+                payload,
+                registry=snapshot.registry,
+                runtime_state=self._tool_runtime_state,
+                provider_turn=call.provider_turn,
+            )
+        elif isinstance(payload, dict):
+            skill_id, version = payload.get("active_skill_id"), payload.get("version")
+            if (
+                isinstance(skill_id, str)
+                and skill_id in self._tool_runtime_state.active_skills
+                and isinstance(version, str)
+            ):
+                record_skill_dependencies(
+                    skill_id,
+                    version=version,
+                    snapshot=snapshot,
+                    runtime_state=self._tool_runtime_state,
+                    provider_turn=call.provider_turn,
+                )
 
     @staticmethod
     def can_start_early_read(call: BufferedToolCall) -> bool:
@@ -761,8 +805,7 @@ class ToolSchedulerV2:
                 **_tool_code_location(raw_result.call.handler),
                 exc_info=(type(exc), exc, exc.__traceback__) if exc else None,
             )
-        if self._record_discovery_grants is not None:
-            self._record_discovery_grants(raw_result.call, outcome)
+        self._record_discovery_grants(raw_result.call, outcome)
 
         summary = outcome.summary
         event_output = public_output

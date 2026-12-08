@@ -637,7 +637,6 @@ async def test_discovery_schema_growth_compacts_before_next_provider_request(
                 run_id=context.request.run_id, session_id=context.request.session_id
             ),
             system_prompt="System.",
-            tool_runtime_state=runtime_state,
         )
         observed.append((state, result))
         return result
@@ -841,7 +840,6 @@ async def test_resume_preflight_uses_explicit_projection_and_commits_before_disp
         return await executor._compact_intent_frontier_if_needed(
             context=context,
             state=state,
-            tool_runtime_state=runtime_state,
             attribution_run=AttributionRun.open(
                 run_id=context.request.run_id, session_id=context.request.session_id
             ),
@@ -1668,52 +1666,35 @@ async def test_recompaction_uses_current_window_prefill_baseline() -> None:
 
 
 @pytest.mark.asyncio
-async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool() -> None:
-    from vestry.orchestrator.tool_contract import (
-        ToolCatalogSpec,
-        ToolDef,
-        ToolDisplaySpec,
-    )
+@pytest.mark.parametrize("unlimited", [False, True])
+async def test_intent_frontier_compaction_keeps_discovered_tools_only_in_declarations(
+    unlimited,
+) -> None:
+    from tests.test_model_tool_loop import _FakeResponsesClient
+    from tests.test_tools_registry_golden import _build_registry
     from vestry.runtime.loop import execution
 
-    async def _handler(_arguments):
-        return {"summary": "rates"}
-
-    tool_def = ToolDef(
-        name="market_fx_rates",
-        input_schema={
-            "type": "object",
-            "properties": {
-                "base_currency": {"type": "string"},
-            },
-            "required": ["base_currency"],
-            "additionalProperties": False,
-        },
-        handler=_handler,
-        description_builder="Read canonical foreign-exchange rates.",
-        catalog=ToolCatalogSpec(namespace="market", exposure="searchable"),
-        display=ToolDisplaySpec(capability_kind="read"),
-    )
+    registry = _build_registry().registry
+    tool_def = registry.get("market_fx_rates")
     response_registry = compile_tool_execution_snapshot(
-        ToolRegistry((tool_def,)),
+        registry, ToolPoolRequest(provider="deepseek", mode="chat", unlimited=unlimited)
     )
     service = execution.AgentTurnExecutor(
         tool_registry=response_registry,
         system_prompt_builder=lambda **_: "System prompt.",
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
-    catalog_revision = ToolRegistry(
-        tool_defs=response_registry.tool_defs
-    ).discovery_catalog_revision
+    write = registry.get("vql_write")
     runtime_state = ToolRuntimeState(
         discovered_capabilities={
-            "market_fx_rates@1": DiscoveredCapability(
-                tool_ref="market_fx_rates@1",
-                schema_digest=tool_def.schema_digest,
-                catalog_revision=catalog_revision,
+            tool.tool_ref: DiscoveredCapability(
+                tool_ref=tool.tool_ref,
+                schema_digest=tool.schema_digest,
+                catalog_revision="previous-catalog",
                 discovered_at_turn=2,
-                source="bm25",
+                source="exact",
             )
+            for tool in (tool_def, write)
         }
     )
 
@@ -1743,19 +1724,35 @@ async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool() 
             run_id="run-compact", session_id="session-compact"
         ),
         system_prompt="System prompt.",
-        tool_runtime_state=runtime_state,
     )
 
     assert result is not None
     rendered = str(result.next_input)
     assert rendered.count("Evidence delta.") == 1
-    assert "market_fx_rates@1" in rendered
+    assert "runtime_discovered_tools" not in rendered
+    assert "market_fx_rates@1" not in rendered
     assert "base_currency" not in rendered
-    exposed = response_registry.provider_tools(
-        tuple(runtime_state.discovered_capabilities)
+    client = _FakeResponsesClient(
+        [
+            [
+                *assistant_message_events("Done.", item_id="after-compact"),
+                ResponseCompleted(response_id="after-compact", usage={}),
+            ]
+        ]
     )
-    assert exposed[0]["parameters"] == tool_def.input_schema
-    assert tool_def.schema_digest in rendered
+    loop = execution.ModelToolLoop(
+        client=client, tool_registry=response_registry, tool_runtime_state=runtime_state
+    )
+    async for _ in loop.run(model="deepseek-test", input=result.next_input):
+        pass
+    outgoing = client.create_calls[0]
+    names = {d["name"] for d in outgoing["tools"] if d.get("type") == "function"}
+    expected = "vql_write" if unlimited else "vql_propose"
+    assert names & {"vql_write", "vql_propose"} == {expected}
+    assert tool_def.name in names
+    assert "runtime_discovered_tools" not in str(outgoing["input"])
+    assert runtime_state.capability_grant(write.tool_ref) is None
+    assert tool_def.schema_digest not in rendered
     assert "do NOT run tool_search" not in rendered
     assert "runtime-authoritative" not in rendered
 
@@ -1843,11 +1840,15 @@ async def test_intent_frontier_compaction_drops_previous_catalog_discovery_grant
             run_id="run-compact", session_id="session-compact"
         ),
         system_prompt="System prompt.",
-        tool_runtime_state=runtime_state,
     )
 
     assert result is not None
     assert old_tool.tool_ref not in str(result.next_input)
+    execution.ModelToolLoop(
+        client=None,
+        tool_registry=service._tool_registry,
+        tool_runtime_state=runtime_state,
+    )
     assert runtime_state.discovered_capabilities == {}
 
 

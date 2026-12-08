@@ -21,6 +21,7 @@ from vestry.orchestrator.tool_outcome import (
 from vestry.orchestrator.tool_pool import (
     ToolExecutionSnapshot,
     ToolRegistry,
+    is_discoverable_tool_admitted,
     is_tool_admitted,
 )
 from vestry.orchestrator.tool_runtime_state import (
@@ -29,7 +30,7 @@ from vestry.orchestrator.tool_runtime_state import (
 )
 from vestry.runtime.json_types import thaw_json_value
 
-_DISCOVERY_GRANT_SOURCES = frozenset({"exact", "browse", "bm25"})
+_SEARCH_GRANT_SOURCES = frozenset({"exact", "browse", "bm25"})
 
 
 def _normalize_schema_encoded_structures(
@@ -397,7 +398,7 @@ def validated_discovery_grant(
         or tool_ref != tool_def.tool_ref
         or schema_digest != tool_def.schema_digest
         or not catalog_revision
-        or source not in _DISCOVERY_GRANT_SOURCES
+        or (source != "skill" and source not in _SEARCH_GRANT_SOURCES)
     ):
         return None
     return DiscoveredCapability(
@@ -407,6 +408,50 @@ def validated_discovery_grant(
         discovered_at_turn=discovered_at_turn,
         source=source,
     )
+
+
+def record_skill_dependencies(
+    skill_id: str,
+    *,
+    version: str,
+    snapshot: ToolExecutionSnapshot,
+    runtime_state: ToolRuntimeState,
+    provider_turn: int,
+    restore: bool = False,
+) -> None:
+    from vestry.runtime.skills.context import get_skill_invocation_context
+    from vestry.runtime.skills.registry import get_skill_registry
+    from vestry.runtime.skills.visibility import skill_is_visible
+
+    skills = get_skill_registry()
+    manifest = skills.get(skill_id)
+    context = get_skill_invocation_context()
+    if (
+        manifest is None
+        or manifest.version != version
+        or not skills.is_available(skill_id)
+        or not skill_is_visible(
+            manifest, allowed_skill_ids=context.allowed_skill_ids if context else None
+        )
+    ):
+        return
+    for name in manifest.allowed_tools:
+        tool = snapshot.registry.get(name)
+        if tool is None or tool.catalog.exposure != "searchable":
+            continue
+        if not is_discoverable_tool_admitted(tool, snapshot.request):
+            continue
+        if restore and runtime_state.capability_grant(tool.tool_ref) is not None:
+            continue
+        runtime_state.grant_capability(
+            DiscoveredCapability(
+                tool_ref=tool.tool_ref,
+                schema_digest=tool.schema_digest,
+                catalog_revision=snapshot.registry.discovery_catalog_revision,
+                discovered_at_turn=provider_turn,
+                source="skill",
+            )
+        )
 
 
 def record_search_result(
@@ -432,7 +477,7 @@ def record_search_result(
                 registry=registry,
                 discovered_at_turn=provider_turn,
             )
-            if grant is not None:
+            if grant is not None and grant.source in _SEARCH_GRANT_SOURCES:
                 runtime_state.grant_capability(grant)
 
 
@@ -463,11 +508,10 @@ def resolve_effective_tool_call(
     wire_arguments: dict[str, Any],
     snapshot: ToolExecutionSnapshot,
     runtime_state: ToolRuntimeState,
-    advertised_names: frozenset[str] | None = None,
+    advertised_names: frozenset[str],
 ) -> EffectiveToolCall:
     registry = snapshot.registry
     resolved_request = snapshot.request
-    provenance: dict[str, Any] | None = None
     tool_def = registry.get(wire_tool_name)
     if tool_def is None:
         raise ToolInvocationResolutionError(
@@ -511,27 +555,27 @@ def resolve_effective_tool_call(
             ),
             details={"tool_ref": tool_def.tool_ref},
         )
-    if tool_def.catalog.exposure == "searchable":
-        if advertised_names is None:
-            advertised_names = snapshot.prepared_provider_tools(
-                runtime_state.discovered_capabilities
-            ).function_names
-        grant = runtime_state.capability_grant(tool_ref)
-        if tool_def.name not in advertised_names:
-            if "tool_search" not in advertised_names:
-                raise ToolInvocationResolutionError(
-                    "capability_not_admitted",
-                    f"{tool_def.name!r} is unavailable in this turn. "
-                    "Use an advertised tool.",
-                    details={"tool_ref": tool_ref},
-                )
+    grant = (
+        runtime_state.capability_grant(tool_ref)
+        if tool_def.catalog.exposure == "searchable"
+        else None
+    )
+    if tool_def.name not in advertised_names:
+        if (
+            tool_def.catalog.exposure == "searchable"
+            and "tool_search" in advertised_names
+        ):
             action = "Reactivate" if grant else "Discover"
             raise ToolInvocationResolutionError(
                 "search_required",
                 f"{action} {tool_def.name!r} with tool_search before calling it.",
                 details={"tool_ref": tool_ref},
             )
-        provenance = grant.to_dict() if grant else None
+        raise ToolInvocationResolutionError(
+            "capability_not_admitted",
+            f"{tool_def.name!r} is unavailable in this turn. Use an advertised tool.",
+            details={"tool_ref": tool_ref},
+        )
     arguments = validate_tool_arguments(tool_def, arguments)
     return EffectiveToolCall(
         call_id=call_id,
@@ -540,7 +584,7 @@ def resolve_effective_tool_call(
         tool_ref=tool_def.tool_ref,
         arguments=dict(arguments),
         tool_def=tool_def,
-        discovery_provenance=provenance,
+        discovery_provenance=grant.to_dict() if grant else None,
     )
 
 
@@ -548,6 +592,8 @@ __all__ = [
     "EffectiveToolCall",
     "ToolInvocationResolutionError",
     "reconcile_discovery_grants",
+    "record_search_result",
+    "record_skill_dependencies",
     "resolve_effective_tool_call",
     "validate_tool_arguments",
     "validated_discovery_grant",

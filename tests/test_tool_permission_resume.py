@@ -211,6 +211,9 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
         wire_tool_name=allowed.name,
         wire_arguments={},
         snapshot=response_registry,
+        advertised_names=response_registry.prepared_provider_tools(
+            restored.discovered_capabilities
+        ).function_names,
         runtime_state=restored,
     )
     assert resolved.effective_tool_name == allowed.name

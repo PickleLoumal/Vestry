@@ -149,6 +149,7 @@ async def test_claims_resolution_failure_publishes_a_model_recoverable_error() -
         metadata=None,
         index=0,
         provider_turn=0,
+        advertised_names=loop._resolved_tools().function_names,
     )
 
     outcome = await buffered.handler({}, call_id="claims-failure")
@@ -316,6 +317,7 @@ def test_disabled_mission_is_absent_from_discovery_and_execution(monkeypatch):
                     wire_tool_name=tool_def.name,
                     wire_arguments={},
                     snapshot=snapshot,
+                    advertised_names=snapshot.prepared_provider_tools().function_names,
                     runtime_state=ToolRuntimeState(),
                 )
             assert error.value.code == "capability_not_admitted"

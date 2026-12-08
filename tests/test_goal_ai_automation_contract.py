@@ -227,13 +227,15 @@ def test_direct_vql_proposal_accepts_factor_goal_without_dedicated_goal_tools():
             },
         },
     }
+    snapshot = compile_tool_execution_snapshot(
+        registry, ToolPoolRequest(provider="xai")
+    )
     resolved = resolve_effective_tool_call(
         call_id="goal",
         wire_tool_name=target.name,
         wire_arguments=payload,
-        snapshot=compile_tool_execution_snapshot(
-            registry, ToolPoolRequest(provider="xai")
-        ),
+        snapshot=snapshot,
+        advertised_names=snapshot.prepared_provider_tools().function_names,
         runtime_state=ToolRuntimeState(),
     )
     assert resolved.effective_tool_name == "vql_propose"

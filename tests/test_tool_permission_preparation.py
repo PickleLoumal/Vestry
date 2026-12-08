@@ -163,6 +163,7 @@ async def test_permission_failure_is_off_loop_before_write_journal(entry: str) -
                 metadata=None,
                 index=0,
                 provider_turn=1,
+                advertised_names=loop._resolved_tools().function_names,
             )
             assert call.permission is None
             result = await ToolSchedulerV2(

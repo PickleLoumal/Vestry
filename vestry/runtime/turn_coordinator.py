@@ -1863,6 +1863,7 @@ class TurnCoordinator:
         elif answers:
             raise ValueError("answers may only be set when resolving ask_user_question")
         scheduler = ToolSchedulerV2(
+            discovery_snapshot=tool_registry,
             tool_runtime_state=tool_runtime_state,
             tool_result_store=self._tool_result_store,
         )

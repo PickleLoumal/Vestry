@@ -932,8 +932,6 @@ async def test_internal_context_survives_admission_without_user_quantity_provena
         system_prompt=admitted.system_prompt,
         evidence_catalog="",
         developer_context=admitted.developer_context,
-        tool_runtime_state=None,
-        registry=admitted.tool_registry.registry,
     )
     assert admitted.developer_context[0] in initial
     sources = current_turn_evidence_sources(

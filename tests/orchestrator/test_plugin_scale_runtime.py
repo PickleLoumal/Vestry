@@ -190,8 +190,10 @@ def test_multiple_contract_versions_use_explicit_refs():
 
 
 def test_discovery_history_does_not_bypass_step_activation():
+    from vestry.orchestrator.tools.spec import _tool_search_def
+
     definition = tool(0)
-    registry = ToolRegistry((definition,))
+    registry = ToolRegistry((definition, _tool_search_def(handler=handler)))
     snapshot = compile_tool_execution_snapshot(registry)
     state = ToolRuntimeState()
     state.grant_capability(

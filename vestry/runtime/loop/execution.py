@@ -64,7 +64,6 @@ from vestry.orchestrator.tool_display import (
     build_tool_permission_resolved_display,
     build_tool_result_display,
 )
-from vestry.orchestrator.tool_invocation import reconcile_discovery_grants
 from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_policy import (
     AutomationToolPolicyEngine,
@@ -100,7 +99,6 @@ from vestry.orchestrator.tool_runtime_state import (
     financial_mission_binding_from_projection,
 )
 from vestry.orchestrator.tool_scheduler import SchedulerToolResult
-from vestry.orchestrator.tool_search import tool_search_result_payload
 from vestry.orchestrator.tools_web import native_web_work_display
 from vestry.runtime import (
     ArtifactPayload,
@@ -1638,43 +1636,11 @@ def _frontier_canonical_initial_context(
     system_prompt: str,
     evidence_catalog: str,
     developer_context: tuple[dict[str, Any], ...],
-    tool_runtime_state: ToolRuntimeState | None,
-    registry: ToolRegistry,
 ) -> list[dict[str, Any]]:
     initial_context = [{"role": "system", "content": system_prompt}]
     if evidence_catalog:
         initial_context.append({"role": "system", "content": evidence_catalog})
     initial_context.extend(dict(item) for item in developer_context)
-    if tool_runtime_state is None:
-        return initial_context
-    grants = reconcile_discovery_grants(
-        runtime_state=tool_runtime_state, registry=registry
-    )
-    if not grants:
-        return initial_context
-    discovered_results: list[dict[str, Any]] = []
-    for grant in sorted(
-        grants,
-        key=lambda item: item.tool_ref,
-    ):
-        tool_def = registry.resolve_ref(grant.tool_ref)
-        if tool_def is None:
-            raise ValueError("discovered capability has no canonical definition")
-        discovered_results.append(tool_search_result_payload(tool_def))
-    initial_context.append(
-        contextual_user_message(
-            source="runtime_discovered_tools",
-            content=json.dumps(
-                {
-                    "catalog_revision": registry.discovery_catalog_revision,
-                    "results": discovered_results,
-                },
-                ensure_ascii=False,
-                sort_keys=True,
-                separators=(",", ":"),
-            ),
-        )
-    )
     return initial_context
 
 
@@ -3524,7 +3490,6 @@ class AgentTurnExecutor:
                             provider_model=state.provider_model,
                             source="request_estimate",
                         ),
-                        tool_runtime_state=tool_runtime_state,
                         publish_compaction_activity=activity.compaction,
                     )
                 )
@@ -3651,7 +3616,6 @@ class AgentTurnExecutor:
         state: IntentFrontierState,
         attribution_run: AttributionRun,
         system_prompt: str,
-        tool_runtime_state: ToolRuntimeState | None = None,
         publish_compaction_activity: CompactionActivityPublisher | None = None,
         publish_estimate: Callable[[int], None] | None = None,
         reserved_output_tokens: int = 0,
@@ -3799,8 +3763,6 @@ class AgentTurnExecutor:
             developer_context=tuple(
                 item for item in summarization_prefix if item.get("role") == "developer"
             ),
-            tool_runtime_state=tool_runtime_state,
-            registry=self._tool_registry.registry,
         )
         if context.request.query:
             # Keep the exact active request before its accepted steers, after

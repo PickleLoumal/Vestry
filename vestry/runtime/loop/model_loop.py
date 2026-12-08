@@ -60,7 +60,8 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
-    record_search_result,
+    reconcile_discovery_grants,
+    record_skill_dependencies,
     resolve_effective_tool_call,
 )
 from vestry.orchestrator.tool_outcome import (
@@ -923,7 +924,7 @@ class ModelToolLoop:
         self._evidence_review = evidence_review
         self._prompt_usage_recorder = prompt_usage_recorder
         self._on_context_window_exceeded = on_context_window_exceeded
-        self._prepared_tools_key: tuple[object, ...] | None = None
+        self._prepared_tools_key: tuple[str, ...] | None = None
         self._prepared_tools: PreparedProviderTools | None = None
         self._memory_external_context_recorder = memory_external_context_recorder
         self._execution_snapshot = tool_registry or compile_tool_execution_snapshot(
@@ -935,6 +936,26 @@ class ModelToolLoop:
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
         self._tool_runtime_state = tool_runtime_state or ToolRuntimeState()
+        # Older suspended turns kept the active skill revision without its tool refs.
+        if self._tool_runtime_state.active_skills:
+            versions = {
+                item.get("skill_id"): item.get("version")
+                for item in self._tool_runtime_state.invoked_skills
+            }
+            for skill_id in self._tool_runtime_state.active_skills:
+                if isinstance(version := versions.get(skill_id), str):
+                    record_skill_dependencies(
+                        skill_id,
+                        version=version,
+                        snapshot=self._execution_snapshot,
+                        runtime_state=self._tool_runtime_state,
+                        provider_turn=0,
+                        restore=True,
+                    )
+        reconcile_discovery_grants(
+            runtime_state=self._tool_runtime_state,
+            registry=self._execution_snapshot.registry,
+        )
         self._aggregate_result_budget_chars = aggregate_result_budget_chars
         self._scheduler_max_concurrency = max(1, scheduler_max_concurrency)
         self._attribution_snapshot_provider = attribution_snapshot_provider
@@ -946,38 +967,19 @@ class ModelToolLoop:
             tool_result_store=self._tool_result_store,
             aggregate_result_budget_chars=self._aggregate_result_budget_chars,
             max_concurrency=self._scheduler_max_concurrency,
-            record_discovery_grants=self._record_discovery_grants,
+            discovery_snapshot=self._execution_snapshot,
         )
 
     def _resolved_tools(self) -> PreparedProviderTools | None:
-        if not self._execution_snapshot.wire_tools:
-            return None
         discovered = tuple(self._tool_runtime_state.discovered_capabilities)
-        active_skills = tuple(self._tool_runtime_state.active_skills)
-        key = (id(self._execution_snapshot), active_skills, discovered)
-        if key != self._prepared_tools_key:
-            # Loading a skill discovers its declared dependencies through the
-            # same permission-filtered, size-bounded view as exact tool search.
-            from vestry.runtime.skills.registry import get_skill_registry
-
-            skill_tools = []
-            if active_skills:
-                skills = get_skill_registry()
-                for skill_id in active_skills:
-                    manifest = skills.get(skill_id)
-                    if manifest is None or not skills.is_available(skill_id):
-                        continue
-                    for name in manifest.allowed_tools:
-                        tool = self._execution_snapshot.registry.get(name)
-                        if tool is not None and tool.catalog.exposure == "searchable":
-                            skill_tools.append(tool.tool_ref)
-            prepared = self._execution_snapshot.prepared_provider_tools((*skill_tools, *discovered))
-            if not prepared:
+        if discovered != self._prepared_tools_key:
+            prepared = self._execution_snapshot.prepared_provider_tools(discovered)
+            if not prepared and self._execution_snapshot.wire_tools:
                 raise RuntimeError(
                     "Tool snapshot has wire declarations without provider request tools"
                 )
-            self._prepared_tools = prepared
-            self._prepared_tools_key = key
+            self._prepared_tools = prepared or None
+            self._prepared_tools_key = discovered
         return self._prepared_tools
 
     def request_overhead(
@@ -985,28 +987,6 @@ class ModelToolLoop:
     ) -> ContextBudget:
         return estimate_provider_request_overhead(
             self._resolved_tools(), text, tool_choice=tool_choice
-        )
-
-    def _record_discovery_grants(
-        self,
-        call: BufferedToolCall,
-        outcome: ToolOutcome,
-    ) -> None:
-        registry = self._execution_snapshot.registry
-        search_def = registry.get("tool_search")
-        if (
-            call.wire_tool_name != "tool_search"
-            or call.effective_tool_name != "tool_search"
-            or search_def is None
-            or call.tool_ref != search_def.tool_ref
-            or not outcome.succeeded
-        ):
-            return
-        record_search_result(
-            outcome.canonical_payload(),
-            registry=registry,
-            runtime_state=self._tool_runtime_state,
-            provider_turn=call.provider_turn,
         )
 
     def _resolve_handler(
@@ -1042,7 +1022,7 @@ class ModelToolLoop:
         metadata: dict[str, str] | None,
         index: int,
         provider_turn: int,
-        advertised_names: frozenset[str] | None = None,
+        advertised_names: frozenset[str],
     ) -> BufferedToolCall:
         wire_arguments: dict[str, Any] = {}
         try:

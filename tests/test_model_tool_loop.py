@@ -1379,7 +1379,11 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
         ),
     )
     buffered = await loop._buffer_tool_call(
-        calls[1], metadata=None, index=1, provider_turn=0
+        calls[1],
+        metadata=None,
+        index=1,
+        provider_turn=0,
+        advertised_names=loop._resolved_tools().function_names,
     )
     restored = replace(
         buffered,
