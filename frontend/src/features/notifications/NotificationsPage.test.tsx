@@ -371,9 +371,9 @@ it.each([true, false])('toggles a notification from read=%s and updates the unre
   setup()
   const row = await screen.findByRole('button', { name: /Spotify/ })
   fireEvent.contextMenu(row, { button: 2 })
-  fireEvent.click(await screen.findByRole('menuitem', {
-    name: initialRead ? 'Mark as unread' : 'Mark as read', exact: true,
-  }))
+  const readAction = await screen.findByRole('menuitem', { name: /^Mark .*read$/i })
+  expect(readAction).toHaveAccessibleName(initialRead ? 'Mark as unread' : 'Mark as read')
+  fireEvent.click(readAction)
   await waitFor(() => expect(fetcher).toHaveBeenCalledWith(
     '/notifications/read',
     expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ ids: [1], read: !initialRead }) })
