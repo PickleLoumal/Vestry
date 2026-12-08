@@ -1247,6 +1247,13 @@ class ModelToolLoop:
                 "summary": "Tool result fetch is not available in this runtime.",
                 "reference_id": reference_id,
             }
+        fetchable_tools = {
+            tool.name
+            for tool in self._execution_snapshot.registry.tool_defs
+            if tool.catalog.namespace != "ledger"
+            and tool.results.fetch_tool_name == "tool_result_fetch"
+            and not tool.results.never_persist
+        }
         try:
             return self._tool_result_store.fetch(
                 session_id=session_id,
@@ -1254,12 +1261,16 @@ class ModelToolLoop:
                 view=arguments.get("view"),
                 select_path=arguments.get("select_path"),
                 offset=arguments.get("offset"),
+                fetchable_tools=fetchable_tools,
             )
         except UnknownToolResultReference as exc:
             prior_refs = [
                 {"reference_id": ref.reference_id, "tool_name": ref.tool_name}
                 for ref in self._tool_runtime_state.tool_result_refs
-                if ref.session_id == session_id and ref.reference_id != reference_id
+                if ref.session_id == session_id
+                and ref.reference_id != reference_id
+                and ref.fetch_tool_name == "tool_result_fetch"
+                and ref.tool_name in fetchable_tools
             ]
             return ToolOutcome.repairable_handler_failure(
                 tool_name="tool_result_fetch",

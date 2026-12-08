@@ -182,7 +182,7 @@ type EvidenceExtractor = Callable[
 ]
 type EvidenceEmptyResultPredicate = Callable[[dict[str, Any]], bool]
 type ModelOutputProjector = Callable[[Any], Any]
-type ReferencePreviewProjector = Callable[[Any, int | None], dict[str, Any]]
+type ModelPreviewProjector = Callable[[Any, int | None], dict[str, Any]]
 type ToolResultValidator = Callable[[Any], dict[str, Any] | BaseModel]
 type AutomationCompletionResolver = Callable[[dict[str, Any]], Any | Awaitable[Any]]
 type ToolCapabilityKind = Literal[
@@ -500,7 +500,7 @@ class ToolResultSpec:
         "interaction_ref",
     ] = "full"
     model_projector: ModelOutputProjector | None = None
-    preview_projector: ReferencePreviewProjector | None = None
+    preview_projector: ModelPreviewProjector | None = None
     event_projector: ModelOutputProjector | None = None
     snapshot_policy: ToolResultSnapshotPolicy = ToolResultSnapshotPolicy.WHEN_EVIDENCE
     restore_output: (
@@ -925,7 +925,7 @@ class ToolDef:
             raise TypeError("tool input schema must be a JSON object")
         if self.display.model_activity_title:
             parameters["properties"]["activity_title"] = activity_description.json_schema()
-            parameters.setdefault("required", []).append("activity_title")
+            parameters["required"] = [*parameters.get("required", ()), "activity_title"]
         return parameters
 
     def render_tool(self, context: Any = None) -> dict[str, Any]:

@@ -29,27 +29,21 @@ def native_vql_output(published):
     return {**published.preview(20), "proof_refs": list(published.proof_refs)}
 
 
-def native_vql_reference_preview(output, budget=None):
+def native_vql_preview(output, budget=None):
     """Pack attributable cells first, keeping the full selection available by ID."""
+
+    if not isinstance(output, dict) or "items" not in output:
+        return output
 
     def size(value):
         return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")))
 
     items = output["items"]
     visible = {}
-    preview = {
-        "protocol": output["protocol"],
-        "items": visible,
-        "output_count": len(items),
-        "fetch_scope": "Rows are a preview. Fetch omitted fields and evidence by path. "
-        "Use program.reuse with result_id for the complete selected relation.",
-    }
+    preview = {"protocol": output["protocol"], "items": visible}
     if "committed" in output:
         preview["committed"] = output["committed"]
     remaining = min(8000, budget if budget is not None else 8000) - size(preview)
-    if remaining < 0:
-        count_only = {"output_count": len(items)}
-        return count_only if budget is None or size(count_only) <= budget else {}
 
     def insert(target, key, value):
         nonlocal remaining
@@ -59,17 +53,14 @@ def native_vql_reference_preview(output, budget=None):
             remaining -= cost
 
     for name, item in items.items():
-        handle = {
-            key: item[key]
-            for key in (
-                "result_id",
-                "answer_token",
-                "row_count",
-                "availability",
-                "coverage",
-            )
-        }
-        insert(visible, name, {**handle, "rows": [], "rows_previewed": 0})
+        # Each output must remain addressable even when the preview budget is exhausted.
+        handle = {"result_id": item["result_id"], "rows": [], "rows_previewed": 0}
+        remaining -= size({name: handle}) - 2 + bool(visible)
+        visible[name] = handle
+
+    for name, target in visible.items():
+        for key in ("answer_token", "row_count", "availability", "coverage"):
+            insert(target, key, items[name][key])
 
     def append_row(name, row):
         nonlocal remaining
@@ -108,7 +99,6 @@ def native_vql_reference_preview(output, budget=None):
 
 
 def native_vql_result_spec():
-    from vestry.orchestrator.tool_result_store import DEFAULT_MODEL_TOOL_RESULT_CHARS
     from vestry.orchestrator.vql_runtime import restore_vql_proofs
     from vestry.vql.activity import project_result_activity
 
@@ -116,11 +106,12 @@ def native_vql_result_spec():
         await restore_vql_proofs(output["proof_refs"], context)
 
     return ToolResultSpec(
-        persist_above_chars=DEFAULT_MODEL_TOOL_RESULT_CHARS,
+        never_persist=True,
+        fetch_tool_name=None,
         model_projector=lambda output: {
             key: value for key, value in output.items() if key != "proof_refs"
         },
-        preview_projector=native_vql_reference_preview,
+        preview_projector=native_vql_preview,
         event_projector=project_result_activity,
         snapshot_policy=ToolResultSnapshotPolicy.NONE,
         restore_output=restore,
@@ -262,11 +253,13 @@ def make_vql_read_tools(engine, commands):
             display=ToolDisplaySpec(
                 user_facing_name="Read ledger schema",
                 group="ledger",
+                model_activity_title=True,
                 capability_kind="read",
                 collapse_kind="read",
                 result_kind="document",
             ),
             catalog=ToolCatalogSpec(namespace="ledger", permission_class="read"),
+            results=ToolResultSpec(never_persist=True, fetch_tool_name=None),
         ),
     )
 
@@ -462,5 +455,6 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
             validate_output=validate_grouped_proposal_tool_result,
             never_persist=True,
             model_view="interaction_ref",
+            fetch_tool_name=None,
         ),
     )

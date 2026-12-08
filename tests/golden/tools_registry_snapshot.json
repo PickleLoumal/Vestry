@@ -4532,7 +4532,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:caa2919a393f13a7545500e4daac109536ce7b231df8bc7e3adf7af06dda37f1",
+        "schema_digest": "sha256:e77e743ad32bb10ccc7367df2f7499241a5a74fe6aae9907284d4381890bfa19",
         "tool_ref": "vql_describe@1"
       },
       "display": {
@@ -4558,9 +4558,9 @@
         "rule_id": null
       },
       "results": {
-        "fetch_tool_name": "tool_result_fetch",
+        "fetch_tool_name": null,
         "model_view": "full",
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
@@ -4571,6 +4571,13 @@
           "additionalProperties": false,
           "properties": {
             "action": {
+              "type": "string"
+            },
+            "activity_title": {
+              "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
+              "maxLength": 80,
+              "minLength": 1,
+              "pattern": "^[^\\x00-\\x1f\\x7f]+$",
               "type": "string"
             },
             "domain": {
@@ -4597,6 +4604,9 @@
               "type": "string"
             }
           },
+          "required": [
+            "activity_title"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -4640,7 +4650,7 @@
         "rule_id": null
       },
       "results": {
-        "fetch_tool_name": "tool_result_fetch",
+        "fetch_tool_name": null,
         "model_view": "interaction_ref",
         "never_persist": true,
         "persist_above_chars": null,
@@ -4753,10 +4763,10 @@
         "rule_id": null
       },
       "results": {
-        "fetch_tool_name": "tool_result_fetch",
+        "fetch_tool_name": null,
         "model_view": "full",
-        "never_persist": false,
-        "persist_above_chars": 40000,
+        "never_persist": true,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
@@ -5355,10 +5365,10 @@
         "rule_id": null
       },
       "results": {
-        "fetch_tool_name": "tool_result_fetch",
+        "fetch_tool_name": null,
         "model_view": "full",
-        "never_persist": false,
-        "persist_above_chars": 40000,
+        "never_persist": true,
+        "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {

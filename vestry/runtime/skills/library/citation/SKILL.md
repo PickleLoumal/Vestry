@@ -9,7 +9,6 @@ when_to_use: "Load before drafting claims from tools or memory."
 allowed_tools:
   - Skill
   - tool_search
-  - tool_result_fetch
   - vql_query
   - analysis_exec
 ---
@@ -22,7 +21,7 @@ Bind each published claim to the evidence that establishes it.
 
 Match the claim's entity, time window, measure, currency and basis. A coincidentally equal amount from a parent category, another period or an unrelated transaction cannot support the claim. From `vql_query` take `items[output].rows[i][field].answer_token`. A one-relation query uses `selected` as its output. The evidence catalog calls a field's token `value_marker`. Copy the whole token, including its label. For a preference or source passage, take the matching `citation_marker`.
 
-Use the cells and tokens already visible when their scope and units support the claim. For missing fields or semantic context, fetch the known paths from the same archive together with one `tool_result_fetch` call. A path list returns values keyed by path. To filter or aggregate beyond the displayed rows, use the original selected relation through `program.reuse`. Check its scope, limits, grain and columns first. In the Python SDK, print the selected cells themselves to keep their tokens.
+Use the visible cells when their scope and units support the claim. To filter, aggregate or read more rows of the same selection, pass its `result_id` to `vql_query` through `program.reuse`. Query the original relation for additional columns, broader scope or current state. In the Python SDK, print the selected cells themselves to keep their tokens.
 
 ## 2. Compute claims that do not have a cell yet
 

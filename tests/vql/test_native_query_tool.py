@@ -138,14 +138,12 @@ async def test_native_preview_preserves_complete_reuse_and_respects_turn_budget(
         aggregate_budget_chars=2000,
         summary="Ledger query",
     )
-    assert delivery.model_char_count <= 2000 and delivery.reference is not None
-    fetched = store.fetch(
-        session_id="s",
-        reference_id=delivery.reference.reference_id,
-        select_path="items.selected.result_id",
-        view="full",
-    )
-    assert fetched["value"] == table["result_id"]
+    assert delivery.model_char_count <= 2000
+    assert delivery.reference is None
+    assert delivery.model_output["items"]["selected"]["result_id"] == table["result_id"]
+    assert "proof_refs" not in delivery.model_output
+    assert delivery.event_output["proof_refs"] == result["proof_refs"]
+    assert not list(tmp_path.rglob("*.json"))
 
     match = await execute(
         {
@@ -166,8 +164,68 @@ async def test_native_preview_preserves_complete_reuse_and_respects_turn_budget(
     assert len(reads) == 1
 
 
-def test_archived_metrics_share_space_with_large_detail_without_losing_citations():
-    from vestry.orchestrator.tools.vql import native_vql_reference_preview
+@pytest.mark.parametrize("writer", [False, True])
+def test_exhausted_budget_keeps_every_native_result_and_commit_receipt(
+    tmp_path, writer
+):
+    from vestry.orchestrator.tool_result_store import (
+        FileToolResultStore,
+        prepare_tool_result,
+    )
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from tests.test_tools_registry_golden import _build_registry
+
+    tool = _build_registry().registry.get("vql_write" if writer else "vql_query")
+
+    def item(name):
+        return dict(
+            result_id=name,
+            answer_token=f"[Result](result:{name})",
+            row_count={"value": "1"},
+            availability="available",
+            coverage="complete",
+            rows=[{"value": "10"}],
+            scope={},
+            relation={},
+            grain=[],
+            columns={"value": {}},
+        )
+
+    source = dict(
+        protocol="vql/1",
+        items={name: item(name) for name in ("one", "two")},
+        proof_refs=["owned-proof"],
+    )
+    if writer:
+        source["committed"] = True
+    state = ToolRuntimeState()
+    prepared = prepare_tool_result(
+        call_id="batch",
+        tool_name=tool.name,
+        output=source,
+        tool_def=tool,
+        tool_result_store=FileToolResultStore(base_dir=tmp_path),
+        tool_runtime_state=state,
+        session_id="session",
+        aggregate_budget_chars=0,
+        summary="Batch",
+    )
+    assert prepared.event_output is source
+    assert prepared.reference is None and state.reference_for_call("batch") is None
+    assert not list(tmp_path.rglob("*.json"))
+    model = prepared.model_output
+    assert {name: item["result_id"] for name, item in model["items"].items()} == {
+        "one": "one",
+        "two": "two",
+    }
+    assert all(not value["rows"] for value in model["items"].values())
+    assert "proof_refs" not in model
+    if writer:
+        assert model["committed"] is True
+
+
+def test_preview_metrics_share_space_with_large_detail_without_losing_citations():
+    from vestry.orchestrator.tools.vql import native_vql_preview
 
     def item(name, rows):
         return {
@@ -199,7 +257,7 @@ def test_archived_metrics_share_space_with_large_detail_without_losing_citations
     )
     metrics = {f"metric{i}": item(f"metric{i}", [cell(i)]) for i in range(16)}
     output = {"protocol": "vql/1", "items": {"detail": detail, **metrics}}
-    preview = native_vql_reference_preview(output)
+    preview = native_vql_preview(output)
     for name, metric in metrics.items():
         assert preview["items"][name]["rows"] == metric["rows"]
     selected = preview["items"]["detail"]

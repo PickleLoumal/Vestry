@@ -1317,19 +1317,16 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
     execute, write = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
     query, describe = make_vql_read_tools(None, None)
     names = ("analysis_exec", "vql_query")
-    for definition in (execute, query):
+    for definition in (execute, query, describe):
         declaration = definition.render_tool()["parameters"]
         assert declaration["properties"]["activity_title"]["type"] == "string"
         assert "activity_title" in declaration["required"]
         assert "activity_title" not in definition.input_schema["properties"]
-    for definition in (write, describe):
-        assert (
-            "activity_title" not in definition.render_tool()["parameters"]["properties"]
-        )
+    assert "activity_title" not in write.render_tool()["parameters"]["properties"]
 
     arguments = ({"cmd": "true"}, {"program": {"queries": []}})
     assert (
-        validate_tool_arguments(execute, {"cmd": "true", "activity_title": {}})
+        validate_tool_arguments(execute, {"cmd": "true", "activity_title": "检查结果"})
         == arguments[0]
     )
     with pytest.raises(ToolInvocationResolutionError):
@@ -6414,7 +6411,7 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
                 ResponseToolCall(
                     call_id="call_fetch_1",
                     tool_name="tool_result_fetch",
-                    arguments='{"reference_id":"tr_fetch_1","view":"full","select_path":"metrics.runway_months"}',
+                    arguments='{"reference_id":"tr_fetch_1","view":"full","select_path":"metrics.change"}',
                 ),
                 ResponseCompleted(
                     response_id="resp_fetch_1",
@@ -6444,6 +6441,7 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
         return {"arguments": arguments}
 
     tool_defs = (
+        ToolDef(name="market_quote", handler=_placeholder_handler, input_schema={"type": "object"}),
         ToolDef(
             name="tool_result_fetch",
             input_schema={
@@ -6474,12 +6472,12 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
     result_store.persist(
         session_id="sess-1",
         call_id="call_heavy_1",
-        tool_name="financial_health",
+        tool_name="market_quote",
         output={
-            "summary": "Heavy ledger export",
-            "metrics": {"runway_months": 7.5, "avg_burn": 12_500},
+            "summary": "Market report",
+            "metrics": {"change": 7.5},
         },
-        summary="Heavy ledger export",
+        summary="Market report",
         reference_kind="json_ref",
         fetch_tool_name="tool_result_fetch",
         reference_id="tr_fetch_1",
@@ -6509,16 +6507,16 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
         arguments={
             "reference_id": "tr_fetch_1",
             "view": "full",
-            "select_path": "metrics.runway_months",
+            "select_path": "metrics.change",
         },
     )
     assert isinstance(non_reasoning_events[2], RuntimeToolEnd)
     assert non_reasoning_events[2].output == {
         "kind": "tool_result_fetch_result",
         "reference_id": "tr_fetch_1",
-        "tool_name": "financial_health",
+        "tool_name": "market_quote",
         "view": "full",
-        "selected_path": "metrics.runway_months",
+        "selected_path": "metrics.change",
         "value": 7.5,
     }
     assert non_reasoning_events[5] == RuntimeTextDelta(text="Fetched persisted result.")
@@ -6572,6 +6570,7 @@ async def test_tool_result_fetch_unknown_id_returns_session_scoped_repair(tmp_pa
         )
     loop = ModelToolLoop(
         client=_FakeResponsesClient(streams=[]),
+        tool_registry=_tool_snapshot({"read": lambda _: None}),
         tool_result_store=store,
         tool_runtime_state=state,
     )
@@ -6583,6 +6582,47 @@ async def test_tool_result_fetch_unknown_id_returns_session_scoped_repair(tmp_pa
     assert payload["recent_references"] == [
         {"reference_id": state.tool_result_refs[0].reference_id, "tool_name": "read"}
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "producer",
+    [
+        "vql_query",
+        "vql_write",
+        "vql_propose",
+        "transaction.classification",
+        "financial_health",
+    ],
+)
+async def test_agent_cannot_reopen_ledger_json_from_a_previous_session_version(
+    tmp_path, producer
+):
+    from tests.test_tools_registry_golden import _build_registry
+    from vestry.orchestrator.tool_result_store import FileToolResultStore
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    store = FileToolResultStore(base_dir=tmp_path)
+    ref = store.persist(
+        session_id="session",
+        call_id="old-call",
+        tool_name=producer,
+        output={"amount": "private-value"},
+        summary="Old receipt",
+        reference_kind="json_ref",
+        fetch_tool_name="tool_result_fetch",
+    )
+    loop = ModelToolLoop(
+        client=_FakeResponsesClient(streams=[]),
+        tool_registry=_build_registry(),
+        tool_result_store=store,
+    )
+    output = await loop._execute_tool_result_fetch(
+        {"reference_id": ref.reference_id, "select_path": "amount"},
+        metadata={"session_id": "session"},
+    )
+    assert output["error"] and "vql_query" in output["summary"]
+    assert "private-value" not in str(output)
 
 
 @pytest.mark.asyncio
