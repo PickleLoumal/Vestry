@@ -2,7 +2,7 @@
 name: citation
 display_name: Evidence citation
 domain: general
-version: "9"
+version: "10"
 priority: 100
 description: "Writes evidence-linked Vestry answers from VQL cells, calculated results, memory passages and web pages. Use for financial summaries, comparisons, timelines and sourced tables."
 when_to_use: "Load before drafting claims from tools or memory."
@@ -59,6 +59,6 @@ For web claims, keep the provider's native citation when supplied. Otherwise cit
 - The table’s answer_token displays the table on its own line. For prose, bind the selected cells inline. For a requested breakdown, publish it once using a view with the intended rows and columns. Check each populated financial cell and the total row.
 - If a source is missing, retrieve the field, state an explicit assumption for a scenario, or omit the unsupported claim. A reference for an entire script printout supports what the script printed. It cannot provide a verified value token for an individual number inside it.
 
-Submit the sourced Markdown. The runtime checks the draft against the collected evidence. If it requests a revision, correct the flagged claims using the supplied sources.
+Submit the sourced Markdown. The runtime checks the draft against the collected evidence. Edit the flagged claims using their own entity, period and field. Remove unsupported details. For a completed action, confirm it from the committed receipt.
 
 For a focused table or an unreconciled comparison, read `examples.md` using `Skill` with `skill="citation"` and `resource="examples.md"`.

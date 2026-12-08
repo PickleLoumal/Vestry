@@ -35,7 +35,7 @@ async def guides():
             )
     finally:
         reset_active_tool_runtime_state(token)
-    assert entry["available_resources"] == ("examples.md", "revision.md")
+    assert entry["available_resources"] == ("examples.md",)
     assert [r["skill_id"] for r in state.invoked_skills] == ["citation"]
     assert state.invoked_skills[0]["version"] == entry["version"]
     assert resource["protocol_markdown"] not in entry["protocol_markdown"]
@@ -45,6 +45,17 @@ async def guides():
 def example(guide, language):
     (block,) = re.findall(rf"^```{language}\n(.*?)\n```$", guide, re.M | re.S)
     return block
+
+
+def test_local_citation_edit_keeps_markdown_balanced_and_other_claims_intact():
+    from vestry.runtime.loop_state import CitationRevision
+
+    draft = "原有说明。\n\n**支出**为 123 HKD。下一句。"
+    run = AttributionRun.open(run_id="edit", session_id="session")
+    review = check_citation_draft(draft, run.freeze())
+    scope = CitationRevision(draft=draft, ranges=review["edit_ranges"])
+    assert scope.claims == {"claim_1": "**支出**为 123 HKD。"}
+    assert scope.apply({"claim_1": "支出待核对。"}) == "原有说明。\n\n支出待核对。下一句。"
 
 
 def quantity(field, amount, display, unit):

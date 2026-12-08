@@ -7748,7 +7748,7 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
                     sources=(source,),
                 ),
                 *assistant_message_events(
-                    "Exports rose by 9%. 【0†L1-L2】",
+                    "Trade overview\n\nExports rose by 9%. 【0†L1-L2】",
                     phase="final_answer",
                     item_id="first",
                 ),
@@ -7756,7 +7756,7 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
             ],
             [
                 *assistant_message_events(
-                    draft, phase="final_answer", item_id="revision"
+                    json.dumps({"claim_1": draft}), phase="final_answer", item_id="revision"
                 ),
                 ResponseCompleted(response_id="final", usage={}),
             ],
@@ -7786,7 +7786,8 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
     assert len(client.create_calls) == 2
     assert client.create_calls[-1]["tool_choice"] == "none"
     assert "citation_review" in str(client.create_calls[-1]["input"])
-    assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == [draft]
+    assert "Trade overview" not in str(client.create_calls[-1]["input"])
+    assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == ["Trade overview\n\n" + draft]
 
 
 @pytest.mark.asyncio
@@ -7805,19 +7806,22 @@ async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only
     from vestry.runtime.loop_state import ResponsesLoopState
 
     from vestry.runtime.loop.source_evidence import DraftReview
+    from vestry.runtime.loop_state import CitationRevision
 
     class Review:
+        start_checking = Mock()
+
         async def review(self, text, _identity, *, allow_revision, visible_evidence_ids):
             if text == "verified":
                 return DraftReview(text)
             assert allow_revision
-            return DraftReview(text, "revise", f"Repair {text} using the captured receipt.")
+            return DraftReview(text, "revise", text, CitationRevision(draft=text, ranges=((0, len(text)),)))
 
     client = _FakeResponsesClient(
         streams=[
             [
                 *assistant_message_events(
-                    text, phase="final_answer", item_id=f"answer-{n}"
+                    json.dumps({"claim_1": text}) if n else text, phase="final_answer", item_id=f"answer-{n}"
                 ),
                 ResponseCompleted(
                     response_id=f"response-{n}",
@@ -7873,6 +7877,7 @@ async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only
             ),
         )
     ]
+    Review.start_checking.assert_called()
     assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == ["verified"]
     assert len(client.create_calls) == 3
     for call, preceding in zip(
@@ -7930,7 +7935,7 @@ async def test_unfinished_research_resumes_author_before_editing_a_specific_clai
          ResponseCompleted(response_id=f"r{n}", usage={}, continuation_state=original)]
         for n, body in enumerate((
             "现在我去查最近的财经新闻，再对照你的账户来看。",
-            final.replace("rose", "fell"), final,
+            final.replace("rose", "fell"), json.dumps({"claim_1": "Exports rose by 2.37%."}),
         ))
     ])
     review = TurnEvidenceReview(run, "owner", None, AsyncMock(), AsyncMock(return_value="Cite the receipt."))

@@ -33,6 +33,8 @@ from vestry.attribution.verification import check_citation_draft, is_local_citat
 from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
 from vestry.runtime.loop.assistant_text import MarkdownFieldDecoder, decode_answer_json
 
+from vestry.runtime.loop_state import CitationRevision
+
 CurrentTurnSourceSnapshotSink = Callable[
     [ToolResultSnapshot],
     Awaitable[ToolResultProofPersistenceResult],
@@ -425,6 +427,7 @@ class DraftReview:
     markdown: str
     action: Literal["publish", "continue", "revise"] = "publish"
     feedback: str = ""
+    revision: CitationRevision | None = None
 
 
 @dataclass
@@ -435,6 +438,7 @@ class TurnEvidenceReview:
     ledger_id: str | None
     snapshot_sink: CurrentTurnSourceSnapshotSink
     reload_citation_skill: Callable[[], Awaitable[str | None]] | None = None
+    start_checking: Callable[[], None] | None = None
     _citation_guidance: str | None = field(default=None, init=False, repr=False)
 
     async def admit(self, items: tuple[dict[str, Any], ...]) -> None:
@@ -491,18 +495,35 @@ class TurnEvidenceReview:
             or WEB_REFERENCE_MARKER.search(markdown)
         ):
             return DraftReview(markdown)
+        # An unbound web draft can return to research with its tools. Resolve
+        # that decision before entering the answer-only review phase.
+        checking_started = False
+        if (not web or cited_refs) and self.start_checking:
+            self.start_checking()
+            checking_started = True
         report = await asyncio.to_thread(
             check_citation_draft, markdown, self.run.freeze()
         )
-        defects = [issue for issue in report["issues"] if is_local_citation_defect(issue)]
-        if not defects:
-            grounded = report["checked_citation_groups"] or report["checked_values"]
-            if not grounded and "UNBOUND_WEB_RESEARCH" in report["issue_counts"]:
-                return DraftReview(markdown, "continue", "No claim is linked to the retrieved pages. Use relevant evidence or explain what remains unknown.")
-            return DraftReview(markdown)
-
+        defects = [
+            issue for issue in report["issues"] if is_local_citation_defect(issue)
+        ]
+        grounded = report["checked_citation_groups"] or report["checked_values"]
+        if (
+            not defects
+            and not grounded
+            and "UNBOUND_WEB_RESEARCH" in report["issue_counts"]
+        ):
+            return DraftReview(
+                markdown,
+                "continue",
+                "No claim is linked to the retrieved pages. Use relevant evidence or explain what remains unknown.",
+            )
+        if not checking_started and self.start_checking:
+            self.start_checking()
         if self.reload_citation_skill and self._citation_guidance is None:
             self._citation_guidance = await self.reload_citation_skill() or ""
+        if not defects or not report["edit_ranges"]:
+            return DraftReview(markdown)
 
         # Receipts from the latest action precede earlier lookups. Keep the
         # producer's field and call identity even when several values coincide.
@@ -515,11 +536,20 @@ class TurnEvidenceReview:
         # rows, even if a later tool queried a different account.
         affected_text = " ".join(issue["claim"] or issue["detail"] for issue in defects)
         amounts = {q.decimal_value for q in parse_visible_quantities(affected_text)}
-        current.sort(key=lambda item: (
-            not (item.quantity and item.quantity.decimal_value in amounts),
-            self.run.handle_for_id(item.evidence_id).model_reference not in cited_refs,
-            item.origin_run_id != self.run.run_id,
-        ))
+        affected_casefolded = affected_text.casefold()
+        current.sort(
+            key=lambda item: (
+                self.run.handle_for_id(item.evidence_id).model_reference
+                not in cited_refs,
+                not (
+                    not item.quantity
+                    and item.display_value
+                    and item.display_value.casefold() in affected_casefolded
+                ),
+                not (item.quantity and item.quantity.decimal_value in amounts),
+                item.origin_run_id != self.run.run_id,
+            )
+        )
         pages = sorted(
             (item for item in web if isinstance(item.metadata.get("url"), str)),
             key=lambda item: (
@@ -556,12 +586,13 @@ class TurnEvidenceReview:
 
         # A mixed-source answer needs space for both the ledger and web evidence.
         budget = 6000 if current and pages else 12000
+        revision = CitationRevision(draft=markdown, ranges=report["edit_ranges"])
         feedback = {
-            "draft": markdown,
-            "issues": defects[:16],
+            "claims": revision.claims,
+            "issues": defects,
             "evidence": bounded_cells(current, budget) + bounded_cells(pages, budget),
         }
-        return DraftReview(markdown, "revise", (self._citation_guidance or "") + "\n\n" + json.dumps(feedback, ensure_ascii=False))
+        return DraftReview(markdown, "revise", (self._citation_guidance or "") + "\n\n" + json.dumps(feedback, ensure_ascii=False), revision)
 
 
 async def persist_and_ingest_current_turn_evidence(

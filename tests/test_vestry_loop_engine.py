@@ -271,7 +271,7 @@ async def test_agentic_route_honors_external_sequence_owner() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", [None, "agent", "verification", "cancel"])
+@pytest.mark.parametrize("failure", [None, "agent", "review", "verification", "cancel"])
 async def test_evidence_checking_tracks_publication(failure):
     import asyncio
 
@@ -282,8 +282,29 @@ async def test_evidence_checking_tracks_publication(failure):
     release_check = asyncio.Event()
 
     async def agent(context):
+        from unittest.mock import AsyncMock
+
+        from vestry.runtime.loop.source_evidence import TurnEvidenceReview
+
         if failure == "agent":
             raise RuntimeError("Agent failed")
+
+        async def load_skill():
+            await release_check.wait()
+            if failure == "review":
+                raise RuntimeError("Review failed")
+            return "Cite each field."
+
+        review = TurnEvidenceReview(
+            run=AttributionRun.open(run_id=run_id, session_id="session-1"),
+            user_id=None,
+            ledger_id=None,
+            snapshot_sink=AsyncMock(),
+            reload_citation_skill=load_skill,
+            start_checking=context.start_evidence_checking,
+        )
+        decision = await review.review("Expense 【cite:v1】", {}, allow_revision=True)
+        assert decision.action == "revise"
         return await base(context)
 
     async def verify(context, outcome):
@@ -316,9 +337,13 @@ async def test_evidence_checking_tracks_publication(failure):
         )
     )
     if failure != "agent":
+
         async def wait_for_start():
             async for event in handle.events():
-                if isinstance(event, WorkActivityEvent) and event.activity_key == "checking_evidence":
+                if (
+                    isinstance(event, WorkActivityEvent)
+                    and event.activity_key == "checking_evidence"
+                ):
                     return event
             pytest.fail("Run ended before emitting the start of evidence review")
 

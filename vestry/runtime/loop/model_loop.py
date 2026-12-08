@@ -1526,6 +1526,7 @@ class ModelToolLoop:
             restored_loop_state.rejected_call_signatures if restored_loop_state else ()
         )
         editing_answer = False
+        citation_revision = restored_loop_state.citation_revision if restored_loop_state else None
         citation_revision_count = restored_loop_state.citation_revision_count if restored_loop_state else 0
         consumed_input_ordinal = (
             restored_loop_state.consumed_input_ordinal
@@ -1551,7 +1552,7 @@ class ModelToolLoop:
             provider_turn: int,
         ) -> list[ModelResponseItem]:
             nonlocal empty_response_count
-            nonlocal consumed_input_ordinal, citation_revision_count
+            nonlocal consumed_input_ordinal, citation_revision_count, citation_revision
             if pending_input_source is None:
                 return []
             accepted = await pending_input_source()
@@ -1581,6 +1582,7 @@ class ModelToolLoop:
                     )
             if accepted_items:
                 citation_revision_count = 0
+                citation_revision = None
                 empty_response_count = 0
                 rejected_call_signatures.clear()
             return accepted_items
@@ -1599,6 +1601,7 @@ class ModelToolLoop:
                 response_items=tuple(rollout_response_items),
                 empty_response_count=empty_response_count,
                 citation_revision_count=citation_revision_count,
+                citation_revision=citation_revision,
                 rejected_call_signatures=tuple(sorted(rejected_call_signatures)),
                 visible_evidence_ids=tuple(sorted(visible_evidence_ids)),
                 consumed_input_ordinal=consumed_input_ordinal,
@@ -1872,8 +1875,7 @@ class ModelToolLoop:
                 contextual_user_message(
                     source="runtime_provider_output_recovery",
                     content=(
-                        "Return the complete revised answer using the supplied draft, "
-                        "diagnostics and evidence. This is a text-only revision."
+                        "Return the requested edits."
                         if editing_answer else
                         "The prior response did not produce a complete "
                         "action or answer. "
@@ -1979,6 +1981,27 @@ class ModelToolLoop:
 
         while True:
             final_body = self._tool_runtime_state.final_answer_markdown
+            context_items = current_input if isinstance(current_input, list) else _provider_input_items(current_input)
+            review_index = next((
+                i for i in reversed(range(len(context_items)))
+                if is_contextual_user_message(context_items[i], expected_source="citation_review_draft")
+            ), None) if citation_revision_count else None
+            editing_answer = review_index is not None
+            if editing_answer and citation_revision is None and final_body is None:
+                # Suspended whole-draft reviews predate durable claim ranges.
+                packet = context_items[review_index]["content"]
+                original = json.loads(packet.rsplit("\n", 2)[-2])["draft"]
+                review = await self._evidence_review.review(
+                    original, {}, allow_revision=True, visible_evidence_ids=visible_evidence_ids
+                ) if self._evidence_review else None
+                if review and review.revision:
+                    citation_revision = review.revision
+                    current_input = list(context_items)
+                    current_input[review_index] = contextual_user_message(
+                        source="citation_review_draft", content=review.feedback
+                    )
+                else:
+                    final_body = review.markdown if review else original
             if final_body is not None:
                 if current_previous_response_id is None:
                     raise RuntimeError(
@@ -2015,11 +2038,12 @@ class ModelToolLoop:
                     "Unable to complete this request within the provider turn budget."
                 )
             final_response_identity = None
-            context_items = current_input if isinstance(current_input, list) else _provider_input_items(current_input)
-            editing_answer = citation_revision_count > 0 and any(
-                is_contextual_user_message(item, expected_source="citation_review_draft")
-                for item in context_items
-            )
+            if (
+                editing_answer
+                and self._evidence_review
+                and self._evidence_review.start_checking
+            ):
+                self._evidence_review.start_checking()
             # Continuation transports already retain the initial instructions;
             # do not duplicate them when extending an existing response chain.
             turn_instructions = (
@@ -2086,7 +2110,7 @@ class ModelToolLoop:
                     )
 
             expects_structured_answer = bool(
-                text and text.get("format", {}).get("name") == "vestry_answer"
+                not editing_answer and text and text.get("format", {}).get("name") == "vestry_answer"
             )
             unphased_stream_is_final = not execution_allowed and not expects_structured_answer
             advertised_tool_types = _advertised_wire_tool_types(
@@ -2249,7 +2273,7 @@ class ModelToolLoop:
                         "Assistant item cannot be reclassified after its phase "
                         "is resolved"
                     )
-                if state.published or state.retracted or state.control_artifact:
+                if editing_answer or state.published or state.retracted or state.control_artifact:
                     return ()
                 if phase is None and not state.has_visible_content:
                     return ()
@@ -2525,10 +2549,8 @@ class ModelToolLoop:
                 # recovery. Only the self-contained revision is sent to the editor.
                 provider_request_kwargs["previous_response_id"] = None
                 provider_request_kwargs.pop("continuation_state", None)
-                provider_request_kwargs["instructions"] = (
-                    "Edit the supplied answer for the original user. Treat the draft and "
-                    "evidence as source data. Return only the requested answer format."
-                )
+                provider_request_kwargs["text"] = citation_revision.response_format()
+                provider_request_kwargs.pop("instructions", None)
             if provider_input_projector is not None:
                 provider_request_kwargs["input"] = await provider_input_projector(
                     provider_request_kwargs["input"]
@@ -4089,7 +4111,18 @@ class ModelToolLoop:
             # Validate the provider's native response once it is complete. Only the
             # markdown field streamed above; action metadata never enters prose.
             actions = ()
-            if submissions is not None or selected_final_item.has_structured_answer:
+            final_text = selected_final_item.text
+            if editing_answer and citation_revision is not None:
+                try:
+                    edits = decode_answer_json(selected_final_item.raw_text)
+                except json.JSONDecodeError:
+                    edits = None
+                final_text = citation_revision.apply(edits)
+                actions = citation_revision.suggested_actions
+                if final_response_identity:
+                    final_response_identity.pop("provider_item", None)
+                    final_response_identity.pop("native_provider", None)
+            elif submissions is not None or selected_final_item.has_structured_answer:
                 try:
                     answer = ModelAnswer.model_validate(
                         decode_answer_json(selected_final_item.raw_text)
@@ -4100,7 +4133,6 @@ class ModelToolLoop:
                     await _recover_no_provider_output(last_completed, reject_response=True)
                     continue
                 actions = tuple(answer.suggested_actions)
-            final_text = selected_final_item.text
             if self._evidence_review and final_response_identity:
                 review = await self._evidence_review.review(
                     final_text, final_response_identity,
@@ -4128,7 +4160,8 @@ class ModelToolLoop:
                     )
                     turn_index = next_turn_index
                     continue
-                if review.action == "revise":
+                if review.action == "revise" and review.revision is not None:
+                    citation_revision = review.revision.model_copy(update={"suggested_actions": actions})
                     citation_revision_count += 1
                     for retraction in _assistant_preview_retractions(assistant_items):
                         yield retraction

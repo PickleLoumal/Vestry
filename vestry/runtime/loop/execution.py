@@ -3323,13 +3323,14 @@ class AgentTurnExecutor:
         async def reload_citation_skill() -> str | None:
             from vestry.runtime.skills.skill_tool import skill_tool_handler
 
-            revision = await skill_tool_handler({"skill": "citation", "resource": "revision.md"})
-            return revision.get("protocol_markdown")
+            entry = await skill_tool_handler({"skill": "citation", "args": "reload"})
+            return entry.get("protocol_markdown")
 
         loop = ModelToolLoop(
             evidence_review=TurnEvidenceReview(
                 run=attribution.run, user_id=checkpoint_user_id,
                 ledger_id=turn_context.active_ledger_id, snapshot_sink=attribution.source_snapshots.persist,
+                start_checking=context.start_evidence_checking,
                 reload_citation_skill=reload_citation_skill if any(
                     tool.name == SKILL_TOOL_NAME for tool in tool_registry.exposed_tool_defs
                 ) else None,
