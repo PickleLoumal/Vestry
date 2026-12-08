@@ -438,6 +438,7 @@ jobs:
             tests/test_desktop_serve.py \
             tests/test_account_liquidity_migration.py \
             tests/test_desktop_migration_upgrade.py \
+            tests/test_model_tool_loop.py::test_model_activity_title_follows_its_tool_call_only \
             tests/test_desktop_release_contract.py \
             tests/test_sentry_record_privacy.py \
             tests/test_sentry_diagnostics.py \
