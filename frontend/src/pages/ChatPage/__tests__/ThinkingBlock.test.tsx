@@ -92,6 +92,7 @@ describe('ThinkingBlock', () => {
     expect(renderItem).not.toHaveBeenCalled()
     expect(panel).toBeEmptyDOMElement()
     await user.click(work)
+    await user.click(screen.getByRole('button', {name:'Ledger'}))
     const result = screen.getByRole('button', { name: 'Queried Accounts' })
     await user.click(result)
     expect(screen.getByText('Travel savings')).toBeVisible()
@@ -397,7 +398,7 @@ describe('ThinkingBlock', () => {
 
     await user.click(screen.getByRole('button', { name: /Ran node/ }))
 
-    expect(container.querySelector('[data-analysis-command-surface]')).not.toBeNull()
+    expect(container.querySelector('[data-analysis-command-surface]')).toHaveClass('cw-terminal-block')
     expect(screen.getByLabelText(`$ ${command}`)).toBeVisible()
     expect(screen.getByText('idle cash: 42000')).toHaveClass('ansi-green-fg')
     expect(screen.getByText('Success')).toBeVisible()

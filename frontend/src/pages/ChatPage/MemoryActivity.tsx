@@ -12,8 +12,7 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useMemoryWiki } from '@/hooks/useMemoryFiles'
 import { useSessionTitles } from '@/hooks/useSessionTitles'
 import { workStatusLabels } from './workActivity'
-import { ToolActivityHost } from './ToolActivityHost'
-import { type ReactNode, useContext, useId, useMemo, useState } from 'react'
+import { type ReactNode, useId, useMemo, useState } from 'react'
 import { useChatSourcePreview } from './ChatCsvPreview'
 import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
@@ -71,7 +70,6 @@ export function MemoryActivity({
   isActive: boolean
   leadingVisual?: ReactNode
 }) {
-  const host = useContext(ToolActivityHost)
   const [expanded, setExpanded] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const panelId = useId()
@@ -224,11 +222,6 @@ export function MemoryActivity({
     !running &&
     (edits.length > 0 || (collection && (rows.length > 0 || details?.status === 'success')))
   const actionLabel = collection ? label : `${verb} ${sourceFor(rows[0]).title}`
-  if (host.direct && operation === 'read') {
-    return <div className="vcw-activity-detail-rail" data-memory-activity>
-      {failed ? <p role="alert">{error || 'Could not read memory.'}</p> : sourceLabel(rows[0])}
-    </div>
-  }
   const header = (
     <>
       {operation === 'search' ? (

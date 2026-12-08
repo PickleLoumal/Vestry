@@ -22,7 +22,8 @@ export function marketActivityLabel(name: string | undefined, args: unknown, out
   } else {
     target = [labels.macro, request.as_of].filter(Boolean).join(' · ')
   }
-  if (status === 'error' || status === 'cancelled' || status === 'unknown') return target + ' · ' + labels[status]
-  if (result.availability === 'unavailable' || result.availability === 'partial') return target + ' · ' + labels[result.availability]
+  if (status === 'unknown') return authored ?? target
+  if (status === 'error' || status === 'cancelled') return (authored ?? target) + ' · ' + labels[status]
+  if (result.availability === 'unavailable' || result.availability === 'partial') return (authored ?? target) + ' · ' + labels[result.availability]
   return authored || [status === 'inProgress' ? labels.reading : labels.read, target].join(' ')
 }

@@ -1,6 +1,5 @@
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import { humanizeToolName } from '@/features/automations/capabilityName'
-import { activityAction } from './ToolActivityHost'
 import { marketActivityLabel } from './marketActivity'
 import type { NormalizedToolDisplay } from '@/shared/api/streaming'
 import type { ToolActivityDetails } from './types'
@@ -65,14 +64,14 @@ export function toolActivityLabel(name: string | null, display: NormalizedToolDi
   const staleModelTitle = display?.label_source === 'model' && phase !== 'inProgress'
   const previous = staleModelTitle ? undefined : meaningfulToolLabel(fallback, name, display)
   if (!name && previous) return previous
-  if (phase === 'unknown') return 'Tool outcome unknown'
+  if (phase === 'unknown') return display?.action_label ?? display?.user_facing_name ?? (name ? humanizeToolName(name) : 'Work')
   const authored = staleModelTitle ? undefined : meaningfulToolLabel(display?.label, name, display)
   if (authored) return authored
   const subject = display?.user_facing_name
   if (display && subject && subject !== 'Tool' && subject !== name) return `${structuredToolVerb(display, phase === 'inProgress')} ${subject}`
   if (previous) return previous
   return (phase === 'error' ? 'Tool call failed'
-    : phase === 'success' ? 'Completed work' : phase === 'inProgress' ? 'Working' : 'Tool outcome unknown')
+    : phase === 'success' ? 'Completed work' : phase === 'inProgress' ? 'Working' : 'Work')
 }
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -86,10 +85,10 @@ export function skillReadDescription(args: unknown, output: unknown, phase: Tool
   const companion = resource !== 'SKILL.md'
   const title = companion ? resource : text(result.display_name) || displayName || id || 'Skill'
   const labels = workStatusLabels()
-  const verb = phase === 'error' ? labels.readFailed : phase === 'unknown' ? labels.market.unknown
+  const verb = phase === 'error' ? labels.readFailed : phase === 'unknown' ? ''
     : companion ? (phase === 'inProgress' ? labels.reading : labels.read)
     : phase === 'inProgress' ? labels.learning : labels.learned
-  return { id, resource, title, verb, label: `${verb} ${title}` }
+  return { id, resource, title, verb, label: [verb, title].filter(Boolean).join(' ') }
 }
 
 export type StandardToolTableCell = {
@@ -146,7 +145,7 @@ function documentActivity(name: string | null, args: unknown, output: unknown, p
   const labels = workStatusLabels()
   const verb = operation === 'search' ? labels.document.search : operation === 'inspect' ? labels.document.inspect : [labels.reading, labels.read]
   const label = phase === 'success' ? `${verb[1]} ${target}` : phase === 'inProgress' ? `${verb[0]} ${target}`
-    : `${target} · ${phase === 'error' ? labels.market.error : labels.market.unknown}`
+    : phase === 'error' ? `${target} · ${labels.market.error}` : target
   const h = labels.table
   const path = text(input.path)
   const location = path && path.split('/').pop() === file ? path : file
@@ -211,7 +210,7 @@ function automationActivity(name: string | null, args: unknown, output: unknown,
   if (name === 'automation_query') {
     if (phase === 'success') label = `${completed} ${title}`
     else if (phase === 'inProgress') label = `${running} ${title}`
-    else label = `${title} · ${phase === 'error' ? labels.market.error : labels.market.unknown}`
+    else label = phase === 'error' ? `${title} · ${labels.market.error}` : title
   } else if (phase === 'success') {
     const action = name === 'automation_finalize' ? 'finalize' : result.run ? 'run_now' : text(input.action)
     const description = labels.automationChanges[action as keyof typeof labels.automationChanges]
@@ -274,10 +273,11 @@ function readActivity(name: string | null, args: unknown, output: unknown, phase
 export function describeActivity(name: string | null, args: unknown, output: unknown,
   phase: ToolActivityDetails['status'], display: NormalizedToolDisplay | null | undefined,
   details?: ToolActivityDetails | null, cancelled = false) {
-  const runningTitle = phase === 'inProgress' ? activityAction(display) : undefined
+  const action = display?.action_label ?? undefined
   const read = display?.interaction_kind === 'permission' ? undefined : readActivity(name, args, output, phase, details)
-  const label = marketActivityLabel(name ?? undefined, args, output, cancelled ? 'cancelled' : phase, runningTitle)
-    ?? runningTitle ?? read?.label
+  const label = marketActivityLabel(name ?? undefined, args, output, cancelled ? 'cancelled' : phase, action)
+    ?? (action && (cancelled || phase === 'error'
+      ? `${action} · ${workStatusLabels().market[cancelled ? 'cancelled' : 'error']}` : action)) ?? read?.label
   const hasReadDetails = Boolean(read?.table || display?.artifact_ref || details?.artifacts?.length)
-  return { read, label, runningTitle, hasReadDetails }
+  return { read, label, hasReadDetails }
 }

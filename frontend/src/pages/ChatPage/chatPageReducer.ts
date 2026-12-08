@@ -499,13 +499,16 @@ export const chatPageReducer = (
 
     case 'upsert_run_timeline_items':
       if (action.items.length === 0) return state
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        runTimeline: mergeRunTimelineItems(message.runTimeline, action.items),
-        ...(action.workSequence !== undefined && {
-          latestWorkItemSequence: Math.max(message.latestWorkItemSequence ?? 0, action.workSequence),
-        }),
-      }))
+      return updateMessageById(state, action.messageId, (message) => {
+        const timeline = mergeRunTimelineItems(message.runTimeline, action.items)
+        return {
+          ...message,
+          runTimeline: message.streamComplete ? finishTimelineTools(timeline) : timeline,
+          ...(action.workSequence !== undefined && {
+            latestWorkItemSequence: Math.max(message.latestWorkItemSequence ?? 0, action.workSequence),
+          }),
+        }
+      })
 
     case 'set_canonical_assistant_item':
       return updateMessageById(state, action.messageId, (message) => {

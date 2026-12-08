@@ -3,7 +3,6 @@ import { LinearGoalHealthStatus } from '@/components/goals/LinearGoalHealthStatu
 import { BudgetHealthStatus } from '@/components/budgeting/BudgetHealthStatus'
 import { GoalHealth } from '@/shared/api/generated/model/goalHealth'
 import { BudgetForecastHealth } from '@/shared/api/generated/model/budgetForecastHealth'
-import { workStatusLabels } from './workActivity'
 import { CodexAnalysisShell } from '@/components/codex/CodexAnalysisShell'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { ConfidenceMeter } from '@/components/common/ConfidenceMeter'
@@ -18,8 +17,8 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { workStatusLabels } from './workActivity'
 import { ActivityDisclosure } from './CommentaryDisclosure'
-import { ToolActivityHost } from './ToolActivityHost'
 import type { ToolActivityDetails } from './types'
 import { nativeVqlPresentation, vqlMetricExpressions, vqlRowCount } from './vqlActivity'
 import { IncompleteVqlPage, type ReadVqlEvidence, VqlEvidenceReader } from './vqlEvidence'
@@ -547,7 +546,7 @@ const matchingFields = (single: Fields | null) =>
   suggestionFields.filter((field) => Object.hasOwn(record(single?.columns), field))
 
 /** The result header and the first group header warm the same cached evidence page. */
-export function prepareNativeVqlPage(
+function prepareNativeVqlPage(
   read: ReadVqlEvidence | null, presentation: ReturnType<typeof nativeVqlPresentation>,
   args: unknown, liveEvidence: MaterializedToolEvidence[] = []
 ) {
@@ -579,7 +578,6 @@ export function NativeVqlRow({
   toolName,
   metadata,
   details,
-  timelineActive,
   isActive,
   activityTitle,
   leadingVisual,
@@ -588,7 +586,6 @@ export function NativeVqlRow({
   toolName: string
   metadata: Fields
   details: ToolActivityDetails | null
-  timelineActive?: boolean
   isActive?: boolean
   activityTitle?: string
   leadingVisual?: ReactNode
@@ -598,9 +595,8 @@ export function NativeVqlRow({
   const args = record(details?.arguments ?? metadata.arguments)
   const selected = useMemo(() => requestedColumns(args), [args.columns])
   const failed = details?.status === 'error'
-  const host = useContext(ToolActivityHost)
-  const status = (timelineActive ?? host.timelineActive) === false && details?.status === 'inProgress' ? 'unknown' : details?.status
-  const running = status === 'inProgress' && (isActive ?? host.foreground ?? true)
+  const status = details?.status ?? 'unknown'
+  const running = status === 'inProgress' && isActive === true
   const presentation = nativeVqlPresentation(toolName, args, output, status, details?.outcome ?? metadata.outcome, activityTitle)
   const { items, single, suggestion, emptyInHeader, label } = presentation
   const fields = useMemo(() => matchingFields(single), [single])
@@ -645,6 +641,8 @@ export function NativeVqlRow({
           exitCode={null} validationMessage={failed ? 'Calculation failed' : undefined}
           output={failed ? error || '' : scalars.length ? scalars.map(([name, value]) =>
             <MetricOutput key={name} name={name} table={record(value)} evidence={evidence} />) : ''} />
+      ) : status === 'unknown' ? (
+        <p>{workStatusLabels().unknownOutcome}</p>
       ) : failed ? (
         error && <p>{error}</p>
       ) : suggestion && single && !emptyInHeader ? (

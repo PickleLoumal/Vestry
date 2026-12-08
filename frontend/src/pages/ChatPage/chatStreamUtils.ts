@@ -917,12 +917,6 @@ export function presentToolActivityStep(
     ?? recordValue(metadata.outcome).response_action
     ?? result.response_action
   if (name === 'citation_check') return null
-  if (name === 'vql_query' && failed) {
-    const summary = details?.summary ?? result.summary ?? metadata.summary
-    if (responseAction === 'repair_call' ||
-      (responseAction == null && typeof summary === 'string' && summary.startsWith('Invalid VQL plan:'))) return null
-  }
-
   const args = recordValue(details?.arguments ?? metadata.arguments)
   const skillId = args.skill ?? result.skill_id
   const internalFailure = name === 'skill' && typeof skillId === 'string' && isUserHiddenSkillId(skillId)
@@ -1003,11 +997,11 @@ function toolCallStatus(item: TimelineTool): 'running' | 'success' | 'error' | '
 }
 
 /** Decode invocation fields only when an old snapshot actually recorded them. */
-export function legacyToolActivityDetails(step: LogChunk, toolName?: string | null): ToolActivityDetails | null {
+export function legacyToolActivityDetails(step: LogChunk, toolName?: string | null, display?: NormalizedToolDisplay | null): ToolActivityDetails | null {
   if (toolName === 'ask_user_question') return null
   const meta = step.metadata ?? {}
   const outputKey = ['output', 'result', 'content_items', 'changes'].find(key => Object.hasOwn(meta, key))
-  const status = recordedToolStatus(step)
+  const status = recordedToolStatus(step, display)
   if (!status && !outputKey && !['arguments', 'error', 'summary'].some(key => Object.hasOwn(meta, key))) return null
   return {
     status: status ?? 'unknown',
@@ -1076,7 +1070,7 @@ export function analysisExecutionStatus(output: unknown, toolStatus: unknown) {
     default:
       if (toolStatus === 'success') return 'succeeded'
       if (toolStatus === 'error') return 'failed'
-      return toolStatus === 'unknown' ? 'unknown' : 'running'
+      return toolStatus === 'inProgress' || toolStatus === 'running' ? 'running' : 'unknown'
   }
 }
 

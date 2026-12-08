@@ -7,10 +7,10 @@ import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { workStatusLabels } from './workActivity'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ChevronRightIcon } from '@/components/ui/Icons'
-import { memo, useContext, useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
-import { ActivityArtifacts, ToolActivityHost, ToolResultDisclosure } from './ToolActivityHost'
+import { ActivityArtifacts, ToolResultDisclosure } from './ToolResultDisclosure'
 import type { ToolActivityDetails } from './types'
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -22,20 +22,19 @@ const rows = (value: unknown): Record<string, unknown>[] =>
 const text = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 
-export function analysisActivityPresentation(details: ToolActivityDetails | null, timelineActive?: boolean, activityTitle?: string) {
+function analysisActivityPresentation(details: ToolActivityDetails | null, activityTitle?: string) {
   const input = record(details?.arguments)
   const output = record(details?.output)
   const recipes = rows(input.values)
   const formulaOnly = recipes.length > 0 && !text(input.cmd)
   const command = formulaOnly ? '' : text(output.command) || text(input.cmd)
-  const recorded = analysisExecutionStatus(output, details?.status)
-  const status = recorded === 'running' && timelineActive === false ? 'unknown' : recorded
+  const status = analysisExecutionStatus(output, details?.status)
   const verb =
     status === 'running'
       ? formulaOnly
         ? 'Calculating'
         : 'Running'
-      : status === 'unknown' ? 'Result unavailable for' : status === 'cancelled'
+      : status === 'unknown' ? '' : status === 'cancelled'
         ? 'Stopped'
         : status === 'failed'
           ? 'Failed'
@@ -49,33 +48,31 @@ export function analysisActivityPresentation(details: ToolActivityDetails | null
     input.terminate || input.chars === '\u0003' ? 'Requested command stop' :
       input.chars ? 'Sent command input' : 'Checked command output'
   ) : undefined
-  const authored = status === 'running' || status === 'succeeded' ? activityTitle : undefined
+  const authored = activityTitle && (status === 'failed' || status === 'cancelled'
+    ? `${activityTitle} · ${workStatusLabels().market[status === 'failed' ? 'error' : 'cancelled']}` : activityTitle)
   const summary = { command: output.vql_activity ? 'command' : command, status,
     activity: formulaOnly ? null : vqlActivity(output, status === 'failed' || status === 'cancelled'),
     expanded: false, durationMs: typeof output.duration_ms === 'number' ? output.duration_ms : details?.durationMs,
     startedAtMs: typeof output.started_at === 'string' ? Date.parse(output.started_at) : details?.startedAtMs }
-  const title = authored ?? (formulaOnly ? `${verb} ${name}` : control && details?.status === 'success' ? control : undefined)
+  const title = authored ?? (formulaOnly ? [verb, name].filter(Boolean).join(' ') : control && details?.status === 'success' ? control : undefined)
   return { command, status, summary, title, label: title ?? commandActivityLabel(summary, summary.durationMs) }
 }
 
 /** One execution owns its command, formula/ledger results and accumulated output. */
-export function AnalysisActivity({ details, isActive, leadingVisual, activityTitle, timelineActive }: {
+export function AnalysisActivity({ details, isActive, leadingVisual, activityTitle }: {
   details: ToolActivityDetails | null
   isActive: boolean
   leadingVisual?: ReactNode
   activityTitle?: string
-  timelineActive?: boolean
 }) {
-  const host = useContext(ToolActivityHost)
-  const [expanded, setExpanded] = useState(host.initiallyExpanded)
+  const [expanded, setExpanded] = useState(false)
   const panelId = useId()
   const layout = useChatScrollLayoutChange()
   const { command, status, summary, title, label } = analysisActivityPresentation(
-    details, timelineActive ?? host.timelineActive, activityTitle)
-  const open = host.direct || expanded
+    details, activityTitle)
   return (
     <>
-      {!host.direct && <button
+      <button
         type="button"
         className="vestry-type-normal flex min-w-0 items-center gap-1.5 text-left"
         aria-expanded={expanded}
@@ -98,10 +95,10 @@ export function AnalysisActivity({ details, isActive, leadingVisual, activityTit
         <ChevronRightIcon
           className={`size-3 shrink-0 text-subtle ${expanded ? 'rotate-90' : ''}`}
         />
-      </button>}
+      </button>
       <ToolResultDisclosure
         id={panelId}
-        open={open}
+        open={expanded}
         className="vestry-type-normal flex min-w-0 flex-col gap-2 pb-1"
         data-analysis-activity=""
         finish={layout.finishLayoutChange}

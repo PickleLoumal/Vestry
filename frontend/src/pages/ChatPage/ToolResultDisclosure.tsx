@@ -1,23 +1,7 @@
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { workStatusLabels } from './workActivity'
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef } from 'react'
-import type { NormalizedToolDisplay } from '@/shared/api/streaming'
-import type { describeActivity } from './toolActivityDescription'
+import { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef } from 'react'
 import type { ToolActivityDetails } from './types'
-
-/** An expanded single call uses its group's disclosure to show the result directly. */
-export const ToolActivityHost = createContext<{
-  direct: boolean
-  initiallyExpanded: boolean
-  timelineActive?: boolean
-  foreground?: boolean
-  receipt?: ReturnType<typeof describeActivity>
-}>({ direct: false, initiallyExpanded: false })
-
-export function activityAction(display: NormalizedToolDisplay | null | undefined): string | undefined {
-  return display?.action_label ?? (display?.state === 'running' && display.label_source === 'model'
-    ? display.label?.trim() || undefined : undefined)
-}
 
 export function ActivityArtifacts({ artifacts }: Pick<ToolActivityDetails, 'artifacts'>) {
   if (!artifacts?.length) return null
@@ -30,17 +14,15 @@ export function ActivityArtifacts({ artifacts }: Pick<ToolActivityDetails, 'arti
   </VestryDataTable>
 }
 
-/** Keep the result node when more calls join. Only an independently toggled result animates. */
 export function ToolResultDisclosure({ open, finish, children, ...attributes }: ComponentPropsWithoutRef<'div'> & {
   open: boolean
   finish: () => void
 }) {
-  const { direct } = useContext(ToolActivityHost)
   const panel = useRef<HTMLDivElement>(null)
   const [retained, setRetained] = useState(open)
   useLayoutEffect(() => {
     const node = panel.current
-    if (direct || !node) return
+    if (!node) return
     if (open) setRetained(true)
     let current = true
     const complete = () => {
@@ -52,11 +34,11 @@ export function ToolResultDisclosure({ open, finish, children, ...attributes }: 
     if (transitions.length) void Promise.allSettled(transitions.map(effect => effect.finished)).then(complete)
     else complete()
     return () => { current = false }
-  }, [open, direct, finish])
+  }, [open, finish])
   if (!open && !retained) return null
   return (
-    <div {...attributes} ref={panel} data-tool-result-open={direct ? undefined : open}
-      aria-hidden={direct ? undefined : !open} inert={direct || open ? undefined : true}>
+    <div {...attributes} ref={panel} data-tool-result-open={open}
+      aria-hidden={!open} inert={open ? undefined : true}>
       {children}
     </div>
   )

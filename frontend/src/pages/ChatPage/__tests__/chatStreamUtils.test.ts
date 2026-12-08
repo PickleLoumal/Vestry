@@ -1168,7 +1168,7 @@ it('keeps terminal failures and completed steps carrying a substantive result', 
     status: 'error', result: { response_action: 'continue_without_result', summary: 'Invalid VQL plan: period unavailable' },
   } }
   expect(presentToolActivityStep(step)).toBe(step)
-  expect(presentToolActivityStep(step, { status: 'error', output: { response_action: 'repair_call' } })).toBeNull()
+  expect(presentToolActivityStep(step, { status: 'error', output: { response_action: 'repair_call' } })).toBe(step)
 })
 
 

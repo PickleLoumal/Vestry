@@ -1,9 +1,5 @@
-import { readActivityIcon, describeActivity, skillReadDescription, toolActivityLabel } from './toolActivityDescription'
+import { readActivityIcon } from './toolActivityDescription'
 import { Shimmer } from '@/components/ai-elements/shimmer'
-import { activityAction, ToolActivityHost } from './ToolActivityHost'
-import { analysisActivityPresentation } from './AnalysisActivity'
-import { prepareNativeVqlPage } from './NativeVqlRow'
-import { type ReadVqlEvidence, VqlEvidenceReader } from './vqlEvidence'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
@@ -18,17 +14,17 @@ import {
   CommentaryWrenchIcon,
   ContextCompactionIcon,
 } from '@/components/ui/Icons'
-import { pluginActivityLabel, pluginForTool } from '@/lib/pluginPresentation'
+import { pluginForTool } from '@/lib/pluginPresentation'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
-import { memo, useContext, useId, useLayoutEffect, useMemo, useRef } from 'react'
+import { memo, useId, useLayoutEffect, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { webActivityLabel, webToolAction } from './WebSearchActivity'
+import { webToolAction } from './WebSearchActivity'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
-import { compactionLabel, isEvidenceCheck, isPreparationActivity, workStatusLabels } from './workActivity'
-import { isActivityPhaseControl, isAnalysisTool, isRenderableRunTimelineItem, legacyToolActivityDetails, toolActivityStatus } from './chatStreamUtils'
+import { isEvidenceCheck, isPreparationActivity, workStatusLabels } from './workActivity'
+import { isActivityPhaseControl, isAnalysisTool, isRenderableRunTimelineItem, toolActivityStatus } from './chatStreamUtils'
 import type { RunTimelineItem, WorkActivityItem } from './types'
-import { isNativeVqlTool, nativeVqlActivity, nativeVqlPresentation, vqlMetricExpressions } from './vqlActivity'
+import { isNativeVqlTool, vqlMetricExpressions } from './vqlActivity'
 
 type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
 type WebMember = WorkActivityItem & { activityKey: 'web_search' }
@@ -38,13 +34,10 @@ type SummaryItem = Extract<RunTimelineItem, { kind: 'reasoning_summary' }>
 export type RunActivityItem = Exclude<RunTimelineItem, { kind: 'commentary' | 'reasoning_summary' }>
 export type RunTimelineRenderContext = {
   isActive: boolean
-  timelineActive: boolean
   leadingVisual?: ReactNode
   matchingTool?: ToolItem
 }
 type RenderItem = (item: RunActivityItem, context: RunTimelineRenderContext) => ReactNode
-export const isToolTimelineItemTerminal = (item: ToolItem): boolean =>
-  toolActivityStatus(item) !== 'running'
 const isActiveItem = (item: RunTimelineItem): boolean => {
   switch (item.kind) {
     case 'commentary':
@@ -55,7 +48,7 @@ const isActiveItem = (item: RunTimelineItem): boolean => {
       return status === 'running' || status === 'inProgress' || status === 'started'
     }
     case 'tool':
-      return !isToolTimelineItemTerminal(item)
+      return toolActivityStatus(item) === 'running'
     case 'work_activity':
     case 'context_compaction':
       return item.status === 'started'
@@ -103,7 +96,7 @@ export function projectRunActivities(items: RunTimelineItem[], active = false) {
   for (const item of items) {
     if (item.kind === 'steering_user_message') phase = undefined
     if (isActivityPhaseControl(item)) {
-      const args = item.details?.arguments ?? item.step.metadata?.arguments
+      const args = item.details?.arguments ?? item.step.metadata?.arguments ?? item.details?.output
       if (['running', 'success'].includes(toolActivityStatus(item))) {
         phase = { id: item.callId }
         if (args && typeof args === 'object' && 'running' in args &&
@@ -146,8 +139,7 @@ export function projectRunActivities(items: RunTimelineItem[], active = false) {
     } else current?.items.push(item)
     result.push(item)
   }
-  const activeSlice = workSlices && lastMatchingIndex(workSlices, slice => slice.items.some(isActiveItem))
-  return { visibleItems: result, toolsByCall, workSlices, activeSlice, phases }
+  return { visibleItems: result, toolsByCall, workSlices, phases }
 }
 
 const webActionForItem = (item: ToolItem) => webToolAction(item.toolName, item.details?.arguments ?? item.step.metadata?.arguments)
@@ -173,16 +165,6 @@ function canGroupTool(item: ToolItem) {
   return !isNativeVqlTool(item.toolName) || toolActivityStatus(item) !== 'error' ||
     action === 'repair_call' || action === 'retry_runtime' || action === 'continue_without_result'
 }
-function ownsToolResult(item: ToolItem) {
-  if (isNativeVqlTool(item.toolName) || isAnalysisTool(item)) return true
-  const name = item.toolName.split('.').pop() ?? ''
-  if (name === 'Skill') return false
-  if (name === 'memories_read') return true
-  if (name.startsWith('memories_') || pluginForTool(item.toolName) || webActionForItem(item)) return false
-  const kind = (item.display ?? normalizeToolDisplay(item.step.metadata?.display))?.capability_kind
-  return kind === 'read' || kind === 'search' || kind === 'command' || kind === 'analysis'
-}
-
 const activityIcons = {
   clock: ClockIcon, globe: CommentaryGlobeIcon, book: CommentaryBookIcon, wrench: CommentaryWrenchIcon,
   terminal: CommentaryTerminalIcon, search: CommentarySearchIcon, compaction: ContextCompactionIcon,
@@ -226,19 +208,16 @@ function GroupIcon({ icon }: { icon?: ActivityIcon }) {
 const TimelineRow = memo(function TimelineRow({
   item,
   active,
-  timelineActive,
   matchingTool,
   renderItem,
 }: {
   item: RunActivityItem
   active: boolean
-  timelineActive: boolean
   matchingTool?: ToolItem
   renderItem: RenderItem
 }) {
   const content = renderItem(item, {
     isActive: active,
-    timelineActive,
     matchingTool,
     leadingVisual: item.kind === 'tool' ? <ToolIcon icon={itemToolIcon(item)} /> : undefined,
   })
@@ -281,7 +260,14 @@ function projectTranscriptRows(items: RunTimelineItem[], phases: Map<RunTimeline
   }
   for (const item of items) {
     if (item.kind === 'reasoning_summary') {
-      if (item === items.at(-1)) append(item)
+      if (item === items.at(-1)) {
+        // Standalone receipts own their disclosure; keep it mounted during reasoning.
+        if (group && usesStandaloneReceipt(group)) {
+          boundary = itemKey(item)
+          group = undefined
+        }
+        append(item)
+      }
       continue
     }
     const groupedWeb = isWebMember(item) && usesGroupWorkSurface(normalizeToolDisplay(item.metadata.display))
@@ -289,26 +275,22 @@ function projectTranscriptRows(items: RunTimelineItem[], phases: Map<RunTimeline
       append(item)
       continue
     }
-    const start = item.kind === 'commentary' ? item.startedAtMs : null
-    const after = start != null && group ? group.members.filter(tool => {
-      if (tool.kind !== 'tool') return false
-      const end = tool.details?.completedAtMs
-      return end != null ? end > start : toolActivityStatus(tool) === 'running'
-    }) : []
-    if (group && after.length) {
-      const moving = new Set(after)
-      group.members = group.members.filter(member => !moving.has(member))
-      if (!group.members.length) rows.pop()
-    }
     boundary = itemKey(item)
     group = undefined
-    if (item.kind === 'tool' && ownsToolResult(item) &&
-      (!item.display || item.display.interaction_kind === 'none') && toolOutcome(item)?.response_action !== 'reconcile') {
-      rows.push({ kind: 'work', key: boundary, members: [item], phase: phases.get(item) })
-    } else rows.push({ kind: 'item', item })
-    after.forEach(append)
+    rows.push({ kind: 'item', item })
   }
   return rows
+}
+
+function isQueryOrCommand(item: WorkMember) {
+  return item.kind === 'tool' && (isNativeVqlTool(item.toolName) || isAnalysisTool(item))
+}
+
+function usesStandaloneReceipt({ members, phase, fallback }: WorkGroup) {
+  if (members.length !== 1) return false
+  const [item] = members
+  if (item.kind === 'context_compaction') return true
+  return !phase && !fallback && !isQueryOrCommand(item)
 }
 
 function memberDisplay(item: WorkMember) {
@@ -336,67 +318,9 @@ function activitySubject(item: WorkMember) {
 }
 
 function groupHeading(group: WorkGroup, successful: boolean) {
-  const { members, phase } = group
-  const first = members[0]
-  if (successful && first.kind === 'tool' && pluginForTool(first.toolName) &&
-      members.every(item => item.kind === 'tool' && item.toolName === first.toolName)) {
-    const action = pluginActivityLabel(first.toolName, 'success', {}, {})
-    if (action) return action
-  }
-  const shared = memberDisplay(members[0])?.group_title?.completed
-  if (successful && shared && members.every(item => memberDisplay(item)?.group_title?.completed === shared)) return shared
-  if (successful && members.every((item): item is ToolItem => item.kind === 'tool' && isNativeVqlTool(item.toolName))) {
-    const activities = members.map(item => nativeVqlActivity(item.toolName,
-      item.details?.arguments ?? item.step.metadata?.arguments, item.details?.output ?? item.step.metadata?.output))
-    const subjects = [...new Set(activities.flatMap(a => a.queries.map(q => q.subject)))]
-    if (activities.every(a => a.operation === 'query' && a.queries.length) && subjects.length === 1)
-      return `Queried ${subjects[0]}`
-  }
-  return phase?.running || [...new Set(members.map(activitySubject))].join(' · ')
-}
-
-function presentTool(
-  selected: ToolItem, active: boolean,
-  read: ReadVqlEvidence | null,
-  liveEvidence: MaterializedToolEvidence[],
-) {
-  const rawStatus = toolActivityStatus(selected)
-  const running = active && rawStatus === 'running'
-  const phase = rawStatus === 'running' ? active ? 'inProgress' : 'unknown'
-    : rawStatus === 'success' || rawStatus === 'error' ? rawStatus : 'unknown'
-  const display = selected.display ?? normalizeToolDisplay(selected.step.metadata?.display)
-  const webAction = webActionForItem(selected)
-  const presentation = isNativeVqlTool(selected.toolName)
-    ? nativeVqlPresentation(
-        selected.toolName, selected.details?.arguments ?? selected.step.metadata?.arguments,
-        selected.details?.output ?? selected.step.metadata?.output ?? selected.step.metadata?.result, phase, toolOutcome(selected), activityAction(display),
-      )
-    : undefined
-  const prepare = presentation && phase === 'success'
-    ? () => prepareNativeVqlPage(read, presentation, selected.details?.arguments ?? selected.step.metadata?.arguments, liveEvidence)
-    : undefined
-  const output = selected.details?.output ?? selected.step.metadata?.output ?? selected.step.metadata?.result ?? selected.step.metadata
-  const args = selected.details?.arguments ?? selected.step.metadata?.arguments
-  const receipt = describeActivity(selected.toolName, args, output, phase, display, selected.details, rawStatus === 'cancelled')
-  const analysis = isAnalysisTool(selected) ? analysisActivityPresentation(
-    selected.details ?? legacyToolActivityDetails(selected.step, selected.toolName), active, activityAction(display),
-  ) : undefined
-  const source = output && typeof output === 'object' && !Array.isArray(output) ? output as Record<string, unknown> : {}
-  const name = selected.toolName.split('.').pop()
-  const readLabel = name === 'Skill' ? skillReadDescription(args, source, phase, display?.user_facing_name).label
-    : name === 'memories_read' && phase === 'success' && typeof source.title === 'string'
-      ? `${workStatusLabels().read} ${source.title}` : undefined
-  const actionLabel = analysis?.label ?? presentation?.label ?? receipt.label ?? readLabel ??
-    (webAction ? webAction === 'open_page' ? (running ? 'Reading a page' : 'Read a page') : (running ? 'Searching sources' : 'Searched sources') : undefined) ??
-    pluginActivityLabel(selected.toolName, rawStatus, args, output) ??
-    toolActivityLabel(selected.toolName, display, phase, selected.step.action)
-  const icon = itemToolIcon(selected)
-  const hasGenericResult = selected.details?.output != null || selected.step.metadata?.output != null
-    || selected.step.metadata?.result != null || Boolean(selected.details?.summary ?? selected.step.metadata?.summary)
-    || Boolean(selected.details?.error ?? selected.step.metadata?.error)
-  const hasDetails = (presentation && vqlMetricExpressions(selected.details?.arguments ?? selected.step.metadata?.arguments).length > 0) || (presentation ? phase === 'error' || (presentation.items.length > 0 && !presentation.emptyInHeader)
-    : receipt.read ? receipt.hasReadDetails : analysis || hasGenericResult)
-  return { label: actionLabel, icon, active: running, hasDetails, prepare, receipt, modelTitle: Boolean(receipt.runningTitle) }
+  if (group.fallback) return group.fallback[successful ? 'completed' : 'running']
+  const subjects = new Set(group.members.map(activitySubject))
+  return subjects.size === 1 ? activitySubject(group.members[0]) : 'Work'
 }
 
 type WorkRowProps = {
@@ -404,94 +328,49 @@ type WorkRowProps = {
   live: boolean
   foreground?: RunTimelineItem
   renderItem: RenderItem
-  liveEvidence: MaterializedToolEvidence[]
 }
 
-// The work group owns its history. Only the contents of its live heading follow
-// the stream. A new summary must never open, close or replace the user's selection.
-function WorkRow({ group, live, foreground, renderItem, liveEvidence }: WorkRowProps) {
+function WorkRow({ group, live, foreground, renderItem }: WorkRowProps) {
   const { members, phase } = group
   const panelId = useId()
-  const { read } = useContext(VqlEvidenceReader)
   const first = members[0]
-  const runningTitle = phase?.running ?? (members.length > 1 ? group.fallback?.running : undefined)
-  const reading = !members.length && live && foreground?.kind === 'reasoning_summary'
-  const single = members.length === 1 && (first.kind === 'context_compaction' || !phase)
-  const current = foreground && (foreground.kind === 'tool' || foreground.kind === 'context_compaction' || isWebMember(foreground)) &&
-    members.includes(foreground) ? foreground : members.at(-1)
-  const web = current?.kind === 'work_activity' ? current : undefined
-  const compaction = current?.kind === 'context_compaction' ? current : undefined
-  const selected = current?.kind === 'tool' ? current : undefined
-  const tool = useMemo(() => selected && presentTool(selected, live, read, liveEvidence),
-    [selected, selected?.display, selected?.details, live, read, liveEvidence])
-  const states = members.map(item => item.kind === 'tool' ? toolActivityStatus(item) :
-    item.status === 'completed' ? 'success' : item.status === 'failed' ? 'error' : 'running')
-  const successful = states.every(status => status === 'success')
-  const failed = states.includes('error')
-  let title = tool?.label ?? workStatusLabels().thinking
-  if (live && !tool?.modelTitle && runningTitle && tool?.active) title = runningTitle
-  if (web) title = webActivityLabel(web.details, web.status)
-  else if (compaction) title = compactionLabel(compaction)
-  if (members.length > 1 && (!live || !states.includes('running'))) {
-    title = groupHeading(group, successful)
-    if (failed) title += ` · ${states.every(s => s === 'error') ? workStatusLabels().states.failed : workStatusLabels().partialFailure}`
-    else if (!successful) title += ` · ${workStatusLabels().market[states.includes('cancelled') ? 'cancelled' : 'unknown']}`
-  }
-  const source = reading ? foreground.itemId : web?.itemId ?? compaction?.itemId ?? selected?.callId ?? group.key
-  const active = reading || (live && web?.status === 'started') || (live && compaction?.status === 'started') || Boolean(tool?.active)
-  const icon: ActivityIcon | undefined = reading ? undefined : web ? 'globe' : compaction ? 'compaction' : tool?.icon
+  const standalone = usesStandaloneReceipt(group)
+  const running = members.some(isActiveItem)
+  const reading = !running && foreground?.kind === 'reasoning_summary'
+  const current = members[lastMatchingIndex(members, isActiveItem)] ?? members.at(-1)
+  const icon = reading || !current ? undefined : current.kind === 'tool' ? itemToolIcon(current)
+    : current.kind === 'context_compaction' ? 'compaction' : 'globe'
+  const successful = members.every(item => item.kind === 'tool'
+    ? toolActivityStatus(item) === 'success' : item.status === 'completed')
+  const title = reading || !first ? workStatusLabels().thinking : phase?.running ?? groupHeading(group, successful)
   const disclosure = useCoordinatedDisclosure({
-    autoExpanded: false, source: 'timeline-group', targetId: panelId, label: title,
+    autoExpanded: live && members.some(isQueryOrCommand),
+    source: 'timeline-group', targetId: panelId, label: title,
   })
-  const hasDetails = first && (!single || tool?.hasDetails)
-  const openedCall = useRef<string | undefined>(undefined)
+  const standaloneActive = live && Boolean(first && isActiveItem(first))
+  const content = useMemo(() => standalone ? renderItem(first, {
+    isActive: standaloneActive, leadingVisual: first.kind === 'tool' ? <ToolIcon icon={itemToolIcon(first)} /> : undefined,
+  }) : null, [standalone, first, standaloneActive, renderItem])
+  if (standalone) return content == null ? null : <section data-work-entry={group.key} data-spacing="activity"
+    data-step-call={first.kind === 'tool' ? first.callId : undefined} data-run-timeline-item={first.kind}>{content}</section>
 
-  const direct = single && (first.kind !== 'tool' || !ownsToolResult(first))
-  const firstActive = first === foreground
-  const directContent = useMemo(() => direct ? renderItem(first, {
-    isActive: firstActive, timelineActive: live, leadingVisual: first.kind === 'tool' ? <ToolIcon icon={itemToolIcon(first)} /> : undefined,
-  }) : null, [direct, first, firstActive, live, renderItem])
-  // Keep the same element when a standalone tool becomes a group during its entrance.
-  const rowProps = {
-    'data-work-entry': group.key,
-    'data-spacing': 'activity',
-    'data-step-call': single && first.kind === 'tool' ? first.callId : undefined,
-    'data-run-timeline-item': single ? first.kind : undefined,
-  }
-  if (direct) return directContent == null ? null : <section {...rowProps}>{directContent}</section>
-
-  return <section {...rowProps} className="vcw-activity-group" data-tool-activity-group={!single || undefined}>
+  return <section data-work-entry={group.key} data-spacing="activity" className="vcw-activity-group"
+    data-tool-activity-group={first ? true : undefined}>
     <button type="button" className="vcw-group-header vestry-type-normal group" aria-label={title}
-      role={hasDetails ? undefined : first ? 'presentation' : 'status'} disabled={!hasDetails}
-      onPointerEnter={single ? tool?.prepare : undefined} onFocus={single ? tool?.prepare : undefined}
-      aria-expanded={hasDetails ? disclosure.expanded : undefined} aria-controls={hasDetails ? panelId : undefined}
-      onClick={() => {
-        openedCall.current = single && first.kind === 'tool' && !disclosure.expanded ? first.callId : undefined
-        disclosure.toggle()
-      }}>
+      role={first ? undefined : 'status'} disabled={!first}
+      aria-expanded={first ? disclosure.expanded : undefined} aria-controls={first ? panelId : undefined}
+      onClick={disclosure.toggle}>
       <span className="vcw-group-summary-with-icon">
         <GroupIcon icon={icon} />
-        <Shimmer as="span" className="min-w-0 truncate" cadenced active={active}
-          activityKey={active ? source : undefined}>{title}</Shimmer>
+        <Shimmer as="span" className="min-w-0 truncate" cadenced active={live && (reading || running)}
+          activityKey={title}>{title}</Shimmer>
       </span>
-      {hasDetails && <span className={`vcw-chevron${disclosure.expanded ? ' is-expanded' : ''}`} aria-hidden><ChevronRightIcon /></span>}
+      {first && <span className={`vcw-chevron${disclosure.expanded ? ' is-expanded' : ''}`} aria-hidden><ChevronRightIcon /></span>}
     </button>
-    {hasDetails && <CommentaryDisclosure id={panelId} open={disclosure.expanded}
-      innerClassName={single ? '' : 'vcw-activity-steps'}
+    {first && <CommentaryDisclosure id={panelId} open={disclosure.expanded} innerClassName="vcw-activity-steps"
       onAnimationComplete={disclosure.finishLayoutChange}>
-      {members.map(member => {
-        if (member.kind !== 'tool') {
-          return <TimelineRow key={itemKey(member)} item={member} active={live && member.status === 'started'}
-            timelineActive={live} renderItem={renderItem} />
-        }
-        const running = live && toolActivityStatus(member) === 'running'
-        return <ToolActivityHost.Provider key={itemKey(member)} value={{
-          receipt: member === selected ? tool?.receipt : undefined,
-          direct: single, initiallyExpanded: openedCall.current === member.callId, timelineActive: live, foreground: running,
-        }}>
-          <TimelineRow item={member} active={running} timelineActive={live} renderItem={renderItem} />
-        </ToolActivityHost.Provider>
-      })}
+      {members.map(member => <TimelineRow key={itemKey(member)} item={member}
+        active={live && isActiveItem(member)} renderItem={renderItem} />)}
     </CommentaryDisclosure>}
   </section>
 }
@@ -539,7 +418,6 @@ export const RunActivityTimeline = memo(function RunActivityTimeline({
       const id = row.kind === 'work' ? row.key : itemKey(row.item)
       entries.add(id)
       if (!active || prior?.entries.has(id)) continue
-      // An ongoing call can move across a commentary boundary. It already appeared.
       const first = row.kind === 'work' ? row.members[0] : undefined
       if (first?.kind === 'tool' && prior?.calls.has(first.callId)) continue
       if (prior || (row === lastRow && (foreground || row.kind === 'item'))) newEntries.add(id)
@@ -575,8 +453,8 @@ export const RunActivityTimeline = memo(function RunActivityTimeline({
     >
       {rows.map(row => {
         if (row.kind === 'work') {
-          return <WorkRow key={row.key} group={row} live={row === lastRow && active}
-            foreground={foreground} renderItem={renderItem} liveEvidence={liveEvidence} />
+          return <WorkRow key={row.key} group={row} live={active}
+            foreground={row === lastRow ? foreground : undefined} renderItem={renderItem} />
         }
         const item = row.item
         if (item.kind === 'commentary')
@@ -593,8 +471,7 @@ export const RunActivityTimeline = memo(function RunActivityTimeline({
           <TimelineRow
             key={itemKey(item)}
             item={item}
-            active={item === foreground}
-            timelineActive={active}
+            active={active && isActiveItem(item)}
             renderItem={renderItem}
             matchingTool={
               item.kind === 'permission' || item.kind === 'ask_question'

@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react'
-import { vqlActionSubject, type VqlActivity } from './vqlActivity'
+import type { VqlActivity } from './vqlActivity'
 
 // Recovered from Codex GT → gE → GCc/k9 and fE (26.1027.30824).
 // Keep the one-second clock in the summary, never in the transcript or detail body.
@@ -47,14 +47,14 @@ export function commandActivityLabel({ command, status, expanded, activity }: Co
   const executable = /^[\w.-]+/.exec(command)?.[0]
   const shortCommand = simple && command.length <= 60 ? command :
     executable && !['cd', 'cat', 'export', 'env'].includes(executable) ? executable : 'command'
-  const target = activity ? vqlActionSubject(activity) : (expanded ? 'command' : shortCommand || 'command')
+  const target = activity?.target ?? (expanded ? 'command' : shortCommand || 'command')
   const interruptedLabel = activity
     ? `${activity.completed} ${target}, command ${status === 'failed' ? 'failed' : 'stopped'}`
     : `${status === 'failed' ? 'Failed' : 'Stopped'} ${target}`
   return (
     status === 'running'
       ? `${activity ? `${activity.running} ${target}` : 'Running command'}${elapsed ? ` for ${elapsed}` : ''}`
-      : status === 'unknown' ? `Result unavailable for ${target}`
+      : status === 'unknown' ? target
       : interrupted
         ? `${interruptedLabel}${elapsed ? ` after ${elapsed}` : ''}`
         : `${activity?.completed ?? 'Ran'} ${target}${elapsed ? ` in ${elapsed}` : ''}`

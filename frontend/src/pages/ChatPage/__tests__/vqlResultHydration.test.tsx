@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { expect, it, vi } from 'vitest'
 import { NativeVqlRow } from '../NativeVqlRow'
-import { ToolActivityHost } from '../ToolActivityHost'
 import type { ChatTranscriptStore } from '../chatTranscriptStore'
 import type { ChatMessage } from '../types'
 import { readVqlPages, useVqlEvidenceSource, VqlEvidenceReader } from '../vqlEvidence'
@@ -14,6 +13,12 @@ const sample = { result_id: resultId, columns: { name: {}, depth: {} }, row_coun
 const fieldRef = (field: string) => `vql://results/${resultId}#/rows/0/${field}`
 const value = (display: string) =>
   ({ item: { display_value: display } }) as MaterializedToolEvidence
+
+function renderOpenResult(view: Parameters<typeof render>[0]) {
+  const result = render(view)
+  fireEvent.click(screen.getByRole('button', { name: /Queried/ }))
+  return result
+}
 
 function Result({
   resolve,
@@ -39,7 +44,6 @@ function Result({
   const source = useVqlEvidenceSource(resolve, session, message)
   return (
     <VqlEvidenceReader.Provider value={source}>
-      <ToolActivityHost.Provider value={{ direct: true, initiallyExpanded: false }}>
         <NativeVqlRow
           toolName="vql_query"
           metadata={{}}
@@ -49,7 +53,6 @@ function Result({
             output: { items: { selected: table } },
           }}
         />
-      </ToolActivityHost.Provider>
     </VqlEvidenceReader.Provider>
   )
 }
@@ -61,7 +64,7 @@ it('keeps the same open result ready for its publication and reads only unproven
     .mockResolvedValueOnce({})
     .mockResolvedValueOnce({ [refs[0]]: value('Museums') })
     .mockResolvedValueOnce({ [refs[1]]: value('0') })
-  const { rerender } = render(<Result resolve={resolve} />)
+  const { rerender } = renderOpenResult(<Result resolve={resolve} />)
   expect(screen.getByRole('status')).toHaveTextContent('Loading')
   expect(resolve).not.toHaveBeenCalled()
   await act(async () => rerender(<Result resolve={resolve} version={39} />))
@@ -82,7 +85,7 @@ it('retains available values, separates a failed read from a missing value, and 
     .mockResolvedValueOnce({ [refs[0]]: value('Museums') })
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce({ [refs[1]]: value('0') })
-  render(<Result resolve={resolve} version={2} active={false} />)
+  renderOpenResult(<Result resolve={resolve} version={2} active={false} />)
   expect(await screen.findByText('Museums')).toBeVisible()
   expect(screen.getByText(/Some values unavailable/)).toBeVisible()
   await act(async () =>
@@ -107,7 +110,7 @@ it('does not show a previous session’s delayed result or reuse its reader', as
         })
     )
     .mockResolvedValueOnce({})
-  const { rerender } = render(<Result resolve={resolve} version={7} />)
+  const { rerender } = renderOpenResult(<Result resolve={resolve} version={7} />)
   await waitFor(() => expect(resolve).toHaveBeenCalledTimes(1))
   await act(async () =>
     rerender(<Result resolve={resolve} version={7} session="other" active={false} />)
@@ -127,7 +130,7 @@ it('preserves inline nulls, zero and false, quotes result field coordinates, and
     row_count: { value: '1' },
     rows: [{ name: { value: null }, depth: { value: 0 }, enabled: { value: false } }],
   }
-  const { rerender } = render(<Result resolve={resolve} version={4} active={false} table={table} />)
+  const { rerender } = renderOpenResult(<Result resolve={resolve} version={4} active={false} table={table} />)
   expect(await screen.findByText('Zone A')).toBeVisible()
   expect(screen.getByText('—')).toBeVisible()
   expect(screen.getByText('0')).toBeVisible()
@@ -173,7 +176,7 @@ it('keeps a successful batch on screen when another fails and retries the remain
     )
     .mockRejectedValueOnce(new Error('temporarily offline'))
     .mockResolvedValueOnce({ [fieldRef('field_128')]: value('recovered') })
-  render(<Result resolve={resolve} version={5} active={false} table={table} />)
+  renderOpenResult(<Result resolve={resolve} version={5} active={false} table={table} />)
   expect(await screen.findAllByText('already read')).toHaveLength(128)
   expect(screen.queryByText(/No matches|Values unavailable/)).toBeNull()
   await act(async () =>
@@ -196,7 +199,7 @@ it('cannot replace a newer result with a late empty response from the same turn'
     .mockImplementationOnce(async (_s, _r, _v, refs) =>
       Object.fromEntries(refs.map((ref) => [ref, value('published')]))
     )
-  const { rerender } = render(<Result resolve={resolve} version={39} />)
+  const { rerender } = renderOpenResult(<Result resolve={resolve} version={39} />)
   await waitFor(() => expect(resolve).toHaveBeenCalledTimes(1))
   await act(async () => rerender(<Result resolve={resolve} version={63} />))
   expect(screen.getAllByText('published')).toHaveLength(2)
@@ -208,7 +211,7 @@ it('cannot replace a newer result with a late empty response from the same turn'
 it('shows the row period and amounts for cash flow and folds shared query dates out of every row', () => {
   const row = { window_start_date: '2025-12-01', window_end_date: '2026-12-05', currency: 'HKD', period: '2026-12', income: '100', expense: '25', net: '75', is_partial: true }
   const table = { relation: {domain: 'financial', view: 'cashflow'}, scope: {start_date: row.window_start_date, end_date: row.window_end_date}, columns: Object.fromEntries(Object.keys(row).map(field => [field, {}])), rows: [row, {...row, currency: 'USD', period: '2026-11', is_partial: false}] }
-  render(<Result resolve={vi.fn()} table={table} />)
+  renderOpenResult(<Result resolve={vi.fn()} table={table} />)
   expect(screen.getAllByRole('columnheader').map(node => node.textContent)).toEqual(['Period', 'Income', 'Expense', 'Net'])
   expect(screen.getByText('75 USD')).toBeVisible()
   expect(screen.getByText('75 HKD')).toBeVisible()
@@ -221,7 +224,7 @@ it('shows shared financial coverage once and keeps distinct observed intervals a
   const table = { relation: {domain: 'goal', view: 'factors'}, columns: Object.fromEntries(fields.map(field => [field, {}])), rows: states.map((health, index) => ({
     health, 'observation.window_start': '2026-06-01', 'observation.window_end': index ? '2026-11-30' : '2026-10-31', 'observation.canonical_value': '8', 'observation.unit':'months', 'observation.availability':'available'
   })) }
-  const {container, rerender} = render(<Result resolve={vi.fn()} table={table} />)
+  const {container, rerender} = renderOpenResult(<Result resolve={vi.fn()} table={table} />)
   expect(screen.getAllByRole('columnheader').map(node => node.textContent)).toEqual(['Health', 'Period range', 'Value'])
   expect([...container.querySelectorAll('[data-health-state]')].map(node => node.textContent)).toEqual(['Off track', 'No update', 'On track', 'At risk'])
   expect(screen.getAllByText(/Oct 31/)).toHaveLength(1)
@@ -244,7 +247,7 @@ it('shows direction on the native and reporting amounts of individual ledger tra
   ]
   const table = { relation: { domain: 'transaction' }, grain: ['transaction_id'], columns, rows, row_count: rows.length }
   const resolve = vi.fn<Resolve>()
-  const { rerender } = render(<Result table={table} resolve={resolve} />)
+  const { rerender } = renderOpenResult(<Result table={table} resolve={resolve} />)
   expect(screen.queryByRole('columnheader', { name: 'Entry kind' })).toBeNull()
   for (const value of ['−4,603.31 HKD', '+200 CNY', '+220 HKD', '−19.00 HKD', '800 HKD']) {
     expect(screen.getByText(value)).toBeVisible()

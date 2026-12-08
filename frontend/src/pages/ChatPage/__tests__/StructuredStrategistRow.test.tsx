@@ -69,7 +69,6 @@ vi.mock('../ThinkingBlock', () => ({
                   ? item.text
                   : renderRunItem?.(item, {
                       isActive: false,
-                      timelineActive: !isComplete,
                       matchingTool:
                         'callId' in item
                           ? runTimeline.find(

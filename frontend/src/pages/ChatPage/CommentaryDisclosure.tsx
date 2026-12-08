@@ -1,12 +1,11 @@
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import { useVerticalScrollFade } from '@/hooks/useVerticalScrollFade'
-import { ToolActivityHost, ToolResultDisclosure } from './ToolActivityHost'
+import { ToolResultDisclosure } from './ToolResultDisclosure'
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-motion'
 import {
   type HTMLAttributes,
   type ReactNode,
-  useContext,
   useId,
   useLayoutEffect,
   useRef,
@@ -206,18 +205,16 @@ export function ActivityDisclosure({ label, heading, children, prepare, classNam
   label: string; heading: ReactNode; children?: ReactNode; prepare?: () => void; detailRail?: boolean
 }) {
   const id = useId()
-  const host = useContext(ToolActivityHost)
-  const disclosure = useCoordinatedDisclosure({autoExpanded: host.initiallyExpanded, source: 'tool-row', targetId: id, label})
-  const open = host.direct || disclosure.expanded
+  const disclosure = useCoordinatedDisclosure({autoExpanded: false, source: 'tool-row', targetId: id, label})
   const headerClass = `flex max-w-full items-center gap-1.5 text-[color:var(--vcw-body)] text-left ${className}`.trim()
-  if (!children) return host.direct ? null : <div {...attributes} className={headerClass}>{heading}</div>
+  if (!children) return <div {...attributes} className={headerClass}>{heading}</div>
   return <>
-    {!host.direct && <button type="button" className={headerClass} aria-label={label} aria-controls={id}
+    <button type="button" className={headerClass} aria-label={label} aria-controls={id}
       aria-expanded={disclosure.expanded} onClick={disclosure.toggle} onPointerEnter={prepare} onFocus={prepare}>
       {heading}
       <ChevronRightIcon aria-hidden="true" className={`size-3 shrink-0 ${disclosure.expanded ? 'rotate-90' : ''}`} />
-    </button>}
-    <ToolResultDisclosure {...attributes} id={id} open={open} finish={disclosure.finishLayoutChange}
+    </button>
+    <ToolResultDisclosure {...attributes} id={id} open={disclosure.expanded} finish={disclosure.finishLayoutChange}
       className={`${detailRail ? 'vcw-activity-detail-rail' : ''} ${className}`.trim()}>{children}</ToolResultDisclosure>
   </>
 }
