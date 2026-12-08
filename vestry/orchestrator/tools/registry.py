@@ -17,7 +17,6 @@ from vestry.orchestrator.ask_user_question import (
     ask_user_question_handler,
 )
 from vestry.orchestrator.tool_contract import (
-    ToolActivityTitle,
     ToolDef,
     ToolDisplaySpec,
 )
@@ -29,7 +28,6 @@ from vestry.orchestrator.tool_search import (
     CapabilitySearchHandler,
     apply_catalog_exposure_policy,
 )
-from vestry.orchestrator.tools.citation import CITATION_CHECK_TOOL
 from vestry.orchestrator.tools.handlers import (
     build_market_handlers,
     build_skill_handler,
@@ -48,6 +46,7 @@ from vestry.orchestrator.tools_automation import make_automation_tool_defs
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
 from vestry.orchestrator.tools_mission import make_financial_mission_tool_defs
 from vestry.orchestrator.tools_web import WEB_SEARCH_TOOL
+from vestry.runtime.contracts import ToolActivityTitle
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 if TYPE_CHECKING:
@@ -106,7 +105,6 @@ def create_tool_registry(
     tool_defs: list[ToolDef] = [
         _ACTIVITY_PHASE_TOOL,
         WEB_SEARCH_TOOL,
-        CITATION_CHECK_TOOL,
         _tool_result_fetch_def(),
     ]
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs

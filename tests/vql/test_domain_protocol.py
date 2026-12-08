@@ -317,7 +317,8 @@ def test_goal_assessment_rules_and_funding_are_separate_native_relations():
     catalog = build_catalog(None)
     overview = catalog.resolve("goal")
     assert "lifecycle_state" in overview.default_columns
-    assert "assessment.health" in overview.default_columns
+    assert overview.default_columns == ("definition.title", "lifecycle_state")
+    assert "assessment.health" in overview.columns
     assert "definition.funding_plan.target_amount" not in overview.default_columns
     rules = catalog.resolve("goal", "rules")
     factors = catalog.resolve("goal", "factors")
@@ -567,7 +568,7 @@ async def test_native_output_selection_preserves_all_field_evidence():
                 index.evidence_for_reference(cell["ref"]).model_dump(mode="json"),
             )
             expected.pop("citation_marker", None)
-            expected.pop("value_marker", None)
+            expected.pop("answer_token", None)
             # Model rows now carry raw scalars; the source owns display formatting.
             expected.pop("value", None)
             expected.pop("label", None)

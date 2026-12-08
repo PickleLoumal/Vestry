@@ -1317,29 +1317,21 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
     execute, write = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
     query, describe = make_vql_read_tools(None, None)
     names = ("analysis_exec", "vql_query")
-    for definition in (execute, query):
+    for definition in (execute, query, describe):
         declaration = definition.render_tool()["parameters"]
-        assert set(declaration["properties"]["activity_title"]["required"]) == {
-            "running",
-        }
-        assert "activity_title" not in declaration.get("required", [])
+        assert declaration["properties"]["activity_title"]["type"] == "string"
+        assert "activity_title" in declaration["required"]
         assert "activity_title" not in definition.input_schema["properties"]
-    for definition in (write, describe):
-        assert (
-            "activity_title" not in definition.render_tool()["parameters"]["properties"]
-        )
+    assert "activity_title" not in write.render_tool()["parameters"]["properties"]
 
     arguments = ({"cmd": "true"}, {"program": {"queries": []}})
     assert (
-        validate_tool_arguments(execute, {"cmd": "true", "activity_title": {}})
+        validate_tool_arguments(execute, {"cmd": "true", "activity_title": "检查结果"})
         == arguments[0]
     )
     with pytest.raises(ToolInvocationResolutionError):
         validate_tool_arguments(execute, {"cmd": "true", "undeclared": "input"})
-    titles = (
-        {"running": "核对月度收支", "completed": "已核对月度收支"},
-        {"running": "读取历史交易", "completed": "已读取历史交易"},
-    )
+    titles = ("核对月度收支", "读取历史交易")
     calls = [
         ResponseToolCall(
             call_id=name,
@@ -1379,23 +1371,27 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
         ),
     )
     buffered = await loop._buffer_tool_call(
-        calls[1], metadata=None, index=1, provider_turn=0
+        calls[1],
+        metadata=None,
+        index=1,
+        provider_turn=0,
+        advertised_names=loop._resolved_tools().function_names,
     )
-    restored = replace(
-        buffered,
-        raw_arguments=json.dumps({**arguments[1], "activity_title": titles[0]}),
-    )
-    assert buffered.arguments == restored.arguments == arguments[1]
-    assert _operation_key(buffered) == _operation_key(restored)
-    assert restored.activity_title.running == titles[0]["running"]
-    assert replace(buffered, raw_arguments="{}").activity_title is None
-    assert (
-        replace(
-            buffered,
-            raw_arguments=json.dumps({"activity_title": {"running": "bad\nlabel"}}),
-        ).activity_title
-        is None
-    )
+    assert buffered.arguments == arguments[1]
+    assert buffered.activity_title == titles[1]
+    assert _operation_key(buffered) == _operation_key(replace(buffered, activity_title=titles[0]))
+    for value in ({}, {"activity_title": " "}, {"activity_title": {"running": titles[1]}}):
+        rejected = await loop._buffer_tool_call(
+            replace(calls[1], arguments=json.dumps({**arguments[1], **value})),
+            metadata=None,
+            index=1,
+            provider_turn=0,
+            advertised_names=loop._resolved_tools().function_names,
+        )
+        outcome = await rejected.handler(rejected.arguments, call_id=rejected.call_id)
+        assert outcome.response_action == "repair_call"
+        assert outcome.execution_state == "not_started"
+    assert received == []
 
     events = [
         event
@@ -1411,6 +1407,7 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
             end.tool_def,
             tool_name=end.tool_name,
             summary="outcome",
+            activity_title=end.activity_title,
             output=output,
             status=status,
         )
@@ -1431,9 +1428,10 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
         )
 
         done = terminal(end, end.outcome.event_status, end.output)
-        assert (live["label_source"], live["label"]) == ("model", title["running"])
+        assert live["action_label"] == title
         assert "label_source" not in done
         assert done["label"] == "outcome"
+        assert done["action_label"] == title
         assert "label_source" not in terminal(end, "error", {"status": "failed"})
         if name == "analysis_exec":
             assert "label_source" not in terminal(end, "success", {"status": "running"})
@@ -6413,7 +6411,7 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
                 ResponseToolCall(
                     call_id="call_fetch_1",
                     tool_name="tool_result_fetch",
-                    arguments='{"reference_id":"tr_fetch_1","view":"full","select_path":"metrics.runway_months"}',
+                    arguments='{"reference_id":"tr_fetch_1","view":"full","select_path":"metrics.change"}',
                 ),
                 ResponseCompleted(
                     response_id="resp_fetch_1",
@@ -6443,6 +6441,7 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
         return {"arguments": arguments}
 
     tool_defs = (
+        ToolDef(name="market_quote", handler=_placeholder_handler, input_schema={"type": "object"}),
         ToolDef(
             name="tool_result_fetch",
             input_schema={
@@ -6473,12 +6472,12 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
     result_store.persist(
         session_id="sess-1",
         call_id="call_heavy_1",
-        tool_name="financial_health",
+        tool_name="market_quote",
         output={
-            "summary": "Heavy ledger export",
-            "metrics": {"runway_months": 7.5, "avg_burn": 12_500},
+            "summary": "Market report",
+            "metrics": {"change": 7.5},
         },
-        summary="Heavy ledger export",
+        summary="Market report",
         reference_kind="json_ref",
         fetch_tool_name="tool_result_fetch",
         reference_id="tr_fetch_1",
@@ -6508,16 +6507,16 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
         arguments={
             "reference_id": "tr_fetch_1",
             "view": "full",
-            "select_path": "metrics.runway_months",
+            "select_path": "metrics.change",
         },
     )
     assert isinstance(non_reasoning_events[2], RuntimeToolEnd)
     assert non_reasoning_events[2].output == {
         "kind": "tool_result_fetch_result",
         "reference_id": "tr_fetch_1",
-        "tool_name": "financial_health",
+        "tool_name": "market_quote",
         "view": "full",
-        "selected_path": "metrics.runway_months",
+        "selected_path": "metrics.change",
         "value": 7.5,
     }
     assert non_reasoning_events[5] == RuntimeTextDelta(text="Fetched persisted result.")
@@ -6571,6 +6570,7 @@ async def test_tool_result_fetch_unknown_id_returns_session_scoped_repair(tmp_pa
         )
     loop = ModelToolLoop(
         client=_FakeResponsesClient(streams=[]),
+        tool_registry=_tool_snapshot({"read": lambda _: None}),
         tool_result_store=store,
         tool_runtime_state=state,
     )
@@ -6582,6 +6582,47 @@ async def test_tool_result_fetch_unknown_id_returns_session_scoped_repair(tmp_pa
     assert payload["recent_references"] == [
         {"reference_id": state.tool_result_refs[0].reference_id, "tool_name": "read"}
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "producer",
+    [
+        "vql_query",
+        "vql_write",
+        "vql_propose",
+        "transaction.classification",
+        "financial_health",
+    ],
+)
+async def test_agent_cannot_reopen_ledger_json_from_a_previous_session_version(
+    tmp_path, producer
+):
+    from tests.test_tools_registry_golden import _build_registry
+    from vestry.orchestrator.tool_result_store import FileToolResultStore
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+
+    store = FileToolResultStore(base_dir=tmp_path)
+    ref = store.persist(
+        session_id="session",
+        call_id="old-call",
+        tool_name=producer,
+        output={"amount": "private-value"},
+        summary="Old receipt",
+        reference_kind="json_ref",
+        fetch_tool_name="tool_result_fetch",
+    )
+    loop = ModelToolLoop(
+        client=_FakeResponsesClient(streams=[]),
+        tool_registry=_build_registry(),
+        tool_result_store=store,
+    )
+    output = await loop._execute_tool_result_fetch(
+        {"reference_id": ref.reference_id, "select_path": "amount"},
+        metadata={"session_id": "session"},
+    )
+    assert output["error"] and "vql_query" in output["summary"]
+    assert "private-value" not in str(output)
 
 
 @pytest.mark.asyncio
@@ -7677,7 +7718,6 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
     from vestry.attribution.run import AttributionRun
     from vestry.attribution.source_snapshot import ToolResultProofPersistenceResult
     from vestry.attribution.verification import check_citation_draft
-    from vestry.orchestrator.tools.citation import CITATION_CHECK_TOOL
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
     from vestry.runtime.loop.source_evidence import TurnEvidenceReview
 
@@ -7687,7 +7727,6 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
     )
     draft = "Exports rose by 2.37%. [Source](https://example.org/trade)"
     archived = []
-    checks = []
     skill_loads = []
 
     async def save(snapshot):
@@ -7698,19 +7737,9 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
         skill_loads.append(True)
         return "Bind each claim to the retrieved source."
 
-    async def check(args, **_context):
-        result = check_citation_draft(args["markdown"], run.freeze())
-        checks.append(result)
-        return result
-
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseToolCall(
-                    call_id="check",
-                    tool_name="citation_check",
-                    arguments=json.dumps({"markdown": draft}),
-                ),
                 ResponseWebSearchActivity(
                     item_id="receipt",
                     status="completed",
@@ -7718,11 +7747,8 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
                     action=ResponseWebSearchAction(kind="search"),
                     sources=(source,),
                 ),
-                ResponseCompleted(response_id="search", usage={}),
-            ],
-            [
                 *assistant_message_events(
-                    "Exports rose by 9%. 【0†L1-L2】",
+                    "Trade overview\n\nExports rose by 9%. 【0†L1-L2】",
                     phase="final_answer",
                     item_id="first",
                 ),
@@ -7730,23 +7756,17 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
             ],
             [
                 *assistant_message_events(
-                    draft, phase="final_answer", item_id="revision"
+                    json.dumps({"claim_1": draft}), phase="final_answer", item_id="revision"
                 ),
                 ResponseCompleted(response_id="final", usage={}),
             ],
         ]
     )
-    check_tool = replace(
-        CITATION_CHECK_TOOL,
-        catalog=replace(CITATION_CHECK_TOOL.catalog, exposure="direct"),
-        handler=check,
-    )
     loop = ModelToolLoop(
         client=client,
         evidence_review=TurnEvidenceReview(run, "owner", None, save, load_skill),
         tool_registry=_tool_snapshot(
-            {"citation_check": check},
-            tool_defs=(check_tool,),
+            {},
             include_native_web_search=True,
         ),
     )
@@ -7759,13 +7779,15 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
         )
     ]
     assert archived == ["receipt"]
-    assert checks[0]["checked_citation_groups"] == 1
-    assert checks[0]["status"] == "passed"
+    checked = check_citation_draft(draft, run.freeze())
+    assert checked["checked_citation_groups"] == 1
+    assert checked["status"] == "passed"
     assert skill_loads == [True]
-    assert len(client.create_calls) == 3
+    assert len(client.create_calls) == 2
     assert client.create_calls[-1]["tool_choice"] == "none"
     assert "citation_review" in str(client.create_calls[-1]["input"])
-    assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == [draft]
+    assert "Trade overview" not in str(client.create_calls[-1]["input"])
+    assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == ["Trade overview\n\n" + draft]
 
 
 @pytest.mark.asyncio
@@ -7784,19 +7806,22 @@ async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only
     from vestry.runtime.loop_state import ResponsesLoopState
 
     from vestry.runtime.loop.source_evidence import DraftReview
+    from vestry.runtime.loop_state import CitationRevision
 
     class Review:
-        async def review(self, text, _identity, *, allow_revision):
+        start_checking = Mock()
+
+        async def review(self, text, _identity, *, allow_revision, visible_evidence_ids):
             if text == "verified":
                 return DraftReview(text)
             assert allow_revision
-            return DraftReview(text, "revise", f"Repair {text} using the captured receipt.")
+            return DraftReview(text, "revise", text, CitationRevision(draft=text, ranges=((0, len(text)),)))
 
     client = _FakeResponsesClient(
         streams=[
             [
                 *assistant_message_events(
-                    text, phase="final_answer", item_id=f"answer-{n}"
+                    json.dumps({"claim_1": text}) if n else text, phase="final_answer", item_id=f"answer-{n}"
                 ),
                 ResponseCompleted(
                     response_id=f"response-{n}",
@@ -7852,6 +7877,7 @@ async def test_revision_uses_user_request_diagnostics_and_accepted_receipts_only
             ),
         )
     ]
+    Review.start_checking.assert_called()
     assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == ["verified"]
     assert len(client.create_calls) == 3
     for call, preceding in zip(
@@ -7909,7 +7935,7 @@ async def test_unfinished_research_resumes_author_before_editing_a_specific_clai
          ResponseCompleted(response_id=f"r{n}", usage={}, continuation_state=original)]
         for n, body in enumerate((
             "现在我去查最近的财经新闻，再对照你的账户来看。",
-            final.replace("rose", "fell"), final,
+            final.replace("rose", "fell"), json.dumps({"claim_1": "Exports rose by 2.37%."}),
         ))
     ])
     review = TurnEvidenceReview(run, "owner", None, AsyncMock(), AsyncMock(return_value="Cite the receipt."))

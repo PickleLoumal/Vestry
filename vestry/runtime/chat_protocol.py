@@ -207,6 +207,10 @@ def _project_work_item(item: dict[str, Any]) -> dict[str, Any]:
 
         title = work_group_title(display.get("group", ""), display["capability_kind"])
         item = {**item, "display": {**display, "group_title": title}}
+    if (item.get("tool") == "vql_query" and item.get("status") == "failed"
+            and (item.get("outcome") or {}).get("response_action") == "repair_call"
+            and (item.get("display") or {}).get("hidden")):
+        item = {**item, "display": {**item["display"], "hidden": False}}
     if item.get("tool") != "update_running_summary":
         return item
     from vestry.runtime.contracts import ToolActivityTitle

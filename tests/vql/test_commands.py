@@ -445,7 +445,7 @@ async def test_receipt_references_original_values_with_lossless_member_addresses
         (False, "vql_propose", "vql_write"),
     ],
 )
-def test_bookkeeping_exposes_only_the_admitted_mutation(unlimited, entry, excluded):
+def test_fresh_chat_exposes_only_the_admitted_mutation(unlimited, entry, excluded):
     from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
     from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
     from vestry.runtime.loop.model_loop import ModelToolLoop
@@ -456,8 +456,6 @@ def test_bookkeeping_exposes_only_the_admitted_mutation(unlimited, entry, exclud
     )
     state = ToolRuntimeState()
     loop = ModelToolLoop(client=None, tool_registry=snapshot, tool_runtime_state=state)
-    assert entry not in loop._resolved_tools().function_names
-    state.mark_skill_active("bookkeeping")
     exposed = loop._resolved_tools().function_names
     assert entry in exposed and excluded not in exposed
 
@@ -473,14 +471,14 @@ def test_write_validates_command_shape_after_projecting_activity_title(
     definition = _build_registry().registry.get("vql_write")
     assert "activity_title" in definition.render_tool()["parameters"]["properties"]
     schema = definition.render_tool()["parameters"]
-    assert schema["required"] == ["commands"]
+    assert schema["required"] == ["commands", "activity_title"]
     assert set(schema["properties"]) == {"commands", "outputs", "activity_title"}
     command = {"commands": [{**dinner_command, "name": f"row{i}"} for i in range(count)]}
     args = validate_tool_arguments(
         definition,
         {
             **command,
-            "activity_title": {"running": "记录午餐"},
+            "activity_title": "记录午餐",
         },
     )
     assert args == command

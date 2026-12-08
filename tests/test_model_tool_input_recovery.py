@@ -361,6 +361,7 @@ async def test_malformed_write_never_reaches_permission_or_business_handler() ->
         metadata=None,
         index=0,
         provider_turn=0,
+        advertised_names=loop._resolved_tools().function_names,
     )
     outcome = await call.handler(call.arguments, call_id=call.call_id)
     assert outcome.kind == ToolOutcomeKind.INPUT_REJECTED

@@ -95,7 +95,7 @@ def _catalog_cell_display(cell: dict) -> str:
         f"{key}={json.dumps(cell[key], ensure_ascii=False)}"
         if key != "ref"
         else f"ref={cell[key]}"
-        for key in ("ref", "value_marker", "value", "citation_marker")
+        for key in ("ref", "answer_token", "value", "citation_marker", "url")
         if key in cell
     )
 
@@ -107,17 +107,6 @@ def _catalog_line(
 ) -> str:
     scope = item.quantity
     cell = model_evidence_cell(reference, item.model_dump(mode="json"))
-    if item.kind == "quote" and item.quantity is None:
-        return json.dumps(
-            {
-                "source_authority": item.source_authority,
-                "title": item.label,
-                "ref": reference,
-                "text": item.metadata.get("source_quote") or item.display_value,
-                "citation_marker": cell["citation_marker"],
-            },
-            ensure_ascii=False,
-        )
     qualifiers = [f"field={item.locator}", f"origin_run={item.origin_run_id}"]
     for key in (
         "dimension",

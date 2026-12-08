@@ -134,6 +134,22 @@ describe('chatPageReducer', () => {
     ])
   })
 
+  it('settles a start delivered after the turn ends and accepts the eventual receipt', () => {
+    const message = buildStrategistMessage()
+    const start: Extract<RunTimelineItem, { kind: 'tool' }> = {
+      kind: 'tool', callId: 'query', toolName: 'vql_query',
+      step: { type: 'log', agent: 'orchestrator', action: 'Reading expenses' },
+      details: { status: 'inProgress' },
+    }
+    let state = chatPageReducer([message], chatPageActions.markStreamComplete(message.id))
+    state = chatPageReducer(state, chatPageActions.upsertRunTimelineItem(message.id, start))
+    expect(state[0].runTimeline).toMatchObject([{ callId: 'query', details: { status: 'unknown' } }])
+    state = chatPageReducer(state, chatPageActions.upsertRunTimelineItem(message.id, {
+      ...start, details: { status: 'success', output: { rows: [] } },
+    }))
+    expect(state[0].runTimeline).toMatchObject([{ callId: 'query', details: { status: 'success', output: { rows: [] } } }])
+  })
+
   it('ends unfinished context work on Stop and preserves observed results', () => {
     const message = buildStrategistMessage()
     const timeline: RunTimelineItem[] = [
@@ -348,7 +364,7 @@ describe('chatPageReducer', () => {
       runTimeline: expect.arrayContaining([
         expect.objectContaining({
           kind: 'tool',
-          step: expect.objectContaining({ metadata: expect.objectContaining({ status: 'error' }) }),
+          step: expect.objectContaining({ metadata: expect.objectContaining({ status: 'unknown' }) }),
         }),
         expect.objectContaining({ kind: 'error', message: 'Provider failed' }),
       ]),

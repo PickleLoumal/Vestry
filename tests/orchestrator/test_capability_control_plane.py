@@ -108,8 +108,12 @@ def resolve_effective_tool_call(
         provider=provider,
         enabled_tool_names=enabled_tool_names,
     )
+    snapshot = compile_tool_execution_snapshot(registry, request)
     return _resolve_effective_tool_call(
-        snapshot=compile_tool_execution_snapshot(registry, request),
+        advertised_names=snapshot.prepared_provider_tools(
+            runtime_state.discovered_capabilities
+        ).function_names,
+        snapshot=snapshot,
         runtime_state=runtime_state,
         **kwargs,
     )
@@ -701,7 +705,7 @@ def test_discovered_tool_chat_discovery_grant_preserves_tool_owned_enablement() 
     assert raised.value.code == "capability_not_admitted"
 
 
-def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
+def test_only_genuine_search_results_can_mint_search_grants() -> None:
     from vestry.orchestrator.tool_outcome import ToolOutcome
     from vestry.orchestrator.tool_scheduler import BufferedToolCall
     from vestry.runtime.loop.model_loop import ModelToolLoop
@@ -734,7 +738,7 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
         "source": "exact",
     }
 
-    loop._record_discovery_grants(
+    loop._tool_scheduler._record_discovery_grants(
         BufferedToolCall(
             index=0,
             call_id="forged-direct",
@@ -770,8 +774,9 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
         {**raw_grant, "schema_digest": "sha256:forged"},
         {**raw_grant, "tool_ref": direct.tool_ref},
         {**raw_grant, "source": "tool_output"},
+        {**raw_grant, "source": "skill"},
     ):
-        loop._record_discovery_grants(
+        loop._tool_scheduler._record_discovery_grants(
             search_call,
             ToolOutcome.succeeded_result(
                 tool_name=search.name,
@@ -783,7 +788,7 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
         )
         assert state.capability_grant(target.tool_ref) is None
 
-    loop._record_discovery_grants(
+    loop._tool_scheduler._record_discovery_grants(
         search_call,
         ToolOutcome.succeeded_result(
             tool_name=search.name,
@@ -1103,7 +1108,15 @@ async def test_direct_and_discovered_tools_apply_the_same_permission_policy() ->
             client=object(),
             tool_registry=registry,
             tool_runtime_state=state,
-        )._buffer_tool_call(item, metadata=None, index=0, provider_turn=0)
+        )._buffer_tool_call(
+            item,
+            metadata=None,
+            index=0,
+            provider_turn=0,
+            advertised_names=registry.prepared_provider_tools(
+                state.discovered_capabilities
+            ).function_names,
+        )
 
     direct = await buffered(
         target,
@@ -1268,3 +1281,131 @@ def test_resolution_recovery_preserves_execution_boundary(code, action):
     assert outcome.public_payload()["response_action"] == action
     assert outcome.execution_state.value == "not_started"
     assert outcome.side_effect_state.value == "none"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("origin", "arguments", "source"),
+    [
+        ("Skill", {"skill": "bookkeeping"}, "skill"),
+        ("tool_search", {"exact": "market_fx_rates"}, "exact"),
+    ],
+)
+async def test_skill_and_search_discover_the_same_session_capability(
+    origin, arguments, source
+):
+    import json
+
+    from tests.test_tools_registry_golden import _build_registry
+    from vestry.attribution.run import AttributionRun
+    from vestry.attribution.source_snapshot import ToolResultProofPersistenceResult
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.orchestrator.tool_runtime_state import merge_tool_runtime_state_payloads
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+    from vestry.runtime.skills.context import skill_invocation_scope
+
+    registry = _build_registry().registry
+    request = ToolPoolRequest(provider="deepseek", mode="chat", unlimited=True)
+    snapshot = compile_tool_execution_snapshot(registry, request)
+
+    async def save_snapshot(_snapshot):
+        return ToolResultProofPersistenceResult(status="available", attempts=1)
+
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers=registry.handlers,
+        registry=registry,
+        tool_defs=registry.tool_defs,
+        request_ctx=request,
+        attribution_run=AttributionRun.open(
+            run_id="ablation", session_id="test-session"
+        ),
+        snapshot_user_id="test-actor",
+        source_snapshot_sink=save_snapshot,
+    )
+    state = ToolRuntimeState()
+    loop = ModelToolLoop(
+        client=None,
+        tool_registry=snapshot.with_runtime_handlers(handlers),
+        tool_runtime_state=state,
+    )
+    before = loop._resolved_tools().function_names
+    assert "market_fx_rates" not in before
+    with skill_invocation_scope(actor="test-actor"):
+        call = await loop._buffer_tool_call(
+            ResponseToolCall(
+                call_id="lookup", tool_name=origin, arguments=json.dumps(arguments)
+            ),
+            index=0,
+            metadata=None,
+            provider_turn=4,
+            advertised_names=before,
+        )
+        await loop._tool_scheduler.execute_turn([call], session_id="test-session")
+
+    fx = registry.get("market_fx_rates")
+    grant = state.capability_grant(fx.tool_ref)
+    assert (grant.source, grant.discovered_at_turn, grant.schema_digest) == (
+        source,
+        4,
+        fx.schema_digest,
+    )
+    assert "market_fx_rates" in loop._resolved_tools().function_names
+    session = merge_tool_runtime_state_payloads([state.to_session_dict()])
+    for blocked in (False, True):
+        request = replace(
+            request,
+            unlimited=False,
+            disabled_tool_names=frozenset({fx.name}) if blocked else frozenset(),
+        )
+        restored = ToolRuntimeState.from_dict(session)
+        resumed = ModelToolLoop(
+            client=None,
+            tool_runtime_state=restored,
+            tool_registry=snapshot.recompile(request),
+        )
+        names = resumed._resolved_tools().function_names
+        assert restored.active_skills == []
+        assert (fx.name in names) is (not blocked)
+        assert names & {"vql_propose", "vql_write"} == {"vql_propose"}
+
+
+def test_direct_write_must_have_been_declared_on_the_request():
+    from tests.test_tools_registry_golden import _build_registry
+
+    snapshot = _build_registry().recompile(
+        ToolPoolRequest(provider="deepseek", mode="chat", unlimited=True)
+    )
+    declared = snapshot.prepared_provider_tools().function_names
+    assert {"vql_write", "tool_search"} <= declared
+    with pytest.raises(ToolInvocationResolutionError) as raised:
+        _resolve_effective_tool_call(
+            call_id="omitted",
+            wire_tool_name="vql_write",
+            wire_arguments={},
+            snapshot=snapshot,
+            runtime_state=ToolRuntimeState(),
+            advertised_names=declared - {"vql_write"},
+        )
+    assert raised.value.code == "capability_not_admitted"
+
+
+@pytest.mark.parametrize("current_version", [True, False])
+def test_resume_skill_only_checkpoint_checks_loaded_version(current_version):
+    from tests.test_tools_registry_golden import _build_registry
+    from vestry.runtime.loop.model_loop import ModelToolLoop
+    from vestry.runtime.skills.registry import get_skill_registry
+
+    snapshot = _build_registry()
+    skill = get_skill_registry().get("bookkeeping")
+    state = ToolRuntimeState(
+        active_skills=[skill.id],
+        invoked_skills=[
+            {
+                "skill_id": skill.id,
+                "version": skill.version if current_version else "old",
+            }
+        ],
+    )
+    loop = ModelToolLoop(client=None, tool_registry=snapshot, tool_runtime_state=state)
+    names = loop._resolved_tools().function_names
+    assert ("market_fx_rates" in names) is current_version

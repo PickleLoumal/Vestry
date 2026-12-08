@@ -499,6 +499,7 @@ async def test_failed_e1_export_path_is_removed():
 
 async def test_invalid_plan_reports_native_error_without_publishing_raw_query_labels():
     from vestry.orchestrator.vql_runtime import prepare_vql
+    from vestry.vql.sdk.ledger_client import VQLError
 
     async def execute(program):
         return await prepare_vql(program, None, engine=None)
@@ -506,7 +507,10 @@ async def test_invalid_plan_reports_native_error_without_publishing_raw_query_la
     bridge = LedgerExecutionBridge(domain_query=execute)
     for malformed in ({"queries": [{"view": {"name": "cards"}}]}, {"queries": 23}):
         response = await exchange(bridge, {"operation": "vql", "program": malformed})
-        assert response["error"]["message"].startswith("Invalid VQL plan: queries")
+        error = response["error"]
+        assert error["message"] == "Invalid VQL plan"
+        assert all(item["loc"][0] == "queries" for item in error["details"]["errors"])
+        assert str(VQLError(error)).startswith("Invalid VQL plan: queries")
     operations = [(entry.operation, entry.queries) for entry in bridge.activity]
     assert operations == [("query", ())]
 

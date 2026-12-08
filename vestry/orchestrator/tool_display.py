@@ -6,13 +6,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from vestry.orchestrator.tool_contract import (
-    ToolActivityTitle,
     ToolDef,
     ToolDisplaySpec,
 )
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
-_INTERNAL_TOOL_FAILURE_LABELS = json.loads(
+_INTERNAL_ACTIVITY = json.loads(
     Path(__file__).with_name("internal_activity_labels.json").read_text(encoding="utf-8")
 )
 
@@ -21,8 +20,8 @@ def _internal_failure_label(tool_name: str, payload: Mapping[str, Any]) -> str |
     if tool_name == SKILL_TOOL_NAME:
         skill = payload.get("skill") or payload.get("skill_id")
         if skill in ("citation", "fact-citation"):
-            return _INTERNAL_TOOL_FAILURE_LABELS["citation_skill"]
-    return _INTERNAL_TOOL_FAILURE_LABELS.get(tool_name)
+            return _INTERNAL_ACTIVITY["failure_labels"]["citation_skill"]
+    return _INTERNAL_ACTIVITY["failure_labels"].get(tool_name)
 
 
 def _normalized_string(value: Any) -> str | None:
@@ -65,7 +64,7 @@ _GROUP_TITLES = {
     "web": ("Reviewing web sources", "Reviewed web sources"),
     "ledger": ("Reviewing the ledger", "Reviewed the ledger"),
     "market": ("Checking market data", "Checked market data"),
-    "memory": ("Reading preferences", "Read preferences"),
+    "memory": ("Reviewing memory", "Reviewed memory"),
     "automation": ("Reviewing automations", "Reviewed automations"),
 }
 _CAPABILITY_TITLES = {
@@ -156,7 +155,7 @@ def build_tool_call_display(
     *,
     tool_name: str,
     arguments: dict[str, Any],
-    activity_title: ToolActivityTitle | None = None,
+    activity_title: str | None = None,
 ) -> dict[str, Any]:
     display_name = _display_name(tool_def)
     if tool_name == SKILL_TOOL_NAME and isinstance(arguments.get("skill"), str):
@@ -184,7 +183,7 @@ def build_tool_call_display(
     if is_user_hidden_tool_call(tool_name=tool_name, arguments=arguments):
         payload["hidden"] = True
     if activity_title is not None:
-        payload.update(label=activity_title.running, label_source="model")
+        payload["action_label"] = activity_title
     if tool_name == SKILL_TOOL_NAME:
         payload["user_facing_name"] = display_name
     return payload
@@ -212,6 +211,7 @@ def build_tool_result_display(
     summary: str | None,
     output: Any,
     status: str,
+    activity_title: str | None = None,
 ) -> dict[str, Any]:
     display_name = _display_name(tool_def)
     context = {
@@ -250,16 +250,15 @@ def build_tool_result_display(
         label=label,
         tag=_display_tag(tool_def, context),
     )
+    if activity_title is not None:
+        payload["action_label"] = activity_title
     result = output if isinstance(output, Mapping) else {}
-    if tool_name == "update_running_summary" or (
-        tool_name == "vql_query"
-        and status == "error"
-        and result.get("response_action") == "repair_call"
-    ):
+    if tool_name == "update_running_summary":
         payload["hidden"] = True
     internal_failure = _internal_failure_label(tool_name, result)
     if internal_failure:
-        if status == "error" and result.get("response_action") != "repair_call":
+        recovery = result.get("response_action") in _INTERNAL_ACTIVITY["model_recovery"]
+        if status == "error" and not recovery:
             payload["label"] = internal_failure
         else:
             payload["hidden"] = True

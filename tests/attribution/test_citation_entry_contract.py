@@ -95,8 +95,8 @@ def test_provenance_entry_policy_is_shared_by_layout_and_visibility(
 ):
     snapshot, cells = sources
     content = {
-        "numeric": cells[0]["value_marker"],
-        "literal": cells[2]["value_marker"],
+        "numeric": cells[0]["answer_token"],
+        "literal": cells[2]["answer_token"],
         "citation": "Available." + cells[3]["citation_marker"],
     }[operation]
     documents = []
@@ -125,7 +125,7 @@ def test_mixed_numeric_and_literal_has_one_terminal_entry_without_duplicate_valu
 ):
     snapshot, cells = sources
     answer = AnswerAttributor.compile(
-        raw_markdown=f"{cells[2]['value_marker']} costs {cells[0]['value_marker']}.",
+        raw_markdown=f"{cells[2]['answer_token']} costs {cells[0]['answer_token']}.",
         evidence=snapshot,
     )
     nodes = list(_nodes(answer.document.model_dump(mode="json")))
@@ -145,7 +145,7 @@ def test_equal_numbers_keep_distinct_scopes_and_explicit_claims_keep_separate_en
     snapshot, cells = sources
     answer = AnswerAttributor.compile(
         raw_markdown=(
-            f"A: {cells[0]['value_marker']}. B: {cells[1]['value_marker']}. "
+            f"A: {cells[0]['answer_token']}. B: {cells[1]['answer_token']}. "
             "Available.[cite:v4,v4] Available again.[cite:v4] "
             "[Visit source](https://example.com/announcement)"
         ),
@@ -271,3 +271,135 @@ def test_ambiguous_web_page_requires_a_passage_reference():
             assert [b.evidence_id for b in answer.attribution.edges[0].bindings] == [
                 snapshot.evidence[0].evidence_id
             ]
+
+
+@pytest.mark.parametrize(
+    "source", ["gmail", "messages", "spreadsheet", "mcp", "web", "image"]
+)
+async def test_passage_reference_survives_draft_review_and_history(source):
+    """A readable source has the same authoring contract across tool families."""
+    import json
+    from unittest.mock import AsyncMock
+
+    from vestry.attribution.source_snapshot import ToolResultProofPersistenceResult
+    from vestry.attribution.tool_evidence import observations_to_evidence
+    from vestry.orchestrator.tools.gmail import gmail_evidence
+    from vestry.orchestrator.tools.messages import messages_evidence
+    from vestry.orchestrator.tools.spreadsheets import spreadsheet_evidence
+    from vestry.plugins.platform.adapter import mcp_evidence
+    from vestry.runtime.loop.evidence_catalog import format_evidence_catalog
+    from vestry.runtime.loop.source_evidence import (
+        TurnEvidenceReview,
+        capture_image_citation,
+        native_search_evidence_sources,
+    )
+    from vestry.runtime.transcript_items import model_visible_answer_text
+
+    run = AttributionRun.open(run_id="capture", session_id="session")
+    passage = "Meeting at the north gate."
+    if source == "image":
+        await capture_image_citation(
+            {
+                "sourceId": "attachment:gate",
+                "sha256": "a" * 64,
+                "name": "gate.png",
+                "byteLength": 32,
+                "mediaType": "image/png",
+            },
+            run=run,
+            user_id="reader",
+            ledger_id=None,
+            snapshot_sink=AsyncMock(
+                return_value=ToolResultProofPersistenceResult(
+                    status="available", attempts=1
+                )
+            ),
+            publish=lambda *_: None,
+        )
+    else:
+        if source == "web":
+            (receipt,) = native_search_evidence_sources(
+                (
+                    {
+                        "type": "web_search_call",
+                        "run_id": "capture",
+                        "item_id": "search",
+                        "status": "completed",
+                        "action": {
+                            "sources": [
+                                {
+                                    "url": "https://example.org/gate",
+                                    "title": "Gate",
+                                    "snippet": passage,
+                                }
+                            ]
+                        },
+                    },
+                ),
+                run_id="capture",
+            )
+            drafts = receipt.drafts
+        else:
+            extract, payload = {
+                "gmail": (gmail_evidence, {"messages": [{"snippet": passage}]}),
+                "messages": (messages_evidence, {"messages": [{"body": passage}]}),
+                "mcp": (
+                    mcp_evidence,
+                    {
+                        "content": [{"type": "text", "text": passage}],
+                        "package_id": "notes",
+                        "capability_id": "read",
+                        "source_revision": "revision",
+                        "source_label": "Note",
+                    },
+                ),
+                "spreadsheet": (
+                    spreadsheet_evidence,
+                    {
+                        "name": "plan.xlsx",
+                        "source_id": "sheet",
+                        "source_sha256": "a" * 64,
+                        "cells": [
+                            {
+                                "value": passage,
+                                "sheet": "Plan",
+                                "address": "A1",
+                                "formula": None,
+                                "number_format": "General",
+                                "value_origin": "stored",
+                            }
+                        ],
+                    },
+                ),
+            }[source]
+            drafts = observations_to_evidence(
+                extract(payload), source_revision="revision"
+            )
+        run.ingest_tool_result(call_id="read", tool_name=source, drafts=drafts)
+
+    (item,) = run.freeze().evidence
+    model_cell = model_evidence_cell("v1", item.model_dump(mode="json"))
+    marker = model_cell["citation_marker"]
+    assert marker in format_evidence_catalog(run.freeze())
+    review = TurnEvidenceReview(run, "reader", None, AsyncMock())
+    review_result = await review.review(
+        "The meeting location is recorded. 【v1†L22-L26】", {}, allow_revision=True
+    )
+    assert review_result.action == "revise"
+    feedback = json.loads(review_result.feedback)
+    assert "MALFORMED_ATTRIBUTION_MARKER" in {
+        issue["code"] for issue in feedback["issues"]
+    }
+    assert [cell["citation_marker"] for cell in feedback["evidence"]] == [marker]
+    corrected = "The meeting location is recorded. " + marker
+    assert (await review.review(corrected, {}, allow_revision=True)).action == "publish"
+    answer = AnswerAttributor.compile(raw_markdown=corrected, evidence=run.freeze())
+    assert {b.evidence_id for e in answer.attribution.edges for b in e.bindings} == {
+        item.evidence_id
+    }
+    replay = model_visible_answer_text(
+        answer.document,
+        answer.attribution,
+        evidence_references={item.evidence_id: "v7"},
+    )
+    assert "[cite:v7]" in replay

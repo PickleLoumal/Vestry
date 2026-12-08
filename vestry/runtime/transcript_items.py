@@ -15,6 +15,7 @@ from pydantic import Field, TypeAdapter, field_validator, model_validator
 
 from vestry.attribution.anchors import (
     artifact_anchor,
+    citation_anchor,
     proposal_anchor,
     result_anchor,
     value_anchor,
@@ -658,7 +659,7 @@ def _inline_markdown(
         elif isinstance(inline, TerminalCitationInline):
             references = (citation_references or {}).get(inline.citation_group_id)
             if references:
-                append(f"[cite:{','.join(references)}]")
+                append(citation_anchor(tuple(references)))
 
     for inline in inlines:
         references = (claim_references or {}).get(inline.node_id, {})
@@ -674,7 +675,7 @@ def _inline_markdown(
                 text = encoded[previous:offset].decode("utf-8")
                 if text:
                     append_inline(inline.model_copy(update={"text": text}))
-                append(f"[cite:{','.join(refs)}]")
+                append(citation_anchor(tuple(refs)))
                 previous = offset
             if previous < len(encoded):
                 append_inline(
@@ -699,7 +700,7 @@ def _inline_markdown(
                 raise ValueError("Claim citation splits a non-text leaf")
             append_inline(inline)
             for refs in references.values():
-                append(f"[cite:{','.join(refs)}]")
+                append(citation_anchor(tuple(refs)))
     return "".join(_marked_markdown(text, marks) for text, marks in parts)
 
 

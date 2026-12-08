@@ -51,6 +51,13 @@ def test_period_bounds_quarter_normalizes_case() -> None:
     assert end4 == date(2026, 12, 31)
 
 
+def test_budget_execution_uses_the_allocated_amount_as_its_denominator():
+    from vestry.ledger.budget_forecast import allocation_percentage
+
+    for actual, allocation, expected in ((0, 100, 0), (1227, 1000, 122.7), (9, 0, None)):
+        assert allocation_percentage(Decimal(actual), Decimal(allocation)) == expected
+
+
 def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
     from vestry.ledger.budget_forecast import budget_scope_forecast
 

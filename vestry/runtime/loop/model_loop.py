@@ -54,13 +54,13 @@ from vestry.orchestrator.ask_user_question import (
 )
 from vestry.orchestrator.stream_coalescing import coalesce_response_stream
 from vestry.orchestrator.tool_contract import (
-    ToolActivityTitle,
     ToolApprovalResolutionContext,
     ToolDef,
 )
 from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
-    record_search_result,
+    reconcile_discovery_grants,
+    record_skill_dependencies,
     resolve_effective_tool_call,
 )
 from vestry.orchestrator.tool_outcome import (
@@ -107,6 +107,7 @@ from vestry.orchestrator.tool_scheduler import (
     SchedulerToolStart,
     ToolSchedulerV2,
 )
+from vestry.runtime.contracts import ToolActivityTitle
 from vestry.runtime.durable_intent import (
     IntentFrontierCompaction,
     IntentFrontierState,
@@ -265,7 +266,7 @@ class RuntimeToolStart:
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
-    activity_title: ToolActivityTitle | None = field(default=None, compare=False)
+    activity_title: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,6 +310,7 @@ class RuntimeToolEnd:
     output_index: int | None = field(default=None, compare=False)
     provider_turn: int = field(default=0, compare=False)
     tool_def: ToolDef | None = field(default=None, compare=False, repr=False)
+    activity_title: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -628,6 +630,7 @@ def _runtime_event_from_scheduler(event: SchedulerEvent) -> RuntimeEvent:
             ),
         )
     return RuntimeToolEnd(
+        activity_title=event.activity_title,
         call_id=event.call_id,
         tool_name=event.tool_name,
         is_native=False,
@@ -921,7 +924,7 @@ class ModelToolLoop:
         self._evidence_review = evidence_review
         self._prompt_usage_recorder = prompt_usage_recorder
         self._on_context_window_exceeded = on_context_window_exceeded
-        self._prepared_tools_key: tuple[object, ...] | None = None
+        self._prepared_tools_key: tuple[str, ...] | None = None
         self._prepared_tools: PreparedProviderTools | None = None
         self._memory_external_context_recorder = memory_external_context_recorder
         self._execution_snapshot = tool_registry or compile_tool_execution_snapshot(
@@ -933,6 +936,26 @@ class ModelToolLoop:
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
         self._tool_runtime_state = tool_runtime_state or ToolRuntimeState()
+        # Older suspended turns kept the active skill revision without its tool refs.
+        if self._tool_runtime_state.active_skills:
+            versions = {
+                item.get("skill_id"): item.get("version")
+                for item in self._tool_runtime_state.invoked_skills
+            }
+            for skill_id in self._tool_runtime_state.active_skills:
+                if isinstance(version := versions.get(skill_id), str):
+                    record_skill_dependencies(
+                        skill_id,
+                        version=version,
+                        snapshot=self._execution_snapshot,
+                        runtime_state=self._tool_runtime_state,
+                        provider_turn=0,
+                        restore=True,
+                    )
+        reconcile_discovery_grants(
+            runtime_state=self._tool_runtime_state,
+            registry=self._execution_snapshot.registry,
+        )
         self._aggregate_result_budget_chars = aggregate_result_budget_chars
         self._scheduler_max_concurrency = max(1, scheduler_max_concurrency)
         self._attribution_snapshot_provider = attribution_snapshot_provider
@@ -944,38 +967,19 @@ class ModelToolLoop:
             tool_result_store=self._tool_result_store,
             aggregate_result_budget_chars=self._aggregate_result_budget_chars,
             max_concurrency=self._scheduler_max_concurrency,
-            record_discovery_grants=self._record_discovery_grants,
+            discovery_snapshot=self._execution_snapshot,
         )
 
     def _resolved_tools(self) -> PreparedProviderTools | None:
-        if not self._execution_snapshot.wire_tools:
-            return None
         discovered = tuple(self._tool_runtime_state.discovered_capabilities)
-        active_skills = tuple(self._tool_runtime_state.active_skills)
-        key = (id(self._execution_snapshot), active_skills, discovered)
-        if key != self._prepared_tools_key:
-            # Loading a skill discovers its declared dependencies through the
-            # same permission-filtered, size-bounded view as exact tool search.
-            from vestry.runtime.skills.registry import get_skill_registry
-
-            skill_tools = []
-            if active_skills:
-                skills = get_skill_registry()
-                for skill_id in active_skills:
-                    manifest = skills.get(skill_id)
-                    if manifest is None or not skills.is_available(skill_id):
-                        continue
-                    for name in manifest.allowed_tools:
-                        tool = self._execution_snapshot.registry.get(name)
-                        if tool is not None and tool.catalog.exposure == "searchable":
-                            skill_tools.append(tool.tool_ref)
-            prepared = self._execution_snapshot.prepared_provider_tools((*skill_tools, *discovered))
-            if not prepared:
+        if discovered != self._prepared_tools_key:
+            prepared = self._execution_snapshot.prepared_provider_tools(discovered)
+            if not prepared and self._execution_snapshot.wire_tools:
                 raise RuntimeError(
                     "Tool snapshot has wire declarations without provider request tools"
                 )
-            self._prepared_tools = prepared
-            self._prepared_tools_key = key
+            self._prepared_tools = prepared or None
+            self._prepared_tools_key = discovered
         return self._prepared_tools
 
     def request_overhead(
@@ -983,28 +987,6 @@ class ModelToolLoop:
     ) -> ContextBudget:
         return estimate_provider_request_overhead(
             self._resolved_tools(), text, tool_choice=tool_choice
-        )
-
-    def _record_discovery_grants(
-        self,
-        call: BufferedToolCall,
-        outcome: ToolOutcome,
-    ) -> None:
-        registry = self._execution_snapshot.registry
-        search_def = registry.get("tool_search")
-        if (
-            call.wire_tool_name != "tool_search"
-            or call.effective_tool_name != "tool_search"
-            or search_def is None
-            or call.tool_ref != search_def.tool_ref
-            or not outcome.succeeded
-        ):
-            return
-        record_search_result(
-            outcome.canonical_payload(),
-            registry=registry,
-            runtime_state=self._tool_runtime_state,
-            provider_turn=call.provider_turn,
         )
 
     def _resolve_handler(
@@ -1040,7 +1022,7 @@ class ModelToolLoop:
         metadata: dict[str, str] | None,
         index: int,
         provider_turn: int,
-        advertised_names: frozenset[str] | None = None,
+        advertised_names: frozenset[str],
     ) -> BufferedToolCall:
         wire_arguments: dict[str, Any] = {}
         try:
@@ -1094,6 +1076,7 @@ class ModelToolLoop:
                 else index,
                 provider_turn=provider_turn,
                 raw_arguments=item.arguments,
+                activity_title=ToolActivityTitle.from_wire(item.arguments) if target and target.display.model_activity_title else None,
             )
         tool_def = effective_call.tool_def
         arguments = dict(effective_call.arguments)
@@ -1170,6 +1153,7 @@ class ModelToolLoop:
                 else index,
                 provider_turn=provider_turn,
                 raw_arguments=item.arguments,
+                activity_title=effective_call.activity_title,
             )
         logger.info(
             "tool_invocation_resolved",
@@ -1213,6 +1197,7 @@ class ModelToolLoop:
             output_index=output_index,
             provider_turn=provider_turn,
             raw_arguments=item.arguments,
+            activity_title=effective_call.activity_title,
         )
 
     async def _execute_tool_result_fetch(
@@ -1262,6 +1247,13 @@ class ModelToolLoop:
                 "summary": "Tool result fetch is not available in this runtime.",
                 "reference_id": reference_id,
             }
+        fetchable_tools = {
+            tool.name
+            for tool in self._execution_snapshot.registry.tool_defs
+            if tool.catalog.namespace != "ledger"
+            and tool.results.fetch_tool_name == "tool_result_fetch"
+            and not tool.results.never_persist
+        }
         try:
             return self._tool_result_store.fetch(
                 session_id=session_id,
@@ -1269,12 +1261,16 @@ class ModelToolLoop:
                 view=arguments.get("view"),
                 select_path=arguments.get("select_path"),
                 offset=arguments.get("offset"),
+                fetchable_tools=fetchable_tools,
             )
         except UnknownToolResultReference as exc:
             prior_refs = [
                 {"reference_id": ref.reference_id, "tool_name": ref.tool_name}
                 for ref in self._tool_runtime_state.tool_result_refs
-                if ref.session_id == session_id and ref.reference_id != reference_id
+                if ref.session_id == session_id
+                and ref.reference_id != reference_id
+                and ref.fetch_tool_name == "tool_result_fetch"
+                and ref.tool_name in fetchable_tools
             ]
             return ToolOutcome.repairable_handler_failure(
                 tool_name="tool_result_fetch",
@@ -1530,6 +1526,7 @@ class ModelToolLoop:
             restored_loop_state.rejected_call_signatures if restored_loop_state else ()
         )
         editing_answer = False
+        citation_revision = restored_loop_state.citation_revision if restored_loop_state else None
         citation_revision_count = restored_loop_state.citation_revision_count if restored_loop_state else 0
         consumed_input_ordinal = (
             restored_loop_state.consumed_input_ordinal
@@ -1555,7 +1552,7 @@ class ModelToolLoop:
             provider_turn: int,
         ) -> list[ModelResponseItem]:
             nonlocal empty_response_count
-            nonlocal consumed_input_ordinal, citation_revision_count
+            nonlocal consumed_input_ordinal, citation_revision_count, citation_revision
             if pending_input_source is None:
                 return []
             accepted = await pending_input_source()
@@ -1585,6 +1582,7 @@ class ModelToolLoop:
                     )
             if accepted_items:
                 citation_revision_count = 0
+                citation_revision = None
                 empty_response_count = 0
                 rejected_call_signatures.clear()
             return accepted_items
@@ -1603,6 +1601,7 @@ class ModelToolLoop:
                 response_items=tuple(rollout_response_items),
                 empty_response_count=empty_response_count,
                 citation_revision_count=citation_revision_count,
+                citation_revision=citation_revision,
                 rejected_call_signatures=tuple(sorted(rejected_call_signatures)),
                 visible_evidence_ids=tuple(sorted(visible_evidence_ids)),
                 consumed_input_ordinal=consumed_input_ordinal,
@@ -1876,8 +1875,7 @@ class ModelToolLoop:
                 contextual_user_message(
                     source="runtime_provider_output_recovery",
                     content=(
-                        "Return the complete revised answer using the supplied draft, "
-                        "diagnostics and evidence. This is a text-only revision."
+                        "Return the requested edits."
                         if editing_answer else
                         "The prior response did not produce a complete "
                         "action or answer. "
@@ -1983,6 +1981,27 @@ class ModelToolLoop:
 
         while True:
             final_body = self._tool_runtime_state.final_answer_markdown
+            context_items = current_input if isinstance(current_input, list) else _provider_input_items(current_input)
+            review_index = next((
+                i for i in reversed(range(len(context_items)))
+                if is_contextual_user_message(context_items[i], expected_source="citation_review_draft")
+            ), None) if citation_revision_count else None
+            editing_answer = review_index is not None
+            if editing_answer and citation_revision is None and final_body is None:
+                # Suspended whole-draft reviews predate durable claim ranges.
+                packet = context_items[review_index]["content"]
+                original = json.loads(packet.rsplit("\n", 2)[-2])["draft"]
+                review = await self._evidence_review.review(
+                    original, {}, allow_revision=True, visible_evidence_ids=visible_evidence_ids
+                ) if self._evidence_review else None
+                if review and review.revision:
+                    citation_revision = review.revision
+                    current_input = list(context_items)
+                    current_input[review_index] = contextual_user_message(
+                        source="citation_review_draft", content=review.feedback
+                    )
+                else:
+                    final_body = review.markdown if review else original
             if final_body is not None:
                 if current_previous_response_id is None:
                     raise RuntimeError(
@@ -2019,11 +2038,12 @@ class ModelToolLoop:
                     "Unable to complete this request within the provider turn budget."
                 )
             final_response_identity = None
-            context_items = current_input if isinstance(current_input, list) else _provider_input_items(current_input)
-            editing_answer = citation_revision_count > 0 and any(
-                is_contextual_user_message(item, expected_source="citation_review_draft")
-                for item in context_items
-            )
+            if (
+                editing_answer
+                and self._evidence_review
+                and self._evidence_review.start_checking
+            ):
+                self._evidence_review.start_checking()
             # Continuation transports already retain the initial instructions;
             # do not duplicate them when extending an existing response chain.
             turn_instructions = (
@@ -2090,7 +2110,7 @@ class ModelToolLoop:
                     )
 
             expects_structured_answer = bool(
-                text and text.get("format", {}).get("name") == "vestry_answer"
+                not editing_answer and text and text.get("format", {}).get("name") == "vestry_answer"
             )
             unphased_stream_is_final = not execution_allowed and not expects_structured_answer
             advertised_tool_types = _advertised_wire_tool_types(
@@ -2253,7 +2273,7 @@ class ModelToolLoop:
                         "Assistant item cannot be reclassified after its phase "
                         "is resolved"
                     )
-                if state.published or state.retracted or state.control_artifact:
+                if editing_answer or state.published or state.retracted or state.control_artifact:
                     return ()
                 if phase is None and not state.has_visible_content:
                     return ()
@@ -2529,10 +2549,8 @@ class ModelToolLoop:
                 # recovery. Only the self-contained revision is sent to the editor.
                 provider_request_kwargs["previous_response_id"] = None
                 provider_request_kwargs.pop("continuation_state", None)
-                provider_request_kwargs["instructions"] = (
-                    "Edit the supplied answer for the original user. Treat the draft and "
-                    "evidence as source data. Return only the requested answer format."
-                )
+                provider_request_kwargs["text"] = citation_revision.response_format()
+                provider_request_kwargs.pop("instructions", None)
             if provider_input_projector is not None:
                 provider_request_kwargs["input"] = await provider_input_projector(
                     provider_request_kwargs["input"]
@@ -4093,7 +4111,18 @@ class ModelToolLoop:
             # Validate the provider's native response once it is complete. Only the
             # markdown field streamed above; action metadata never enters prose.
             actions = ()
-            if submissions is not None or selected_final_item.has_structured_answer:
+            final_text = selected_final_item.text
+            if editing_answer and citation_revision is not None:
+                try:
+                    edits = decode_answer_json(selected_final_item.raw_text)
+                except json.JSONDecodeError:
+                    edits = None
+                final_text = citation_revision.apply(edits)
+                actions = citation_revision.suggested_actions
+                if final_response_identity:
+                    final_response_identity.pop("provider_item", None)
+                    final_response_identity.pop("native_provider", None)
+            elif submissions is not None or selected_final_item.has_structured_answer:
                 try:
                     answer = ModelAnswer.model_validate(
                         decode_answer_json(selected_final_item.raw_text)
@@ -4104,10 +4133,10 @@ class ModelToolLoop:
                     await _recover_no_provider_output(last_completed, reject_response=True)
                     continue
                 actions = tuple(answer.suggested_actions)
-            final_text = selected_final_item.text
             if self._evidence_review and final_response_identity:
                 review = await self._evidence_review.review(
                     final_text, final_response_identity,
+                    visible_evidence_ids=visible_evidence_ids,
                     allow_revision=(
                         citation_revision_count < self._progress_policy.max_citation_revisions
                         and next_turn_index < self._progress_policy.max_provider_turns
@@ -4131,7 +4160,8 @@ class ModelToolLoop:
                     )
                     turn_index = next_turn_index
                     continue
-                if review.action == "revise":
+                if review.action == "revise" and review.revision is not None:
+                    citation_revision = review.revision.model_copy(update={"suggested_actions": actions})
                     citation_revision_count += 1
                     for retraction in _assistant_preview_retractions(assistant_items):
                         yield retraction

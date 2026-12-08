@@ -807,23 +807,41 @@ const mergeToolRunTimelineItem = (
 ): Extract<RunTimelineItem, { kind: 'tool' }> => {
   const previousMetadata = isPlainRecord(previous.step.metadata) ? previous.step.metadata : {}
   const nextMetadata = isPlainRecord(next.step.metadata) ? next.step.metadata : {}
-  const previousDisplay = previous.display ?? normalizeToolDisplay(previousMetadata.display)
-  const nextDisplay = next.display ?? normalizeToolDisplay(nextMetadata.display)
+  const previousDisplay = normalizeToolDisplay(previous.display ?? previousMetadata.display)
+  const nextDisplay = normalizeToolDisplay(next.display ?? nextMetadata.display)
   const previousStatus = toolCallStatus(previous)
   const previousTerminal = previousStatus === 'success' || previousStatus === 'error'
   const nextStatus = toolCallStatus(next)
   const nextTerminal = nextStatus === 'success' || nextStatus === 'error'
 
+  const lateStart = previousTerminal && !nextTerminal
+  const firstDisplay = lateStart ? nextDisplay : previousDisplay
+  const lastDisplay = lateStart ? previousDisplay : nextDisplay
+  const resultStatus = lateStart ? previousStatus : nextTerminal ? nextStatus : null
+  const mergedDisplayInput =
+    firstDisplay || lastDisplay
+      ? {
+          ...(firstDisplay ?? {}),
+          ...(lastDisplay ?? {}),
+          action_label: lastDisplay?.action_label ?? firstDisplay?.action_label,
+          ...(lastDisplay || resultStatus ? { label_source: lastDisplay?.label_source } : {}),
+          ...(lastDisplay?.state ? {} : resultStatus ? { state: resultStatus } : {}),
+          ...(resultStatus ? { label: lastDisplay?.label ?? null } : {}),
+        }
+      : null
+  const mergedDisplay = normalizeToolDisplay(mergedDisplayInput)
+
+
   // Replay/live races can deliver a duplicate call after its result. Preserve
   // useful call metadata without reopening a terminal tool lifecycle.
-  if (previousTerminal && !nextTerminal) {
+  if (lateStart) {
     const nextEvidenceFrontierMetadata = Object.fromEntries(
       Object.entries(nextMetadata).filter(([key]) => key.startsWith('evidence_'))
     )
     return {
       ...next,
       ...previous,
-      display: previousDisplay,
+      display: mergedDisplay,
       details: mergeToolActivityDetails(next.details, previous.details),
       step: {
         ...next.step,
@@ -832,24 +850,12 @@ const mergeToolRunTimelineItem = (
           ...nextMetadata,
           ...previousMetadata,
           ...nextEvidenceFrontierMetadata,
-          ...(previousDisplay ? { display: previousDisplay } : {}),
+          ...(mergedDisplay ? { display: mergedDisplay } : {}),
         },
       },
     }
   }
 
-  const resultStatus = nextTerminal ? nextStatus : null
-  const mergedDisplayInput =
-    previousDisplay || nextDisplay
-      ? {
-          ...(previousDisplay ?? {}),
-          ...(nextDisplay ?? {}),
-          ...(nextDisplay || resultStatus ? { label_source: nextDisplay?.label_source } : {}),
-          ...(nextDisplay?.state ? {} : resultStatus ? { state: resultStatus } : {}),
-          ...(resultStatus ? { label: nextDisplay?.label ?? null } : {}),
-        }
-      : null
-  const mergedDisplay = normalizeToolDisplay(mergedDisplayInput)
 
   return {
     ...previous,
@@ -879,7 +885,7 @@ const PIPELINE_MILESTONES = new Set([
   'Analysis complete',
   'Response ready',
 ])
-const internalFailureLabels: Record<string, string> = internalLabels
+const internalFailureLabels: Record<string, string> = internalLabels.failure_labels
 
 /** A single display decision for live tool items, sidecar activities and legacy log steps. */
 export function presentToolActivityStep(
@@ -910,19 +916,14 @@ export function presentToolActivityStep(
   const responseAction = details?.outcome?.response_action
     ?? recordValue(metadata.outcome).response_action
     ?? result.response_action
-  if (name === 'vql_query' && failed) {
-    const summary = details?.summary ?? result.summary ?? metadata.summary
-    if (responseAction === 'repair_call' ||
-      (responseAction == null && typeof summary === 'string' && summary.startsWith('Invalid VQL plan:'))) return null
-  }
-
+  if (name === 'citation_check') return null
   const args = recordValue(details?.arguments ?? metadata.arguments)
   const skillId = args.skill ?? result.skill_id
   const internalFailure = name === 'skill' && typeof skillId === 'string' && isUserHiddenSkillId(skillId)
-    ? internalLabels.citation_skill
+    ? internalLabels.failure_labels.citation_skill
     : internalFailureLabels[name ?? '']
   if (internalFailure) {
-    if (!failed || responseAction === 'repair_call') return null
+    if (!failed || internalLabels.model_recovery.includes(String(responseAction))) return null
     if (display?.label === internalFailure && !display.hidden) return step
     return {
       ...step,
@@ -974,6 +975,8 @@ function recordedToolStatus(step: LogChunk, display?: NormalizedToolDisplay | nu
     case 'failed':
     case 'declined':
       return 'error'
+    case 'unknown':
+      return 'unknown'
     case 'calling':
     case 'executing':
     case 'running':
@@ -994,11 +997,11 @@ function toolCallStatus(item: TimelineTool): 'running' | 'success' | 'error' | '
 }
 
 /** Decode invocation fields only when an old snapshot actually recorded them. */
-export function legacyToolActivityDetails(step: LogChunk, toolName?: string | null): ToolActivityDetails | null {
+export function legacyToolActivityDetails(step: LogChunk, toolName?: string | null, display?: NormalizedToolDisplay | null): ToolActivityDetails | null {
   if (toolName === 'ask_user_question') return null
   const meta = step.metadata ?? {}
   const outputKey = ['output', 'result', 'content_items', 'changes'].find(key => Object.hasOwn(meta, key))
-  const status = recordedToolStatus(step)
+  const status = recordedToolStatus(step, display)
   if (!status && !outputKey && !['arguments', 'error', 'summary'].some(key => Object.hasOwn(meta, key))) return null
   return {
     status: status ?? 'unknown',
@@ -1067,7 +1070,7 @@ export function analysisExecutionStatus(output: unknown, toolStatus: unknown) {
     default:
       if (toolStatus === 'success') return 'succeeded'
       if (toolStatus === 'error') return 'failed'
-      return toolStatus === 'unknown' ? 'unknown' : 'running'
+      return toolStatus === 'inProgress' || toolStatus === 'running' ? 'running' : 'unknown'
   }
 }
 
@@ -1247,7 +1250,7 @@ export const mergeRunTimelineItems = (
  * how a yielded command exited; a missing poll does not establish cancellation. */
 export function finishTimelineTools(
   items: RunTimelineItem[] | undefined,
-  { outcomes, errorSummary }: { outcomes?: AnalysisOutcomes; errorSummary?: string }
+  { outcomes }: { outcomes?: AnalysisOutcomes } = {}
 ): RunTimelineItem[] | undefined {
   return items?.map((item) => {
     if (item.kind !== 'tool') return item
@@ -1261,27 +1264,19 @@ export function finishTimelineTools(
         ...item,
         details: {
           ...item.details,
-          status: receipt?.status === 'succeeded' ? 'success' : 'error',
+          status: receipt?.status === 'succeeded' ? 'success' : receipt ? 'error' : 'unknown',
           durationMs: receipt?.duration_ms ?? null,
           output: { ...output, ...(receipt ?? { status: 'unknown', duration_ms: null }) },
         },
       }
     }
-    if (status !== 'running' || errorSummary === undefined) return item
-    const metadata = recordValue(item.step.metadata)
-    const display = metadata.display
+    if (status !== 'running') return item
     return {
       ...item,
-      details: { ...item.details, status: 'error', summary: errorSummary },
+      details: { ...item.details, status: 'unknown' },
       step: {
         ...item.step,
-        action: errorSummary,
-        metadata: {
-          ...metadata,
-          status: 'error',
-          summary: errorSummary,
-          ...(isPlainRecord(display) ? { display: { ...display, state: 'error', label: errorSummary } } : {}),
-        },
+        metadata: { ...item.step.metadata, status: 'unknown' },
       },
     }
   })

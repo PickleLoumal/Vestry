@@ -56,7 +56,7 @@ async def test_analysis_and_native_values_share_one_lossless_document():
     )
     assert answer.document.plain_text.count(analysis) == 21
     assert answer.document.plain_text.count("账本金额为1 HKD。") == 21
-    assert [b.type for b in answer.document.blocks].count("table") == 3
+    assert [b.type for b in answer.document.blocks].count("table") == 1
     assert not report.issues
     assert runtime.proofs
 

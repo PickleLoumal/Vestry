@@ -11,6 +11,8 @@ from urllib.parse import unquote
 
 from vestry.attribution.anchors import (
     REFERENCE_LINK_RE,
+    citation_anchor,
+    result_anchor,
     value_anchor,
 )
 from vestry.attribution.contracts import (
@@ -37,6 +39,15 @@ MODEL_EVIDENCE_MARKER_RE = re.compile(
     rf"\[(?P<kind>fact|value|cite):(?P<refs>{MODEL_EVIDENCE_REFERENCE_PATTERN}"
     rf"(?:\s*,\s*{MODEL_EVIDENCE_REFERENCE_PATTERN})*)\]"
 )
+UNBOUND_REFERENCE_RE = re.compile(
+    rf"[\[\u3010\uff3b](?:cite|fact|value)[:\uff1a]{MODEL_EVIDENCE_REFERENCE_PATTERN}"
+    rf"(?:\s*,\s*{MODEL_EVIDENCE_REFERENCE_PATTERN})*[\]\u3011\uff3d]"
+    rf"|[\]\u3011\uff3d][(\uff08](?:value|result|citation)[:\uff1a]{MODEL_EVIDENCE_REFERENCE_PATTERN}[)\uff09]"
+    r"|【v[1-9][0-9]*(?:†L[1-9][0-9]*(?:-L?[1-9][0-9]*)?)?】"
+    rf"|[\[\u3010\uff3b](?P<label>[^\[\]\u3010\u3011\uff3b\uff3d\n]*)[\]\u3011\uff3d][(\uff08](?:value|result|citation)[:\uff1a]{MODEL_EVIDENCE_REFERENCE_PATTERN}[)\uff09]",
+    re.IGNORECASE,
+)
+
 _REFERENCE_FIELDS = frozenset(
     {"ref", "refs", "model_ref", "formula_ref", "evidence_ref"}
 )
@@ -200,7 +211,19 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
     display = str(item.get("display_value") or "")
     quantity = item.get("quantity")
     literal = item.get("literal")
-    typed_value = item.get("kind") != "quote" and (
+    raw_metadata = item.get("metadata")
+    metadata = raw_metadata if isinstance(raw_metadata, Mapping) else {}
+    if isinstance(metadata.get("vql_result"), Mapping):
+        return {"ref": reference, "answer_token": result_anchor(reference)}
+    # Earlier snapshots captured memory passages as typed string facts.
+    # Keep their immutable proof, but present the same citation as a fresh read.
+    memory_passage = (
+        metadata.get("source_kind") == "memory"
+        and isinstance(literal, Mapping)
+        and (literal.get("semantic_key") or {}).get("field_id") == "memory_excerpt"
+    )
+    quote = item.get("kind") == "quote" or memory_passage
+    typed_value = not quote and (
         isinstance(quantity, Mapping) or isinstance(literal, Mapping)
     )
     cell = {"ref": reference}
@@ -208,19 +231,26 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
         # A complete link gives the model one copyable value occurrence. Literal
         # line breaks keep the reference-only form and its source-owned value.
         if display and "\n" not in display and "\r" not in display:
-            cell["value_marker"] = value_anchor(reference, display)
+            cell["answer_token"] = value_anchor(reference, display)
         else:
-            cell["value_marker"] = value_anchor(reference)
+            cell["answer_token"] = value_anchor(reference)
             cell["value"] = display
     else:
-        cell.update(value=display, citation_marker=f"[cite:{reference}]")
+        if quote:
+            display = metadata.get("source_quote") or display
+        if memory_passage:
+            from vestry.memories.wiki import passage_text
+
+            display = passage_text(literal["semantic_key"]["entity_id"], display)
+        cell.update(value=display, citation_marker=citation_anchor((reference,)))
     if item.get("label"):
         cell["label"] = str(item["label"])
-    metadata = item.get("metadata")
-    if isinstance(metadata, Mapping):
+    if metadata:
         from vestry.attribution.semantic_context import quantity_context
 
         cell.update(quantity_context(metadata))
+        if metadata.get("url"):
+            cell["url"] = metadata["url"]
         for name in (
             "account_id",
             "position_id",
@@ -255,6 +285,10 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
                 cell[field] = str(metadata[field])
     if isinstance(literal, Mapping):
         cell["datatype"] = str(literal["datatype"])
+        key = literal.get("semantic_key") or {}
+        for field in ("field_id", "entity_id", "period_id"):
+            if key.get(field):
+                cell[field] = key[field]
         if literal["datatype"] == "null" and "value" in cell:
             cell["value"] = None
     if isinstance(quantity, Mapping):
@@ -274,10 +308,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
             value = quantity.get(source)
             if value is not None:
                 cell[target] = str(value)
-        metadata = item.get("metadata")
-        if (
-            isinstance(metadata, Mapping) and metadata.get("source_text_locator")
-        ) or item.get("source_text_locator"):
+        if metadata.get("source_text_locator") or item.get("source_text_locator"):
             # Literal text retains its original quantity; unknown units are
             # exposed only in the model view, never as measured dimensionless data.
             if quantity.get("dimension") == "scalar":
@@ -285,7 +316,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
                 cell["unit"] = "unspecified"
             if quantity.get("per_unit") is None:
                 cell["per_unit"] = "unspecified_in_literal_text"
-        if isinstance(metadata, Mapping) and metadata.get("ledger_id"):
+        if metadata.get("ledger_id"):
             cell["ledger_id"] = str(metadata["ledger_id"])
     return cell
 

@@ -1013,6 +1013,9 @@ def test_primary_mail_reads_are_declared_after_resume_and_respect_admission():
             wire_tool_name=name,
             wire_arguments=arguments,
             snapshot=snapshot,
+            advertised_names=snapshot.prepared_provider_tools(
+                resumed.discovered_capabilities
+            ).function_names,
             runtime_state=resumed,
         )
         assert result.tool_def.name == name
@@ -1028,6 +1031,9 @@ def test_primary_mail_reads_are_declared_after_resume_and_respect_admission():
                 wire_tool_name="gmail_search_emails",
                 wire_arguments={},
                 snapshot=restricted,
+                advertised_names=restricted.prepared_provider_tools(
+                    resumed.discovered_capabilities
+                ).function_names,
                 runtime_state=resumed,
             )
         assert error.value.code == "capability_not_admitted"

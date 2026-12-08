@@ -281,7 +281,7 @@ def test_followup_rebuilds_canonical_numeric_display_before_deduplication():
     )
     amount = projected["evidence"][0]
     assert amount["ref"] == "v2"
-    assert amount["value_marker"] == value_anchor(
+    assert amount["answer_token"] == value_anchor(
         "v2", origin.evidence[0].display_value
     )
     assert "value" not in amount

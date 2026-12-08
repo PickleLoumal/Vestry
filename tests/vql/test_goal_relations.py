@@ -329,10 +329,8 @@ async def test_goal_assessment_and_optional_funding_are_distinct_native_relation
     )
     assert bundle["reads"] == {"executed": 1, "reused": 0}
     _, model = materialize(bundle)
-    assert (
-        inspect_cell(restored_rows(model, "default")[0]["assessment.health"])
-        == "at_risk"
-    )
+    assert set(restored_rows(model, "default")[0]) == {"definition.title", "lifecycle_state"}
+    assert "assessment.health" in bundle["items"]["default"]["columns"]
     assert (
         inspect_cell(restored_rows(model, "factors")[0]["observation.canonical_value"])
         == "100.00 HKD"

@@ -24,7 +24,7 @@ from vestry.application.services.journal import (
 )
 from vestry.attribution.scope import scope_fingerprint
 from vestry.ledger.budget_commitments import load_budget_commitments
-from vestry.ledger.budget_forecast import grouped_budget_forecasts
+from vestry.ledger.budget_forecast import allocation_percentage, grouped_budget_forecasts
 from vestry.ledger.budget_statistics import BudgetStatistics
 from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
 from vestry.ledger.currencies import (
@@ -299,7 +299,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     raise ValueError("effective budget plan has no source revision")
 
             spent = spend_by_month.get(month, Decimal("0"))
-            utilization = spent / total_amount * Decimal("100")
             points.append(
                 {
                     "month": month,
@@ -326,7 +325,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                         )
                     ],
                     "total_amount": _published_money(total_amount, currency),
-                    "utilization_pct": round(float(utilization), 2),
+                    "utilization_pct": allocation_percentage(spent, total_amount),
                     "currency": currency,
                     "source_type": point_source_type,
                     "source_revision": source_revision,
@@ -1281,19 +1280,18 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
 
         def amounts(allocation, forecast):
             actual = forecast["spent"]
-            usage = actual / allocation * 100 if allocation > 0 else Decimal(0)
             return {
                 "allocated_amount": _published_money(allocation, currency),
                 "spent": _published_money(actual, currency),
                 "remaining": _published_money(allocation - actual, currency),
-                "utilization_pct": round(float(usage), 2),
+                "utilization_pct": forecast["actual_pct"],
                 "allocation_pct": round(float(allocation / total * 100), 2)
                 if total
                 else 0.0,
                 "overspend_amount": _published_money(
                     max(actual - allocation, Decimal(0)), currency
                 ),
-                "overspend_pct": round(float(max(usage - 100, Decimal(0))), 2),
+                "overspend_pct": allocation_percentage(max(actual - allocation, Decimal(0)), allocation),
                 "period_daily_budget_amount": forecast["even_daily_amount"],
                 "daily_budget_amount": forecast["daily_budget_amount"],
             }
@@ -1415,7 +1413,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "unallocated_amount": _published_money(total - allocated, currency),
             "spent": _published_money(spent, currency),
             "remaining": _published_money(total - spent, currency),
-            "utilization_pct": round(float(spent / total * 100), 2) if total else 0.0,
+            "utilization_pct": total_forecast["actual_pct"],
             **pacing,
             "forecast": forecasts["total"],
             "other_spending_forecast": forecasts["other"],
@@ -2364,11 +2362,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             tag_key = budget["scope_value"] or ""
             spent = spent_by_tag.get(tag_key, Decimal("0"))
             remaining = budget_amount - spent
-            utilization_pct = (
-                (spent / budget_amount * Decimal("100"))
-                if budget_amount > 0
-                else Decimal("0")
-            )
             total_budget += budget_amount
             items.append(
                 {
@@ -2381,7 +2374,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     "amount": _published_money(budget_amount, base_currency),
                     "spent": _published_money(spent, base_currency),
                     "remaining": _published_money(remaining, base_currency),
-                    "utilization_pct": round(float(utilization_pct), 2),
+                    "utilization_pct": allocation_percentage(spent, budget_amount) or 0.0,
                     "currency": budget["currency"],
                 }
             )
@@ -2410,11 +2403,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             spend_matched_to_budget_rows + unbudgeted_spent_base
         )
         total_remaining = total_budget - total_spent_for_budget_usage
-        total_utilization_pct = (
-            (total_spent_for_budget_usage / total_budget * Decimal("100"))
-            if total_budget > 0
-            else Decimal("0")
-        )
         return {
             "period_type": period_type,
             "period_value": period_value,
@@ -2424,7 +2412,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 total_spent_for_budget_usage, base_currency
             ),
             "total_remaining": _published_money(total_remaining, base_currency),
-            "total_utilization_pct": round(float(total_utilization_pct), 2),
+            "total_utilization_pct": allocation_percentage(total_spent_for_budget_usage, total_budget) or 0.0,
         }
 
     async def _budget_vs_spending_category_family(
@@ -2550,11 +2538,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             ref_id_str = budget["scope_ref_id"] or ""
             spent = spent_by_root.get(ref_id_str, Decimal("0"))
             remaining = budget_amount - spent
-            utilization_pct = (
-                (spent / budget_amount * Decimal("100"))
-                if budget_amount > 0
-                else Decimal("0")
-            )
             total_budget += budget_amount
             items.append(
                 {
@@ -2567,7 +2550,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     "amount": _published_money(budget_amount, base_currency),
                     "spent": _published_money(spent, base_currency),
                     "remaining": _published_money(remaining, base_currency),
-                    "utilization_pct": round(float(utilization_pct), 2),
+                    "utilization_pct": allocation_percentage(spent, budget_amount) or 0.0,
                     "currency": budget["currency"],
                 }
             )
@@ -2592,11 +2575,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             )
 
         total_remaining = total_budget - total_spent_base
-        total_utilization_pct = (
-            (total_spent_base / total_budget * Decimal("100"))
-            if total_budget > 0
-            else Decimal("0")
-        )
         return {
             "period_type": period_type,
             "period_value": period_value,
@@ -2604,7 +2582,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "total_budget": _published_money(total_budget, base_currency),
             "total_spent": _published_money(total_spent_base, base_currency),
             "total_remaining": _published_money(total_remaining, base_currency),
-            "total_utilization_pct": round(float(total_utilization_pct), 2),
+            "total_utilization_pct": allocation_percentage(total_spent_base, total_budget) or 0.0,
         }
 
     async def _budget_vs_spending_all_family(
@@ -2699,11 +2677,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 spent_base = spent_by_scope_base.get(scope_key, Decimal("0"))
             spent = spent_base
             remaining = budget_amount - spent
-            utilization_pct = (
-                (spent / budget_amount * Decimal("100"))
-                if budget_amount > 0
-                else Decimal("0")
-            )
             if budget["scope_type"] == "total":
                 total_scope_budget += budget_amount
             elif budget["scope_type"] == "category":
@@ -2726,7 +2699,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     "amount": _published_money(budget_amount, base_currency),
                     "spent": _published_money(spent, base_currency),
                     "remaining": _published_money(remaining, base_currency),
-                    "utilization_pct": round(float(utilization_pct), 2),
+                    "utilization_pct": allocation_percentage(spent, budget_amount) or 0.0,
                     "currency": budget["currency"],
                 }
             )
@@ -2762,11 +2735,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         )
         total_spent = total_spent_base
         total_remaining = total_budget - total_spent
-        total_utilization_pct = (
-            (total_spent / total_budget * Decimal("100"))
-            if total_budget > 0
-            else Decimal("0")
-        )
         return {
             "period_type": period_type,
             "period_value": period_value,
@@ -2774,7 +2742,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "total_budget": _published_money(total_budget, base_currency),
             "total_spent": _published_money(total_spent, base_currency),
             "total_remaining": _published_money(total_remaining, base_currency),
-            "total_utilization_pct": round(float(total_utilization_pct), 2),
+            "total_utilization_pct": allocation_percentage(total_spent, total_budget) or 0.0,
         }
 
     @staticmethod

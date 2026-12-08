@@ -84,6 +84,24 @@ async def test_suggested_tags_include_only_canonical_business_tags(monkeypatch: 
     assert 'personal' not in result['suggested_tags']
 
 @pytest.mark.asyncio
+async def test_matching_history_keeps_each_recorded_budget_tag(monkeypatch):
+    from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
+
+    recorded = {"visit-a": "Daily Expenses", "visit-b": "Unexpected Expenses", "visit-c": None}
+    visits = [_tx(tid=key, description="皮肤医生", amount="80", source_id="card",
+                  source_name="Card", category_id="medical", category_path="身体 / 医疗服务",
+                  tags=[tag] if tag else []) for key, tag in recorded.items()]
+
+    async def history(*args, **kwargs):
+        return visits
+
+    monkeypatch.setattr(LedgerTransactionRepository, "get_all", history)
+    result = await BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).suggest(query="皮肤医生", transaction_type="expense", as_of=date(2026, 3, 31))
+    assert {row["transaction_id"]: row.get("budget_tag") for row in result["recent_matches"]} == recorded
+
+@pytest.mark.asyncio
 async def test_suggest_matches_short_chinese_lifestyle_description_without_same_amount(monkeypatch: pytest.MonkeyPatch) -> None:
     import vestry.application.services.bookkeeping_defaults as bd_mod
     from vestry.application.services.bookkeeping_defaults import (
@@ -216,7 +234,8 @@ async def test_bookkeeping_defaults_native_relation(monkeypatch):
 def test_bookkeeping_defaults_preserve_confidence_and_matching_basis():
     from vestry.application.services.vql import build_catalog
     relation = build_catalog(None).resolve('transaction', 'defaults')
-    assert 'confidence' in relation.columns
+    assert {'top_category_confidence', 'tag_confidence', 'top_account_confidence'} <= relation.columns.keys()
+    assert {'confidence', 'overall_score', 'summary'}.isdisjoint(relation.columns)
     assert 'match_basis' in relation.columns
     assert relation.extractors
 

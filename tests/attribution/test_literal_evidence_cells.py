@@ -101,12 +101,12 @@ def test_typed_literal_cell_selects_one_canonical_field_value(datatype, value):
     original = item.model_dump(mode="json")
     cell = model_evidence_cell("v1", original)
 
-    assert cell["value_marker"] == value_anchor("v1", value)
+    assert cell["answer_token"] == value_anchor("v1", value)
     assert "value" not in cell
     assert "citation_marker" not in cell
     assert cell["ref"] == "v1"
     assert item.model_dump(mode="json") == original
-    answer = _compile(cell["value_marker"], snapshot)
+    answer = _compile(cell["answer_token"], snapshot)
     assert answer.document.plain_text == value
     assert answer.attribution.evidence == (item,)
     (binding,) = _bindings(answer)
@@ -147,7 +147,7 @@ def test_untyped_quote_and_narrative_cells_still_select_source_citations(kind):
     cell = model_evidence_cell("v1", snapshot.evidence[0].model_dump(mode="json"))
     assert cell["value"] == text
     assert cell["citation_marker"] == "[cite:v1]"
-    assert "value_marker" not in cell
+    assert "answer_token" not in cell
     answer = _compile(text + cell["citation_marker"], snapshot)
     assert len(_bindings(answer)) == 1
     assert all(binding.role == "context" for binding in _bindings(answer))
@@ -160,7 +160,7 @@ def test_quote_with_typed_literal_still_uses_a_source_citation():
     cell = model_evidence_cell("v1", item.model_dump(mode="json"))
     assert cell["value"] == "Phone 18"
     assert cell["citation_marker"] == "[cite:v1]"
-    assert "value_marker" not in cell
+    assert "answer_token" not in cell
 
 
 @pytest.mark.parametrize("layout", ["paragraph", "table"])
@@ -194,7 +194,7 @@ def test_literal_value_roundtrip_preserves_text_and_exact_binding(value, layout)
     (item,) = snapshot.evidence
     original_snapshot = snapshot.model_dump_json()
     cell = model_evidence_cell("v1", item.model_dump(mode="json"))
-    marker = cell["value_marker"]
+    marker = cell["answer_token"]
     if "\n" in value or "\r" in value:
         assert marker == value_anchor("v1")
         assert cell["value"] == value

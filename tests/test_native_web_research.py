@@ -299,9 +299,26 @@ def test_web_proof_preserves_resource_identity_and_rejects_unbacked_quantities()
     assert "UNRESOLVED_WEB_CITATION" in wrong_url["issue_counts"]
     assert "UNBOUND_WEB_RESEARCH" in wrong_url["issue_counts"]
 
+    from vestry.runtime.loop_state import CitationRevision
+
+    valid = "Exports rose by 2.37%. [Source](" + url + ")【0†L2-L3】"
+    initial = valid + "\n\nExports rose by 9%. 【1†L1-L2】"
+    report = check_citation_draft(initial, snapshot)
+    revision = CitationRevision(
+        draft=initial, ranges=report["edit_ranges"],
+        suggested_actions=({"kind": "question", "label": "Trade", "prompt": "More on trade?"},),
+    )
+    restored = CitationRevision.model_validate_json(revision.model_dump_json())
+    assert restored.claims == {"claim_1": "Exports rose by 9%. 【1†L1-L2】"}
+    assert restored.suggested_actions == revision.suggested_actions
+    assert restored.apply({"claim_1": "Exports rose. [Source](" + url + ")"}) == (
+        valid + "\n\nExports rose. [Source](" + url + ")"
+    )
+    assert restored.apply({"claim_1": "rewrite", "markdown": "new answer"}) == initial
+
 
 @pytest.mark.asyncio
-async def test_passing_draft_does_not_load_revision_guidance():
+async def test_evidence_review_loads_citation_contract_once():
     from unittest.mock import AsyncMock
 
     from vestry.runtime.loop.source_evidence import TurnEvidenceReview
@@ -329,7 +346,7 @@ async def test_passing_draft_does_not_load_revision_guidance():
     for allow_revision in (True, False):
         decision = await review.review(draft, {}, allow_revision=allow_revision)
         assert (decision.action, decision.markdown) == ("publish", draft)
-    reload_skill.assert_not_awaited()
+    reload_skill.assert_awaited_once()
 
 
 @pytest.mark.parametrize("literal_newlines", [False, True])
@@ -484,4 +501,4 @@ async def test_unused_search_does_not_block_a_supported_ledger_answer():
     review = TurnEvidenceReview(run, "owner", None, AsyncMock(), skill)
     draft = f"The account is Savings{citation_anchor((handle.model_reference,))}."
     assert (await review.review(draft, {}, allow_revision=True)).action == "publish"
-    skill.assert_not_awaited()
+    skill.assert_awaited_once()

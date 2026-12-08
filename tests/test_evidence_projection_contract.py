@@ -271,7 +271,7 @@ def test_all_views_expose_the_same_evidence_identity_without_private_graph(view)
     ]
     assert cells[0]["scenario_basis"] == ["income_interruption"]
     assert cells[0]["scenario_id"] == "income_interruption"
-    assert cells[0]["value_marker"] == value_anchor(
+    assert cells[0]["answer_token"] == value_anchor(
         "v1", snapshot.evidence[0].display_value
     )
     assert "value" not in cells[0]
@@ -279,7 +279,7 @@ def test_all_views_expose_the_same_evidence_identity_without_private_graph(view)
     assert "formula_ref" not in cells[0]
     assert cells[1]["ref"] == "v2"
     assert cells[1]["citation_marker"] == "[cite:v2]"
-    assert "value_marker" not in cells[1]
+    assert "answer_token" not in cells[1]
     assert cells[1]["url"] == "https://example.com/news"
     assert "evidence_id" not in json.dumps(cells)
     assert "fingerprint" not in json.dumps(cells)

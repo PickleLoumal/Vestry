@@ -56,7 +56,6 @@ from vestry.presentation.schemas.goals import (
     GoalHealthSeriesPoint,
     GoalResponse,
 )
-from vestry.query_session import read_source
 from vestry.vql import parameters as p
 from vestry.vql.catalog import Catalog, ParentColumn, Relation
 from vestry.vql.native_plan import NativeSource
@@ -159,17 +158,11 @@ def build_catalog(market_data_provider, workspace=None):
             },
         )
 
-    async def budget_read(args):
-        async def load():
-            return await BudgetPlanService(
-                LedgerBudgetRepository(market_data_provider=market_data_provider)
-            ).get_plan(month=args.month, as_of_date=args.as_of)
-
-        result, _ = await read_source(("budget.plan", args.month, args.as_of), load)
-        return result
-
     async def budget(args):
-        return (await budget_read(args)).model_dump(mode="python")
+        plan = await BudgetPlanService(
+            LedgerBudgetRepository(market_data_provider=market_data_provider)
+        ).get_plan(month=args.month, as_of_date=args.as_of)
+        return plan.model_dump(mode="python")
 
     async def spending_forecast(args):
         result = await BudgetPlanService(
@@ -199,7 +192,6 @@ def build_catalog(market_data_provider, workspace=None):
         ).model_dump(mode="python")
 
     async def scoped(data, repository, args, as_of, *, selection=None):
-        data = to_jsonable_python(data)
         scope = scope_payload_with_fingerprint(
             {
                 "ledger_id": str(await repository.resolved_ledger_id()),
@@ -447,7 +439,7 @@ def build_catalog(market_data_provider, workspace=None):
             "matching_history",
             "recent_matches",
             "transaction_id",
-            "transaction_id description amount currency category source_account",
+            "transaction_id description amount currency category source_account budget_tag",
         ),
     ):
         relation(
@@ -465,6 +457,11 @@ def build_catalog(market_data_provider, workspace=None):
             "History-derived booking suggestions. transaction.defaults returns the "
             "leading category and budget tag, each with its confidence. Candidate "
             "views expose alternatives and matching_history identifies source rows.",
+            fields=(
+                ("match_count", "match_basis", "top_category_confidence", "tag_confidence",
+                 "suggested_title", "title_confidence", "top_account_confidence", "candidate_source")
+                if view == "defaults" else None
+            ),
             parents=booking_fields if view == "defaults" else (),
             column_paths={"category_id": "id"}
             if view == "candidate_categories"
@@ -681,6 +678,12 @@ def build_catalog(market_data_provider, workspace=None):
             "Effective monthly allocation and execution at the cut-off. "
             "Category and tag scopes overlap and must not be added "
             "together.",
+            column_paths={
+                "spent": "forecast.spent",
+                "utilization_pct": "forecast.actual_pct",
+                "daily_budget_amount": "forecast.daily_budget_amount",
+                "period_daily_budget_amount": "forecast.even_daily_amount",
+            },
             parents=(
                 ParentColumn(
                     name="currency",
@@ -872,8 +875,7 @@ def build_catalog(market_data_provider, workspace=None):
             "definition.funding_plan.monthly_contribution funding.current_amount"
             if view == "funding"
             else (
-                "definition.title lifecycle_state definition.purpose "
-                "assessment.health assessment.availability assessment.completeness"
+                "definition.title lifecycle_state"
             ),
             {
                 "funding": "Optional contribution plan and allocated funds. "

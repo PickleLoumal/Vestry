@@ -7,6 +7,7 @@ type TerminalStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknow
 export type CodexAnalysisShellProps = {
   command: string
   output: ReactNode
+  outputDetails?: ReactNode
   prompt?: string
   status: TerminalStatus
   exitCode: number | null
@@ -297,6 +298,7 @@ const terminalFooter = (
 export const CodexAnalysisShell = ({
   command,
   output,
+  outputDetails,
   status,
   exitCode,
   validationMessage = null,
@@ -314,6 +316,7 @@ export const CodexAnalysisShell = ({
           ? <AnsiCode className="cw-terminal-output-inner">{visibleOutput}</AnsiCode>
           : <code className="cw-terminal-output-inner">{visibleOutput}</code>}
       </div>
+      {outputDetails}
       <div className="cw-terminal-footer">{terminalFooter(status, exitCode, validationMessage)}</div>
     </div>
   )

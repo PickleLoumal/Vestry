@@ -4,6 +4,7 @@ import json
 import re
 from itertools import groupby
 
+from vestry.attribution.anchors import citation_anchor
 from vestry.attribution.contracts import CanonicalLiteral, LiteralSemanticKey
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.orchestrator.runtime_context import (
@@ -38,6 +39,7 @@ from .wiki import (
     WikiPageEdit,
     WikiSaveArguments,
     WikiWrite,
+    passage_text,
     preferences,
 )
 
@@ -100,7 +102,7 @@ def _passage_evidence(path, content, first, locator, references, title, role=Non
         yield EvidenceObservation(
             source="document",
             source_authority="historical_profile",
-            kind="context",
+            kind="quote",
             label=title or path,
             display_value=passage,
             locator=locator
@@ -178,7 +180,7 @@ def _model_excerpt(output):
                     row["item"]["metadata"]["start_line_number"],
                     row["item"]["metadata"]["end_line_number"],
                 ],
-                "citation_marker": f"[cite:{row['model_ref']}]",
+                "citation_marker": citation_anchor((row["model_ref"],)),
             }
             for row in evidence
         ]
@@ -186,7 +188,7 @@ def _model_excerpt(output):
 
 
 def _read_for_model(output):
-    """Expose citation-ready source lines; UI and stored results keep raw text."""
+    """Show physical line offsets without changing the stored document."""
     result = _model_excerpt(output)
     # Use the same physical LF/CRLF lines as LocalMemories.read offsets.
     lines = [line.removesuffix("\r") for line in output["content"].split("\n")]
@@ -203,10 +205,9 @@ def _read_for_model(output):
             lines = lines[end + 1 :]
             offset += end + 1
     result["start_line_number"] = offset
-    if output["path"].startswith("knowledge/"):
-        lines = [CITE.sub("", line) for line in lines]
     result["content"] = "\n".join(
-        f"L{number}: {line}" for number, line in enumerate(lines, offset)
+        f"L{number}: {passage_text(output['path'], line)}"
+        for number, line in enumerate(lines, offset)
     )
     return result
 
@@ -216,10 +217,10 @@ def _edit_for_model(output):
     # bodies and patches in the model's context on every memory edit.
     result = _model_excerpt(output)
     result.pop("changes", None)
-    if "citation" in result:
-        first = result["citation"]["line_start"]
+    if citation := result.pop("citation", None):
+        first = citation["line_start"]
         result["body"] = "\n".join(
-            f"L{number}: {CITE.sub('', line)}"
+            f"L{number}: {passage_text(citation['path'], line)}"
             for number, line in enumerate(result["body"].splitlines(), first)
         )
     return result
@@ -230,9 +231,7 @@ def _search_for_model(output):
     output["matches"] = [
         {
             **{key: value for key, value in match.items() if key != "wiki_references"},
-            "content": CITE.sub("", match["content"])
-            if match["path"].startswith("knowledge/")
-            else match["content"],
+            "content": passage_text(match["path"], match["content"]),
         }
         for match in output["matches"]
     ]
@@ -278,9 +277,8 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
         (
             "read",
             ReadArguments,
-            "Read a linked knowledge page or cited original source. Content includes "
-            "original L<number> line labels for citations; no line counting or "
-            "follow-up search is needed. Optionally request an exact line range.",
+            "Read a linked page or original source. Use line offsets to navigate. "
+            "Each captured passage includes its answer citation.",
         ),
         (
             "search",
@@ -297,10 +295,7 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
             "Remember or correct knowledge after an explicit user request. "
             "Create a topic without page_id; edit an existing topic by page_id. "
             "Use stable [[group/slug|title]] links. Sources on existing pages are "
-            "preserved. Returns saved body with citation-ready line labels and "
-            "citation "
-            "coordinates. No reread/search to locate the saved text is needed. "
-            "No revision or checksum is required.",
+            "preserved. Returns the saved passages and their answer citations.",
         ),
         (
             "delete_page",

@@ -19,8 +19,9 @@ from vestry.attribution.contracts import (
 )
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.tool_evidence import EvidenceObservation
-from vestry.runtime.contracts import ExecutionMode, ToolActivityTitle, ToolLogicalIdentity
+from vestry.runtime.contracts import ExecutionMode, ToolLogicalIdentity, activity_description
 from vestry.runtime.json_types import freeze_json_value, thaw_json_value
+from vestry.vql.sdk.ledger_client import diagnostic_message
 
 if TYPE_CHECKING:
     from vestry.attribution.authoring import EvidenceAuthoringResolver
@@ -181,7 +182,7 @@ type EvidenceExtractor = Callable[
 ]
 type EvidenceEmptyResultPredicate = Callable[[dict[str, Any]], bool]
 type ModelOutputProjector = Callable[[Any], Any]
-type ReferencePreviewProjector = Callable[[Any, int | None], dict[str, Any]]
+type ModelPreviewProjector = Callable[[Any, int | None], dict[str, Any]]
 type ToolResultValidator = Callable[[Any], dict[str, Any] | BaseModel]
 type AutomationCompletionResolver = Callable[[dict[str, Any]], Any | Awaitable[Any]]
 type ToolCapabilityKind = Literal[
@@ -362,9 +363,9 @@ class ToolInputRepairError(ValueError):
         normalized = summary.strip()
         if not normalized:
             raise ValueError("tool input repair error requires a summary")
-        super().__init__(normalized)
         self.summary = normalized
         self.details = dict(details or {})
+        super().__init__(diagnostic_message(normalized, self.details))
 
 
 @dataclass(frozen=True, slots=True)
@@ -499,7 +500,7 @@ class ToolResultSpec:
         "interaction_ref",
     ] = "full"
     model_projector: ModelOutputProjector | None = None
-    preview_projector: ReferencePreviewProjector | None = None
+    preview_projector: ModelPreviewProjector | None = None
     event_projector: ModelOutputProjector | None = None
     snapshot_policy: ToolResultSnapshotPolicy = ToolResultSnapshotPolicy.WHEN_EVIDENCE
     restore_output: (
@@ -644,13 +645,8 @@ class ToolDef:
     def schema_digest(self) -> str:
         if self._schema_digest is not None:
             return self._schema_digest
-        input_schema = (
-            self.input_schema
-            if self.input_schema is not None
-            else {"type": "object", "properties": {}}
-        )
         encoded = json.dumps(
-            thaw_json_value(input_schema),
+            self.model_input_schema(),
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -923,37 +919,23 @@ class ToolDef:
             or candidate in self.semantics.aliases
         )
 
+    def model_input_schema(self) -> dict[str, Any]:
+        parameters = thaw_json_value(self.input_schema or {"type": "object", "properties": {}})
+        if not isinstance(parameters, dict):
+            raise TypeError("tool input schema must be a JSON object")
+        if self.display.model_activity_title:
+            parameters["properties"]["activity_title"] = activity_description.json_schema()
+            parameters["required"] = [*parameters.get("required", ()), "activity_title"]
+        return parameters
+
     def render_tool(self, context: Any = None) -> dict[str, Any]:
         if isinstance(self.handler, NativeToolAdapter):
             return self.handler.render(context)
-
-        input_schema = (
-            self.input_schema
-            if self.input_schema is not None
-            else {"type": "object", "properties": {}}
-        )
-        parameters = thaw_json_value(input_schema)
-        if not isinstance(parameters, dict):
-            raise TypeError("tool input schema must be a JSON object")
-        description = self.render_description(context)
-        if self.display.model_activity_title:
-            parameters["properties"]["activity_title"] = (
-                ToolActivityTitle.model_json_schema()
-            )
-            description += (
-                "\nWrite activity_title from the arguments of this specific call. "
-                "Describe the operation and its target in plain language. Match the "
-                "level of detail returned: sorting keeps individual records; grouping "
-                "and calculating totals produces a summary. Describe a selection by "
-                "what its filter actually tests. A keyword match establishes a text "
-                "match only. Leave the broader purpose, inferred classifications, "
-                "financial amounts and conclusions for the answer."
-            )
         return {
             "type": "function",
             "name": self.name,
-            "description": description,
-            "parameters": parameters,
+            "description": self.render_description(context),
+            "parameters": self.model_input_schema(),
             "strict": False,
         }
 

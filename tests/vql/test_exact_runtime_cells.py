@@ -96,9 +96,10 @@ def test_exact_cells_cross_the_sdk_read_boundary(monkeypatch):
         json.loads(call.args[0][8:]) for call in connection.sendall.call_args_list
     ]
     assert [request["operation"] for request in requests] == ["vql", "vql"]
-    assert requests[1]["program"]["views"] == [
-        {"name": "selected", "source": "source", "limit": 2}
-    ]
+    assert requests[1]["program"] == {
+        "domain": "transaction", "view": "default", "parameters": {},
+        "all_rows": False, "limit": 2,
+    }
 
 
 def test_decimal_cell_is_not_reconstructed_from_rounded_presentation():

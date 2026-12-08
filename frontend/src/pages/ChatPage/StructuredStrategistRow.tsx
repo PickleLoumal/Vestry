@@ -1201,6 +1201,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
             <ToolActivityRow
               step={item.step}
               toolName={item.toolName}
+              display={item.display}
               liveEvidence={msg.liveEvidence}
               details={questionPermission ? {
                 ...item.details,
@@ -1209,7 +1210,6 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
               } : item.details}
               isActive={isActive}
               leadingVisual={context?.leadingVisual}
-              timelineActive={context?.timelineActive}
             />
           )
         }

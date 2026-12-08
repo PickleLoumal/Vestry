@@ -195,8 +195,11 @@ async def test_budget_projection_replays_one_invocation_after_serialization(
     relation = replace(build_catalog(None).resolve("budget", view), execute=read)
     assert not any("calculation" in field for field in relation.columns)
     engine = DomainQueryEngine(Catalog([relation]), session_scope=relational_session)
-    prefix = "forecast."
-    fields = [prefix + field for field in FORECAST_OUTPUT_UNITS]
+    canonical = {
+        "spent": "spent", "actual_pct": "utilization_pct",
+        "even_daily_amount": "period_daily_budget_amount", "daily_budget_amount": "daily_budget_amount",
+    }
+    fields = [canonical.get(field, "forecast." + field) for field in FORECAST_OUTPUT_UNITS]
     bundle = await engine.execute(
         {
             "queries": [

@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from pydantic import Field, field_serializer, field_validator, model_validator
 
+from vestry.attribution.contracts import SuggestedAction
 from vestry.runtime.contracts import RuntimeModel
 from vestry.runtime.transcript_items import ModelRolloutItem
 
@@ -29,6 +30,56 @@ class CompactionPrefill(RuntimeModel):
     input_tokens: int = Field(ge=0)
 
 
+class CitationRevision(RuntimeModel):
+    draft: str
+    ranges: tuple[tuple[int, int], ...]
+    suggested_actions: tuple[SuggestedAction, ...] = ()
+
+    @field_validator("ranges", mode="before")
+    @classmethod
+    def restore_ranges(cls, value):
+        return tuple(tuple(pair) for pair in value)
+
+    @field_validator("suggested_actions", mode="before")
+    @classmethod
+    def restore_actions(cls, value):
+        return tuple(value)
+
+    @model_validator(mode="after")
+    def validate_ranges(self):
+        previous = 0
+        for start, end in self.ranges:
+            if not previous <= start < end <= len(self.draft):
+                raise ValueError("Invalid citation edit range")
+            previous = end
+        return self
+
+    @property
+    def claims(self) -> dict[str, str]:
+        return {f"claim_{i}": self.draft[start:end]
+                for i, (start, end) in enumerate(self.ranges, 1)}
+
+    def response_format(self) -> dict:
+        names = list(self.claims)
+        return {"format": {"type": "json_schema", "name": "citation_edits", "strict": True,
+                           "schema": {"type": "object", "properties": {
+                               name: {"type": "string"} for name in names
+                           }, "required": names, "additionalProperties": False}}}
+
+    def apply(self, edits: object) -> str:
+        if not isinstance(edits, dict) or edits.keys() != self.claims.keys():
+            return self.draft
+        if not all(isinstance(text, str) for text in edits.values()):
+            return self.draft
+        parts = []
+        previous = 0
+        for key, (start, end) in zip(self.claims, self.ranges, strict=True):
+            parts.extend((self.draft[previous:start], edits[key]))
+            previous = end
+        revised = "".join((*parts, self.draft[previous:]))
+        return revised if revised.strip() else self.draft
+
+
 class ResponsesLoopState(RuntimeModel):
     """The only accepted persisted provider-loop state schema."""
 
@@ -45,6 +96,7 @@ class ResponsesLoopState(RuntimeModel):
     response_items: tuple[ModelRolloutItem, ...]
     empty_response_count: int = Field(ge=0)
     rejected_call_signatures: tuple[str, ...] = ()
+    citation_revision: CitationRevision | None = Field(default=None, exclude_if=lambda value: value is None)
     citation_revision_count: int = Field(
         default=0,
         ge=0,

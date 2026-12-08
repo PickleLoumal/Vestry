@@ -27,7 +27,7 @@ vi.mock('../ThinkingBlock', () => ({
         {runTimeline.map((item) =>
           item.kind === 'proposal' || item.kind === 'permission' ? (
             <div key={item.kind === 'proposal' ? item.groupId : item.callId}>
-              {renderRunItem?.(item, { isActive: false, timelineActive: true })}
+              {renderRunItem?.(item, { isActive: false })}
             </div>
           ) : null
         )}

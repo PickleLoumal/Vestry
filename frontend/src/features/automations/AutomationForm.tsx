@@ -1,3 +1,4 @@
+import { humanizeToolName } from './capabilityName'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CategoryTreeBranch } from '@/components/common/CategoryTreeBranch'
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
@@ -477,10 +478,6 @@ function formFromAutomation(automation: Automation | null, profileTimezone: stri
       ]),
     ],
   }
-}
-
-function humanizeToolName(toolName: string) {
-  return toolName.replace(/[_-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
 type RecurrencePreset = 'day' | 'week' | 'month' | 'custom'

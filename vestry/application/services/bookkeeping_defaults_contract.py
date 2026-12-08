@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
+from jsonschema import Draft202012Validator
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from vestry.ledger.currencies import normalize_currency_code
@@ -29,8 +30,22 @@ BookkeepingCandidateSource = Literal[
 ]
 
 
+_MATCH_INPUT = {
+    "anyOf": [
+        {"required": ["query"], "properties": {"query": {"type": "string", "pattern": r"\S"}}},
+        {
+            "required": ["amount", "currency"],
+            "properties": {key: {"not": {"type": "null"}} for key in ("amount", "currency")},
+        },
+    ]
+}
+_match_input_validator = Draft202012Validator(_MATCH_INPUT)
+
+
 class TransactionDefaults(Observation):
     """Match a description, a same-currency amount, or both against booking history."""
+
+    model_config = ConfigDict(json_schema_extra=_MATCH_INPUT)
 
     query: str = Field(
         default="",
@@ -48,7 +63,7 @@ class TransactionDefaults(Observation):
 
     @model_validator(mode="after")
     def matching_input(self):
-        if not self.query.strip() and (self.amount is None or self.currency is None):
+        if not _match_input_validator.is_valid(self.model_dump(mode="json")):
             raise ValueError("Pass query with the description to match, or pass amount and currency together")
         return self
 
@@ -89,6 +104,7 @@ class BookkeepingMatchedTransaction(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", allow_inf_nan=False)
 
     transaction_id: str = Field(min_length=1)
+    budget_tag: str | None = None
     description: str
     amount: str
     currency: str = Field(pattern=r"^[A-Z]{3}$")

@@ -494,6 +494,7 @@ class BookkeepingDefaultsService:
         recent_matches = [
             {
                 "transaction_id": item.tx.id,
+                "budget_tag": extract_business_tag_from_stored(item.tx.tags),
                 "description": (item.tx.description or "")[:120],
                 "amount": str(item.tx.amount),
                 "currency": item.tx.currency.upper(),

@@ -1,7 +1,7 @@
 ---
 title: Credit-card statements
 description: Understand billing cycles, finalized obligations, payment attribution, carry-forward, manual close, and the complete repayment workflow.
-lastUpdated: 2026-10-17
+lastUpdated: 2026-12-08
 ---
 
 A credit-card statement is a dated view of one billing cycle. In Vestry it does two jobs:
@@ -252,11 +252,9 @@ Carry-forward controls the later derived statement plan. Open cycles remain fore
 
 ## Manual close
 
-Manual close means you confirm that the selected statement has already been handled. Chat no longer receives that statement or its historical unpaid figures as evidence. The account page retains the original dates, amounts, paid attribution and close history; reopening makes the statement available to Chat again.
+Close a statement when you have handled that cycle. The account page keeps its dates, amounts, payment attribution and close history. Account balances, including overpayments, installment commitments and net worth continue to reflect the ledger.
 
-Account reads, Quant account snapshots and statement reads share the same statement payment status: payment required, forecast only, or no payment required. Credit-card payment facts come from the visible statements. Account balances and Quant account positions remain queryable, including credit-card overpayments; they describe the accounting position separately from the statement payment status. Closing a statement does not hide or alter account balances, installment commitments or net-worth breakdowns.
-
-Review the selected cycle and date before confirming and keep a note explaining the disposition. Reopening makes the statement available to Chat again. Carry-forward remains a separate payment-planning choice.
+Check the cycle and date before confirming. Carry-forward controls payment planning separately.
 
 Open the statement breakdown and select **Close statement** to mark it handled, or **Reopen statement** to make it available again. You can also ask Chat to close or reopen a statement, or disable or restore its carry-forward setting. Chat reads the exact statement and follows the selected approval mode; in proposal modes, only ledger approval applies the change. A changed control or statement calendar requires a new proposal. Manually closed statements are excluded from Chat reads, evidence and payment proposals until explicitly reopened. Closing a statement after preparing a payment also blocks approval of that stale payment proposal.
 

@@ -5,7 +5,7 @@ import json
 import re
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -13,7 +13,7 @@ from typing import Any, Literal
 from vestry.attribution.references import (
     model_evidence_cell,
 )
-from vestry.orchestrator.tool_contract import ReferencePreviewProjector, ToolDef
+from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_runtime_state import ToolResultRef, ToolRuntimeState
 
 # Character heuristic, not an exact provider token count. Full typed payloads
@@ -216,8 +216,6 @@ class FileToolResultStore:
         fetch_tool_name: str | None,
         reference_id: str | None = None,
         serialized_output: str | None = None,
-        preview_projector: ReferencePreviewProjector | None = None,
-        payload_budget: int | None = None,
     ) -> ToolResultRef:
         if serialized_output is None:
             serialized_output = _serialize_json(output)
@@ -236,20 +234,10 @@ class FileToolResultStore:
             size_bytes=len(serialized_output.encode("utf-8")),
             created_at=created_at,
             summary=summary,
-            preview={},
+            preview=build_tool_result_preview(output, summary=summary),
             reference_kind=reference_kind,
             fetch_tool_name=fetch_tool_name,
         )
-        if preview_projector is None:
-            preview = build_tool_result_preview(output, summary=summary)
-        else:
-            # Only the preview is variable. Account for the exact outer JSON.
-            budget = None
-            if payload_budget is not None:
-                overhead = len(_serialize_json(reference.to_payload())) - len("{}")
-                budget = max(0, payload_budget - overhead)
-            preview = preview_projector(output, budget)
-        reference = replace(reference, preview=preview)
         path.write_text(
             '{"reference":'
             + _serialize_json(reference.to_dict())
@@ -268,12 +256,18 @@ class FileToolResultStore:
         view: ToolResultFetchView | None = None,
         select_path: str | list[str] | None = None,
         offset: int | None = None,
+        fetchable_tools: set[str] | None = None,
     ) -> dict[str, Any]:
         reference, output = self._load_reference_payload(
             session_id=session_id,
             reference_id=_validate_reference_id(reference_id),
         )
 
+        if fetchable_tools is not None and (
+            reference.tool_name not in fetchable_tools
+            or reference.fetch_tool_name != "tool_result_fetch"
+        ):
+            raise ValueError("This producer does not expose archived fields. For ledger data use vql_query.")
         if view is None:
             selected = select_path is not None or offset is not None
             view = "full" if selected else "preview"
@@ -411,8 +405,6 @@ def _project_model_evidence(
         for name in ("source", "source_authority"):
             if item.get(name) is not None:
                 cell[name] = item[name]
-        if metadata.get("url"):
-            cell["url"] = metadata["url"]
         if item.get("source") == "web":
             published_at = metadata.get("published_at") or metadata.get("page_age")
             if published_at:
@@ -572,7 +564,8 @@ def prepare_tool_result(
         if tool_runtime_state is not None
         else None
     )
-    if existing is not None:
+    never_persist = results.never_persist if results is not None else False
+    if existing is not None and not never_persist:
         if (
             existing.persisted
             and existing.reference_id is not None
@@ -605,7 +598,6 @@ def prepare_tool_result(
 
     if original_char_count is None:
         original_char_count = len(_serialize_json(output))
-    never_persist = results.never_persist if results is not None else False
     persist_above_chars = results.persist_above_chars if results is not None else None
     fetch_tool_name = (
         results.fetch_tool_name if results is not None else "tool_result_fetch"
@@ -617,6 +609,14 @@ def prepare_tool_result(
     else:
         model_facing, serialized_model = model_projection
     model_size = len(serialized_model)
+    if results is not None and results.preview_projector is not None:
+        budget = DEFAULT_MODEL_TOOL_RESULT_CHARS
+        if aggregate_budget_chars is not None:
+            budget = min(budget, max(0, aggregate_budget_chars - current_turn_chars))
+        if model_size > budget:
+            model_facing = results.preview_projector(model_facing, budget)
+            serialized_model = _serialize_json(model_facing)
+            model_size = len(serialized_model)
 
     should_persist = False
     replacement_reason: str | None = None
@@ -641,17 +641,6 @@ def prepare_tool_result(
             reference_kind=reference_kind,
             fetch_tool_name=fetch_tool_name,
             serialized_output=serialized_model,
-            preview_projector=(
-                results.preview_projector
-                if results
-                and not (isinstance(model_facing, dict) and model_facing.get("error"))
-                else None
-            ),
-            payload_budget=(
-                max(0, aggregate_budget_chars - current_turn_chars)
-                if aggregate_budget_chars is not None
-                else None
-            ),
         )
         payload = reference.to_payload()
         serialized_payload = _serialize_json(payload)

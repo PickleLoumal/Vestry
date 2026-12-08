@@ -1,5 +1,8 @@
 """Goal intents use native VQL schemas and the existing card boundary."""
 
+from dataclasses import replace
+from unittest.mock import AsyncMock
+
 import pytest
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
@@ -8,6 +11,8 @@ from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
     CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
 )
+from tests.support.vql_commands import invoke_proposal
+from tests.test_loop_execution import _execution_context
 from vestry.application.services.ledger_commands.approval_catalog import (
     PROPOSAL_COMMANDS,
 )
@@ -19,6 +24,7 @@ from vestry.orchestrator.prompts.fragments import SystemPromptInputs
 from vestry.orchestrator.prompts.fragments.permissions import (
     render_permissions_fragment,
 )
+from vestry.orchestrator.prompts.system import build_unified_system_prompt
 from vestry.orchestrator.tool_policy import (
     AutomationToolPolicyEngine,
     ToolPermissionContext,
@@ -28,9 +34,12 @@ from vestry.orchestrator.tool_pool import (
     ToolRegistry,
     compile_tool_execution_snapshot,
 )
+from vestry.orchestrator.tool_result_store import project_model_output
 from vestry.orchestrator.tools.registry import create_tool_registry
 from vestry.orchestrator.tools.vql import make_vql_proposal_tool
-from vestry.runtime.loop.execution import _derive_permission_summary
+from vestry.prompts.registry import get_prompt
+from vestry.runtime.loop.context import TurnContextSnapshot
+from vestry.runtime.loop.execution import AgentTurnExecutor, _derive_permission_summary
 
 
 def proposal_tool():
@@ -39,18 +48,68 @@ def proposal_tool():
     )
 
 
-def test_goal_proposal_keeps_one_card_approval_boundary():
-    tool = proposal_tool()
-    request = ToolPoolRequest(route="vestry_loop", mode="chat")
-    summary = _derive_permission_summary(
-        compile_tool_execution_snapshot(ToolRegistry((tool,)), request),
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mode", "expected_status"), [("manual", "pending"), ("approve_for_me", "approved")]
+)
+async def test_goal_proposal_keeps_one_card_approval_boundary(mode, expected_status):
+    execute = AsyncMock(return_value={"goal_id": "test-goal"})
+    service = ProposalService(
+        store=InMemoryProposalStore(), executors={"create_goal": execute}
     )
+    tool = make_vql_proposal_tool(None, service)
+    registry = compile_tool_execution_snapshot(ToolRegistry((tool,)))
+    executor = AgentTurnExecutor(
+        tool_registry=registry,
+        proposal_service=service,
+        system_prompt_builder=build_unified_system_prompt,
+    )
+    context = _execution_context()
+    turn = TurnContextSnapshot.from_turn_request(context.request)
+    await service.set_approval_mode(actor=turn.actor, mode=mode)
+    request = await executor.prepare_tool_pool(context.request, context.provider)
+    admitted = await executor._prepare_admitted_turn(
+        context=replace(context, tool_pool_request=request), turn_context=turn
+    )
+    assert get_prompt("strategist/ledger-workflows-v1") in admitted.system_prompt
+    assert tool.name in admitted.tool_registry.prepared_provider_tools().function_names
+    summary = _derive_permission_summary(admitted.tool_registry)
     assert summary.has_propose_tools
-    fragment = render_permissions_fragment(SystemPromptInputs(permissions=summary))
-    assert "Only approved items have executed" in fragment
-    assert "saved approval preference" in " ".join(tool.render_tool()["description"].split())
+    assert "Only approved items have executed" in render_permissions_fragment(
+        SystemPromptInputs(permissions=summary)
+    )
+    assert "saved approval preference" in " ".join(
+        tool.render_tool()["description"].split()
+    )
     assert tool.display.interaction_kind == "proposal"
     assert tool.results.model_view == "interaction_ref"
+
+    result = await invoke_proposal(
+        tool,
+        {
+            "domain": "goal",
+            "action": "define",
+            "parameters": {
+                "action": "create",
+                "definition": {
+                    "title": "Emergency fund",
+                    "effective_from": "2026-08-08",
+                    "funding_plan": {"currency": "HKD", "target_amount": "10000"},
+                },
+            },
+        },
+        session_id=context.request.session_id,
+        actor=turn.actor,
+        auto_approval_grant=admitted.tool_registry.request.auto_approval_grant,
+    )
+    state = project_model_output(result, tool.results.model_view)["proposal_state"]
+    assert state["status"] == result["proposal_group"]["status"] == expected_status
+    if expected_status == "pending":
+        assert state["next_action"] == "await_card_approval"
+        execute.assert_not_awaited()
+    else:
+        assert "next_action" not in state
+        execute.assert_awaited_once()
 
 
 def test_goal_actions_are_domain_commands_with_resolvable_schemas():
@@ -227,13 +286,15 @@ def test_direct_vql_proposal_accepts_factor_goal_without_dedicated_goal_tools():
             },
         },
     }
+    snapshot = compile_tool_execution_snapshot(
+        registry, ToolPoolRequest(provider="xai")
+    )
     resolved = resolve_effective_tool_call(
         call_id="goal",
         wire_tool_name=target.name,
         wire_arguments=payload,
-        snapshot=compile_tool_execution_snapshot(
-            registry, ToolPoolRequest(provider="xai")
-        ),
+        snapshot=snapshot,
+        advertised_names=snapshot.prepared_provider_tools().function_names,
         runtime_state=ToolRuntimeState(),
     )
     assert resolved.effective_tool_name == "vql_propose"

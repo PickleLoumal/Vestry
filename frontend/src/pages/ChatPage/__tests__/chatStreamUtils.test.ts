@@ -507,7 +507,7 @@ describe('runtime timeline projection', () => {
     expect(normalizeThinkingTimeline(null)).toEqual([])
   })
 
-  it('marks only unfinished tools as errors when a run stops', () => {
+  it('keeps unfinished tools unknown and preserves received results when a run stops', () => {
     const running: RunTimelineItem = {
       kind: 'tool',
       callId: 'call-running',
@@ -526,12 +526,11 @@ describe('runtime timeline projection', () => {
       },
     }
 
-    expect(finishTimelineTools([running, complete], { errorSummary: 'Stopped' })).toMatchObject([
+    expect(finishTimelineTools([running, complete])).toMatchObject([
       {
         callId: 'call-running',
         step: {
-          action: 'Stopped',
-          metadata: { status: 'error' },
+          metadata: { status: 'unknown' },
         },
       },
       complete,
@@ -1081,13 +1080,13 @@ it('merges execution polls once and follows process status rather than RPC succe
     } },
   })
   expect(toolActivityStatus(items[0] as Extract<RunTimelineItem,{kind:'tool'}>)).toBe('success')
-  const stopped = finishTimelineTools([start], { errorSummary: 'Run interrupted' })
+  const stopped = finishTimelineTools([start])
   expect(stopped?.[0]).toMatchObject({details: {output: {status: 'unknown'}}})
   expect(stopped?.[0]).toMatchObject({step: start.step})
   const receipt = { status: 'succeeded' as const, exit_code: 0, duration_ms: 520, error_code: null, error_message: null }
   const recovered = finishTimelineTools(stopped, { outcomes: { e1: receipt } })
   expect(recovered?.[0]).toMatchObject({ details: { status: 'success', output: receipt } })
-  expect(finishTimelineTools(recovered, { errorSummary: 'Stopped' })?.[0]).toBe(recovered?.[0])
+  expect(finishTimelineTools(recovered)?.[0]).toBe(recovered?.[0])
 })
 
 it('does not conflate separate executions or show discovery in replay', () => {
@@ -1106,6 +1105,13 @@ it.each([
   expect(presentToolActivityStep(step)).toBeNull()
   const row: RunTimelineItem = { kind: 'activity', itemId: 'maintenance', step }
   expect(mergeRunTimelineItems([row], [row])).toEqual([])
+})
+
+it('keeps historical draft-tool discovery outside the answer verification timeline', () => {
+  const step = { type:'log' as const, agent:'orchestrator', action:'Failed citation_check',
+    metadata:{tool:'citation_check', status:'error', outcome:{response_action:'discover'},
+      summary:"Discover 'citation_check' with tool_search before calling it."} }
+  expect(presentToolActivityStep(step)).toBeNull()
 })
 
 it('keeps a failed lookup and its permission through a late start without exposing the internal name', () => {
@@ -1162,7 +1168,7 @@ it('keeps terminal failures and completed steps carrying a substantive result', 
     status: 'error', result: { response_action: 'continue_without_result', summary: 'Invalid VQL plan: period unavailable' },
   } }
   expect(presentToolActivityStep(step)).toBe(step)
-  expect(presentToolActivityStep(step, { status: 'error', output: { response_action: 'repair_call' } })).toBeNull()
+  expect(presentToolActivityStep(step, { status: 'error', output: { response_action: 'repair_call' } })).toBe(step)
 })
 
 

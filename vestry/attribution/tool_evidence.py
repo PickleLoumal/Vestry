@@ -166,6 +166,7 @@ class EvidenceObservation(AttributionModel):
         "metric",
         "price",
         "context",
+        "quote",
         "ratio",
         "derived",
         "simulation",
@@ -392,16 +393,19 @@ def observation_to_evidence(
     # A computed value becomes calculation evidence only when the extractor
     # supplies a complete machine-readable recipe. AttributionRun still owns
     # the decisive locator -> immutable evidence ID resolution.
-    kind = (
-        "calculation"
-        if value.derivation is not None
-        else (
-            "observation"
-            if source == "calc"
-            or value.kind in {"ratio", "derived", "simulation", "observation"}
-            else "fact"
-        )
-    )
+    if value.derivation is not None:
+        kind = "calculation"
+    elif value.kind == "quote":
+        kind = "quote"
+    elif source == "calc" or value.kind in {
+        "ratio",
+        "derived",
+        "simulation",
+        "observation",
+    }:
+        kind = "observation"
+    else:
+        kind = "fact"
 
     label = value.label
     display_value = value.display_value

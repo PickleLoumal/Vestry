@@ -12,11 +12,17 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from .local import LocalMemories
+from .prompts import render
 
 ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,79}$")
 LINK = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 CITE = re.compile(r"\[cite:(\d+)\]")
 CONTROL = ".knowledge-control.json"
+
+
+def passage_text(path: str, text: str) -> str:
+    """Expose a wiki passage without references scoped to the stored page."""
+    return CITE.sub("", text) if path.startswith("knowledge/") else text
 
 
 class WikiSource(BaseModel):
@@ -152,6 +158,9 @@ def preferences(root: Path) -> WikiPreferences:
 
 
 class WikiSaveArguments(WikiWrite):
+    body: str = Field(
+        min_length=1, max_length=40000, description=render("content.md").strip()
+    )
     page_id: str | None = Field(default=None, pattern=ID.pattern)
 
 

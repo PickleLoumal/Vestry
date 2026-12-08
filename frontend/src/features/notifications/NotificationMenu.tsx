@@ -1,5 +1,5 @@
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useState, useEffect, type ReactElement } from 'react'
 import { useNavigate } from 'react-router'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -18,7 +18,7 @@ import { toast } from 'sonner'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { customFetch } from '@/shared/api'
-import type { Notification, NotificationPage } from '@/shared/api/generated/model'
+import type { Notification } from '@/shared/api/generated/model'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
@@ -52,7 +52,6 @@ export function NotificationMenu({
   const [parsed, setParsed] = useState<Date | null>(null)
   const [day, setDay] = useState('')
   const [time, setTime] = useState('09:00')
-  const client = useQueryClient()
   const mutation = useNotificationState()
   const read = useNotificationRead()
   const next = useQuery({
@@ -103,24 +102,6 @@ export function NotificationMenu({
         onError: fail,
       }
     )
-  const markDisplayedRead = () => {
-    const ids = [
-      ...new Set(
-        client
-          .getQueriesData<InfiniteData<NotificationPage>>({
-            queryKey: ['notifications', me?.id, 'list'],
-            type: 'active',
-          })
-          .flatMap(
-            ([, data]) =>
-              data?.pages.flatMap((page) =>
-                page.items.filter((row) => !row.read_at).map((row) => row.id)
-              ) ?? []
-          )
-      ),
-    ]
-    if (ids.length) read.mutate({ ids, read: true }, { onError: fail })
-  }
   const remove = () =>
     mutation.mutate(
       { ids: [item.id], delete: true },
@@ -145,10 +126,6 @@ export function NotificationMenu({
           <MenuItem onClick={toggleRead} disabled={read.isPending}>
             {item.read_at ? <HugeiconsIcon icon={Mail01Icon} size={16} strokeWidth={1.6} aria-hidden /> : <HugeiconsIcon icon={MailOpen01Icon} size={16} strokeWidth={1.6} aria-hidden />}
             {item.read_at ? 'Mark as unread' : 'Mark as read'}
-          </MenuItem>
-          <MenuItem onClick={markDisplayedRead}>
-            <HugeiconsIcon icon={MailOpen01Icon} size={16} strokeWidth={1.6} aria-hidden />
-            Mark displayed as read
           </MenuItem>
           <MenuItem onClick={remove} disabled={mutation.isPending}>
             <HugeiconsIcon icon={Delete02Icon} size={16} strokeWidth={1.6} aria-hidden />

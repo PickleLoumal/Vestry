@@ -3,12 +3,14 @@ import { analysisExecutionStatus } from './chatStreamUtils'
 import { vqlActivity } from './vqlActivity'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { CodexAnalysisShell } from '@/components/codex/CodexAnalysisShell'
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
+import { workStatusLabels } from './workActivity'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ChevronRightIcon } from '@/components/ui/Icons'
-import { memo, useContext, useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
-import { ToolActivityHost, ToolResultDisclosure } from './ToolActivityHost'
+import { ActivityArtifacts, ToolResultDisclosure } from './ToolResultDisclosure'
 import type { ToolActivityDetails } from './types'
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -20,20 +22,19 @@ const rows = (value: unknown): Record<string, unknown>[] =>
 const text = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 
-export function analysisActivityPresentation(details: ToolActivityDetails | null, timelineActive?: boolean, activityTitle?: string) {
+function analysisActivityPresentation(details: ToolActivityDetails | null, activityTitle?: string) {
   const input = record(details?.arguments)
   const output = record(details?.output)
   const recipes = rows(input.values)
   const formulaOnly = recipes.length > 0 && !text(input.cmd)
   const command = formulaOnly ? '' : text(output.command) || text(input.cmd)
-  const recorded = analysisExecutionStatus(output, details?.status)
-  const status = recorded === 'running' && timelineActive === false ? 'unknown' : recorded
+  const status = analysisExecutionStatus(output, details?.status)
   const verb =
     status === 'running'
       ? formulaOnly
         ? 'Calculating'
         : 'Running'
-      : status === 'unknown' ? 'Result unavailable for' : status === 'cancelled'
+      : status === 'unknown' ? '' : status === 'cancelled'
         ? 'Stopped'
         : status === 'failed'
           ? 'Failed'
@@ -47,33 +48,31 @@ export function analysisActivityPresentation(details: ToolActivityDetails | null
     input.terminate || input.chars === '\u0003' ? 'Requested command stop' :
       input.chars ? 'Sent command input' : 'Checked command output'
   ) : undefined
-  const authored = status === 'running' ? activityTitle : undefined
+  const authored = activityTitle && (status === 'failed' || status === 'cancelled'
+    ? `${activityTitle} · ${workStatusLabels().market[status === 'failed' ? 'error' : 'cancelled']}` : activityTitle)
   const summary = { command: output.vql_activity ? 'command' : command, status,
     activity: formulaOnly ? null : vqlActivity(output, status === 'failed' || status === 'cancelled'),
     expanded: false, durationMs: typeof output.duration_ms === 'number' ? output.duration_ms : details?.durationMs,
     startedAtMs: typeof output.started_at === 'string' ? Date.parse(output.started_at) : details?.startedAtMs }
-  const title = authored ?? (formulaOnly ? `${verb} ${name}` : control && details?.status === 'success' ? control : undefined)
+  const title = authored ?? (formulaOnly ? [verb, name].filter(Boolean).join(' ') : control && details?.status === 'success' ? control : undefined)
   return { command, status, summary, title, label: title ?? commandActivityLabel(summary, summary.durationMs) }
 }
 
 /** One execution owns its command, formula/ledger results and accumulated output. */
-export function AnalysisActivity({ details, isActive, leadingVisual, activityTitle, timelineActive }: {
+export function AnalysisActivity({ details, isActive, leadingVisual, activityTitle }: {
   details: ToolActivityDetails | null
   isActive: boolean
   leadingVisual?: ReactNode
   activityTitle?: string
-  timelineActive?: boolean
 }) {
-  const host = useContext(ToolActivityHost)
-  const [expanded, setExpanded] = useState(host.initiallyExpanded)
+  const [expanded, setExpanded] = useState(false)
   const panelId = useId()
   const layout = useChatScrollLayoutChange()
   const { command, status, summary, title, label } = analysisActivityPresentation(
-    details, timelineActive ?? host.timelineActive, activityTitle)
-  const open = host.direct || expanded
+    details, activityTitle)
   return (
     <>
-      {!host.direct && <button
+      <button
         type="button"
         className="vestry-type-normal flex min-w-0 items-center gap-1.5 text-left"
         aria-expanded={expanded}
@@ -96,10 +95,10 @@ export function AnalysisActivity({ details, isActive, leadingVisual, activityTit
         <ChevronRightIcon
           className={`size-3 shrink-0 text-subtle ${expanded ? 'rotate-90' : ''}`}
         />
-      </button>}
+      </button>
       <ToolResultDisclosure
         id={panelId}
-        open={open}
+        open={expanded}
         className="vestry-type-normal flex min-w-0 flex-col gap-2 pb-1"
         data-analysis-activity=""
         finish={layout.finishLayoutChange}
@@ -119,6 +118,7 @@ const AnalysisDetails = memo(function AnalysisDetails({
   command: string
   status: 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown'
 }) {
+  const h = workStatusLabels().table
   const input = record(details?.arguments)
   const output = record(details?.output)
   const recipes = rows(input.values)
@@ -132,46 +132,56 @@ const AnalysisDetails = memo(function AnalysisDetails({
   const errors = [
     ...ledgerMessages,
     text(output.error_message),
+    text(record(details?.error).message) || text(details?.error),
     ...(Array.isArray(output.value_errors) ? output.value_errors.map(text) : []),
   ].filter(Boolean)
-  const diagnostics = [
+  const diagnostics = [...new Set([
     text(record(output.stdout).text),
     diagnosticStderr,
     ...errors,
-  ]
+  ])]
     .filter(Boolean)
     .join('\n')
+  const fullStderr = diagnosticStderr !== rawStderr && rawStderr ? (
+    <details>
+      <summary className="cursor-pointer text-subtle">Command stderr</summary>
+      <pre className="whitespace-pre-wrap break-words">{rawStderr}</pre>
+    </details>
+  ) : undefined
   const calculationRows = recipes.length ? recipes : values
   return (
     <>
       {calculationRows.length > 0 && (
-        <dl aria-label="Calculations" className="space-y-2 vcw-activity-detail-rail">
-          {calculationRows.map((recipe, index) => {
-            const value = valuesByKey.get(recipe.key)
-            return (
-              <div key={text(recipe.key) || index} className="flex min-w-0 items-baseline gap-3">
-                <dt className="min-w-0 truncate text-strong" title={text(recipe.label) || text(recipe.key)}>{text(recipe.label) || text(recipe.key)}</dt>
-                <dd className="shrink-0 whitespace-nowrap">
-                  {value ? (
-                    text(value.currency) ? (
-                      <MoneyParts amount={text(value.value)} currency={text(value.currency)} minorClassName="text-[1em] leading-[inherit]" />
-                    ) : ['percent', '%'].includes(text(value.unit)) &&
-                      Number.isFinite(Number(value.value)) ? (
-                      `${Number(value.value).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`
+        <VestryDataTable activity aria-label="Calculations">
+          <thead><tr><th scope="col">{h.calculation}</th><th scope="col">{h.value}</th></tr></thead>
+          <tbody>
+            {calculationRows.map((recipe, index) => {
+              const value = valuesByKey.get(recipe.key)
+              return (
+                <tr key={text(recipe.key) || index}>
+                  <th scope="row">{text(recipe.label) || text(recipe.key)}</th>
+                  <td className="tabular-nums">
+                    {value ? (
+                      text(value.currency) ? (
+                        <MoneyParts amount={text(value.value)} currency={text(value.currency)} minorClassName="text-[1em] leading-[inherit]" />
+                      ) : ['percent', '%'].includes(text(value.unit)) &&
+                        Number.isFinite(Number(value.value)) ? (
+                        `${Number(value.value).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`
+                      ) : (
+                        `${text(value.value)} ${text(value.unit)}`
+                      )
+                    ) : status === 'running' ? (
+                      'Calculating…'
                     ) : (
-                      `${text(value.value)} ${text(value.unit)}`
-                    )
-                  ) : status === 'running' ? (
-                    'Calculating…'
-                  ) : (
-                    'No published result'
-                  )}
-                  {value && text(value.per_unit) ? `/${text(value.per_unit)}` : ''}
-                </dd>
-              </div>
-            )
-          })}
-        </dl>
+                      'No published result'
+                    )}
+                    {value && text(value.per_unit) ? `/${text(value.per_unit)}` : ''}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </VestryDataTable>
       )}
       {ledger.map((result, index) => {
         const resultRows = Array.isArray(result.rows) ? result.rows : []
@@ -184,41 +194,40 @@ const AnalysisDetails = memo(function AnalysisDetails({
         return (
           <div key={text(result.source_revision) || index} data-ledger-operation>
             {statements && (
-              <pre className="overflow-x-auto whitespace-pre-wrap break-words text-subtle">
-                {statements}
-              </pre>
+              <VestryDataTable activity aria-label={h.query}>
+                <thead><tr><th scope="col">{h.query}</th></tr></thead>
+                <tbody><tr><td><pre className="whitespace-pre-wrap break-words">{statements}</pre></td></tr></tbody>
+              </VestryDataTable>
             )}
             {resultRows.length > 0 && (
-              <div className="max-h-48 overflow-auto">
-                <table aria-label="Ledger query results" className="w-full text-left">
-                  <thead>
-                    <tr>
+              <VestryDataTable activity aria-label="Ledger query results">
+                {resultRows.length > 20 && <caption className="text-left">Showing first 20 rows</caption>}
+                <thead>
+                  <tr>
+                    {columns.map((column) => (
+                      <th key={column} scope="col">
+                        {column}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {previewRows.map((row, rowIndex) => (
+                    <tr key={rowIndex}>
                       {columns.map((column) => (
-                        <th key={column} className="px-2 py-1 font-medium">
-                          {column}
-                        </th>
+                        <td key={column}>
+                          {row[column] == null
+                            ? '—'
+                            : typeof row[column] === 'object'
+                              ? JSON.stringify(row[column])
+                              : String(row[column])}
+                        </td>
                       ))}
                     </tr>
-                  </thead>
-                  <tbody>
-                    {previewRows.map((row, rowIndex) => (
-                      <tr key={rowIndex}>
-                        {columns.map((column) => (
-                          <td key={column} className="px-2 py-1">
-                            {row[column] == null
-                              ? '—'
-                              : typeof row[column] === 'object'
-                                ? JSON.stringify(row[column])
-                                : String(row[column])}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </VestryDataTable>
             )}
-            {resultRows.length > 20 && <p className="text-subtle">Showing first 20 rows</p>}
           </div>
         )
       })}
@@ -226,6 +235,7 @@ const AnalysisDetails = memo(function AnalysisDetails({
         <CodexAnalysisShell
           command={command}
           output={diagnostics}
+          outputDetails={fullStderr}
           status={status}
           exitCode={typeof output.exit_code === 'number' ? output.exit_code : null}
           validationMessage={
@@ -237,19 +247,14 @@ const AnalysisDetails = memo(function AnalysisDetails({
           }
         />
       ) : (
-        diagnostics && (
-          <pre className="whitespace-pre-wrap break-words text-subtle">{diagnostics}</pre>
+        (diagnostics || fullStderr) && (
+          <VestryDataTable activity aria-label={h.output}>
+            <thead><tr><th scope="col">{h.output}</th></tr></thead>
+            <tbody><tr><td className="whitespace-pre-wrap">{diagnostics}{fullStderr}</td></tr></tbody>
+          </VestryDataTable>
         )
       )}
-      {diagnosticStderr !== rawStderr && (
-        <details>
-          <summary className="cursor-pointer text-subtle">Command stderr</summary>
-          <pre className="whitespace-pre-wrap break-words">{rawStderr}</pre>
-        </details>
-      )}
-      {details?.artifacts?.map((artifact) => (
-        <p key={artifact.artifact_id}>{artifact.name}</p>
-      ))}
+      <ActivityArtifacts artifacts={details?.artifacts} />
     </>
   )
 })

@@ -54,7 +54,7 @@ export function commandActivityLabel({ command, status, expanded, activity }: Co
   return (
     status === 'running'
       ? `${activity ? `${activity.running} ${target}` : 'Running command'}${elapsed ? ` for ${elapsed}` : ''}`
-      : status === 'unknown' ? `Result unavailable for ${target}`
+      : status === 'unknown' ? target
       : interrupted
         ? `${interruptedLabel}${elapsed ? ` after ${elapsed}` : ''}`
         : `${activity?.completed ?? 'Ran'} ${target}${elapsed ? ` in ${elapsed}` : ''}`
