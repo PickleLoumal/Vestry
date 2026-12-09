@@ -7679,4 +7679,17 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.49',
+    'December 9, 2026',
+    ['Chat', 'Bookkeeping'],
+    'Keep verified spending breakdowns in Chat',
+    'A spending breakdown can now appear when Chat cites its amounts, shares and transaction counts one cell at a time. Reopening the answer preserves the selected rows and columns.',
+    [
+      group('Highlights', [
+        item('Keep the rest of an answer', 'If a table still cannot be verified after a correction, Chat explains the omission and shows the parts it could verify.'),
+        item('Recover from a query mistake', 'When a ledger query uses an invalid field, Chat receives its location so it can correct the request.'),
+      ]),
+    ]
+  ),
 ]

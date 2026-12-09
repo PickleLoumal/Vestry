@@ -4737,7 +4737,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:97692658cd1afa0992d878a30d216be57dc3ce8d4dfd295175c1daa549c27dc1",
+        "schema_digest": "sha256:09724f3b53c0217058946d9e56f2ae7df86f7d6fc83123944dc126bf45122c79",
         "tool_ref": "vql_query@1"
       },
       "display": {
@@ -4770,7 +4770,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Query the ledger directly. Set domain and optional view; put date and field filters in where, then group_by and aggregates for totals. financial.expense_categories returns category amount, percentage and transaction count together. account.balance_history returns monthly account balances and their changes. Each output table includes a result_id for reuse. Its answer_token displays the table on a separate line. Use the cell's answer_token at each exact value in prose. rows_previewed marks a partial display; row_count covers the complete selected table. Use program for joins, windows, metrics or multiple outputs. Reuse an existing result with program.reuse when its snapshot, filters, columns, grain and limits cover the next selection. Query the source for broader coverage or newer data. vql_describe provides the contract.",
+        "description": "Query the ledger directly. Set domain and optional view. Pass the relation's reporting window in parameters. where filters returned fields; group_by and aggregates summarize those rows. financial.expense_categories returns category amount, percentage and transaction count together. account.balance_history returns monthly account balances and their changes. Each output table includes a result_id for reuse. Its answer_token displays the table on a separate line. Use the cell's answer_token at each exact value in prose. rows_previewed marks a partial display; row_count covers the complete selected table. Use program for joins, windows, metrics or multiple outputs. Reuse an existing result with program.reuse when its snapshot, filters, columns, grain and limits cover the next selection. Query the source for broader coverage or newer data. vql_describe provides the contract.",
         "name": "vql_query",
         "parameters": {
           "$defs": {
@@ -4810,6 +4810,130 @@
                 "op"
               ],
               "title": "Aggregate",
+              "type": "object"
+            },
+            "Analytic": {
+              "additionalProperties": false,
+              "description": "Ordered per-partition analysis; filtering belongs in a following view.",
+              "properties": {
+                "functions": {
+                  "items": {
+                    "$ref": "#/$defs/WindowField"
+                  },
+                  "minItems": 1,
+                  "title": "Functions",
+                  "type": "array"
+                },
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "order_by": {
+                  "items": {
+                    "$ref": "#/$defs/Order"
+                  },
+                  "minItems": 1,
+                  "title": "Order By",
+                  "type": "array"
+                },
+                "partition_by": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Partition By",
+                  "type": "array"
+                },
+                "rows": {
+                  "default": [
+                    null,
+                    0
+                  ],
+                  "description": "SQL ROWS frame: signed offsets, null means unbounded. Default is unbounded preceding through current row. Peer ranks use only the declared order; positional operations break ties by owned row identity.",
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  ],
+                  "title": "Rows",
+                  "type": "array"
+                },
+                "source": {
+                  "title": "Source",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "source",
+                "order_by",
+                "functions"
+              ],
+              "title": "Analytic",
+              "type": "object"
+            },
+            "AssumptionInput": {
+              "additionalProperties": false,
+              "description": "A new hypothetical quantity proposed for a scenario.\n\nRecorded targets, budgets and estimates are source facts, even when they\nconcern the future. Read their native fields, such as goal.rules healthy_boundary.",
+              "properties": {
+                "kind": {
+                  "const": "assumption",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "label": {
+                  "title": "Label",
+                  "type": "string"
+                },
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "scenario_id": {
+                  "title": "Scenario Id",
+                  "type": "string"
+                },
+                "unit": {
+                  "$ref": "#/$defs/QuantityUnit"
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                      "type": "string"
+                    }
+                  ],
+                  "title": "Value"
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "value",
+                "unit",
+                "label",
+                "scenario_id"
+              ],
+              "title": "AssumptionInput",
               "type": "object"
             },
             "DateBucket": {
@@ -4858,10 +4982,122 @@
               "description": "Decimal arithmetic with source-owned units and evidence. Operators: + - * / **, abs, round, ln (natural logarithm) and exp. ln/exp take dimensionless inputs. quantity(6, 'month') constructs a typed constant; recorded values use source references. Multiplying a recurring rate by a typed duration produces an amount. percent_to_ratio changes 3 percent to 0.03 ratio; ratio_to_percent changes 0.03 ratio to 3 percent. Both retain cadence. period_equivalent(value, 'month') converts recurring rates within calendar periods (month/quarter/year) or fixed periods (day/week); it expresses equivalent cost, not dated cash paid or compound return. convert_currency(value, 'HKD', fx) uses the named financial.fx relation and retains currency, cadence and rate evidence. Functions compose inside arithmetic. Periodic finance: fv(rate, nper, pmt, pv, when=0), pv(rate, nper, pmt, fv=0, when=0), pmt(rate, nper, pv, fv=0, when=0), nper(rate, pmt, pv, fv=0, when=0); arguments are positional. rate is the decimal return per payment period. nper accepts a typed duration or number of payments; recurring payment cadence and duration agree. when is literal 0 for period end or 1 for beginning. Cash received is positive, cash paid/invested is negative. Zero interest uses the linear cash-flow limit. For example fv(0.04/12, quantity(51, 'month'), -monthly_saving, -capital) returns wealth; pmt(0.04/12, quantity(51, 'month'), -capital, target) returns the signed monthly contribution. nper returns the payment cadence's duration or a count for unperiodized payments. When no unique finite real period solves the cash-flow equation, nper returns a calculated null (undefined) with its expression and input sources. ",
               "type": "string"
             },
+            "FactInput": {
+              "additionalProperties": false,
+              "description": "An existing typed fact from any source; its original evidence is retained.",
+              "properties": {
+                "kind": {
+                  "const": "reference",
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "ref": {
+                  "$ref": "#/$defs/SourceAddress"
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "ref"
+              ],
+              "title": "FactInput",
+              "type": "object"
+            },
             "Identifier": {
               "description": "Local expression identifier: start with a letter or underscore; continue with letters, digits or underscores.",
               "pattern": "^[^\\W\\d]\\w*$",
               "type": "string"
+            },
+            "Join": {
+              "additionalProperties": false,
+              "properties": {
+                "cardinality": {
+                  "enum": [
+                    "one_to_one",
+                    "many_to_one",
+                    "one_to_many",
+                    "many_to_many"
+                  ],
+                  "title": "Cardinality",
+                  "type": "string"
+                },
+                "how": {
+                  "default": "left",
+                  "description": "inner/left return both inputs' columns, prefixed left. and right. respectively; a following view uses left.amount or right.rate. semi/anti select left rows with/without an exact key match. They return left columns only, prefixed left.; null keys do not match.",
+                  "enum": [
+                    "inner",
+                    "left",
+                    "semi",
+                    "anti"
+                  ],
+                  "title": "How",
+                  "type": "string"
+                },
+                "left": {
+                  "title": "Left",
+                  "type": "string"
+                },
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "on": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Map a column in the left input to a column in the right input, using their existing names before this join. For example {'currency': 'base_currency'} joins those two input columns.",
+                  "minProperties": 1,
+                  "title": "On",
+                  "type": "object"
+                },
+                "right": {
+                  "title": "Right",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "left",
+                "right",
+                "on",
+                "cardinality"
+              ],
+              "title": "Join",
+              "type": "object"
+            },
+            "Metric": {
+              "additionalProperties": false,
+              "description": "A scalar expression, with references to its actual dependencies.",
+              "properties": {
+                "expression": {
+                  "$ref": "#/$defs/Expression",
+                  "description": "Decimal expression over literals, named scalar inputs, named metrics and relation.field references. A constant expression is a scalar relation with no source dependencies. A scalar name selects its value field; table columns use relation.field. Non-reduced fields address relations with at most one row; an empty selection produces SQL NULL. sum, mean, median, min, max and count applied to a column or same-relation column expression reduce its complete relation. Conversions compose before or after reductions, e.g. sum(period_equivalent(convert_currency(subscriptions.amount, 'HKD', fx), 'month')). sum(expenses.amount) / quantity(6, 'month') is a monthly rate."
+                },
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "scenario_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Named conditional interpretation applied by this expression, including scenarios composed entirely from recorded values. The result belongs to this scenario; its inputs retain their original basis and evidence. When omitted, the result inherits its inputs' scenario basis.",
+                  "title": "Scenario Id"
+                }
+              },
+              "required": [
+                "name",
+                "expression"
+              ],
+              "title": "Metric",
+              "type": "object"
             },
             "Order": {
               "additionalProperties": false,
@@ -5107,6 +5343,77 @@
               "title": "PredicateGroup",
               "type": "object"
             },
+            "QuantityUnit": {
+              "description": "Quantity unit: a three-uppercase-letter currency code, or percent, percentage_point, month, quarter, year, day, week, count, ratio, multiple, x, rate, bps, basis_points, scalar, 1. An optional /period denominator uses month, quarter, year, day, week, a currency, or a named counting unit. A lowercase identifier such as seat denotes a distinct count; EUR/seat multiplied by seat yields EUR.",
+              "type": "string"
+            },
+            "Query": {
+              "additionalProperties": false,
+              "description": "Bind a data source. Use a View over its name to select, filter and order.",
+              "properties": {
+                "all_rows": {
+                  "default": false,
+                  "description": "Allow an intentional full detail export.",
+                  "title": "All Rows",
+                  "type": "boolean"
+                },
+                "domain": {
+                  "enum": [
+                    "transaction",
+                    "subscription",
+                    "installment",
+                    "budget",
+                    "goal",
+                    "account",
+                    "category",
+                    "payment",
+                    "financial",
+                    "ledger"
+                  ],
+                  "title": "Domain",
+                  "type": "string"
+                },
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "parameters": {
+                  "additionalProperties": true,
+                  "description": "Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation.",
+                  "title": "Parameters",
+                  "type": "object"
+                },
+                "view": {
+                  "default": "default",
+                  "title": "View",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "domain"
+              ],
+              "title": "Query",
+              "type": "object"
+            },
+            "Reuse": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "result_id": {
+                  "description": "Table identity at result['items'][output_name]['result_id'] in query and write results.",
+                  "title": "Result Id",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "result_id"
+              ],
+              "title": "Reuse",
+              "type": "object"
+            },
             "RowExpression": {
               "additionalProperties": false,
               "description": "Arithmetic over the current relation's fields, preserving every row.",
@@ -5131,6 +5438,38 @@
               ],
               "title": "RowExpression",
               "type": "object"
+            },
+            "SetUnion": {
+              "additionalProperties": false,
+              "description": "Combine relations by field name, with explicit SQL bag/set semantics.",
+              "properties": {
+                "distinct": {
+                  "default": false,
+                  "title": "Distinct",
+                  "type": "boolean"
+                },
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "sources": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "minItems": 2,
+                  "title": "Sources",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "name",
+                "sources"
+              ],
+              "title": "SetUnion",
+              "type": "object"
+            },
+            "SourceAddress": {
+              "type": "string",
+              "x-python-type": "str | vestry.vql.sdk.ledger_client.references.SourceReference"
             },
             "TextSimilarity": {
               "additionalProperties": false,
@@ -5163,9 +5502,208 @@
               ],
               "title": "TextSimilarity",
               "type": "object"
+            },
+            "View": {
+              "additionalProperties": false,
+              "properties": {
+                "aggregates": {
+                  "items": {
+                    "$ref": "#/$defs/Aggregate"
+                  },
+                  "title": "Aggregates",
+                  "type": "array"
+                },
+                "columns": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Output projection after derive, where, group_by and aggregates. For grouped results, names are group keys or aggregate names. Omit to retain the result's columns.",
+                  "title": "Columns"
+                },
+                "derive": {
+                  "description": "Column transformations evaluated in order before filtering/grouping. expression composes Decimal arithmetic, currency and period conversions over named fields. text_similarity scores text on [0,1] for filtering or ranking. date_bucket groups dates or timestamps into calendar dates (Monday weeks), using its timezone for timestamp instants. Every selected row is transformed, with original evidence retained.",
+                  "items": {
+                    "discriminator": {
+                      "mapping": {
+                        "date_bucket": "#/$defs/DateBucket",
+                        "expression": "#/$defs/RowExpression",
+                        "text_similarity": "#/$defs/TextSimilarity"
+                      },
+                      "propertyName": "op"
+                    },
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/DateBucket"
+                      },
+                      {
+                        "$ref": "#/$defs/RowExpression"
+                      },
+                      {
+                        "$ref": "#/$defs/TextSimilarity"
+                      }
+                    ]
+                  },
+                  "title": "Derive",
+                  "type": "array"
+                },
+                "group_by": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Group By",
+                  "type": "array"
+                },
+                "having": {
+                  "description": "Predicates on grouped/aggregate columns, applied after aggregation.",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Predicate"
+                      },
+                      {
+                        "$ref": "#/$defs/PredicateGroup"
+                      }
+                    ]
+                  },
+                  "title": "Having",
+                  "type": "array"
+                },
+                "limit": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Optional row selection after HAVING and ORDER BY. Omit for all rows.",
+                  "title": "Limit"
+                },
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "order_by": {
+                  "description": "Sort group keys or aggregate names after aggregation, before column projection; otherwise sort source columns.",
+                  "items": {
+                    "$ref": "#/$defs/Order"
+                  },
+                  "title": "Order By",
+                  "type": "array"
+                },
+                "source": {
+                  "title": "Source",
+                  "type": "string"
+                },
+                "where": {
+                  "description": "AND of atomic or nested and/or predicates; SQL null semantics.",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/Predicate"
+                      },
+                      {
+                        "$ref": "#/$defs/PredicateGroup"
+                      }
+                    ]
+                  },
+                  "title": "Where",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "name",
+                "source"
+              ],
+              "title": "View",
+              "type": "object"
+            },
+            "WindowField": {
+              "additionalProperties": false,
+              "properties": {
+                "field": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Field"
+                },
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "offset": {
+                  "default": 1,
+                  "minimum": 0,
+                  "title": "Offset",
+                  "type": "integer"
+                },
+                "op": {
+                  "enum": [
+                    "sum",
+                    "mean",
+                    "min",
+                    "max",
+                    "count",
+                    "lag",
+                    "lead",
+                    "first",
+                    "last",
+                    "row_number",
+                    "rank",
+                    "dense_rank"
+                  ],
+                  "title": "Op",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "op"
+              ],
+              "title": "WindowField",
+              "type": "object"
             }
           },
           "additionalProperties": false,
+          "oneOf": [
+            {
+              "not": {
+                "required": [
+                  "program"
+                ]
+              },
+              "required": [
+                "domain"
+              ]
+            },
+            {
+              "propertyNames": {
+                "enum": [
+                  "program",
+                  "activity_title"
+                ]
+              },
+              "required": [
+                "program"
+              ]
+            }
+          ],
           "properties": {
             "activity_title": {
               "description": "In the conversation language, name this action and its specific target with a short verb phrase suitable before and after execution.",
@@ -5291,13 +5829,102 @@
             },
             "parameters": {
               "additionalProperties": true,
-              "description": "Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Row filters, including date ranges, belong in View.where over the returned columns.",
+              "description": "Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation.",
               "title": "Parameters",
               "type": "object"
             },
             "program": {
-              "additionalProperties": true,
-              "description": "Pass program alone. queries bind named sources (name, domain, view, parameters, all_rows). Put where, group_by and aggregates in views over a named source. Use vql_describe(program=true) for the full schema.",
+              "additionalProperties": false,
+              "properties": {
+                "inputs": {
+                  "description": "Named single-row relations with a value field. References preserve published source types; assumptions explicitly declare a scenario quantity and its unit (e.g. HKD or month). Metrics compose these relations with queried or reused results.",
+                  "items": {
+                    "discriminator": {
+                      "mapping": {
+                        "assumption": "#/$defs/AssumptionInput",
+                        "reference": "#/$defs/FactInput"
+                      },
+                      "propertyName": "kind"
+                    },
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/FactInput"
+                      },
+                      {
+                        "$ref": "#/$defs/AssumptionInput"
+                      }
+                    ]
+                  },
+                  "title": "Inputs",
+                  "type": "array"
+                },
+                "joins": {
+                  "items": {
+                    "$ref": "#/$defs/Join"
+                  },
+                  "title": "Joins",
+                  "type": "array"
+                },
+                "metrics": {
+                  "items": {
+                    "$ref": "#/$defs/Metric"
+                  },
+                  "title": "Metrics",
+                  "type": "array"
+                },
+                "outputs": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Named relations to return. Omit to return terminal relations (those not consumed by another operator).",
+                  "title": "Outputs"
+                },
+                "queries": {
+                  "items": {
+                    "$ref": "#/$defs/Query"
+                  },
+                  "title": "Queries",
+                  "type": "array"
+                },
+                "reuse": {
+                  "items": {
+                    "$ref": "#/$defs/Reuse"
+                  },
+                  "title": "Reuse",
+                  "type": "array"
+                },
+                "unions": {
+                  "items": {
+                    "$ref": "#/$defs/SetUnion"
+                  },
+                  "title": "Unions",
+                  "type": "array"
+                },
+                "views": {
+                  "items": {
+                    "$ref": "#/$defs/View"
+                  },
+                  "title": "Views",
+                  "type": "array"
+                },
+                "windows": {
+                  "items": {
+                    "$ref": "#/$defs/Analytic"
+                  },
+                  "title": "Windows",
+                  "type": "array"
+                }
+              },
+              "title": "Program",
               "type": "object"
             },
             "view": {

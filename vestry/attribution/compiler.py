@@ -78,8 +78,12 @@ from vestry.attribution.references import (
     ModelEvidenceReferenceIndex,
     is_model_evidence_reference,
 )
-
 from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
+from vestry.vql.coordinates import (
+    field_reference,
+    result_reference,
+    result_table_cell_id,
+)
 
 _CLAIM_BOUNDARY_RE = re.compile(
     # CJK prose normally has no whitespace after sentence punctuation. Latin
@@ -190,6 +194,7 @@ class AnswerAttributor:
         *,
         raw_markdown: str,
         evidence: AttributionRunSnapshot,
+        for_publication: bool = False,
         visibility: Literal["user", "transient"] = "user",
         revision: int = 1,
         document_id: str | None = None,
@@ -203,6 +208,7 @@ class AnswerAttributor:
             raw_markdown=raw_markdown,
             evidence=evidence,
             proposal_group_ids=proposal_group_ids,
+            for_publication=for_publication,
         )
         return prepared.finish(
             visibility=visibility,
@@ -218,8 +224,11 @@ class AnswerAttributor:
         raw_markdown: str,
         evidence: AttributionRunSnapshot,
         proposal_group_ids: tuple[str, ...] = (),
+        for_publication: bool = False,
     ) -> PreparedAnswer:
-        compiler = _MarkdownAttributionCompiler(evidence, proposal_group_ids)
+        compiler = _MarkdownAttributionCompiler(
+            evidence, proposal_group_ids, for_publication=for_publication
+        )
         tokens = compiler.parse(raw_markdown)
         return PreparedAnswer(
             compiler,
@@ -386,7 +395,10 @@ _MEASURE_HEADERS = (
     ),
     (
         "currency",
-        re.compile(r"^(?:金额|金額|余额|餘額|amount|balance)(?:$|\s|[（(])", re.I),
+        re.compile(
+            r"^(?:金额|金額|余额|餘額|支出额|支出額|amount|balance)"
+            r"(?:$|\s|[\uFF08(])", re.I,
+        ),
     ),
 )
 
@@ -396,10 +408,13 @@ class _MarkdownAttributionCompiler:
         self,
         snapshot: AttributionRunSnapshot,
         proposal_group_ids: tuple[str, ...] = (),
+        *, for_publication: bool = False,
     ) -> None:
+        self.for_publication = for_publication
         self.state = _CompilationState(snapshot=snapshot)
         self.pending_proposals = dict.fromkeys(proposal_group_ids)
         self.web_sources = WebSourceIndex(snapshot.evidence)
+        self.displayed_selections = set()
 
     def compile_blocks(self, raw_markdown: str) -> tuple[AnswerBlock, ...]:
         return self.compile_tokens(self.parse(raw_markdown))
@@ -602,7 +617,8 @@ class _MarkdownAttributionCompiler:
 
             if token.type == "table_open":
                 table, index = self._parse_table(tokens, index)
-                blocks.append(table)
+                if table is not None:
+                    blocks.append(table)
                 continue
 
             if token.type in {"html_block"}:
@@ -630,142 +646,270 @@ class _MarkdownAttributionCompiler:
             raise AttributionContractError(f"Missing Markdown close token {closing}")
         return blocks, index
 
-    def _parse_table(self, tokens: list[Token], index: int) -> tuple[TableBlock, int]:
+    def _parse_table(
+        self, tokens: list[Token], index: int
+    ) -> tuple[TableBlock | ParagraphBlock | None, int]:
         block_id = self.state.next_id("block")
-        header: list[TableCell] = []
-        rows: list[tuple[TableCell, ...]] = []
-        current_row: list[TableCell] | None = None
-        in_header = False
-        structural_ordinal_columns: set[int] = set()
-        date_columns: set[int] = set()
-        cell_evidence: set[str] = set()
+        grid = []
         index += 1
-        cell_seq = 0
         while index < len(tokens) and tokens[index].type != "table_close":
             token = tokens[index]
-            if token.type == "thead_open":
-                in_header = True
-            elif token.type == "thead_close":
-                in_header = False
-            elif token.type == "tr_open":
-                current_row = []
-            elif token.type == "tr_close":
-                if current_row is None:
-                    raise AttributionContractError("Malformed Markdown table row")
-                if in_header:
-                    header.extend(current_row)
-                else:
-                    rows.append(tuple(current_row))
-                current_row = None
+            if token.type == "tr_open":
+                grid.append([])
             elif token.type in {"th_open", "td_open"}:
                 inline = _require_inline(tokens, index + 1)
+                raw = self._parse_inlines(inline.children or [])
+                grid[-1].append((raw, token.attrGet("style")))
+                index += 2
+            index += 1
+        if index >= len(tokens) or not grid:
+            raise AttributionContractError("Unclosed Markdown table")
+
+        header, *body = grid
+        evidence = self.state.evidence_by_id
+        labels = [_raw_visible_text(raw, evidence).strip() for raw, _ in header]
+        measures = [
+            next(
+                (kind for kind, pattern in _MEASURE_HEADERS if pattern.search(label)),
+                None,
+            )
+            for label in labels
+        ]
+        values = {
+            eid
+            for row in body
+            for raw, _ in row
+            for node in raw
+            for eid in node.evidence_ids
+            if evidence[eid].quantity is not None
+        }
+        roots = [
+            item
+            for item in self.state.snapshot.evidence
+            if isinstance(item.metadata.get("vql_result"), dict)
+        ]
+        uses_ledger = any(evidence[eid].tool_name == "vql" for eid in values) or (
+            bool(values)
+            and any(
+                not values.isdisjoint(
+                    root.metadata["vql_result"].get("evidence_bindings", {}).values()
+                )
+                for root in roots
+            )
+        )
+        # Decide ownership before creating claims. Withheld cells must never
+        # leave evidence edges or spans pointing into a missing document block.
+        if uses_ledger:
+            selection = self._match_result_cells(body, measures, roots)
+            if selection is not None:
+                root, columns, ordinals = selection
+                key = (root.evidence_id, columns, ordinals)
+                if key in self.displayed_selections:
+                    return None, index + 1
+                return self._result_table(
+                    block_id, root, columns=columns, ordinals=ordinals
+                ), index + 1
+        if (
+            uses_ledger
+            or (not body and any(measures))
+            or any(
+                dimension
+                and not any(
+                    node.type == "evidence"
+                    and (q := evidence[node.evidence_ids[0]].quantity)
+                    and q.dimension == dimension
+                    for node in row[col][0]
+                )
+                for row in body
+                for col, dimension in enumerate(measures)
+            )
+        ):
+            self.state.issues.append(
+                AttributionIssue(
+                    code="LEDGER_TABLE_REQUIRES_RESULT",
+                    severity="error",
+                    message="The ledger table does not match a verified selection.",
+                )
+            )
+            if self.for_publication:
+                # Keep the failure local, including when this is the only block.
+                message = (
+                    "已省略无法与查询结果逐项核对的表格。"
+                    if any(re.search(r"[\u3400-\u9fff]", label) for label in labels)
+                    else "The table was omitted because its values could not be verified."
+                )
+                return ParagraphBlock(
+                    block_id=block_id,
+                    inlines=self._materialize_structural(
+                        [_RawInline(type="text", text=message)]
+                    ),
+                ), index + 1
+
+        ordinal_columns = {
+            i
+            for i, (raw, _) in enumerate(header)
+            if _is_structural_ordinal_table_header(raw, evidence)
+        }
+        rows = []
+        cell_seq = 0
+        for row in grid:
+            cells = []
+            for column, (raw, style) in enumerate(row):
                 cell_seq += 1
                 cell_id = f"{block_id}:cell:{cell_seq}"
-                if current_row is None:
-                    raise AttributionContractError("Markdown table cell outside a row")
-                column_index = len(current_row)
-                raw = self._parse_inlines(inline.children or [])
-                if not in_header:
-                    cell_evidence.update(eid for item in raw for eid in item.evidence_ids)
-                if in_header and _is_structural_ordinal_table_header(
-                    raw,
-                    self.state.evidence_by_id,
-                ):
-                    structural_ordinal_columns.add(column_index)
-                if in_header and _raw_visible_text(
-                    raw, self.state.evidence_by_id
-                ).strip().casefold() in {
-                    "date",
-                    "transaction date",
-                    "日期",
-                    "交易日期",
-                }:
-                    date_columns.add(column_index)
-                current_row.append(
+                structural = column in ordinal_columns or (
+                    labels[column].casefold()
+                    in {"date", "transaction date", "日期", "交易日期"}
+                    and _is_calendar_day(_raw_visible_text(raw, evidence))
+                )
+                cells.append(
                     TableCell(
                         cell_id=cell_id,
                         alignment={
                             "text-align:left": "left",
                             "text-align:center": "center",
                             "text-align:right": "right",
-                        }.get(token.attrGet("style") or ""),
-                        inlines=(
-                            self._materialize_structural(raw)
-                            if (
-                                column_index in structural_ordinal_columns
-                                or (
-                                    column_index in date_columns
-                                    and _is_calendar_day(
-                                        _raw_visible_text(
-                                            raw, self.state.evidence_by_id
-                                        )
-                                    )
-                                )
-                            )
-                            and not any(
-                                item.evidence_ids or item.issue_code for item in raw
-                            )
-                            else self._bind_table_cell(
-                                block_id,
-                                raw,
-                                container_id=cell_id,
-                            )
-                        ),
+                        }.get(style),
+                        inlines=self._materialize_structural(raw)
+                        if structural
+                        and not any(
+                            node.evidence_ids or node.issue_code for node in raw
+                        )
+                        else self._bind_table_cell(block_id, raw, container_id=cell_id),
                     )
                 )
-                index += 2
-            index += 1
-        if index >= len(tokens):
-            raise AttributionContractError("Unclosed Markdown table")
-        # Native selections own their cells. A hand-authored ledger table can
-        # otherwise evade scalar verification by deleting the numeric claims.
-        values = {
-            eid
-            for eid in cell_evidence
-            if self.state.evidence_by_id[eid].quantity is not None
-        }
-        uses_selection = any(
-            self.state.evidence_by_id[eid].tool_name == "vql" for eid in values
-        ) or (
-            bool(values)
-            and any(
-                not values.isdisjoint(manifest.get("evidence_bindings", {}).values())
-                for item in self.state.snapshot.evidence
-                if isinstance(manifest := item.metadata.get("vql_result"), dict)
-            )
-        )
-        if uses_selection or self._missing_table_measures(header, rows):
-            self.state.issues.append(
-                AttributionIssue(
-                    code="LEDGER_TABLE_REQUIRES_RESULT",
-                    severity="error",
-                    message="Publish the selected ledger table using its VQL result token.",
-                )
-            )
+            rows.append(tuple(cells))
         return TableBlock(
-            block_id=block_id, header=tuple(header), rows=tuple(rows)
+            block_id=block_id, header=rows[0], rows=tuple(rows[1:])
         ), index + 1
 
-    def _missing_table_measures(self, header, rows):
-        # Markdown has no column types. Explicit financial measure headings
-        # still declare a value even when the author removes its last digit.
-        for index, cell in enumerate(header):
-            label = _inline_visible_text(cell.inlines, self.state.evidence_by_id)
-            dimension = next(
-                (kind for kind, pattern in _MEASURE_HEADERS if pattern.search(label)),
-                None,
-            )
-            if dimension is None:
-                continue
-            for row in rows:
-                if not any(
-                    isinstance(node, EvidenceValueInline)
-                    and (quantity := self.state.evidence_by_id[node.evidence_id].quantity)
-                    and quantity.dimension == dimension
-                    for node in row[index].inlines
+    def _match_result_cells(self, body, measures, roots):
+        """Bind a rectangular projection to its source rows and fields."""
+        evidence = self.state.evidence_by_id
+        authored = []
+        root_refs = set()
+        for row in body:
+            cells = []
+            for (raw, _), dimension in zip(row, measures, strict=True):
+                ids = [eid for node in raw for eid in node.evidence_ids]
+                text = _raw_visible_text(raw, evidence).strip()
+                if (
+                    not text
+                    or len(ids) > 1
+                    or any(
+                        node.issue_code or node.type not in {"evidence", "text"}
+                        for node in raw
+                    )
                 ):
-                    return True
-        return False
+                    return None
+                item = evidence[ids[0]] if ids else None
+                if dimension and not (
+                    item and item.quantity and item.quantity.dimension == dimension
+                ):
+                    return None
+                if (
+                    item
+                    and text != item.display_value
+                    and (len(raw) != 1 or raw[0].type != "evidence")
+                ):
+                    return None
+                ref = next(
+                    (
+                        node.href
+                        for node in raw
+                        if node.type == "evidence"
+                        and (node.href or "").startswith("vql://")
+                    ),
+                    None,
+                )
+                if ref:
+                    root_refs.add(ref.partition("#")[0])
+                cells.append((item.evidence_id if item else None, text, ref))
+            if not any(eid for eid, _, _ in cells):
+                return None
+            authored.append(cells)
+
+        match = None
+        anchors = {eid for row in authored for eid, _, _ in row if eid}
+        labels = {text for row in authored for eid, text, _ in row if not eid}
+        owners = {
+            (evidence[eid].origin_run_id, evidence[eid].origin_call_id)
+            for eid in anchors
+        }
+        for root in roots:
+            manifest = root.metadata["vql_result"]
+            result_id = manifest["presentation_id"]
+            if root_refs and root_refs != {result_reference(result_id)}:
+                continue
+            if (
+                root.origin_run_id,
+                root.origin_call_id,
+            ) not in owners and anchors.isdisjoint(
+                manifest.get("evidence_bindings", {}).values()
+            ):
+                continue
+            positions = defaultdict(set)
+            row_fields = {}
+            for ordinal, row in enumerate(manifest["rows"]):
+                fields = defaultdict(set)
+                for column, locator in row["cells"].items():
+                    item = self._result_cell_evidence(root, manifest, locator)
+                    if item is None:
+                        continue
+                    if item.evidence_id in anchors:
+                        positions[item.evidence_id].add(ordinal)
+                        fields[item.evidence_id, None].add(column)
+                    if item.quantity is None and item.display_value in labels:
+                        fields[None, item.display_value].add(column)
+                if fields:
+                    row_fields[ordinal] = fields
+
+            columns = None
+            ordinals = []
+            for cells in authored:
+                candidates = set.intersection(
+                    *(positions[eid] for eid, _, _ in cells if eid)
+                )
+                matches = []
+                for ordinal in candidates:
+                    choices = []
+                    for eid, text, ref in cells:
+                        fields = row_fields[ordinal].get(
+                            (eid, None) if eid else (None, text), ()
+                        )
+                        if ref:
+                            fields = {
+                                col
+                                for col in fields
+                                if field_reference(result_id, ordinal, col) == ref
+                            }
+                        choices.append(fields)
+                    if all(len(choice) == 1 for choice in choices):
+                        names = tuple(next(iter(choice)) for choice in choices)
+                        if len(set(names)) == len(names) and (
+                            columns is None or columns == names
+                        ):
+                            matches.append((ordinal, names))
+                if len(matches) != 1:
+                    break
+                ordinal, columns = matches[0]
+                ordinals.append(ordinal)
+            else:
+                if columns and len(set(ordinals)) == len(ordinals):
+                    if match is not None:
+                        return None
+                    default_columns = tuple(
+                        manifest.get("default_columns") or manifest["columns"]
+                    )
+                    if (
+                        columns == default_columns
+                        and len(ordinals) == len(manifest["rows"])
+                        and all(i == ordinal for i, ordinal in enumerate(ordinals))
+                    ):
+                        match = root, None, None
+                    else:
+                        match = root, columns, tuple(ordinals)
+        return match
 
     def _paragraph_blocks(
         self, block_id: str, raw: list[_RawInline]
@@ -805,13 +949,15 @@ class _MarkdownAttributionCompiler:
                 )
                 block_id = self.state.next_id("block")
             elif item.type in {"result", "records"}:
-                if item.evidence_ids[0] in self.state.result_evidence_ids:
+                root = self.state.evidence_by_id[item.evidence_ids[0]]
+                native_key = (root.evidence_id, None, None)
+                if native_key in self.displayed_selections:
                     continue
                 flush()
                 if blocks and blocks[-1].block_id == block_id:
                     block_id = self.state.next_id("block")
-                root = self.state.evidence_by_id[item.evidence_ids[0]]
                 if item.type == "records":
+                    self.displayed_selections.add(native_key)
                     blocks.extend(self._result_records(root, presentation=item))
                 else:
                     blocks.append(self._result_table(block_id, root, presentation=item))
@@ -834,13 +980,20 @@ class _MarkdownAttributionCompiler:
         root: EvidenceItem | None,
         *,
         presentation: _RawInline | None = None,
+        columns=None,
+        ordinals=None,
     ) -> TableBlock | ParagraphBlock:
         """Realize an immutable result directly as typed cells, never Markdown."""
         manifest = root.metadata.get("vql_result") if root else None
         if not isinstance(manifest, dict):
             raise AttributionContractError("Table layout requires a VQL result")
         self.state.result_evidence_ids.append(root.evidence_id)
-        columns = manifest.get("default_columns") or list(manifest["columns"])
+        self.displayed_selections.add((root.evidence_id, columns, ordinals))
+        columns = (
+            columns or manifest.get("default_columns") or tuple(manifest["columns"])
+        )
+        if ordinals is None:
+            ordinals = range(len(manifest["rows"]))
         if not columns or any(c not in manifest["columns"] for c in columns):
             raise AttributionContractError("Unknown result column")
         header = tuple(
@@ -857,11 +1010,12 @@ class _MarkdownAttributionCompiler:
             for i, c in enumerate(columns)
         )
         rows = []
-        for ordinal, row in enumerate(manifest["rows"]):
+        for ordinal in ordinals:
+            row = manifest["rows"][ordinal]
             cells = []
             for col, column in enumerate(columns):
                 raw = [self._result_field(root, manifest, row, column, presentation)]
-                cell_id = f"{block_id}:cell:{ordinal}:{col}"
+                cell_id = result_table_cell_id(block_id, ordinal, col)
                 cells.append(
                     TableCell(
                         cell_id=cell_id,
@@ -879,18 +1033,21 @@ class _MarkdownAttributionCompiler:
             result_columns=tuple(columns),
         )
 
-    def _result_field(self, root, manifest, row, column, presentation=None):
-        locator = row["cells"].get(column)
-        if locator is None:
-            return _RawInline(type="text", text="—")
+    def _result_cell_evidence(self, root, manifest, locator):
         binding = manifest.get("evidence_bindings", {}).get(locator)
-        item = (
+        return (
             self.state.references.evidence_by_id.get(binding)
             if binding
             else self.state.references.evidence_by_locator.get(
                 (root.origin_run_id, root.origin_call_id, locator)
             )
         )
+
+    def _result_field(self, root, manifest, row, column, presentation=None):
+        locator = row["cells"].get(column)
+        if locator is None:
+            return _RawInline(type="text", text="—")
+        item = self._result_cell_evidence(root, manifest, locator)
         if item is None:
             raise AttributionContractError("Result field evidence is unavailable")
         display = None
@@ -1010,6 +1167,7 @@ class _MarkdownAttributionCompiler:
                             # Affixes already own separate text nodes. Keep
                             # only this node's numeral for unit-error demotion.
                             text=numeral,
+                            href=href[6:],
                             marks=tuple(marks),
                             display_value=numeral if evidence and not code else None,
                             issue_code=code,
@@ -1157,6 +1315,7 @@ class _MarkdownAttributionCompiler:
                 result.append(
                     _RawInline(
                         type="evidence" if evidence is not None else "text",
+                        href=raw_ids[0] if evidence else None,
                         text=evidence.display_value
                         if evidence is not None
                         else "value unavailable",

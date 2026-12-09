@@ -286,7 +286,9 @@ def _misplaced_plan_node(arguments):
     return {"type": "misplaced_plan_node", "loc": (), "msg": message}
 
 
-def _validation_error(error, *, arguments=None, plan=None, catalog=None):
+def _validation_error(
+    error, *, arguments=None, plan=None, catalog=None, direct=False, prefix=()
+):
     errors = error.errors(include_input=False, include_url=False, include_context=False)
     if misplaced := _misplaced_plan_node(arguments):
         errors = [misplaced]
@@ -303,7 +305,10 @@ def _validation_error(error, *, arguments=None, plan=None, catalog=None):
                 and part in ("predicate", "predicate_group")
             )
         )
-        item["loc"] = path
+        location = (
+            path[2:] if direct and path[:2] in (("queries", 0), ("views", 0)) else path
+        )
+        item["loc"] = (*prefix, *location)
         if plan is None and item["type"] == "extra_forbidden":
             fields = _plan_fields_at(path[:-1])
             if (
@@ -357,6 +362,16 @@ def relation_program(arguments, catalog):
     return {"queries": [query], "views": [{"name": "selected", "source": "source", **selection}]}
 
 
+def parse_vql_program(arguments, *, direct=False, prefix=()):
+    """Parse graph syntax once, at the boundary that selected that form."""
+    try:
+        return Program.model_validate(arguments)
+    except ValidationError as exc:
+        raise _validation_error(
+            exc, arguments=arguments, direct=direct, prefix=prefix
+        ) from exc
+
+
 async def prepare_vql(arguments, context, *, engine):
     """Bind the graph to the run's selected sources and authenticated proofs."""
     from vestry.orchestrator.runtime_context import get_suggestion_sources
@@ -364,16 +379,19 @@ async def prepare_vql(arguments, context, *, engine):
     sources = get_suggestion_sources()
     if sources is not None and "ledger" not in sources:
         raise PermissionError("Ledger is not selected for this suggestion run")
-    if (
+    direct = (
         isinstance(arguments, dict)
         and "domain" in arguments
         and arguments.keys().isdisjoint((*Program.model_fields, "name", "source"))
-    ):
-        arguments = relation_program(arguments, engine.catalog)
-    try:
-        plan = Program.model_validate(arguments)
-    except ValidationError as exc:
-        raise _validation_error(exc, arguments=arguments) from exc
+    )
+    plan = (
+        arguments
+        if isinstance(arguments, Program)
+        else parse_vql_program(
+            relation_program(arguments, engine.catalog) if direct else arguments,
+            direct=direct,
+        )
+    )
     resolved = {}
     proofs = {}
     bindings = {}
@@ -427,12 +445,22 @@ async def prepare_vql(arguments, context, *, engine):
                 "Use aggregates for totals or limit for a preview."
             )
     except ValidationError as exc:
-        raise _validation_error(exc, plan=plan, catalog=engine.catalog) from exc
+        raise _validation_error(
+            exc,
+            plan=plan,
+            catalog=engine.catalog,
+            direct=direct,
+            prefix=("program",) if isinstance(arguments, Program) else (),
+        ) from exc
     except ValueError as exc:
         raise ToolInputRepairError(f"Invalid VQL plan: {exc}") from exc
     return PreparedToolArguments(
         handler_arguments={"query": query},
-        snapshot_arguments=arguments,
+        snapshot_arguments=(
+            plan.model_dump(mode="json", exclude_unset=True)
+            if isinstance(arguments, Program)
+            else arguments
+        ),
         input_proof_refs=tuple(s.snapshot_id for s in proofs.values()),
     )
 
@@ -441,7 +469,7 @@ async def execute_vql(program, context, *, engine):
     """Run and publish a read inside the active owner's scoped query session."""
     prepared = await prepare_vql(program, context, engine=engine)
     bundle = await engine.execute_prepared(prepared.handler_arguments["query"])
-    return await publish_vql_result(program, bundle, context)
+    return await publish_vql_result(prepared.snapshot_arguments, bundle, context)
 
 
 def write_reference_value(reference, context):

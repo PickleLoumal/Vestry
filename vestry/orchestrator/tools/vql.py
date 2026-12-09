@@ -22,7 +22,7 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.vql.catalog import command_schema
-from vestry.vql.contracts import CommandInputError, Program, Query, Selection, Write
+from vestry.vql.contracts import CommandInputError, Program, Selection, Write
 
 
 def native_vql_output(published):
@@ -54,12 +54,17 @@ def native_vql_preview(output, budget=None):
 
     for name, item in items.items():
         # Each output must remain addressable even when the preview budget is exhausted.
-        handle = {"result_id": item["result_id"], "rows": [], "rows_previewed": 0}
+        handle = {
+            "result_id": item["result_id"],
+            "answer_token": item["answer_token"],
+            "rows": [],
+            "rows_previewed": 0,
+        }
         remaining -= size({name: handle}) - 2 + bool(visible)
         visible[name] = handle
 
     for name, target in visible.items():
-        for key in ("answer_token", "row_count", "availability", "coverage"):
+        for key in ("row_count", "availability", "coverage"):
             insert(target, key, items[name][key])
 
     def append_row(name, row):
@@ -122,26 +127,31 @@ def make_vql_read_tools(engine, commands):
     from vestry.application.services.ledger_commands.approval_catalog import (
         PROPOSAL_COMMANDS,
     )
-    from vestry.orchestrator.vql_runtime import execute_vql
+    from vestry.orchestrator.vql_runtime import execute_vql, parse_vql_program
     from vestry.vql.catalog import describe_catalog, parameter_schema
 
     selection = parameter_schema(Selection)
-    sources = parameter_schema(Query)["properties"]
+    program = parameter_schema(Program)
+    definitions = program.pop("$defs")
+    sources = definitions["Query"]["properties"]
     schema = {
         "type": "object",
         "additionalProperties": False,
-        "$defs": selection["$defs"],
+        "$defs": definitions,
+        "oneOf": [
+            {"required": ["domain"], "not": {"required": ["program"]}},
+            {
+                "required": ["program"],
+                "propertyNames": {"enum": ["program", "activity_title"]},
+            },
+        ],
         "properties": {
             **{
                 key: sources[key]
                 for key in ("domain", "view", "parameters", "all_rows")
             },
             **selection["properties"],
-            "program": {
-                "type": "object",
-                "additionalProperties": True,
-                "description": "Pass program alone. queries bind named sources (name, domain, view, parameters, all_rows). Put where, group_by and aggregates in views over a named source. Use vql_describe(program=true) for the full schema.",
-            },
+            "program": program,
         },
     }
 
@@ -149,7 +159,7 @@ def make_vql_read_tools(engine, commands):
         if "program" in arguments:
             if len(arguments) != 1:
                 raise ToolInputRepairError("Pass program alone for a query graph")
-            program = arguments["program"]
+            program = parse_vql_program(arguments["program"], prefix=("program",))
         else:
             if "domain" not in arguments:
                 raise ToolInputRepairError(
@@ -206,8 +216,8 @@ def make_vql_read_tools(engine, commands):
             handler=query,
             input_schema=schema,
             description_builder=(
-                "Query the ledger directly. Set domain and optional view; put date and field filters "
-                "in where, then group_by and aggregates for totals. financial.expense_categories returns "
+                "Query the ledger directly. Set domain and optional view. Pass the relation's reporting window in parameters. "
+                "where filters returned fields; group_by and aggregates summarize those rows. financial.expense_categories returns "
                 "category amount, percentage and transaction count together. account.balance_history "
                 "returns monthly account balances and their changes. Each output table includes "
                 "a result_id for reuse. Its answer_token displays the table on a separate line. Use the cell's answer_token at each exact value in prose. rows_previewed marks a partial display; row_count covers the complete selected table. Use program for "
@@ -232,7 +242,7 @@ def make_vql_read_tools(engine, commands):
                 resource_claims=(ResourceClaim("ledger"),),
                 open_input_schema_paths=(
                     "$.properties.parameters",
-                    "$.properties.program",
+                    "$.$defs.Query.properties.parameters",
                 ),
             ),
             results=native_vql_result_spec(),

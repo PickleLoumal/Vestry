@@ -716,6 +716,7 @@ def _blocks_markdown(
     blocks: tuple[AnswerBlock, ...],
     evidence_values: Mapping[str, str],
     *,
+    result_manifests: Mapping[str, dict] | None = None,
     evidence_references: Mapping[str, str] | None = None,
     value_references: Mapping[str, str] | None = None,
     citation_references: Mapping[str, tuple[str, ...]] | None = None,
@@ -745,6 +746,7 @@ def _blocks_markdown(
         return _blocks_markdown(
             children,
             evidence_values,
+            result_manifests=result_manifests,
             evidence_references=evidence_references,
             value_references=value_references,
             citation_references=citation_references,
@@ -774,12 +776,30 @@ def _blocks_markdown(
             )
             rendered = _indent_markdown(text, "> ", "> ")
         elif isinstance(block, TableBlock):
+            source_rows = {}
             if block.result_evidence_id:
                 reference = (evidence_references or {}).get(
                     block.result_evidence_id, block.result_evidence_id
                 )
-                rendered_blocks.append(result_anchor(reference))
-                continue
+                from vestry.vql.coordinates import field_reference, result_table_cell_id
+
+                manifest = (result_manifests or {}).get(block.result_evidence_id)
+                if manifest is None or (
+                    block.result_columns
+                    == tuple(manifest.get("default_columns") or manifest["columns"])
+                    and len(block.rows) == len(manifest["rows"])
+                    and all(
+                        row
+                        and row[0].cell_id == result_table_cell_id(block.block_id, i, 0)
+                        for i, row in enumerate(block.rows)
+                    )
+                ):
+                    rendered_blocks.append(result_anchor(reference))
+                    continue
+                source_rows = {
+                    result_table_cell_id(block.block_id, i, 0): i
+                    for i in range(len(manifest["rows"]))
+                }
             width = max(
                 (len(block.header), *(len(row) for row in block.rows)),
                 default=0,
@@ -802,6 +822,17 @@ def _blocks_markdown(
                     f"| {' | '.join('---' for _ in range(width))} |",
                 ]
                 for row in block.rows:
+                    if row and (ordinal := source_rows.get(row[0].cell_id)) is not None:
+                        cells = [
+                            value_anchor(
+                                field_reference(
+                                    manifest["presentation_id"], ordinal, col
+                                )
+                            )
+                            for col in block.result_columns
+                        ]
+                        lines.append(f"| {' | '.join(cells)} |")
+                        continue
                     cells = [
                         render_inlines(
                             cell.inlines,
@@ -903,13 +934,14 @@ def model_visible_answer_text(
     }
     from vestry.vql.coordinates import result_reference
 
+    manifests = {
+        item.evidence_id: manifest
+        for item in attribution.evidence
+        if (manifest := item.metadata.get("vql_result"))
+    }
     evidence_references = {
         **(evidence_references or {}),
-        **{
-            item.evidence_id: result_reference(manifest["presentation_id"])
-            for item in attribution.evidence
-            if (manifest := item.metadata.get("vql_result"))
-        },
+        **{eid: result_reference(m["presentation_id"]) for eid, m in manifests.items()},
     }
     claim_references = claim_context_references(attribution, evidence_references or {})
     value_references = {
@@ -922,6 +954,7 @@ def model_visible_answer_text(
     markdown = _blocks_markdown(
         document.blocks,
         evidence_values,
+        result_manifests=manifests,
         evidence_references=evidence_references,
         value_references=value_references,
         claim_references=claim_references,

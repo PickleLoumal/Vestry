@@ -5,10 +5,13 @@ from unittest.mock import AsyncMock
 import pytest
 
 from vestry.agents.guardian import GuardianAgent
-from vestry.attribution.compiler import AnswerAttributor, AttributionContractError
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.verification import check_citation_draft
-from vestry.runtime.loop.execution import _verify_compiled_answer
+from vestry.runtime.loop.execution import (
+    _compile_answer_for_delivery,
+    _verify_compiled_answer,
+)
 from vestry.runtime.loop.source_evidence import TurnEvidenceReview
 from vestry.runtime.loop_state import CitationRevision
 
@@ -16,7 +19,13 @@ from vestry.runtime.loop_state import CitationRevision
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("header", "cell"),
-    [("金额 (HKD)", ""), ("占比", "说明文字"), ("笔数", "资料不足"), ("Balance", "—")],
+    [
+        ("金额 (HKD)", ""),
+        ("占比", "说明文字"),
+        ("笔数", "资料不足"),
+        ("Balance", "—"),
+        ("支出额", "待核对"),
+    ],
 )
 async def test_missing_financial_cells_return_to_research_before_publication(
     header, cell
@@ -32,14 +41,30 @@ async def test_missing_financial_cells_return_to_research_before_publication(
         allow_revision=True,
     )
     assert review.action == "select_result" and review.revision is None
-    answer = AnswerAttributor.compile(raw_markdown=draft, evidence=snapshot)
-    with pytest.raises(AttributionContractError, match="selected ledger table"):
-        _verify_compiled_answer(
-            guardian_agent=GuardianAgent(),
-            answer=answer,
-            authoring_issues=(),
-            run_id=run.run_id,
-        )
+    exhausted = await TurnEvidenceReview(run, None, None, AsyncMock()).review(
+        draft,
+        {},
+        allow_revision=False,
+    )
+    assert exhausted.action == "finalize"
+    answer = _compile_answer_for_delivery(
+        draft=exhausted.markdown,
+        snapshot=snapshot,
+        visibility="user",
+    )
+    checked = _verify_compiled_answer(
+        guardian_agent=GuardianAgent(),
+        answer=answer,
+        authoring_issues=(),
+        run_id=run.run_id,
+    )
+    assert checked.record.status == "flagged"
+    assert "LEDGER_TABLE_REQUIRES_RESULT" in {
+        issue.code for issue in checked.record.issues
+    }
+    assert answer.document.plain_text.strip()
+    assert all(block.type != "table" for block in answer.document.blocks)
+    assert not answer.attribution.answer_spans
 
 
 def test_explanatory_table_can_publish():
@@ -61,3 +86,211 @@ def test_citation_editor_cannot_insert_another_table_into_a_claim(replacement):
     assert revision.apply({"claim_1": "[12.00 HKD](value:v2)"}) == draft.replace(
         "待核对", "[12.00 HKD](value:v2)"
     )
+
+
+@pytest.mark.asyncio
+async def test_source_owned_cells_survive_selection_publication_and_format_followup():
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_domain_protocol import engine
+    from vestry.attribution.anchors import result_anchor
+    from vestry.attribution.posthoc_verification import verify_answer_snapshot
+    from vestry.runtime.transcript_items import model_visible_answer_text
+    from vestry.vql.coordinates import result_reference
+
+    native = NativeRuntime(engine()[0])
+    receipt = await native.query(
+        {"domain": "transaction", "columns": ["description", "amount"]}
+    )
+    selected = receipt.result["items"]["selected"]
+    rows = selected["rows"]
+    snapshot = native.run.freeze()
+    fields = ("description", "amount")
+
+    def table(indices):
+        return "| Description | Amount |\n| --- | --- |\n" + "\n".join(
+            "| " + " | ".join(rows[i][col]["answer_token"] for col in fields) + " |"
+            for i in indices
+        )
+
+    # Two spellings of precisely the same immutable selection publish only once.
+    full = table(range(len(rows)))
+    for draft in (
+        full + "\n\n" + selected["answer_token"],
+        selected["answer_token"] + "\n\n" + full,
+    ):
+        answer = _compile_answer_for_delivery(
+            draft=draft, snapshot=snapshot, visibility="user"
+        )
+        assert [block.type for block in answer.document.blocks] == ["table"]
+        assert model_visible_answer_text(
+            answer.document, answer.attribution
+        ) == result_anchor(result_reference(selected["result_id"]))
+        assert GuardianAgent().validate(answer).is_valid
+
+    # A format correction cannot widen, reorder or silently requery a projection.
+    answer = _compile_answer_for_delivery(
+        draft=table((2, 0)), snapshot=snapshot, visibility="user"
+    )
+    (block,) = answer.document.blocks
+    assert [row[1].inlines[0].evidence_id for row in block.rows] == [
+        native.run.reference_index()
+        .evidence_for_reference(rows[i]["amount"]["ref"])
+        .evidence_id
+        for i in (2, 0)
+    ]
+    assert block.result_columns == fields
+    assert check_citation_draft(table((2, 0)), snapshot)["status"] == "passed"
+    history = model_visible_answer_text(answer.document, answer.attribution)
+    later = AttributionRun.open(run_id="format", session_id=snapshot.session_id)
+    later.import_snapshot(
+        snapshot, evidence_ids=[e.evidence_id for e in answer.attribution.evidence]
+    )
+    rebuilt = _compile_answer_for_delivery(
+        draft=history, snapshot=later.freeze(), visibility="user"
+    )
+    (restored,) = rebuilt.document.blocks
+    assert restored.result_evidence_id == block.result_evidence_id
+    assert restored.result_columns == block.result_columns
+    assert rebuilt.document.plain_text == answer.document.plain_text
+    assert (
+        verify_answer_snapshot(
+            rebuilt, interaction_id="format", source_snapshots=tuple(native.proofs)
+        ).status
+        == "passed"
+    )
+
+    # Genuine scalar proofs can still be paired with the wrong row. Preserve
+    # the independent, valid result and expose the omission in verification.
+    corrupt = table((0,)).replace(
+        rows[0]["amount"]["answer_token"], rows[1]["amount"]["answer_token"]
+    )
+    draft = selected["answer_token"] + "\n\n" + corrupt
+    checked = _verify_compiled_answer(
+        guardian_agent=GuardianAgent(),
+        answer=_compile_answer_for_delivery(
+            draft=draft, snapshot=snapshot, visibility="user"
+        ),
+        authoring_issues=(),
+        run_id=snapshot.run_id,
+    )
+    assert checked.record.status == "flagged"
+    assert [b.type for b in checked.answer.document.blocks] == ["table", "paragraph"]
+    assert (
+        checked.answer.document.blocks[0].result_evidence_id == block.result_evidence_id
+    )
+
+
+@pytest.mark.asyncio
+async def test_exhausted_table_review_completes_turn_with_verified_result():
+    from tests.support.responses import assistant_message_events
+    from tests.support.vql_publication import NativeRuntime
+    from tests.test_model_tool_loop import _FakeResponsesClient
+    from tests.test_vestry_loop_engine import _ProviderRegistry, _tool_pool
+    from tests.vql.test_domain_protocol import engine
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted
+    from vestry.runtime.loop.engine import VestryLoop
+    from vestry.runtime.loop.execution import AnswerVerifier
+    from vestry.runtime.loop.model_loop import (
+        LoopProgressPolicy,
+        ModelToolLoop,
+        RuntimeTextDelta,
+    )
+    from vestry.runtime.loop.models import (
+        AgentOutcome,
+        TurnRequest,
+        TurnStatus,
+        VestryLoopServices,
+    )
+
+    native = NativeRuntime(engine()[0])
+    receipt = await native.query(
+        {"domain": "transaction", "columns": ["description", "amount"]}
+    )
+    source = receipt.result["items"]["selected"]["answer_token"]
+    draft = f"{source}\n\n| 分类 | 占比 |\n| --- | --- |\n| 餐饮 | 说明文字 |"
+    client = _FakeResponsesClient(
+        [
+            [
+                *assistant_message_events(
+                    draft, phase="final_answer", item_id=f"draft-{i}"
+                ),
+                ResponseCompleted(response_id=f"response-{i}", usage={}),
+            ]
+            for i in range(2)
+        ]
+    )
+
+    async def agent(context):
+        loop = ModelToolLoop(
+            client=client,
+            progress_policy=LoopProgressPolicy(max_citation_revisions=1),
+            evidence_review=TurnEvidenceReview(
+                native.run,
+                "user",
+                None,
+                native.persist,
+                start_checking=context.start_evidence_checking,
+            ),
+        )
+        events = [
+            event async for event in loop.run(model="test", input=context.request.query)
+        ]
+        (final,) = [event for event in events if isinstance(event, RuntimeTextDelta)]
+        return AgentOutcome(
+            draft_markdown=final.text,
+            draft_visibility="user",
+            attribution_snapshot=native.run.freeze(),
+            final_response_identity={
+                "response_id": "response-1",
+                "item_id": "draft-1",
+                "output_index": 0,
+                "provider_turn": 1,
+                "phase": "final_answer",
+            },
+        )
+
+    turn = await VestryLoop(
+        services=VestryLoopServices(
+            tool_pool=_tool_pool,
+            agent=agent,
+            verification=AnswerVerifier(guardian_agent=GuardianAgent()),
+        ),
+        provider_registry=_ProviderRegistry(),
+    ).invoke(
+        TurnRequest(
+            run_id=native.run.run_id,
+            session_id=native.run.session_id,
+            provider="glm",
+            query="你格式全乱了",
+        )
+    )
+    assert len(client.create_calls) == 2
+    assert turn.status == TurnStatus.COMPLETED
+    (event,) = [event for event in turn.events if event.event == "answer_document"]
+    assert [b.type for b in event.document.blocks] == ["table", "paragraph"]
+    assert "说明文字" not in event.document.plain_text
+
+
+@pytest.mark.asyncio
+async def test_equal_values_in_different_selections_cannot_substitute_for_coordinates():
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_domain_protocol import engine
+    from vestry.attribution.anchors import value_anchor
+    from vestry.vql.coordinates import field_reference
+
+    native = NativeRuntime(engine()[0])
+    args = {"domain": "transaction", "columns": ["description", "amount"]}
+    full = (await native.query(args)).result["items"]["selected"]
+    first = (await native.query({**args, "limit": 1})).result["items"]["selected"]
+    assert full["result_id"] != first["result_id"]
+    assert full["rows"][0]["amount"]["value"] == first["rows"][0]["amount"]["value"]
+    left = value_anchor(field_reference(full["result_id"], 0, "description"))
+    right = value_anchor(field_reference(first["result_id"], 0, "amount"))
+    draft = f"| Item | Amount |\n| --- | --- |\n| {left} | {right} |"
+    checked = _compile_answer_for_delivery(
+        draft=draft, snapshot=native.run.freeze(), visibility="user"
+    )
+    assert [block.type for block in checked.document.blocks] == ["paragraph"]
+    assert [issue.code for issue in checked.attribution.issues] == [
+        "LEDGER_TABLE_REQUIRES_RESULT"
+    ]

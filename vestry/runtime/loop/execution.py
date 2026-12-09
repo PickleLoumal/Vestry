@@ -4202,6 +4202,7 @@ def _compile_answer_for_delivery(
     return AnswerAttributor.compile(
         raw_markdown=draft,
         evidence=snapshot,
+        for_publication=True,
         visibility=visibility,
         document_id=document_id,
         artifact_evidence_ids=tuple(
@@ -4222,10 +4223,6 @@ def _verify_compiled_answer(
     on_progress: Callable[[int, int], None] | None = None,
 ) -> VerificationOutcome:
     """Apply the one Guardian/fail-soft contract to any answer surface."""
-    for issue in answer.attribution.issues:
-        if issue.code == "LEDGER_TABLE_REQUIRES_RESULT":
-            raise AttributionContractError(issue.message)
-
     try:
         report = guardian_agent.validate(answer, on_progress=on_progress)
     except Exception as exc:
@@ -4380,6 +4377,7 @@ class AnswerVerifier:
             prepared = await asyncio.to_thread(
                 AnswerAttributor.prepare,
                 raw_markdown=agent.draft_markdown,
+                for_publication=True,
                 evidence=agent.attribution_snapshot,
                 proposal_group_ids=agent.proposal_group_ids,
             )

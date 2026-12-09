@@ -106,8 +106,8 @@ class Query(Contract):
         default_factory=dict,
         description=(
             "Operation arguments declared by describe(domain, view)['relations']"
-            "[domain + '.' + view]['parameters']. Row filters, including date "
-            "ranges, belong in View.where over the returned columns."
+            "[domain + '.' + view]['parameters']. Pass a reporting window here when "
+            "the relation declares it. View.where filters fields returned by the relation."
         ),
     )
 

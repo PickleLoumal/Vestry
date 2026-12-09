@@ -16,3 +16,8 @@ def result_reference(result_id):
 def field_reference(result_id, row, field):
     pointer = quote(field.replace("~", "~0").replace("/", "~1"), safe="~")
     return f"{result_reference(result_id)}#/rows/{row}/{pointer}"
+
+
+def result_table_cell_id(block_id: str, source_row: int, display_column: int) -> str:
+    """Document cell identity retains the selected source row across formatting."""
+    return f"{block_id}:cell:{source_row}:{display_column}"

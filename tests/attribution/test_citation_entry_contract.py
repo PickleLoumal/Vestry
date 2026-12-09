@@ -392,7 +392,8 @@ async def test_passage_reference_survives_draft_review_and_history(source):
     }
     assert [cell["citation_marker"] for cell in feedback["evidence"]] == [marker]
     corrected = "The meeting location is recorded. " + marker
-    assert (await review.review(corrected, {}, allow_revision=True)).action == "publish"
+    decision = await review.review(corrected, {}, allow_revision=True)
+    assert decision.action == "finalize"
     answer = AnswerAttributor.compile(raw_markdown=corrected, evidence=run.freeze())
     assert {b.evidence_id for e in answer.attribution.edges for b in e.bindings} == {
         item.evidence_id
