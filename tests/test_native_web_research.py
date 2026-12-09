@@ -345,7 +345,7 @@ async def test_evidence_review_loads_citation_contract_once():
     draft = f"Exports rose. [Source]({url})"
     for allow_revision in (True, False):
         decision = await review.review(draft, {}, allow_revision=allow_revision)
-        assert (decision.action, decision.markdown) == ("publish", draft)
+        assert (decision.action, decision.markdown) == ("finalize", draft)
     reload_skill.assert_awaited_once()
 
 
@@ -500,5 +500,5 @@ async def test_unused_search_does_not_block_a_supported_ledger_answer():
     skill = AsyncMock()
     review = TurnEvidenceReview(run, "owner", None, AsyncMock(), skill)
     draft = f"The account is Savings{citation_anchor((handle.model_reference,))}."
-    assert (await review.review(draft, {}, allow_revision=True)).action == "publish"
+    assert (await review.review(draft, {}, allow_revision=True)).action == "finalize"
     skill.assert_awaited_once()

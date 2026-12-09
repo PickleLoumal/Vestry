@@ -426,7 +426,7 @@ def native_search_evidence_sources(
 @dataclass(frozen=True, slots=True)
 class DraftReview:
     markdown: str
-    action: Literal["publish", "continue", "revise", "select_result"] = "publish"
+    action: Literal["finalize", "continue", "revise", "select_result"] = "finalize"
     feedback: str = ""
     revision: CitationRevision | None = None
 
@@ -487,6 +487,7 @@ class TurnEvidenceReview:
             else draft
         )
         if not allow_revision:
+            # The final compiler still verifies each block. No unused review pass.
             return DraftReview(markdown)
         cited_refs = model_references_in(markdown)
         if not (
@@ -509,8 +510,17 @@ class TurnEvidenceReview:
         if "LEDGER_TABLE_REQUIRES_RESULT" in report["issue_counts"]:
             results = [
                 {
-                    "token": result_anchor(result_reference(manifest["presentation_id"])),
-                    "columns": manifest.get("default_columns") or list(manifest["columns"]),
+                    "token": result_anchor(
+                        result_reference(manifest["presentation_id"])
+                    ),
+                    "relation": manifest.get("relation"),
+                    "window": {
+                        key: manifest["scope"][key]
+                        for key in ("start_date", "end_date")
+                        if key in manifest.get("scope", {})
+                    },
+                    "columns": manifest.get("default_columns")
+                    or list(manifest["columns"]),
                 }
                 for item in visible
                 if isinstance(manifest := item.metadata.get("vql_result"), dict)
