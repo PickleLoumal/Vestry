@@ -449,6 +449,7 @@ jobs:
             tests/test_model_tool_loop.py::test_model_activity_title_follows_its_tool_call_only \
             tests/test_vestry_loop_engine.py::test_evidence_checking_tracks_publication \
             tests/vql/test_native_query_tool.py::test_exhausted_budget_keeps_every_native_result_and_commit_receipt \
+            tests/vql/test_native_query_tool.py::test_native_read_declaration_and_planner_agree_on_source_and_selection \
             tests/vql/test_native_query_tool.py::test_native_and_python_goal_reads_use_the_catalog_projection \
             tests/vql/test_bookkeeping_candidates.py::test_defaults_require_a_description_or_typed_amount \
             tests/test_budget_repository.py::test_budget_execution_uses_the_allocated_amount_as_its_denominator \

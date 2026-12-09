@@ -106,7 +106,7 @@ class Query(TypedDict):
     """
     parameters: NotRequired[dict[str, Any]]
     """
-    Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Row filters, including date ranges, belong in View.where over the returned columns.
+    Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation.
     """
 
 

@@ -218,6 +218,9 @@ def test_exhausted_budget_keeps_every_native_result_and_commit_receipt(
         "one": "one",
         "two": "two",
     }
+    assert {name: item["answer_token"] for name, item in model["items"].items()} == {
+        name: item["answer_token"] for name, item in source["items"].items()
+    }
     assert all(not value["rows"] for value in model["items"].values())
     assert "proof_refs" not in model
     if writer:
@@ -306,3 +309,77 @@ async def test_journal_seals_catalog_and_preview_and_stores_only_the_owned_proof
     proof = runtime.proofs[0]
     assert proof.tool_name == "vql"
     assert [ref["call_id"] for ref in output["proof_refs"]] == [proof.call_id]
+
+
+@pytest.mark.asyncio
+async def test_native_read_declaration_and_planner_agree_on_source_and_selection():
+    from jsonschema import Draft202012Validator
+
+    from vestry.application.services.vql import build_domain_engine
+    from vestry.orchestrator.tool_contract import ExecutionMode
+    from vestry.orchestrator.tool_invocation import (
+        ToolInvocationResolutionError,
+        validate_tool_arguments,
+    )
+    from vestry.orchestrator.tool_runtime_handlers import _tool_failure_outcome
+    from vestry.orchestrator.vql_runtime import prepare_vql
+    from vestry.runtime.provider_tool_projection import project_provider_tools
+
+    service = build_domain_engine(None)
+    tool = make_vql_read_tools(service, None)[0]
+    (wire,) = project_provider_tools(
+        "deepseek", [tool.render_tool()]
+    ).mutable_declarations()
+    validator = Draft202012Validator(wire["parameters"])
+    source = {"domain": "financial", "view": "expense_categories"}
+    named = {"name": "data", **source}
+    graph = {
+        "queries": [named],
+        "views": [{"name": "amounts", "source": "data", "columns": ["amount"]}],
+    }
+    for args in (
+        {},
+        {**source, "program": graph},
+        {"program": source},
+        {"program": {"queries": [{**named, "columns": ["amount"]}]}},
+    ):
+        assert not validator.is_valid({**args, "activity_title": "核对支出"})
+        with pytest.raises(ToolInvocationResolutionError) as rejected:
+            validate_tool_arguments(tool, args)
+        diagnostic = rejected.value.outcome(tool.name).telemetry_preview(duration_ms=0)
+        assert diagnostic["validation_keyword"] and diagnostic[
+            "validation_path"
+        ].startswith("$")
+
+    for args in (source, {"program": graph}):
+        assert validator.is_valid({**args, "activity_title": "核对支出"})
+        prepared = tool.runtime.prepare_arguments(
+            validate_tool_arguments(tool, args), None
+        )
+        await prepare_vql(prepared.handler_arguments["program"], None, engine=service)
+
+    for args, loc, expected in (
+        (
+            {"parameters": {"private_merchant": "private value"}},
+            "$.parameters",
+            "accepted parameters",
+        ),
+        (
+            {
+                "where": [
+                    {"field": "transaction_date", "op": "gte", "value": "2026-11-01"}
+                ]
+            },
+            "$.where[0].field",
+            "parameters.start_date",
+        ),
+    ):
+        with pytest.raises(ToolInputRepairError, match=expected) as rejected:
+            await prepare_vql({**source, **args}, None, engine=service)
+        outcome = _tool_failure_outcome(
+            tool.name, rejected.value, execution_mode=ExecutionMode.READ
+        )
+        diagnostic = outcome.telemetry_preview(duration_ms=1)
+        assert diagnostic["validation_path"] == loc
+        assert diagnostic["validation_keyword"] in {"unknown_field", "extra_forbidden"}
+        assert "private" not in str(diagnostic) and "2026-11" not in str(diagnostic)

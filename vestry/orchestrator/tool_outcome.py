@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
@@ -741,8 +742,44 @@ class ToolOutcome:
         }
 
     def telemetry_preview(self, *, duration_ms: int) -> dict[str, Any]:
+        diagnostic = {}
+        if (
+            self.kind == ToolOutcomeKind.INPUT_REJECTED
+            and self.tool_name == "vql_query"
+        ):
+            from vestry.orchestrator.tool_contract import render_json_path
+            from vestry.vql.contracts import Predicate, Program, Query, Selection
+
+            failure = self.details.get("recovery", self.details)
+            errors = failure.get("errors") or ()
+            if errors:
+                reason = errors[0]["type"]
+                path = render_json_path(errors[0]["loc"])
+            else:
+                reason = failure.get("validation_keyword")
+                path = failure.get("validation_path", "$")
+            if reason:
+                # Log the authored section and array position only. In particular
+                # unknown parameter names, filter values and messages can be private.
+                fields = {
+                    *Program.model_fields,
+                    *Query.model_fields,
+                    *Selection.model_fields,
+                    *Predicate.model_fields,
+                    "program",
+                    "activity_title",
+                }
+                safe = "$"
+                for part in re.finditer(r"\.([a-z_]+)|\[(\d+)\]", path):
+                    if part.start() != len(safe) or (part[1] and part[1] not in fields):
+                        break
+                    safe += part[0]
+                    if part[1] == "parameters":
+                        break
+                diagnostic = {"validation_keyword": reason, "validation_path": safe}
         return {
             **self.audit_record(),
+            **diagnostic,
             "tool_name": self.tool_name,
             "duration_ms": duration_ms,
             "internal_error_type": self.internal_error_type,

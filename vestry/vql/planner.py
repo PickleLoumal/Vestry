@@ -166,6 +166,15 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
             described_scopes.add((owner, scope))
             message += "; available: {available}"
             context["available"] = ", ".join(schema)
+            if "where" in path and isinstance(relation, Query):
+                params = catalog.resolve(
+                    relation.domain, relation.view
+                ).parameters.model_fields
+                if "start_date" in params and "end_date" in params:
+                    message += (
+                        "; set the reporting window in source parameters.start_date "
+                        "and parameters.end_date"
+                    )
         detail = {
             "type": PydanticCustomError("unknown_field", message, context),
             "loc": location if len(location) > 2 else (*location, *path),
@@ -192,7 +201,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                 bound.append(predicate.model_copy(update={"predicates": children}))
                 continue
             shape = scoped_field(
-                scope, owner, schema, predicate.field, *location, errors=errors
+                scope, owner, schema, predicate.field, *location, "field", errors=errors
             )
             if shape is None:
                 continue

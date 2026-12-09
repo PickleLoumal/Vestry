@@ -20,7 +20,7 @@ Shell commands, including multiline Python and VQL calculations, use the Codex t
 
 ## Ledger access and evidence review
 
-Agent ledger reads and committed writes return VQL results. Additional rows, columns and calculations use a VQL query. Every saved selection retains its VQL result ID, including when the model’s preview budget is exhausted. Ledger receipts are private to the VQL path, including receipts from earlier versions. Approval-mode writes use the VQL proposal contract and its approval receipt.
+Agent ledger reads and committed writes return VQL results. Additional rows, columns and calculations use a VQL query. Every saved selection retains its VQL result ID and publishable answer token, including when the model’s preview budget is exhausted. The native read declaration accepts either one relation or one typed query graph. Relation parameters define the reporting window when declared. Predicates apply to fields of the selected relation. Input rejection identifies the failed constraint and the authored field location before a database read. Ledger receipts are private to the VQL path, including receipts from earlier versions. Approval-mode writes use the VQL proposal contract and its approval receipt.
 
 The relation catalog owns default columns for both native tool reads and Python ledger reads. Explicit selections and aggregations return their requested fields. Listing goals reads the current definition title and lifecycle state. Assessment and factor queries have their own scope.
 

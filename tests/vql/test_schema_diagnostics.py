@@ -615,7 +615,7 @@ async def test_join_repair_lists_only_matching_qualified_fields(field, candidate
     with pytest.raises(ToolInputRepairError) as raised:
         await prepare_vql(program, None, engine=service)
     (error,) = raised.value.details["errors"]
-    assert tuple(error["loc"]) == ("views", 0, "where", 0)
+    assert tuple(error["loc"]) == ("views", 0, "where", 0, "field")
     assert (
         error["msg"]
         == f"Unknown VQL field {field!r} in joined; qualify the field: {candidates}"
@@ -678,7 +678,7 @@ async def test_source_projection_points_to_view_and_unknown_columns_report_toget
     with pytest.raises(ToolInputRepairError) as raised:
         await prepare_vql({"queries": [source], "views": [view]}, None, engine=engine)
     assert [tuple(e["loc"]) for e in raised.value.details["errors"]] == [
-        ("views", 0, "where", 0),
+        ("views", 0, "where", 0, "field"),
         ("views", 0, "order_by", 0, "field"),
         ("views", 0, "columns", 0),
         ("views", 0, "columns", 4),
