@@ -318,7 +318,7 @@ def test_web_proof_preserves_resource_identity_and_rejects_unbacked_quantities()
 
 
 @pytest.mark.asyncio
-async def test_evidence_review_loads_citation_contract_once():
+async def test_grounded_web_answer_finishes_review_without_an_edit():
     from unittest.mock import AsyncMock
 
     from vestry.runtime.loop.source_evidence import TurnEvidenceReview
@@ -340,13 +340,11 @@ async def test_evidence_review_loads_citation_contract_once():
     run.ingest_tool_result(
         call_id="search", tool_name="web_search", drafts=source.drafts
     )
-    reload_skill = AsyncMock(return_value="Cite the source.")
-    review = TurnEvidenceReview(run, "owner", None, AsyncMock(), reload_skill)
+    review = TurnEvidenceReview(run, "owner", None, AsyncMock())
     draft = f"Exports rose. [Source]({url})"
     for allow_revision in (True, False):
         decision = await review.review(draft, {}, allow_revision=allow_revision)
         assert (decision.action, decision.markdown) == ("finalize", draft)
-    reload_skill.assert_awaited_once()
 
 
 @pytest.mark.parametrize("literal_newlines", [False, True])
@@ -497,8 +495,6 @@ async def test_unused_search_does_not_block_a_supported_ledger_answer():
         "action": {"sources": [{"url": "https://example.org/news", "snippet": "Bank news."}]},
     },), run_id="r")
     run.ingest_tool_result(call_id="search", tool_name="web_search", drafts=receipt.drafts)
-    skill = AsyncMock()
-    review = TurnEvidenceReview(run, "owner", None, AsyncMock(), skill)
+    review = TurnEvidenceReview(run, "owner", None, AsyncMock())
     draft = f"The account is Savings{citation_anchor((handle.model_reference,))}."
     assert (await review.review(draft, {}, allow_revision=True)).action == "finalize"
-    skill.assert_awaited_once()

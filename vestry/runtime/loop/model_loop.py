@@ -2595,7 +2595,10 @@ class ModelToolLoop:
                     "Edit only the supplied claim fragments. Each JSON field replaces its "
                     "named span verbatim inside an existing answer. Return one inline "
                     "replacement per field in the original language, preserving supported "
-                    "values and their units. The surrounding answer and tables already exist."
+                    "values and their units. For binding_only fields, change only the "
+                    "evidence binding. Keep the statement, quantity and unit. "
+                    "If there is no matching receipt, return the original fragment. "
+                    "The surrounding answer already exists."
                 )
             if provider_input_projector is not None:
                 provider_request_kwargs["input"] = await provider_input_projector(

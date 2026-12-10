@@ -308,12 +308,14 @@ def test_tool_replay_keeps_retrieved_source_references_in_their_original_scope()
     output = {
         "content": 'Historical [80](value:v267) and [cite:v1]. {"ref":"v1"}',
         "stdout": "[90](value:v999)",
+        "table_token": "[Result](result:v1)",
         "evidence": [{"ref": "v1", "answer_token": "[value:v1]"}],
     }
     assert model_references_in(output, field="tool_output") == {"v1"}
     rebound = rebind_model_references(output, {"v1": "v7"}, field="tool_output")
     assert rebound["content"] == output["content"]
     assert rebound["stdout"] == output["stdout"]
+    assert rebound["table_token"] == "[Result](result:v7)"
     assert rebound["evidence"] == [{"ref": "v7", "answer_token": "[value:v7]"}]
     envelope = {"type": "function_call_output", "output": json.dumps(output)}
     assert model_references_in(envelope) == {"v1"}

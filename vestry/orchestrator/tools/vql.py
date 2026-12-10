@@ -29,6 +29,19 @@ def native_vql_output(published):
     return {**published.preview(20), "proof_refs": list(published.proof_refs)}
 
 
+def native_vql_model_output(output):
+    """Expose the layout action separately from the cell evidence in a VQL receipt."""
+    projected = {key: value for key, value in output.items() if key != "proof_refs"}
+    if "items" in projected:
+        tables = {}
+        for name, item in projected["items"].items():
+            table = item.copy()
+            table["table_token"] = table.pop("answer_token")
+            tables[name] = table
+        projected["items"] = tables
+    return projected
+
+
 def native_vql_preview(output, budget=None):
     """Pack attributable cells first, keeping the full selection available by ID."""
 
@@ -56,7 +69,7 @@ def native_vql_preview(output, budget=None):
         # Each output must remain addressable even when the preview budget is exhausted.
         handle = {
             "result_id": item["result_id"],
-            "answer_token": item["answer_token"],
+            "table_token": item["table_token"],
             "rows": [],
             "rows_previewed": 0,
         }
@@ -113,9 +126,7 @@ def native_vql_result_spec():
     return ToolResultSpec(
         never_persist=True,
         fetch_tool_name=None,
-        model_projector=lambda output: {
-            key: value for key, value in output.items() if key != "proof_refs"
-        },
+        model_projector=native_vql_model_output,
         preview_projector=native_vql_preview,
         event_projector=project_result_activity,
         snapshot_policy=ToolResultSnapshotPolicy.NONE,

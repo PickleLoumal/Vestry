@@ -195,7 +195,16 @@ def test_followup_carries_local_verification_limits_without_repeating_pending_cl
     assert any("UNCITED_VERIFIABLE_CLAIM" in item["reasons"] for item in limits)
     assert all(item["claim_id"] for item in limits)
     assert all("SEMANTIC_CHECK_PENDING" not in item["reasons"] for item in limits)
-    assert not any(item["claim"] == "The service has reopened." for item in limits)
+    claims = {claim.claim_id: claim for claim in answer.attribution.claims}
+    assert all(
+        item["claim_position"] == claims[item["claim_id"]].ordinal + 1
+        for item in limits
+    )
+    assert all("claim" not in item for item in limits)
+    assert all(
+        claims[item["claim_id"]].claim_text != "The service has reopened."
+        for item in limits
+    )
     assert messages[-1] == {"role": "user", "content": "Explain the account balance."}
     assert context.budget.component("verification").item_count == 1
     compacted = build_compacted_history(

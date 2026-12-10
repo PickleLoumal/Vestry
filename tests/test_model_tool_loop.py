@@ -7727,15 +7727,10 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
     )
     draft = "Exports rose by 2.37%. [Source](https://example.org/trade)"
     archived = []
-    skill_loads = []
 
     async def save(snapshot):
         archived.append(snapshot.call_id)
         return ToolResultProofPersistenceResult(status="available", attempts=1)
-
-    async def load_skill():
-        skill_loads.append(True)
-        return "Bind each claim to the retrieved source."
 
     client = _FakeResponsesClient(
         streams=[
@@ -7764,7 +7759,7 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
     )
     loop = ModelToolLoop(
         client=client,
-        evidence_review=TurnEvidenceReview(run, "owner", None, save, load_skill),
+        evidence_review=TurnEvidenceReview(run, "owner", None, save),
         tool_registry=_tool_snapshot(
             {},
             include_native_web_search=True,
@@ -7782,7 +7777,6 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
     checked = check_citation_draft(draft, run.freeze())
     assert checked["checked_citation_groups"] == 1
     assert checked["status"] == "passed"
-    assert skill_loads == [True]
     assert len(client.create_calls) == 2
     assert client.create_calls[-1]["tool_choice"] == "none"
     assert "citation_review" in str(client.create_calls[-1]["input"])
@@ -7938,7 +7932,7 @@ async def test_unfinished_research_resumes_author_before_editing_a_specific_clai
             final.replace("rose", "fell"), json.dumps({"claim_1": "Exports rose by 2.37%."}),
         ))
     ])
-    review = TurnEvidenceReview(run, "owner", None, AsyncMock(), AsyncMock(return_value="Cite the receipt."))
+    review = TurnEvidenceReview(run, "owner", None, AsyncMock())
     events = [e async for e in ModelToolLoop(client=client, evidence_review=review,
         tool_registry=_tool_snapshot({}, include_native_web_search=True),
     ).run(

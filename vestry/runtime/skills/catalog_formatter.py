@@ -68,7 +68,6 @@ def skill_runtime_section(
     catalog_markdown: str,
     recommended_ids: list[str] | tuple[str, ...] | None = None,
     skill_tool_available: bool = True,
-    citation_available: bool = False,
 ) -> str:
     """Skill usage protocol and discovery catalog.
 
@@ -78,14 +77,9 @@ def skill_runtime_section(
     if not skill_tool_available:
         return ""
     recommended_block = _recommended_block(recommended_ids)
-    citation_routing = (
-        " Use Skill(skill=\"citation\") before drafting claims from source evidence."
-        if citation_available
-        else ""
-    )
     return (
         "## Runtime skills\n\n"
         "Load the requested or matching skill before the first domain query or action, including "
-        f"specialized ledger changes.{citation_routing}\n\n"
+        "specialized ledger changes.\n\n"
         f"{catalog_markdown}{recommended_block}"
     )

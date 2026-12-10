@@ -12,6 +12,7 @@ from pydantic import Field, field_serializer, field_validator, model_validator
 
 from vestry.attribution.anchors import MARKER_RE, REFERENCE_LINK_RE
 from vestry.attribution.contracts import SuggestedAction
+from vestry.attribution.quantity_parser import parse_visible_quantities
 from vestry.runtime.contracts import RuntimeModel
 from vestry.runtime.transcript_items import ModelRolloutItem
 
@@ -31,17 +32,34 @@ class CompactionPrefill(RuntimeModel):
     input_tokens: int = Field(ge=0)
 
 
+def _claim_content(text: str) -> tuple:
+    """Compare visible content, allowing equivalent quantities and bindings."""
+    text = REFERENCE_LINK_RE.sub(lambda m: m["label"], text)
+    text = MARKER_RE.sub(lambda m: "" if m["kind"].lower() == "cite" else m[0], text)
+    parts = []
+    offset = 0
+    for number in parse_visible_quantities(text):
+        parts.extend(
+            (text[offset : number.start].strip(), number.decimal_value, number.unit)
+        )
+        offset = number.end
+    return (*parts, text[offset:].strip())
+
+
 class CitationRevision(RuntimeModel):
     draft: str
     ranges: tuple[tuple[int, int], ...]
     suggested_actions: tuple[SuggestedAction, ...] = ()
+    binding_only: tuple[str, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
 
     @field_validator("ranges", mode="before")
     @classmethod
     def restore_ranges(cls, value):
         return tuple(tuple(pair) for pair in value)
 
-    @field_validator("suggested_actions", mode="before")
+    @field_validator("suggested_actions", "binding_only", mode="before")
     @classmethod
     def restore_actions(cls, value):
         return tuple(value)
@@ -85,6 +103,11 @@ class CitationRevision(RuntimeModel):
         previous = 0
         for key, (start, end) in zip(self.claims, self.ranges, strict=True):
             replacement = edits[key]
+            original = self.draft[start:end]
+            if key in self.binding_only and _claim_content(original) != _claim_content(
+                replacement
+            ):
+                replacement = original
             # Each target belongs to one inline container. A citation edit cannot
             # create another paragraph, an embedded table or a sibling cell.
             if replacement != self.draft[start:end] and (

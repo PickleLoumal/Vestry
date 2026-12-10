@@ -1008,7 +1008,7 @@ def answer_verification_state(
             limitations.append(
                 {
                     "claim_id": assessment.claim_id,
-                    "claim": claims[assessment.claim_id].claim_text,
+                    "claim_position": claims[assessment.claim_id].ordinal + 1,
                     "status": assessment.status,
                     "reasons": reasons,
                 }

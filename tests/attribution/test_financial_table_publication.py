@@ -1,5 +1,6 @@
 """Draft checks, authoring recovery and final publication agree on financial cells."""
 
+import json
 from unittest.mock import AsyncMock
 
 import pytest
@@ -41,6 +42,10 @@ async def test_missing_financial_cells_return_to_research_before_publication(
         allow_revision=True,
     )
     assert review.action == "select_result" and review.revision is None
+    assert review.feedback == next(
+        issue["detail"] for issue in check["issues"]
+        if issue["code"] == "LEDGER_TABLE_REQUIRES_RESULT"
+    )
     exhausted = await TurnEvidenceReview(run, None, None, AsyncMock()).review(
         draft,
         {},
@@ -86,6 +91,77 @@ def test_citation_editor_cannot_insert_another_table_into_a_claim(replacement):
     assert revision.apply({"claim_1": "[12.00 HKD](value:v2)"}) == draft.replace(
         "待核对", "[12.00 HKD](value:v2)"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("currencies", "statement", "exception_index"),
+    [
+        (["HKD", "HKD", "HKD"], "都是港币。", None),
+        (["HKD", "EUR", "HKD"], "只有 Meal 1 是欧元。", 1),
+    ],
+)
+async def test_ledger_conclusion_cites_its_fields_without_materializing_amounts(
+    currencies, statement, exception_index
+):
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_domain_protocol import engine
+    from vestry.attribution.anchors import citation_anchor
+
+    native = NativeRuntime(engine(n=3, currencies=currencies)[0])
+    receipt = await native.query(
+        {"domain": "transaction", "columns": ["description", "currency", "amount"]}
+    )
+    rows = receipt.result["items"]["selected"]["rows"]
+    refs = [row["currency"]["ref"] for row in rows]
+    if exception_index is not None:
+        refs.append(rows[exception_index]["description"]["ref"])
+    answer = AnswerAttributor.compile(
+        raw_markdown=statement + citation_anchor(tuple(refs)),
+        evidence=native.run.freeze(),
+    )
+
+    assert answer.document.plain_text == statement
+    assert [block.type for block in answer.document.blocks] == ["paragraph"]
+    actual = {b.evidence_id for e in answer.attribution.edges for b in e.bindings}
+    index = native.run.reference_index()
+    assert actual == {index.evidence_for_reference(ref).evidence_id for ref in refs}
+    assert GuardianAgent().validate(answer).is_valid
+
+
+@pytest.mark.asyncio
+async def test_evidence_catalog_supplements_only_cells_missing_from_replay():
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_domain_protocol import engine
+    from vestry.orchestrator.tools.vql import native_vql_model_output
+    from vestry.runtime.loop.evidence_catalog import project_evidence_catalog
+
+    native = NativeRuntime(engine(n=3)[0])
+    receipt = await native.query({"domain": "transaction", "columns": ["amount"]})
+    preview = native_vql_model_output(receipt.preview(1))
+    rows = receipt.result["items"]["selected"]["rows"]
+    index = native.run.reference_index()
+    selected = {
+        index.evidence_for_reference(row["amount"]["ref"]).evidence_id for row in rows
+    }
+    history = [
+        {"type": "function_call", "name": "vql_query", "call_id": "read"},
+        {
+            "type": "function_call_output",
+            "call_id": "read",
+            "output": json.dumps(preview),
+        },
+    ]
+    snapshot = native.run.freeze()
+    with_receipt = project_evidence_catalog(
+        snapshot, evidence_ids=selected, provider_input=history
+    )
+    compacted = project_evidence_catalog(snapshot, evidence_ids=selected)
+    assert with_receipt.evidence_ids == compacted.evidence_ids == selected
+    token = rows[0]["amount"]["answer_token"]
+    assert token in compacted.text and token not in with_receipt.text
+    for row in rows[1:]:
+        assert row["amount"]["answer_token"] in with_receipt.text
 
 
 @pytest.mark.asyncio
@@ -520,6 +596,39 @@ async def test_scalar_comparison_keeps_source_fields_in_history(forecast):
         ]
         draft = model_visible_answer_text(result.document, result.attribution)
         assert draft.count("vql://results/") == 3
+
+
+async def test_numeric_binding_edit_preserves_the_claim_on_resume(forecast):
+    native, items = forecast
+    token = items["差额"]["rows"][0]["value"]["answer_token"]
+    # When a follow-up requests an explanation, earlier evidence supports its
+    # narrative without selecting the previous question's scalar-only format.
+    reviewer = TurnEvidenceReview(native.run, None, None, native.persist)
+    reviewer.request_evidence_offset = native.run.evidence_count
+    original = f"预计结余为 {token}。\n\n收入为 1,500.00 HKD。"
+    review = await reviewer.review(original, {}, allow_revision=True)
+    candidates = json.loads(review.feedback)["evidence"]
+    assert any("answer_token" in cell for cell in candidates)
+    assert all(
+        "table_token" not in cell and not cell["field"].endswith(".result_id")
+        for cell in candidates
+    )
+    scope = CitationRevision.model_validate_json(review.revision.model_dump_json())
+    assert scope.binding_only == ("claim_1",)
+    for bad in ("", "收入为正。", f"预计支出为 {token}。"):
+        assert scope.apply({"claim_1": bad}) == original
+    bound = items["收入"]["rows"][0]["value"]["answer_token"]
+    fixed = scope.apply({"claim_1": f"收入为 {bound}。"})
+    assert (
+        bound in fixed
+        and check_citation_draft(fixed, native.run.freeze())["status"] == "passed"
+    )
+
+    for unsupported in ("收入为 1,500.00 USD。", "运费为 1,500.00 HKD。"):
+        other = await reviewer.review(
+            f"预计结余为 {token}。\n\n{unsupported}", {}, allow_revision=True
+        )
+        assert other.revision.binding_only == ()
 
 
 @pytest.mark.parametrize(

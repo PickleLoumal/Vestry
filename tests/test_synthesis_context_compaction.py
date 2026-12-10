@@ -355,7 +355,11 @@ async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypa
         evidence_catalog=catalog,
     ).assemble()
     expected = assembled.provider_input()
-    assert expected[1] == {"role": "system", "content": catalog}
+    assert expected[1]["role"] == "user"
+    assert expected[1]["content"].startswith(
+        '<codex_internal_context source="attribution_evidence">'
+    )
+    assert catalog in expected[1]["content"]
     plan = execution._transcript_compaction_plan(
         snapshot=assembled,
         history_start=3,
@@ -1540,7 +1544,7 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
     assert len(serialized) < 10_000
     assert [item.get("role") for item in result.next_input] == [
         "system",
-        "system",
+        "user",
         "user",
         "user",
     ]

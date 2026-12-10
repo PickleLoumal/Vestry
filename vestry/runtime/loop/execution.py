@@ -160,6 +160,7 @@ from vestry.runtime.loop.context_assembly import (
     ContextBudget,
     ContextSnapshot,
     MessageTranscriptStore,
+    evidence_context,
 )
 from vestry.runtime.loop.evidence_catalog import (
     evidence_ids_referenced_by_provider_input,
@@ -228,6 +229,7 @@ from vestry.runtime.transcript_items import (
     ContextCheckpointCapsule,
     ModelResponseItem,
     contextual_user_message,
+    is_contextual_user_message,
     provider_input_from_response_items,
     provider_message_content_from_chat_input,
     response_item_from_message,
@@ -1542,8 +1544,6 @@ def _skill_prompt_section(
             allowed_skill_ids=allowed,
         ),
         recommended_ids=recommended_skill_ids,
-        citation_available=registry.is_available("citation")
-        and (allowed is None or "citation" in allowed),
     )
 
 
@@ -1639,7 +1639,7 @@ def _frontier_canonical_initial_context(
 ) -> list[dict[str, Any]]:
     initial_context = [{"role": "system", "content": system_prompt}]
     if evidence_catalog:
-        initial_context.append({"role": "system", "content": evidence_catalog})
+        initial_context.append(evidence_context(evidence_catalog))
     initial_context.extend(dict(item) for item in developer_context)
     return initial_context
 
@@ -2853,29 +2853,29 @@ class AgentTurnExecutor:
             source_snapshots=source_snapshots,
         )
         initial_snapshot = attribution_run.freeze()
+        history = (
+            ContextAssembler(
+                system_prompt="",
+                query="",
+                transcript_store=admitted.transcript_store,
+                attribution_snapshot=initial_snapshot,
+            ).assemble().provider_input()
+            if not (admitted.resume.is_resume or admitted.is_direct) else []
+        )
         initial_evidence_ids = (
             frozenset()
             if admitted.resume.is_resume
             else select_initial_evidence_ids(
                 initial_snapshot,
                 historical_evidence_ids=evidence_ids_referenced_by_provider_input(
-                    initial_snapshot,
-                    ContextAssembler(
-                        system_prompt="",
-                        query="",
-                        transcript_store=admitted.transcript_store,
-                        attribution_snapshot=initial_snapshot,
-                    )
-                    .assemble()
-                    .provider_input()
-                    if not admitted.is_direct
-                    else [],
+                    initial_snapshot, history
                 ),
             )
         )
         projection = project_evidence_catalog(
             initial_snapshot,
             evidence_ids=initial_evidence_ids,
+            provider_input=history,
         )
         initial_catalog = projection.text
         visible_evidence_ids = projection.evidence_ids
@@ -3055,7 +3055,7 @@ class AgentTurnExecutor:
             if attribution.initial_evidence_catalog:
                 items.insert(
                     1,
-                    {"role": "system", "content": attribution.initial_evidence_catalog},
+                    evidence_context(attribution.initial_evidence_catalog),
                 )
             receipts = (
                 await _restore_proposal_tool_results(
@@ -3081,10 +3081,7 @@ class AgentTurnExecutor:
                     *admitted.developer_context,
                     *(
                         [
-                            {
-                                "role": "system",
-                                "content": attribution.initial_evidence_catalog,
-                            }
+                            evidence_context(attribution.initial_evidence_catalog)
                         ]
                         if attribution.initial_evidence_catalog
                         else []
@@ -3320,20 +3317,11 @@ class AgentTurnExecutor:
             tool_runtime_state.bind_financial_mission(mission_planning_gate.binding)
         from vestry.prompts.receipts import record_usage
 
-        async def reload_citation_skill() -> str | None:
-            from vestry.runtime.skills.skill_tool import skill_tool_handler
-
-            entry = await skill_tool_handler({"skill": "citation", "args": "reload"})
-            return entry.get("protocol_markdown")
-
         loop = ModelToolLoop(
             evidence_review=TurnEvidenceReview(
                 run=attribution.run, user_id=checkpoint_user_id,
                 ledger_id=turn_context.active_ledger_id, snapshot_sink=attribution.source_snapshots.persist,
                 start_checking=context.start_evidence_checking,
-                reload_citation_skill=reload_citation_skill if any(
-                    tool.name == SKILL_TOOL_NAME for tool in tool_registry.exposed_tool_defs
-                ) else None,
             ),
             client=context.provider.client,
             on_context_window_exceeded=(
@@ -3672,6 +3660,7 @@ class AgentTurnExecutor:
             item
             for item in exact_provider_input
             if item.get("role") in {"system", "developer"}
+            or is_contextual_user_message(item, expected_source="attribution_evidence")
         ]
         if not summarization_prefix:
             summarization_prefix = [{"role": "system", "content": system_prompt}]
@@ -3726,6 +3715,9 @@ class AgentTurnExecutor:
                     item
                     for item in exact_provider_input
                     if item.get("role") not in {"system", "developer"}
+                    and not is_contextual_user_message(
+                        item, expected_source="attribution_evidence"
+                    )
                 ],
                 provider_input=exact_provider_input,
                 input_budget=input_budget,
@@ -3756,7 +3748,8 @@ class AgentTurnExecutor:
             ],
         )
         evidence_catalog = _format_evidence_catalog(
-            evidence_snapshot, evidence_ids=evidence_ids
+            evidence_snapshot, evidence_ids=evidence_ids,
+            provider_input=provider_input_from_response_items(replacement_history[:-1]),
         )
         canonical_initial_context = _frontier_canonical_initial_context(
             system_prompt=system_prompt,
@@ -3973,7 +3966,8 @@ class AgentTurnExecutor:
             )
         )
         evidence_catalog = _format_evidence_catalog(
-            attribution_snapshot, evidence_ids=retained_evidence_ids
+            attribution_snapshot, evidence_ids=retained_evidence_ids,
+            provider_input=result.messages[:-1],
         )
         replacement_store = MessageTranscriptStore(
             messages=tuple(result.messages),

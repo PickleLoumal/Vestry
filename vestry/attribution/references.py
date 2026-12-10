@@ -52,7 +52,13 @@ _REFERENCE_FIELDS = frozenset(
     {"ref", "refs", "model_ref", "formula_ref", "evidence_ref"}
 )
 _REFERENCE_MARKER_FIELDS = frozenset(
-    {"answer_token", "authored_output", "value_marker", "citation_marker"}
+    {
+        "answer_token",
+        "table_token",
+        "authored_output",
+        "value_marker",
+        "citation_marker",
+    }
 )
 
 
@@ -214,7 +220,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
     raw_metadata = item.get("metadata")
     metadata = raw_metadata if isinstance(raw_metadata, Mapping) else {}
     if isinstance(metadata.get("vql_result"), Mapping):
-        return {"ref": reference, "answer_token": result_anchor(reference)}
+        return {"ref": reference, "table_token": result_anchor(reference)}
     # Earlier snapshots captured memory passages as typed string facts.
     # Keep their immutable proof, but present the same citation as a fresh read.
     memory_passage = (
