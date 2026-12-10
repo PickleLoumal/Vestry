@@ -4737,7 +4737,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:09724f3b53c0217058946d9e56f2ae7df86f7d6fc83123944dc126bf45122c79",
+        "schema_digest": "sha256:5a5a113db762ea86a795d61a2beeb018f836e957677416c96cb5b70f856d0c92",
         "tool_ref": "vql_query@1"
       },
       "display": {
@@ -4770,7 +4770,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Query the ledger directly. Set domain and optional view. Pass the relation's reporting window in parameters. where filters returned fields; group_by and aggregates summarize those rows. financial.expense_categories returns category amount, percentage and transaction count together. account.balance_history returns monthly account balances and their changes. Each output table includes a result_id for reuse. Its answer_token displays the table on a separate line. Use the cell's answer_token at each exact value in prose. rows_previewed marks a partial display; row_count covers the complete selected table. Use program for joins, windows, metrics or multiple outputs. Reuse an existing result with program.reuse when its snapshot, filters, columns, grain and limits cover the next selection. Query the source for broader coverage or newer data. vql_describe provides the contract.",
+        "description": "Query the ledger directly. Set domain and optional view. Pass the relation's reporting window in parameters. where filters returned fields; group_by and aggregates summarize those rows. financial.expense_categories returns category amount, percentage and transaction count together. account.balance_history returns monthly account balances and their changes. For a numerical answer, program.publish selects the final metrics and their short labels. Other queries return reusable results. rows_previewed marks a partial display; row_count covers the selection. Use program for joins, windows, metrics or multiple outputs. Reuse an existing result with program.reuse when its snapshot, filters, columns, grain and limits cover the next selection. Query the source for broader coverage or newer data. vql_describe provides the contract.",
         "name": "vql_query",
         "parameters": {
           "$defs": {
@@ -5887,6 +5887,19 @@
                   "default": null,
                   "description": "Named relations to return. Omit to return terminal relations (those not consumed by another operator).",
                   "title": "Outputs"
+                },
+                "publish": {
+                  "additionalProperties": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "description": "Finish a numbers-only request with these computed metrics. Map each requested metric name to its short display label in the user's language. The server publishes those values and their evidence. Use the user's stated premises directly. Omit while exploring or when an assumption you introduced needs an explanation.",
+                  "propertyNames": {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  "title": "Publish",
+                  "type": "object"
                 },
                 "queries": {
                   "items": {

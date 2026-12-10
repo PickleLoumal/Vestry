@@ -294,3 +294,50 @@ async def test_equal_values_in_different_selections_cannot_substitute_for_coordi
     assert [issue.code for issue in checked.attribution.issues] == [
         "LEDGER_TABLE_REQUIRES_RESULT"
     ]
+
+
+@pytest.fixture
+async def forecast():
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_domain_protocol import engine
+
+    native = NativeRuntime(engine()[0])
+    selected = await native.query(
+        {
+            "metrics": [
+                {"name": "收入", "expression": "quantity(1500, 'HKD')"},
+                {"name": "支出", "expression": "quantity(1200, 'HKD')"},
+                {
+                    "name": "差额",
+                    "expression": "收入 - 支出",
+                },
+            ],
+            "outputs": ["收入", "支出", "差额"],
+            "publish": {"差额": "预计结余"},
+        }
+    )
+    return native, selected.result["items"]
+
+
+async def test_scalar_comparison_keeps_source_fields_in_history(forecast):
+    from vestry.runtime.transcript_items import model_visible_answer_text
+
+    native, items = forecast
+    cells = [item["rows"][0]["value"]["answer_token"] for item in items.values()]
+    draft = "| A | B | C |\n| --- | --- | --- |\n| " + " | ".join(cells) + " |"
+    for _ in range(2):
+        result = _compile_answer_for_delivery(
+            draft=draft, snapshot=native.run.freeze(), visibility="user"
+        )
+        report = GuardianAgent().validate(result)
+        assert report.is_valid and report.checked_mention_count == 3
+        assert result.document.plain_text.splitlines() == [
+            "收入",
+            "支出",
+            "预计结余",
+            "1,500.00 HKD",
+            "1,200.00 HKD",
+            "300.00 HKD",
+        ]
+        draft = model_visible_answer_text(result.document, result.attribution)
+        assert draft.count("vql://results/") == 3

@@ -116,7 +116,11 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
             per_unit=shape.get("per_unit"),
         )
     measure = shape.get("measure")
-    if expression == "x0" and metric.scenario_id is None and operands:
+    label = (output.get("plan") or {}).get("publish", {}).get(metric.name)
+    if (
+        expression == "x0" and operands
+        and not (metric.scenario_id or label)
+    ):
         selector = next(iter(metric.bound.operands.values()))
         return _field_projection(
             items[selector.source], selector.field, operands[0].locator
@@ -149,7 +153,7 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
         source_authority="current_run_derivation",
         **derivation_origin(operands, scenario_id=metric.scenario_id),
         **({"semantic_role": "formula_constant"} if not metric.bound.operands else {}),
-        label=metric.name,
+        label=label or metric.name,
         locator=locator,
         numeric_value=value,
         literal=CanonicalLiteral(
@@ -197,7 +201,7 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
         "columns": {
             "value": {
                 "type": "quantity",
-                "label": metric.name,
+                "label": label or metric.name,
                 "description": metric.expression,
                 "unit": unit,
                 "currency": currency,
