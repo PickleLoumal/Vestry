@@ -45,8 +45,8 @@ when they affect the decision.
 
 For a financial projection, allocate opening capital across reserves, operating
 cash, obligations and goals; the remainder is investable capital. Calculate
-recurring income less the package's spending,
-then the surplus remaining after all proposed goal contributions. Compare each
+income less included spending as period surplus. Deduct proposed goal contributions
+separately to show cash still available to allocate. Compare each
 goal's required contribution with its available funding as a calculated gap,
 alongside its other configured criteria. Sum itemized spending changes into the
 package's total change and resulting savings rate. Interpret those same results
