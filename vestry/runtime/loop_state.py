@@ -121,6 +121,7 @@ class ResponsesLoopState(RuntimeModel):
     resolved_max_tool_calls: int | None = Field(ge=0)
     response_items: tuple[ModelRolloutItem, ...]
     empty_response_count: int = Field(ge=0)
+    request_evidence_offset: int = Field(default=0, ge=0, exclude_if=lambda v: not v)
     rejected_call_signatures: tuple[str, ...] = ()
     citation_revision: CitationRevision | None = Field(default=None, exclude_if=lambda value: value is None)
     citation_revision_count: int = Field(

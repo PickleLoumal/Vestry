@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from urllib.parse import quote
 
-from vestry.attribution.anchors import citation_anchor, result_anchor
+from vestry.attribution.anchors import citation_anchor, fact_anchor, result_anchor
 from vestry.attribution.contracts import EvidenceDraft, EvidenceItem
 from vestry.attribution.quantity_parser import parse_visible_quantities
 from vestry.attribution.references import UNBOUND_REFERENCE_RE, model_evidence_cell, model_references_in
@@ -442,6 +442,27 @@ class TurnEvidenceReview:
     start_checking: Callable[[], None] | None = None
     _citation_guidance: str | None = field(default=None, init=False, repr=False)
 
+    request_evidence_offset: int = 0
+
+    def requested_values(self) -> tuple[str, ...]:
+        for item in reversed(self.run.evidence_since(self.request_evidence_offset)):
+            if (
+                item.origin_run_id == self.run.run_id
+                and item.tool_name == "vql"
+                and "published_fields" in item.metadata
+            ):
+                return tuple(item.metadata["published_fields"])
+        return ()
+
+    def selected_answer(self) -> str:
+        markdown = "\n\n".join(fact_anchor(ref) for ref in self.requested_values())
+        if (
+            markdown
+            and check_citation_draft(markdown, self.run.freeze())["status"] == "passed"
+        ):
+            return markdown
+        return ""
+
     async def admit(self, items: tuple[dict[str, Any], ...]) -> None:
         sources = native_search_evidence_sources(items, run_id=self.run.run_id)
         if not sources:
@@ -472,6 +493,8 @@ class TurnEvidenceReview:
         allow_revision: bool,
         visible_evidence_ids: Collection[str] = (),
     ) -> DraftReview:
+        if selected := self.selected_answer():
+            return DraftReview(selected)
         visible = [
             item
             for item in self.run.evidence_since(0)

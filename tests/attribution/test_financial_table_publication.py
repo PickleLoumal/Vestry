@@ -319,6 +319,185 @@ async def forecast():
     return native, selected.result["items"]
 
 
+async def test_direct_result_survives_wrong_missing_and_table_only_answers(forecast):
+    native, items = forecast
+    review = TurnEvidenceReview(native.run, None, None, native.persist)
+    income, expense, net = (
+        item["rows"][0]["value"]["answer_token"] for item in items.values()
+    )
+    correct = f"预计结余为 {net}。"
+    assert items["差额"]["fact_token"] == review.selected_answer()
+    both = f"收入为 {income}。{correct}"
+    for incomplete in (
+        both, correct,
+        f"预计结余为 {income}。",
+        f"预计为正。收入 {income}。支出 {expense}。",
+        f"`{net}`",
+        items["差额"]["answer_token"],
+    ):
+        assert (
+            await review.review(incomplete, {}, allow_revision=True)
+        ).action == "finalize", incomplete
+        last = await review.review(incomplete, {}, allow_revision=False)
+        answer = _compile_answer_for_delivery(
+            draft=last.markdown, snapshot=native.run.freeze(), visibility="user"
+        )
+        assert answer.document.plain_text == "预计结余: 300.00 HKD"
+        assert GuardianAgent().validate(answer).is_valid
+
+    # Reading the previous turn's answers does not impose its question on a follow-up.
+    later = AttributionRun.open(run_id="another-turn", session_id=native.run.session_id)
+    snapshot = native.run.freeze()
+    later.import_snapshot(
+        snapshot, evidence_ids=tuple(e.evidence_id for e in snapshot.evidence)
+    )
+    request = "以前的预算采用了当时的汇率。"
+    followup = await TurnEvidenceReview(later, None, None, native.persist).review(
+        request,
+        {},
+        allow_revision=True,
+        visible_evidence_ids=tuple(e.evidence_id for e in later.freeze().evidence),
+    )
+    assert (followup.action, followup.markdown) == ("finalize", request)
+
+
+async def test_exploration_cannot_extend_a_published_projection(forecast):
+    native, _ = forecast
+    review = TurnEvidenceReview(native.run, None, None, native.persist)
+    original = review.selected_answer()
+    metrics = [
+        {"name": "income", "expression": "quantity(1500, 'HKD')"},
+        {"name": "outlay", "expression": "quantity(1200, 'HKD')"},
+    ]
+    await native.query({"metrics": metrics})
+    assert review.selected_answer() == original
+    await native.query({
+        "metrics": metrics, "publish": {"income": "预计收入", "outlay": "预计支出"},
+    })
+    answer = _compile_answer_for_delivery(
+        draft=review.selected_answer(), snapshot=native.run.freeze(), visibility="user"
+    )
+    assert answer.document.plain_text.splitlines() == [
+        "预计收入: 1,500.00 HKD", "", "预计支出: 1,200.00 HKD",
+    ]
+    assert GuardianAgent().validate(answer).checked_mention_count == 2
+
+
+async def test_explicit_publication_owns_the_numeric_answer(forecast):
+    native, items = forecast
+    review = TurnEvidenceReview(native.run, None, None, native.persist)
+    net = items["差额"]["rows"][0]["value"]["answer_token"]
+    draft = f"预计结余为 {net}。\n\n另有 9,999.00 HKD。"
+    assert (await review.review(draft, {}, allow_revision=True)).action == "finalize"
+    final = await review.review(draft, {}, allow_revision=False)
+    answer = _compile_answer_for_delivery(
+        draft=final.markdown, snapshot=native.run.freeze(), visibility="user"
+    )
+    assert answer.document.plain_text == "预计结余: 300.00 HKD"
+    assert GuardianAgent().validate(answer).is_valid
+
+
+async def test_history_keeps_published_result_and_drops_replaced_provider_text(
+    forecast,
+):
+    from tests.test_model_tool_loop import _FakeResponsesClient
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDone,
+        ResponseCompleted,
+    )
+    from vestry.runtime.loop.model_loop import (
+        LoopProgressPolicy,
+        ModelToolLoop,
+        RuntimeCompleted,
+    )
+    from vestry.runtime.transcript_items import model_visible_answer_text
+
+    native, _ = forecast
+    draft = "结余为正。"
+    raw = {
+        "type": "message",
+        "id": "answer",
+        "role": "assistant",
+        "phase": "final_answer",
+        "status": "completed",
+        "content": [{"type": "output_text", "text": draft, "annotations": []}],
+    }
+    client = _FakeResponsesClient(
+        [
+            [
+                ResponseAssistantMessageDone("answer", "final_answer", draft, 0),
+                ResponseCompleted(response_id="r", usage={}, provider_output=(raw,)),
+            ]
+        ]
+    )
+    review = TurnEvidenceReview(native.run, None, None, native.persist)
+    loop = ModelToolLoop(
+        client=client, evidence_review=review,
+        progress_policy=LoopProgressPolicy(max_citation_revisions=0),
+    )
+    events = [
+        e
+        async for e in loop.run(
+            model="test", input="本月预计结余", metadata={"provider": "deepseek"}
+        )
+    ]
+    terminal = next(e for e in events if isinstance(e, RuntimeCompleted))
+    assert "provider_item" not in terminal.final_response_identity
+    assert terminal.final_response_identity["item_id"] == "answer"
+    answer = _compile_answer_for_delivery(
+        draft=review.selected_answer(), snapshot=native.run.freeze(), visibility="user"
+    )
+    replay = model_visible_answer_text(answer.document, answer.attribution)
+    restored = _compile_answer_for_delivery(
+        draft=replay, snapshot=native.run.freeze(), visibility="user"
+    )
+    assert restored.document.plain_text == answer.document.plain_text
+    assert GuardianAgent().validate(restored).checked_mention_count == 1
+
+
+async def test_zero_and_empty_recalculations_supersede_an_old_estimate(forecast):
+    native, _ = forecast
+    await native.query(
+        {
+            "metrics": [
+                {
+                    "name": "net",
+                    "expression": "quantity(0, 'HKD')",
+                },
+            ],
+            "publish": {"net": "预计结余"},
+        }
+    )
+    review = TurnEvidenceReview(native.run, None, None, native.persist)
+    answer = _compile_answer_for_delivery(
+        draft=review.selected_answer(), snapshot=native.run.freeze(), visibility="user"
+    )
+    assert answer.document.plain_text == "预计结余: 0.00 HKD"
+
+    await native.query(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "views": [
+                {
+                    "name": "absent",
+                    "source": "tx",
+                    "where": [
+                        {"field": "description", "op": "eq", "value": "missing-row"}
+                    ],
+                }
+            ],
+            "metrics": [
+                {
+                    "name": "net",
+                    "expression": "absent.amount",
+                },
+            ],
+            "publish": {"net": "预计结余"},
+        }
+    )
+    assert review.requested_values() == ()
+
+
 async def test_scalar_comparison_keeps_source_fields_in_history(forecast):
     from vestry.runtime.transcript_items import model_visible_answer_text
 
@@ -341,3 +520,48 @@ async def test_scalar_comparison_keeps_source_fields_in_history(forecast):
         ]
         draft = model_visible_answer_text(result.document, result.attribution)
         assert draft.count("vql://results/") == 3
+
+
+@pytest.mark.parametrize(
+    ("turns", "empty_limit", "error"),
+    [(4, 1, "no complete action or answer"), (1, 3, "provider turn budget")],
+)
+async def test_stalled_provider_uses_only_a_current_answer(
+    forecast, turns, empty_limit, error
+):
+    from tests.test_model_tool_loop import _FakeResponsesClient
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted
+    from vestry.runtime.loop.model_loop import (
+        LoopProgressPolicy,
+        ModelToolLoop,
+        RuntimeTextDelta,
+    )
+
+    native, _ = forecast
+    review = TurnEvidenceReview(native.run, None, None, native.persist)
+
+    async def finish():
+        loop = ModelToolLoop(
+            client=_FakeResponsesClient(
+                [[ResponseCompleted(response_id="empty", usage={})]]
+            ),
+            evidence_review=review,
+            progress_policy=LoopProgressPolicy(
+                max_provider_turns=turns, max_empty_responses=empty_limit
+            ),
+        )
+        return [
+            event
+            async for event in loop.run(model="test", input="本月预计结余")
+            if isinstance(event, RuntimeTextDelta)
+        ]
+
+    (published,) = await finish()
+    answer = _compile_answer_for_delivery(
+        draft=published.text, snapshot=native.run.freeze(), visibility="user"
+    )
+    assert answer.document.plain_text == "预计结余: 300.00 HKD"
+    assert GuardianAgent().validate(answer).is_valid
+    review.request_evidence_offset = native.run.evidence_count
+    with pytest.raises(RuntimeError, match=error):
+        await finish()

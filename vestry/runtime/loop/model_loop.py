@@ -1547,6 +1547,15 @@ class ModelToolLoop:
                 )
             ]
 
+        evidence_review = (
+            self._evidence_review
+            if isinstance(self._evidence_review, TurnEvidenceReview) else None
+        )
+        if evidence_review and restored_loop_state:
+            evidence_review.request_evidence_offset = (
+                restored_loop_state.request_evidence_offset
+            )
+
         async def _drain_pending_turn_input(
             *,
             provider_turn: int,
@@ -1581,6 +1590,10 @@ class ModelToolLoop:
                         consumed_input_ordinal or 0, pending.ordinal
                     )
             if accepted_items:
+                if evidence_review:
+                    evidence_review.request_evidence_offset = (
+                        evidence_review.run.evidence_count
+                    )
                 citation_revision_count = 0
                 citation_revision = None
                 empty_response_count = 0
@@ -1600,6 +1613,9 @@ class ModelToolLoop:
                 resolved_max_tool_calls=resolved_max_tool_calls,
                 response_items=tuple(rollout_response_items),
                 empty_response_count=empty_response_count,
+                request_evidence_offset=(
+                    evidence_review.request_evidence_offset if evidence_review else 0
+                ),
                 citation_revision_count=citation_revision_count,
                 citation_revision=citation_revision,
                 rejected_call_signatures=tuple(sorted(rejected_call_signatures)),
@@ -1903,10 +1919,6 @@ class ModelToolLoop:
                 allow_compaction=not reject_response,
             )
             turn_index += 1
-            if empty_response_count >= self._progress_policy.max_empty_responses:
-                raise RuntimeError(
-                    "Provider repeatedly returned no complete action or answer"
-                )
 
         replayed_input_count = input_count if input_kind != "request" else 0
         if self._evidence_review and restored_loop_state and recorded_web_search_item_ids:
@@ -1981,6 +1993,30 @@ class ModelToolLoop:
 
         while True:
             final_body = self._tool_runtime_state.final_answer_markdown
+            if not final_body and current_previous_response_id and evidence_review:
+                final_body = evidence_review.selected_answer() or None
+            stalled = (
+                empty_response_count > 0
+                and empty_response_count >= self._progress_policy.max_empty_responses
+            )
+            if stalled or turn_index >= self._progress_policy.max_provider_turns:
+                # A stalled citation editor cannot discard the draft it was editing.
+                if not final_body and citation_revision:
+                    final_body = citation_revision.draft
+                    if evidence_review:
+                        final_body = (await evidence_review.review(
+                            final_body, {}, allow_revision=False,
+                            visible_evidence_ids=visible_evidence_ids,
+                        )).markdown
+                if not final_body or not current_previous_response_id:
+                    if stalled:
+                        raise RuntimeError(
+                            "Provider repeatedly returned no complete action or answer"
+                        )
+                    raise RuntimeError(
+                        "Unable to complete this request within "
+                        "the provider turn budget."
+                    )
             context_items = current_input if isinstance(current_input, list) else _provider_input_items(current_input)
             review_index = next((
                 i for i in reversed(range(len(context_items)))
@@ -2029,6 +2065,9 @@ class ModelToolLoop:
                 yield RuntimeCompleted(
                     response_id=current_previous_response_id,
                     usage=accumulated_usage,
+                    suggested_actions=(
+                        citation_revision.suggested_actions if citation_revision else ()
+                    ),
                     response_items=tuple(rollout_response_items),
                     final_response_identity={
                         "response_id": current_previous_response_id,
@@ -2039,10 +2078,6 @@ class ModelToolLoop:
                     },
                 )
                 return
-            if turn_index >= self._progress_policy.max_provider_turns:
-                raise RuntimeError(
-                    "Unable to complete this request within the provider turn budget."
-                )
             final_response_identity = None
             if (
                 editing_answer
@@ -4130,9 +4165,6 @@ class ModelToolLoop:
                     edits = None
                 final_text = citation_revision.apply(edits)
                 actions = citation_revision.suggested_actions
-                if final_response_identity:
-                    final_response_identity.pop("provider_item", None)
-                    final_response_identity.pop("native_provider", None)
             elif submissions is not None or selected_final_item.has_structured_answer:
                 try:
                     answer = ModelAnswer.model_validate(
@@ -4198,6 +4230,12 @@ class ModelToolLoop:
                         allow_compaction=False,
                     )
                     continue
+            if final_response_identity and (
+                editing_answer or final_text != selected_final_item.text
+            ):
+                # Native output can be replayed verbatim only for the text published.
+                final_response_identity.pop("provider_item", None)
+                final_response_identity.pop("native_provider", None)
             if (
                 frontier_checkpoint_sink is not None
                 and pending_input_source is not None
