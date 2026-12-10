@@ -309,46 +309,24 @@ class FollowUpQuestion(SuggestedAction):
 
 
 class ModelAnswer(BaseModel):
-    """The native structured response, before deterministic answer compilation."""
+    """Submit the answer to the current request in the user's language."""
 
     model_config = ConfigDict(extra="forbid")
     markdown: str = Field(
         description=(
-            "Complete user-facing Markdown answer, with evidence links, card "
-            "references and memory citations. Place a retrieved page link or its citation "
-            "at the supported clause for web claims. Compose this field first."
+            "Answer the current question in sourced Markdown. For a property check, "
+            "give one short confirmation with the checked field refs [cite:v4,v8], "
+            "or name only the exceptions and their actual values. Give the records "
+            "when requested. Disclose material assumptions in estimates."
         )
     )
     suggested_actions: list[FollowUpQuestion] = Field(
         max_length=3,
         description=(
-            "Compose related follow-ups after the complete markdown answer. "
-            "Their purpose is continued discovery: a satisfactory answer can "
-            "open further questions, not just end the conversation. Suggest up "
-            "to three distinct next messages using the user's request, the "
-            "answer, earlier exchanges and the evidence already available. "
-            "Help the user deepen their understanding, clarify an earlier "
-            "point, develop an idea further or discover a relevant new angle "
-            "they may not have thought to ask about. Follow-ups need not be "
-            "limited to unresolved findings or pending decisions. They can "
-            "build on a completed explanation or result. "
-            "Write each as a concise, natural message from the user to the "
-            "assistant in the user's language and tone, respecting their "
-            "latest corrections and constraints. A question or a direct request "
-            "is appropriate. The next turn continues this conversation, so "
-            "there is no need to repeat the background. "
-            "For example, an explanation of a mathematical problem can lead "
-            "to asking for another solution method, a graph or an exam "
-            "application. An explanation of how an answer engine differs from "
-            "a search engine can lead to comparing their suitability for "
-            "everyday searches. These illustrate related exploration, not "
-            "required categories or templates to insert into other topics. "
-            "Choose distinct, useful continuations rather than re-asking "
-            "answered questions or repeating completed work. Do not invent "
-            "user facts, preferences or answers to clarification questions. "
-            "Order by usefulness, strongest first. Suggestions are displayed "
-            "separately from the answer and only become a new user message "
-            "when selected."
+            "Up to three distinct next messages the user might choose, strongest "
+            "first. Use their language, tone and latest constraints. Build on the "
+            "answer without repeating completed work or assuming new user facts. "
+            "Suggestions are separate from the answer and run only when selected."
         ),
     )
 

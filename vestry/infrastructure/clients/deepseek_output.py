@@ -31,26 +31,42 @@ class StructuredResponseTransport:
         if answer_only:
             body["tools"] = []
             body["tool_choice"] = {"type": "function", "name": _RESPONSE_TOOL}
+        else:
+            # Both a business action and the final answer use the function
+            # channel. A free-text completion cannot satisfy this wire format.
+            body["tool_choice"] = "required"
+        parameters = dict(output_format["schema"])
+        description = (
+            parameters.pop("description", None)
+            or output_format.get("description")
+            or "Submit the requested structured response."
+        )
         body["tools"].append(
             {
                 "type": "function",
                 "name": _RESPONSE_TOOL,
-                "description": (
-                    "Return the completed answer using this response schema. "
-                    "This submits the final response to the user."
-                ),
-                "parameters": output_format["schema"],
+                "description": description,
+                "parameters": parameters,
             }
         )
+        # Ordinary chat keeps its contract at the head of the replayable input.
+        # The wire request has a native instructions field; keep later evidence
+        # messages in their original positions in history.
+        items = body.get("input")
+        if isinstance(items, list) and items and not body.get("instructions"):
+            first = items[0]
+            if (
+                isinstance(first, Mapping)
+                and first.get("role") == "system"
+                and isinstance(first.get("content"), str)
+            ):
+                body["instructions"] = first["content"]
+                body["input"] = items[1:]
         body["instructions"] = "\n\n".join(
-            part
-            for part in (
+            part for part in (
                 body.get("instructions"),
-                f"Use {_RESPONSE_TOOL} to deliver the final response.",
-                "All research tools are closed for this submission. Use their existing results."
-                if answer_only else None,
-            )
-            if part
+                f"Use {_RESPONSE_TOOL} to deliver the structured response.",
+            ) if part
         )
         del body["text"]
         return cls()
