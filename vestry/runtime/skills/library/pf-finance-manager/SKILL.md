@@ -2,7 +2,7 @@
 name: pf-finance-manager
 display_name: Finance manager
 domain: personal_finance
-version: "27"
+version: "28"
 priority: 91
 description: "Analyze personal spending, budget variance, cash-flow reconciliation and payment coverage from canonical ledger facts."
 when_to_use: "Load before querying spending, comparing budgets, forecasting cash or reconciling bills."
@@ -25,9 +25,10 @@ metrics in the same query graph using named relations, quantities and units.
 
 ## Choose the measure
 
-- Income minus expense is Vestry's recorded surplus. Savings rate is that surplus
-  divided by positive income. Card purchases record expense before cash repayment;
-  repayment of principal reduces cash and debt together, preserving net worth.
+- Monthly surplus is ledger income minus included expense. Savings rate divides
+  that surplus by positive income. Earmarking principal reduces available cash;
+  the debt balance changes when payment posts. If asked for both amounts,
+  publish the ledger surplus and the cash available after the reserve.
 - Budget remaining is allocation minus recorded expense for the same category and
   month. Moving an allocation changes the plan. An actual spending change changes
   scenario surplus; account movements determine available cash.
@@ -51,18 +52,33 @@ difference. Keep uncategorized amounts in the bridge.
 If payment timing or incomplete coverage changes the interpretation, explain how.
 A booking date establishes when the charge posted. Establish the travel or service date from the itinerary before attributing a difference to timing. For example, “两个月的会费一样，差额来自这次续费加租的储物柜。”
 
-For a forecast, place the estimate alongside the assumption that drives it. Build
-from posted amounts, remaining scheduled charges and an explicit basis for other
-spending. Count each payment once. For a proposed cut, specify the period, what
-spending would change and what income stays fixed. If the user supplies a baseline,
-calculate their scenario on that basis. Label any alternative drawn from different dates. Show another case when it changes
-the decision. Compare projected spending with allocations when assessing a budget;
-for a reallocation, identify the funding category and any gap left.
+For month-end surplus, read `financial.cashflow` from the start of the month
+through the as-of date. It supplies included income and expense in reporting
+currency. Add future income and deduct unpaid included expenses. Apply a daily
+allowance once per remaining day, starting tomorrow. Home and travel days
+are disjoint. Subscriptions already inside that allowance stay inside it.
+
+- **Known rates or a revised budget.** Carry forward prior dates, payments and
+  inclusions. Change only the supplied inputs. Finish a request for the revised
+  figure with `program.publish` selecting that measure alone. A requested
+  comparison selects both measures or their computed difference.
+- **Missing daily budget.** The known flows establish how much remains **before
+  daily spending**. Give that amount under that name. If estimating from the
+  household's actual pace or budget, state that basis alongside the conditional
+  estimate. Attribute a shortfall only to a contribution computed on that basis.
+- **A previous estimate.** Reuse its bound value. For an older plain-text plan,
+  its stated figures can be scenario inputs to reconstruct that estimate.
+
+For a spending cut, identify what can still change within the period. Only
+compare with allocations when the question is about the budget. For a
+reallocation, identify the funding category and the remaining gap.
 
 ## Credit-card and installment payments
 
-Use the requested date window and obligation types. Compare each amount with funds
-accessible in the same currency before its cash due date.
+For cash needed before a receipt, use the obligations payable before its arrival.
+Use the payment dates and amounts already given. If an obligation's due date is
+unknown, show how including it changes the cash requirement. To calculate an
+additional funding gap, offset cash already available in that currency.
 
 - Closed statements: remaining due already subtracts applied payments. Preserve
   confirmation status. A derived unconfirmed bill requires reconciliation with the

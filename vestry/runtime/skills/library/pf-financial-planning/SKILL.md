@@ -2,10 +2,10 @@
 name: pf-financial-planning
 display_name: Financial planning
 domain: personal_finance
-version: "9"
+version: "10"
 priority: 72
 description: "Develop a wealth strategy connecting the user's earning capacity, financial resources, risks and life goals through funded choices."
-when_to_use: "Use for comprehensive financial analysis, household or owner-operated-business planning, cash forecasts, budgets, reserves and goal funding."
+when_to_use: "Use for a multi-period financial plan connecting reserves, budgets and funded goals. Single-period household ledger forecasts use pf-finance-manager."
 allowed_tools:
   - market_fx_rates
   - web_search

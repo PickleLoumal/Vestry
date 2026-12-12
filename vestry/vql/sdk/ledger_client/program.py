@@ -294,6 +294,10 @@ class Program(TypedDict):
     """
     Named relations to return. Omit to return terminal relations (those not consumed by another operator).
     """
+    publish: NotRequired[dict[Identifier, str]]
+    """
+    Finish a numbers-only request with these computed metrics. Map each requested metric name to its short display label in the user's language. The server publishes those values and their evidence. Use the user's stated premises directly. Omit while exploring or when an assumption you introduced needs an explanation.
+    """
 
 
 __all__ = [

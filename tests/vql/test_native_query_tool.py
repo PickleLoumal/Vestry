@@ -218,9 +218,10 @@ def test_exhausted_budget_keeps_every_native_result_and_commit_receipt(
         "one": "one",
         "two": "two",
     }
-    assert {name: item["answer_token"] for name, item in model["items"].items()} == {
+    assert {name: item["table_token"] for name, item in model["items"].items()} == {
         name: item["answer_token"] for name, item in source["items"].items()
     }
+    assert all("answer_token" not in table for table in model["items"].values())
     assert all(not value["rows"] for value in model["items"].values())
     assert "proof_refs" not in model
     if writer:
@@ -233,7 +234,7 @@ def test_preview_metrics_share_space_with_large_detail_without_losing_citations(
     def item(name, rows):
         return {
             "result_id": name,
-            "answer_token": f"[result:{name}]",
+            "table_token": f"[result:{name}]",
             "row_count": {"value": str(len(rows))},
             "availability": "available",
             "coverage": "complete",

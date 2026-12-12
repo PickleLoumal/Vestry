@@ -179,11 +179,20 @@ class _CompilationState:
 
     def evidence_for_reference(self, reference: str) -> EvidenceItem | None:
         """Bind a native coordinate or a canonical document identity directly."""
-        return (
+        evidence = (
             self.references.evidence_for_reference(reference)
             or self.evidence_by_alias.get(reference)
             or self.evidence_by_id.get(reference)
         )
+        if evidence and reference.startswith("vql://") and "#" in reference:
+            root = self.references.evidence_for_reference(reference.partition("#")[0])
+            if (
+                root
+                and root.metadata["vql_result"]["scope"].get("scope_kind")
+                == "named_metric"
+            ):
+                self.result_evidence_ids.append(root.evidence_id)
+        return evidence
 
 
 class AnswerAttributor:
@@ -699,6 +708,7 @@ class _MarkdownAttributionCompiler:
         )
         # Decide ownership before creating claims. Withheld cells must never
         # leave evidence edges or spans pointing into a missing document block.
+        scalar_headers = None
         if uses_ledger:
             selection = self._match_result_cells(body, measures, roots)
             if selection is not None:
@@ -709,8 +719,15 @@ class _MarkdownAttributionCompiler:
                 return self._result_table(
                     block_id, root, columns=columns, ordinals=ordinals
                 ), index + 1
+            scalar_headers = self._scalar_projection(body, measures, roots)
+            if scalar_headers is not None:
+                # The coordinates own both the metric names and the values.
+                grid[0] = [
+                    ([_RawInline(type="text", text=label)], style)
+                    for label, (_, style) in zip(scalar_headers, header, strict=True)
+                ]
         if (
-            uses_ledger
+            (uses_ledger and scalar_headers is None)
             or (not body and any(measures))
             or any(
                 dimension
@@ -782,6 +799,56 @@ class _MarkdownAttributionCompiler:
         return TableBlock(
             block_id=block_id, header=rows[0], rows=tuple(rows[1:])
         ), index + 1
+
+    def _scalar_projection(self, body, measures, roots):
+        """Project independent scalar columns from one VQL call."""
+        if len(body) != 1 or len(body[0]) < 2:
+            return None
+        selected = {}
+        for (raw, _), dimension in zip(body[0], measures, strict=True):
+            if len(raw) != 1 or raw[0].type != "evidence" or raw[0].issue_code:
+                return None
+            item = self.state.evidence_by_id[raw[0].evidence_ids[0]]
+            if not item.quantity or (
+                dimension and item.quantity.dimension != dimension
+            ):
+                return None
+            selected[item.evidence_id] = raw[0].href or ""
+        if len(selected) != len(measures):
+            return None
+
+        owners = defaultdict(dict)
+        for root in roots:
+            manifest = root.metadata["vql_result"]
+            if (
+                manifest.get("scope", {}).get("scope_kind") != "named_metric"
+                or len(manifest["rows"]) != 1
+                or tuple(manifest["columns"]) != ("value",)
+            ):
+                continue
+            locator = manifest["rows"][0]["cells"].get("value")
+            cell = self._result_cell_evidence(root, manifest, locator)
+            if not cell or cell.evidence_id not in selected:
+                continue
+            ref = selected[cell.evidence_id]
+            if ref.startswith("vql://") and ref != field_reference(
+                manifest["presentation_id"], 0, "value"
+            ):
+                continue
+            owners[root.origin_run_id, root.origin_call_id][cell.evidence_id] = root
+        matches = [
+            group for group in owners.values() if all(key in group for key in selected)
+        ]
+        if len(matches) != 1:
+            return None
+        group = matches[0]
+        self.state.result_evidence_ids.extend(
+            group[key].evidence_id for key in selected
+        )
+        return [
+            group[key].metadata["vql_result"]["columns"]["value"]["label"]
+            for key in selected
+        ]
 
     def _match_result_cells(self, body, measures, roots):
         """Bind a rectangular projection to its source rows and fields."""

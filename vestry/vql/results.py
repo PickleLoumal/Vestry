@@ -13,7 +13,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from pydantic_core import to_jsonable_python
 
-from vestry.attribution.anchors import result_anchor, value_anchor
+from vestry.attribution.anchors import fact_anchor, result_anchor, value_anchor
 from vestry.attribution.contracts import (
     CanonicalLiteral,
     EvidenceDerivationInput,
@@ -32,6 +32,7 @@ from vestry.attribution.source_locator import (
 )
 from vestry.attribution.tool_evidence import EvidenceObservation, observation_identity
 from vestry.vql.catalog import column_label, dynamic_value_schema
+from vestry.vql.coordinates import field_reference
 from vestry.vql.field_context import (
     ScopeProjector,
     factor_context,
@@ -1230,6 +1231,18 @@ def seal_result(output, observations):
                 "scope_payload": item["scope"],
             },
         )
+    if published := (output.get("plan") or {}).get("publish"):
+        refs = []
+        for name in published:
+            item = items[name]
+            cell = observations[item["rows"][0]["cells"]["value"]]
+            if cell.numeric_value is None:
+                refs.clear()
+                break
+            refs.append(field_reference(item["result_id"], 0, "value"))
+        # One receipt owns the entire selection, including an unavailable result.
+        root = observations[f"items.{next(iter(published))}.result_id"]
+        root.metadata["published_fields"] = refs
     required = {f"items.{name}.result_id" for name in items}
     # Frontier and availability remain proof inputs even for an empty result.
     required.update(contextual_observations(observations))
@@ -1513,6 +1526,12 @@ def result_manifest(bundle, references, *, row_limit=None):
                 {**item, "rows": visible}, observations, references, receipt["columns"]
             )
         )
+        if item["scope"].get("scope_kind") == "named_metric" and receipt["rows"]:
+            value = receipt["rows"][0]["value"]
+            if value["datatype"] == "decimal":
+                receipt["fact_token"] = fact_anchor(
+                    field_reference(item["result_id"], 0, "value")
+                )
         items[name] = receipt
     return {
         "protocol": "vql/1",

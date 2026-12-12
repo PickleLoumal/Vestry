@@ -524,6 +524,20 @@ class Program(Contract):
         ),
     )
 
+    publish: dict[Identifier, Annotated[str, Field(min_length=1, max_length=160)]] = (
+        Field(
+            default_factory=dict,
+            exclude_if=lambda values: not values,
+            description=(
+                "Finish a numbers-only request with these computed metrics. Map each "
+                "requested metric name to its short display label in the user's "
+                "language. The server publishes those values and their evidence. "
+                "Use the user's stated premises directly. Omit while exploring or "
+                "when an assumption you introduced needs an explanation."
+            ),
+        )
+    )
+
     def relation_groups(self):
         return (
             (name, getattr(self, name))
@@ -561,6 +575,13 @@ class Program(Contract):
         ]
         if duplicates:
             raise ValidationError.from_exception_data("VQL relation names", duplicates)
+        if self.publish:
+            if self.publish.keys() - {metric.name for metric in self.metrics}:
+                raise ValueError("publish selects named scalar metrics in this program")
+            if self.outputs is None:
+                self.outputs = list(self.publish)
+            elif self.publish.keys() - set(self.outputs):
+                raise ValueError("published metrics must be in outputs")
         if not names:
             raise ValueError("Provide at least one named relation")
         for view in self.views:

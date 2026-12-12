@@ -2,10 +2,10 @@
 name: pf-financial-analyst
 display_name: Financial analyst
 domain: personal_finance
-version: "6"
+version: "7"
 priority: 72
 description: "Analyze household, business, or public-company financial data with source-aware ratios, variance analysis, forecasts, valuation, and decision scenarios."
-when_to_use: "Use for financial-statement analysis, ratios, budgets and variances, cash-flow forecasting, financial models, investment analysis, or due diligence."
+when_to_use: "Use for financial-statement analysis, integrated models, investment analysis or due diligence. Single-period household ledger forecasts use pf-finance-manager."
 allowed_tools:
   - market_quote_history
   - market_fx_rates

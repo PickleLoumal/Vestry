@@ -80,6 +80,8 @@ class RuntimeTable(TypedDict):
     Use selected cells for a synthesis, or query a View over Program.reuse to
     publish a table with the desired rows and columns.
     """
+    fact_token: NotRequired[str]
+    """Publishes the named scalar's own label, quantity and proof in prose."""
     row_count: RuntimeValueCell
     """Source-owned returned-record count, including zero; .value is the count."""
     columns: dict[str, dict[str, Any]]
