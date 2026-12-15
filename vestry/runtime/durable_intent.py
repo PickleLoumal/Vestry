@@ -652,6 +652,35 @@ class DurableIntentCheckpointStore:
                 )
         return row is not None
 
+    async def admission_is_unstarted(
+        self, *, user_id: str, session_id: str, run_id: str, lease_id: str
+    ) -> bool:
+        """A crash before the first frontier can still leave a call or approval."""
+        async with self._memory._connection() as conn:
+            return await conn.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM rag_intent_checkpoints c
+                    WHERE c.user_id = $1 AND c.session_id = $2 AND c.run_id = $3
+                      AND c.status = 'claimed' AND c.lease_id = $4::uuid
+                      AND c.lease_expires_at > NOW() AND c.frontier_index = 0
+                      AND c.checkpoint->>'phase' = 'admitted'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM rag_intent_tool_executions
+                          WHERE user_id = $1 AND session_id = $2 AND run_id = $3
+                      )
+                      AND NOT EXISTS (
+                          SELECT 1 FROM rag_tool_continuations
+                          WHERE user_id = $1 AND session_id = $2 AND run_id = $3
+                      )
+                )
+                """,
+                user_id,
+                session_id,
+                run_id,
+                lease_id,
+            )
+
     async def owns_lease(
         self,
         *,

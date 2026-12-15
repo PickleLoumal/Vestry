@@ -2051,6 +2051,7 @@ def _contract_snapshot_from_resume(
     intent_payload: Mapping[str, Any] | None,
     tool_snapshot_id: str,
     resume_contract_id: str | None = None,
+    unstarted_chat: bool = False,
 ) -> IntentContractSnapshot | None:
     raw_contract = (
         intent_payload.get("contract_snapshot") if intent_payload is not None else None
@@ -2102,6 +2103,9 @@ def _contract_snapshot_from_resume(
                 current = stable_payload_sha256(current)
                 field = "active_user_request_sha256"
             differences[field] = {"saved": saved, "current": current}
+        if unstarted_chat and differences.keys() == {"tool_snapshot_id"}:
+            # Seal the current prompt and catalog together before first dispatch.
+            return None
         error.add_note(
             json.dumps(
                 {"durable_intent_contract_mismatch": differences},
@@ -2797,6 +2801,36 @@ class AgentTurnExecutor:
             developer_context=developer_context,
         )
 
+    async def _can_readmit_chat(self, admitted: _AdmittedTurn) -> bool:
+        resume = admitted.resume
+        payload = resume.intent_payload
+        if not payload or resume.is_resume or payload.get("frontier_index") != 0:
+            return False
+        saved = payload.get("contract_snapshot")
+        registry = admitted.tool_registry
+        turn = admitted.turn_context
+        if (
+            not isinstance(saved, Mapping)
+            or saved.get("tool_snapshot_id") == registry.snapshot_id
+            or registry.request.mode != "chat"
+            or registry.request != resume.persisted_tool_pool_request
+            or self._memory_service is None
+            or not turn.session_id
+            or not turn.actor
+        ):
+            return False
+        lease_id = _intent_lease_id(turn_context=turn, intent_payload=payload)
+        if not lease_id:
+            return False
+        return await DurableIntentCheckpointStore(
+            memory=self._memory_service
+        ).admission_is_unstarted(
+            user_id=turn.user_id or turn.actor,
+            session_id=turn.session_id,
+            run_id=turn.run_id,
+            lease_id=lease_id,
+        )
+
     async def _prepare_attribution(
         self,
         *,
@@ -2808,7 +2842,8 @@ class AgentTurnExecutor:
             context=context,
             intent_payload=admitted.resume.intent_payload,
             tool_snapshot_id=tool_snapshot_id,
-            resume_contract_id=(admitted.tool_registry.resume_contract_id),
+            resume_contract_id=admitted.tool_registry.resume_contract_id,
+            unstarted_chat=await self._can_readmit_chat(admitted),
         )
         system_prompt = (
             contract_snapshot.system_prompt
