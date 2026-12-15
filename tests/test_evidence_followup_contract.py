@@ -376,9 +376,10 @@ async def test_followup_preserves_failed_native_call_without_inventing_a_source(
         )
     )
     assert failed_output["status"] == "failed"
-    assert (
-        "Unknown source field 'v999'" in failed_output["diagnostics"]["stderr"]["text"]
-    )
+    # The archive retains stderr. Model replay carries the typed error once.
+    (error,) = failed_output["diagnostics"]["errors"]
+    assert "Unknown source field 'v999'" in error["message"]
+    assert failed_output["diagnostics"]["stderr"]["text"] == ""
     assert model_references_in(failed_output, field="tool_output") == set()
     source_output = json.loads(
         next(

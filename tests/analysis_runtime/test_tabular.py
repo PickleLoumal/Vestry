@@ -359,7 +359,13 @@ input()
 
         projected = _model_projection(_tool_output(result, chat_session_id="live-read"))
         assert "items" not in projected
-        assert projected["diagnostics"]["errors"] == list(operation_errors)
+        (failure,) = operation_errors
+        assert failure["type"] == "ToolInputRepairError"
+        assert failure["message"] == "Invalid VQL plan"
+        assert failure["details"]["errors"][0]["loc"] == ["queries", 0, "domain"]
+        assert projected["diagnostics"]["errors"] == [
+            {"type": failure["type"], "errors": failure["details"]["errors"]}
+        ]
         assert projected["diagnostics"]["stdout"]["text"] == result.stdout.text
         receipt = result.ledger_results[0]
         answer = AnswerAttributor.compile_results(

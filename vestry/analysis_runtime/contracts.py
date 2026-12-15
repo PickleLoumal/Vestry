@@ -13,6 +13,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from vestry.canonical_json import canonical_json_bytes
+from vestry.vql.sdk.ledger_client import diagnostic_message
 
 _IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA256_PATTERN = r"^[a-f0-9]{64}$"
@@ -287,7 +288,12 @@ class AnalysisLogSnapshot(AnalysisContract):
             trace.rstrip("\n"),
             flags=re.MULTILINE | re.DOTALL,
         )
-        if failure and any(error.get("message") == failure[1] for error in errors):
+        if failure and any(
+            diagnostic_message(error["message"], error.get("details") or {})
+            == failure[1]
+            for error in errors
+            if isinstance(error.get("message"), str)
+        ):
             return self.model_copy(update={"diagnostic_text": prefix})
         return self
 
