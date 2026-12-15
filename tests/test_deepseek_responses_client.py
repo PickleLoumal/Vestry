@@ -105,7 +105,9 @@ def _client(handler: Any, **kwargs: Any) -> DeepSeekResponsesClient:
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("terminal_only", [False, True])
 @pytest.mark.parametrize("commentary", [False, True])
+@pytest.mark.parametrize("web", [False, True])
 async def test_structured_tool_output_is_a_streamed_answer_and_clean_continuation(
+    web: bool,
     stream: bool,
     terminal_only: bool,
     commentary: bool,
@@ -121,7 +123,13 @@ async def test_structured_tool_output_is_a_streamed_answer_and_clean_continuatio
         assert "text" not in body
         assert body["instructions"].startswith("System instructions\n\n")
         assert body["instructions"].count("vestry_structured_response") == 1
+        assert body["tool_choice"] == ("auto" if web else "required")
+        if web:
+            assert [tool["type"] for tool in body["tools"]] == [
+                "function", "deepseek_web_search", "deepseek_read_url", "function"
+            ]
         output_name = body["tools"][-1]["name"]
+        assert output_name == "vestry_structured_response"
         item = {
             "type": "function_call",
             "id": "answer-item",
@@ -196,6 +204,9 @@ async def test_structured_tool_output_is_a_streamed_answer_and_clean_continuatio
             "parameters": {"type": "object", "properties": {}},
         }
     ]
+    if web:
+        tools.append({"type": "deepseek_web_search"})
+    initial_tools = json.dumps(tools)
     kwargs = {
         "model": "deepseek-flash",
         "tools": tools,
@@ -242,20 +253,16 @@ async def test_structured_tool_output_is_a_streamed_answer_and_clean_continuatio
     if stream:
         _ = [event async for event in result]
     assert len(requests) == 2
-    assert tools == [
-        {
-            "type": "function",
-            "name": "read",
-            "parameters": {"type": "object", "properties": {}},
-        }
-    ]
+    assert json.dumps(tools) == initial_tools
     await client.close()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("mode", ["plain", "submitted", "continue"])
 @pytest.mark.parametrize("terminal_only", [False, True])
+@pytest.mark.parametrize("web", [False, True])
 async def test_only_the_configured_submission_can_complete_a_tool_turn(
+    web: bool,
     mode: str,
     terminal_only: bool,
 ) -> None:
@@ -293,7 +300,7 @@ async def test_only_the_configured_submission_can_complete_a_tool_turn(
 
     async def transport(request):
         requests.append(json.loads(await request.aread()))
-        unsubmitted = mode == "continue" and len(requests) == 1
+        unsubmitted = mode == "continue" and len(requests) <= 2
         message = progress if unsubmitted else native
         events = []
         if not terminal_only:
@@ -340,7 +347,9 @@ async def test_only_the_configured_submission_can_complete_a_tool_turn(
             event
             async for event in ModelToolLoop(
                 client=client,
-                tool_registry=_tool_snapshot({"read_data": read_data}),
+                tool_registry=_tool_snapshot(
+                    {"read_data": read_data}, include_native_web_search=web
+                ),
             ).run(
                 model="deepseek-flash",
                 input="Report the pending proposal.",
@@ -350,10 +359,18 @@ async def test_only_the_configured_submission_can_complete_a_tool_turn(
         ]
     finally:
         await client.close()
-    assert len(requests) == (2 if mode == "continue" else 1)
+    assert len(requests) == (3 if mode == "continue" else 1)
     if mode == "continue":
-        assert requests[1]["tools"] == requests[0]["tools"]
-        assert any(i.get("id") == "native" for i in requests[1]["input"])
+        assert requests[0]["tool_choice"] == ("auto" if web else "required")
+        assert requests[1]["tool_choice"] == "required"
+        assert requests[1]["tools"] == [
+            tool for tool in requests[0]["tools"] if tool["type"] == "function"
+        ]
+        for retry in requests[1:]:
+            recovery = json.dumps(retry["input"])
+            assert "I have the documents" not in recovery
+            assert recovery.count("Report the pending proposal.") == 1
+            assert recovery.count("runtime_provider_output_recovery") == 1
     assert [e.text for e in events if isinstance(e, RuntimeTextDelta)] == [
         "Proposal is ready."
     ]

@@ -31,9 +31,8 @@ class StructuredResponseTransport:
         if answer_only:
             body["tools"] = []
             body["tool_choice"] = {"type": "function", "name": _RESPONSE_TOOL}
-        else:
-            # Both a business action and the final answer use the function
-            # channel. A free-text completion cannot satisfy this wire format.
+        elif all(tool["type"] == "function" for tool in body["tools"]):
+            # DeepSeek's built-in search and URL reader require automatic selection.
             body["tool_choice"] = "required"
         parameters = dict(output_format["schema"])
         description = (

@@ -1931,25 +1931,28 @@ class ModelToolLoop:
                 current_continuation_state, \
                 turn_index
             empty_response_count += 1
+            rejected_call_signatures.clear()
             reject_response = reject_response or editing_answer
+            # Retry from committed work. Replace the recovery instruction, even
+            # if a previous attempt and a user steer share the pending input.
+            source = "runtime_provider_output_recovery"
+            pending = _provider_input_items(current_input) if reject_response else []
             next_input = [
-                # A rejected response must not become a continuation checkpoint.
-                # Replay its pending input against the last accepted response;
-                # successful tool results stay inputs, never re-executed calls.
-                *(_provider_input_items(current_input) if reject_response else []),
+                item for item in pending
+                if not is_contextual_user_message(item, expected_source=source)
+            ]
+            next_input.append(
                 contextual_user_message(
-                    source="runtime_provider_output_recovery",
+                    source=source,
                     content=(
                         "Return the requested edits."
                         if editing_answer else
-                        "The prior response did not produce a complete "
-                        "action or answer. "
-                        "Continue the user's request from the committed context. "
-                        "Use available tools for unfinished actions; do not claim an "
-                        "action completed without its successful tool result."
+                        "Use the existing receipts for completed work. Call a tool "
+                        "only for an outstanding action. Otherwise submit the answer "
+                        "in the required format, including any pending approvals."
                     ),
-                ),
-            ]
+                )
+            )
             steered_input = await _drain_pending_turn_input(
                 provider_turn=turn_index + 1
             )
@@ -2057,7 +2060,12 @@ class ModelToolLoop:
                 empty_response_count > 0
                 and empty_response_count >= self._progress_policy.max_empty_responses
             )
-            if stalled or turn_index >= self._progress_policy.max_provider_turns:
+            # A repeated invalid call gets one answer-only turn. An empty
+            # response to that turn exhausts the existing recovery budget.
+            exhausted_repairs = stalled and bool(rejected_call_signatures)
+            if (stalled and not exhausted_repairs) or (
+                turn_index >= self._progress_policy.max_provider_turns
+            ):
                 # A stalled citation editor cannot discard the draft it was editing.
                 if not final_body and citation_revision:
                     final_body = citation_revision.draft
@@ -2149,10 +2157,6 @@ class ModelToolLoop:
                 instructions if current_previous_response_id is None else None
             )
 
-            exhausted_repairs = (
-                rejected_call_signatures
-                and empty_response_count >= self._progress_policy.max_empty_responses
-            )
             resolved_tools = (
                 None if exhausted_repairs or editing_answer else self._resolved_tools()
             )
@@ -2650,14 +2654,11 @@ class ModelToolLoop:
                 provider_request_kwargs.pop("continuation_state", None)
                 provider_request_kwargs["text"] = citation_revision.response_format()
                 provider_request_kwargs["instructions"] = (
-                    "Edit only the supplied claim fragments. Each JSON field replaces its "
-                    "named span verbatim inside an existing answer. Return one inline "
-                    "replacement per field in the original language, preserving supported "
-                    "values and their units. For binding_only fields return ONLY the "
-                    "listed source ref if the receipt supports the claim, or an empty "
-                    "string to abstain. The server inserts the link. For other fields "
-                    "return the original fragment if there is no matching receipt. "
-                    "The surrounding answer already exists."
+                    "Edit citations inline in the original language. For binding_only "
+                    "fields return the listed ref or an empty string to abstain. "
+                    "For every other field return the full fragment. Keep supported "
+                    "amounts and units by copying the matching cell's answer_token "
+                    "verbatim. Leave unmatched text unchanged."
                 )
             if provider_input_projector is not None:
                 provider_request_kwargs["input"] = await provider_input_projector(
@@ -3508,8 +3509,7 @@ class ModelToolLoop:
                     (submissions is not None and state.item_id not in submissions)
                     or (submitted_answer and state.phase is None and not state.has_structured_answer)
                 ):
-                    # Preserve the native output in the author continuation.
-                    # Unsubmitted prose has no public answer identity.
+                    # Only a submitted answer has a public answer identity.
                     for event in _assistant_preview_retractions({state.item_id: state}):
                         yield event
                     continue
@@ -4202,7 +4202,11 @@ class ModelToolLoop:
                 continue
 
             if selected_final_item is None:
-                await _recover_no_provider_output(last_completed)
+                # No action, native receipt or submission reached this boundary.
+                # Keep the last committed inputs, not a rejected assistant draft.
+                await _recover_no_provider_output(
+                    last_completed, reject_response=submissions is not None
+                )
                 continue
 
             next_turn_index = turn_index + 1

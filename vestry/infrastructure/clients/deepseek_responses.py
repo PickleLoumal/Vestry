@@ -63,6 +63,7 @@ from vestry.runtime.provider_tool_projection import (
     resolve_provider_tool_policy,
 )
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
+from vestry.runtime.transcript_items import is_contextual_user_message
 
 logger = get_logger(__name__)
 
@@ -1844,16 +1845,31 @@ class DeepSeekResponsesClient:
         raw_tools = (
             tools if isinstance(tools, PreparedProviderTools) else list(tools or ())
         )
-        tool_policy = resolve_provider_tool_policy(
-            "deepseek",
-            raw_tools or (),
-            tool_choice,
-        )
         turn_input, effective_instructions = self._turn_input(
             input_payload=input,
             previous_response_id=previous_response_id,
             continuation_state=continuation_state,
             instructions=instructions,
+        )
+        # Automatic selection can end in unsubmitted prose. On the existing
+        # recovery turn, require a business action or submission. DeepSeek
+        # permits this choice only with functions. Normal turns keep web tools.
+        if (
+            raw_tools
+            and tool_choice in (None, "auto")
+            and (text or {}).get("format", {}).get("type") == "json_schema"
+            and turn_input
+            and is_contextual_user_message(
+                turn_input[-1], expected_source="runtime_provider_output_recovery"
+            )
+        ):
+            functions = [tool for tool in raw_tools if tool.get("type") == "function"]
+            if functions:
+                raw_tools = functions
+        tool_policy = resolve_provider_tool_policy(
+            "deepseek",
+            raw_tools or (),
+            tool_choice,
         )
         body = self._request_body(
             model=model,

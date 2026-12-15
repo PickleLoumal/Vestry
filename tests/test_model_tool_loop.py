@@ -3068,7 +3068,8 @@ async def test_missing_answer_recovery_is_bounded_when_provider_stays_empty() ->
     assert client.create_calls[1]["tools"] is None
     assert client.create_calls[1]["tool_choice"] == "none"
     assert client.create_calls[1]["previous_response_id"] == "resp_empty"
-    assert "Continue" in str(client.create_calls[1]["input"])
+    assert "runtime_provider_output_recovery" in str(client.create_calls[1]["input"])
+    assert "submit the answer" in str(client.create_calls[1]["input"])
 
 
 @pytest.mark.asyncio
