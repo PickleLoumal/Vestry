@@ -703,7 +703,8 @@ async def test_stalled_provider_cannot_publish_an_unrelated_query(
 
 
 @pytest.mark.parametrize(
-    "mode", ["numbers", "mixed", "automation", "blocked", "indirect"]
+    "mode",
+    ["numbers", "explain", "write", "mixed", "automation", "blocked", "indirect"],
 )
 async def test_only_exclusive_native_publication_can_close_a_committed_turn(mode):
     from tests.support.vql_publication import NativeRuntime
@@ -739,27 +740,47 @@ async def test_only_exclusive_native_publication_can_close_a_committed_turn(mode
     async def lookup(_):
         return {"status": "ok"}
 
+    writes = []
+
+    @_runtime_tool_handler
+    async def write(args):
+        writes.append(args)
+        return {"committed": True}
+
     name = "lookup_via_sdk" if mode == "indirect" else "vql_query"
+    mixed_requests = {
+        "explain": "预计结余并解释为什么。给我计算过程",
+        "write": "先算预计结余再帮我记一笔早餐",
+    }
+    arguments = {"program": program}
+    if mode not in mixed_requests:
+        arguments["final_answer"] = True
     calls = [
         ResponseToolCall(
-            call_id="query", tool_name=name, arguments=json.dumps({"program": program})
+            call_id="query", tool_name=name, arguments=json.dumps(arguments)
         )
     ]
     if mode == "mixed":
         calls.append(
             ResponseToolCall(call_id="other", tool_name="lookup", arguments="{}")
         )
-    client = _FakeResponsesClient(
-        [
-            [*calls, ResponseCompleted(response_id="tools", usage={})],
+    responses = [[*calls, ResponseCompleted(response_id="tools", usage={})]]
+    if mode == "write":
+        responses.append(
             [
-                *assistant_message_events(
-                    "补充解释。", phase="final_answer", item_id="explanation"
-                ),
-                ResponseCompleted(response_id="answer", usage={}),
-            ],
+                ResponseToolCall(call_id="save", tool_name="vql_write", arguments="{}"),
+                ResponseCompleted(response_id="saved", usage={}),
+            ]
+        )
+    responses.append(
+        [
+            *assistant_message_events(
+                "补充解释。", phase="final_answer", item_id="explanation"
+            ),
+            ResponseCompleted(response_id="answer", usage={}),
         ]
     )
+    client = _FakeResponsesClient(responses)
     checkpoints = []
 
     async def compact(state):
@@ -774,7 +795,9 @@ async def test_only_exclusive_native_publication_can_close_a_committed_turn(mode
     loop = ModelToolLoop(
         client=client,
         evidence_review=review,
-        tool_registry=_tool_snapshot({name: query, "lookup": lookup}, request=request),
+        tool_registry=_tool_snapshot(
+            {name: query, "lookup": lookup, "vql_write": write}, request=request
+        ),
     )
     committed = []
 
@@ -788,13 +811,13 @@ async def test_only_exclusive_native_publication_can_close_a_committed_turn(mode
             event.text
             async for event in loop.run(
                 model="test",
-                input="预计结余",
+                input=mixed_requests.get(mode, "预计结余"),
                 frontier_checkpoint_sink=checkpoint,
                 frontier_compactor=compact,
                 block_final_until_planning_complete=mode == "blocked",
-                planning_gate_binding=lambda: object()
-                if len(client.create_calls) > 1
-                else None,
+                planning_gate_binding=lambda: (
+                    object() if len(client.create_calls) > 1 else None
+                ),
             )
             if isinstance(event, RuntimeTextDelta)
         ]
@@ -810,7 +833,9 @@ async def test_only_exclusive_native_publication_can_close_a_committed_turn(mode
         assert answer.document.plain_text == "预计结余: 0.00 HKD"
         assert GuardianAgent().validate(answer).is_valid
     else:
-        assert len(client.create_calls) == 2 and "补充解释" in output
+        assert len(client.create_calls) == (3 if mode == "write" else 2)
+        assert writes == ([{}] if mode == "write" else [])
+        assert "补充解释" in output
         assert not committed[0].published_fields
 
 

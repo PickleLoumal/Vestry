@@ -1307,6 +1307,7 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
     )
     from vestry.orchestrator.tool_scheduler import _operation_key
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
+    from vestry.application.services.vql import build_domain_engine
     from vestry.orchestrator.tools.vql import make_vql_read_tools
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
@@ -1315,7 +1316,7 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
     )
 
     execute, write = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
-    query, describe = make_vql_read_tools(None, None)
+    query, describe = make_vql_read_tools(build_domain_engine(None), None)
     names = ("analysis_exec", "vql_query")
     for definition in (execute, query, describe):
         declaration = definition.render_tool()["parameters"]

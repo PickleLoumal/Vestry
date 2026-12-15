@@ -734,7 +734,7 @@ def make_analysis_tool_defs(
             "under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to "
             "$VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, "
             "relative_path (from outputs), and mime_type.\n"
-            "Use vql_query for ledger reads and calculations, including financial.projection for dated scenarios. Use vql_describe for contracts.\n"
+            "Ledger tools: vql_query for data and calculations, vql_describe for schemas.\n"
             "Network access from this workspace is separate from provider-native tools. "
             "Use the relevant provider tool directly for external research.\n"
             "If status is running, poll execution_id with analysis_write. On failure, inspect "

@@ -74,18 +74,14 @@ Query sibling views together with the same parameters to share a snapshot.
   a new cash date. Move an expense into or out of daily spending with its
   key in `included` or `additional`. Use `branch=true` for an earlier alternative.
   Compare saved result IDs via `program.reuse`.
-- **Delivery.** Read `ending_surplus` and `ending_cash` separately. For a
-  request for amounts, dates or scheduled items add `deliver` alongside the
-  projection or revision. Select summary keys in `fields` and set `language`
-  to `zh` or `en`. Set `deliver.include_events=true` for the dated ledger events.
-  For a comparison use named projections in `program.queries` and select their
-  common summary fields in `program.deliver`.
+- **Measures.** Read `ending_surplus` and `ending_cash` separately.
+  Use `deliver.include_events=true` for the dated ledger events.
   For coverage check `minimum_cash`, `first_shortfall`, `reserve_headroom` and
   `issues`. For the maximum payment, supply `payment_test` with `payment_date`
   and read `payment_capacity`, `binding_date` and `minimum_at_capacity`.
   When the user asks what happens above the maximum, set the positive
   increment in `payment_test.excess`. Include `tested_payment`, `tested_minimum`
-  and `tested_shortfall` in the same delivery. Delivery ends the turn.
+  and `tested_shortfall` in the same delivery.
   To explore all dates read `projection_days.payment_capacity`
   and `binding_date` on the candidate date before adding it. The latter is the
   first close that limits this payment. This keeps all future daily closes

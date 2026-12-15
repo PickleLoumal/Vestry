@@ -710,7 +710,10 @@ def _publication_fields(calls, results) -> tuple[str, ...]:
     if len(calls) != 1:
         return ()
     call = next(iter(calls))
-    if call.effective_tool_name != "vql_query":
+    if (
+        call.effective_tool_name != "vql_query"
+        or call.arguments.get("final_answer") is not True
+    ):
         return ()
     for batch in results:
         for event in batch.events:

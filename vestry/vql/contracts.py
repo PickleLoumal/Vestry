@@ -127,8 +127,9 @@ class Query(Contract):
             "undated base on the stated days. Add only new events as an array of "
             "{name,kind,amount,posting_date,cash_date} with positive amounts and "
             "kind income/expense/principal/transfer. Principal affects only cash. "
-            "With daily rates put expense keys in included or additional. For a "
-            "maximum payment set reserve and payment_test={payment_date}. To "
+            "With daily rates, classify only eligible expense occurrences in "
+            "included or additional. Omit both for rates alone. For a maximum "
+            "payment set reserve and payment_test={payment_date}. To "
             "test paying more include the positive increment in payment_test.excess. "
             "The solver checks every close without adding an actual debit."
         ),
@@ -542,7 +543,7 @@ class AssumptionChange(Contract):
 
 
 class Delivery(Contract):
-    """Finish with projection amounts, dates and events. Omit for advice or exploration.
+    """Select projection amounts, dates and events.
 
     For alternative dates vary the same named events across program.queries
     and select common fields in program.deliver.
@@ -671,13 +672,9 @@ class Program(Contract):
             default_factory=dict,
             exclude_if=lambda values: not values,
             description=(
-                "Finish a numbers-only request with these computed metrics. Map each "
-                "requested metric name to its short display label in the user's "
-                "language. For financial projection fields use zh or en to select "
-                "the producer label. The server publishes those values and their "
-                "evidence. "
-                "Use the user's stated premises directly. Omit while exploring or "
-                "when an assumption you introduced needs an explanation."
+                "Map each selected metric name to a short display label in the "
+                "user's language. For financial projection fields use zh or en "
+                "to select the producer label."
             ),
         )
     )

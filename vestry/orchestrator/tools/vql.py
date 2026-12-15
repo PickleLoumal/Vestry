@@ -164,6 +164,17 @@ def make_vql_read_tools(engine, commands):
     from vestry.vql.catalog import describe_catalog, parameter_schema
 
     selection = parameter_schema(Selection)
+    common_fields = []
+    for relation in engine.catalog:
+        if relation.view == "default":
+            fields = dict.fromkeys((*relation.keys, *relation.default_columns))
+            common_fields.append(f"{relation.domain}({', '.join(fields)})")
+    if common_fields:
+        selection["properties"]["columns"]["description"] += (
+            " Key and default fields by domain on the default view: "
+            + ", ".join(common_fields)
+            + "."
+        )
     program = parameter_schema(Program)
     revision = parameter_schema(ScenarioRevision)
     definitions = program.pop("$defs")
@@ -180,11 +191,15 @@ def make_vql_read_tools(engine, commands):
             },
             {
                 "required": ["revise"],
-                "propertyNames": {"enum": ["revise", "deliver", "activity_title"]},
+                "propertyNames": {
+                    "enum": ["revise", "deliver", "final_answer", "activity_title"]
+                },
             },
             {
                 "required": ["program"],
-                "propertyNames": {"enum": ["program", "activity_title"]},
+                "propertyNames": {
+                    "enum": ["program", "final_answer", "activity_title"]
+                },
             },
         ],
         "properties": {
@@ -196,14 +211,22 @@ def make_vql_read_tools(engine, commands):
             "program": program,
             "revise": revision,
             "deliver": {"$ref": "#/$defs/Delivery"},
+            "final_answer": {
+                "type": "boolean",
+                "description": (
+                    "End chat with the selected values only. Omit if the request "
+                    "also needs an explanation, table, approval or further action."
+                ),
+            },
         },
     }
 
     def prepare(arguments, context):
         snapshot = arguments
+        arguments = dict(arguments)
+        arguments.pop("final_answer", None)
         deliver = None
         if "deliver" in arguments:
-            arguments = dict(arguments)
             try:
                 deliver = Delivery.model_validate(arguments.pop("deliver"))
             except ValidationError as exc:
@@ -284,26 +307,21 @@ def make_vql_read_tools(engine, commands):
             handler=query,
             input_schema=schema,
             description_builder=(
-                "Query a ledger relation or compute a standalone scenario. For dated "
-                "cash, surplus, daily budgets and payments use domain=financial, "
-                "view=projection. Inspect daily closes with projection_days and "
-                "occurrences with projection_events. Discover fields and parameters "
-                "with vql_describe. Filter with where, summarize with group_by and "
-                "aggregates. rows_previewed signals partial display. Use program "
-                "for joins, windows and metrics."
+                "Query a ledger domain and optional view. Use top-level where, e.g. "
+                '[{"field":"description","op":"contains","value":"coffee"}] for '
+                "transaction.default. Use parameters only for inputs declared by "
+                "vql_describe. Select columns, group_by and aggregates directly. "
+                "For joins, windows or metrics, bind sources in program.queries "
+                "and filter them in program.views. row_count covers the selection, "
+                "rows_previewed the displayed subset. financial.expense_categories "
+                "returns amount, percentage and count."
             ),
             prompt_builder=(
-                "Use vql_query for dated finances. When the user wants only facts, "
-                "finish with one exclusive call selecting exactly the requested "
-                "fields in order. Exclude intermediate results and input balances "
-                "unless requested. For actual balances plus scheduled items use "
-                'deliver={"fields":["opening_cash","realized_net"],'
-                '"include_events":true,"language":"zh"} for one snapshot. '
-                "A budgeted expense consumes its daily allocation. Keep period "
-                "surplus separate from cash after principal. For a maximum and "
-                "an above-limit trial, deliver both outcomes together. "
-                "On follow-ups use revise with a new deliver. Compute differences "
-                "between saved versions with program.reuse and program.publish."
+                "Calculate cash and surplus scenarios with vql_query using "
+                "domain=financial, view=projection. Use revise for changes. "
+                "Select projection fields with deliver or program.deliver, "
+                "computed metrics with program.publish. For figures alone "
+                "select the requested values in one call with final_answer=true."
             ),
             runtime=ToolRuntimeSpec(prepare_arguments=prepare),
             semantics=ToolSemanticsSpec(interrupt_behavior="cancel"),

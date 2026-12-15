@@ -1149,10 +1149,11 @@ async def test_history_import_is_one_atomic_batch(monkeypatch, reject_second):
 
 @pytest.mark.asyncio
 async def test_tool_protocol_belongs_to_the_exposed_snapshot():
+    from vestry.application.services.vql import build_domain_engine
     from vestry.orchestrator.tools.vql import make_vql_read_tools
     from vestry.runtime.loop.execution import AgentTurnExecutor
 
-    query, _ = make_vql_read_tools(None, None)
+    query, _ = make_vql_read_tools(build_domain_engine(None), None)
     snapshot = compile_tool_execution_snapshot(ToolRegistry(tool_defs=(query,)))
     executor = AgentTurnExecutor(
         tool_registry=snapshot, system_prompt_builder=lambda **_: "system"

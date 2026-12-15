@@ -305,7 +305,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nUse vql_query for ledger reads and calculations, including financial.projection for dated scenarios. Use vql_describe for contracts.\nNetwork access from this workspace is separate from provider-native tools. Use the relevant provider tool directly for external research.\nIf status is running, poll execution_id with analysis_write. On failure, inspect the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later script failure.",
+        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nLedger tools: vql_query for data and calculations, vql_describe for schemas.\nNetwork access from this workspace is separate from provider-native tools. Use the relevant provider tool directly for external research.\nIf status is running, poll execution_id with analysis_write. On failure, inspect the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later script failure.",
         "name": "analysis_exec",
         "parameters": {
           "additionalProperties": false,
@@ -4737,7 +4737,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:92f4ed18ba54e8fe51dd13c789ba30cdc2d40bee6da8d03bc2dfb5c522619dea",
+        "schema_digest": "sha256:ea5df6623ce74c7dcc6eb021198e51f87812429a1ae30ecdc80b51abfae98698",
         "tool_ref": "vql_query@2"
       },
       "display": {
@@ -4770,7 +4770,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Query a ledger relation or compute a standalone scenario. For dated cash, surplus, daily budgets and payments use domain=financial, view=projection. Inspect daily closes with projection_days and occurrences with projection_events. Discover fields and parameters with vql_describe. Filter with where, summarize with group_by and aggregates. rows_previewed signals partial display. Use program for joins, windows and metrics.",
+        "description": "Query a ledger domain and optional view. Use top-level where, e.g. [{\"field\":\"description\",\"op\":\"contains\",\"value\":\"coffee\"}] for transaction.default. Use parameters only for inputs declared by vql_describe. Select columns, group_by and aggregates directly. For joins, windows or metrics, bind sources in program.queries and filter them in program.views. row_count covers the selection, rows_previewed the displayed subset. financial.expense_categories returns amount, percentage and count.",
         "name": "vql_query",
         "parameters": {
           "$defs": {
@@ -5081,7 +5081,7 @@
             },
             "Delivery": {
               "additionalProperties": false,
-              "description": "Finish with projection amounts, dates and events. Omit for advice or exploration.\n\nFor alternative dates vary the same named events across program.queries\nand select common fields in program.deliver.",
+              "description": "Select projection amounts, dates and events.\n\nFor alternative dates vary the same named events across program.queries\nand select common fields in program.deliver.",
               "properties": {
                 "fields": {
                   "description": "Use opening_cash and realized_net for the actual close, ending_surplus and ending_cash for period end, minimum_cash, minimum_date and first_shortfall for timing. For a maximum payment select payment_capacity, binding_date and minimum_at_capacity. If asked about paying more include tested_payment, tested_minimum and tested_shortfall in this same delivery.",
@@ -5628,7 +5628,7 @@
                 },
                 "parameters": {
                   "additionalProperties": true,
-                  "description": "Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation. For financial.projection use as_of (actual close) and currency. Omit start_date and end_date for that calendar month. Custom periods require both inclusive dates. Omit opening to use the ledger. Standalone scenarios require opening={opening_cash,realized_net}. daily=[{name,rate},{name,rate,start_date,end_date}] replaces the undated base on the stated days. Add only new events as an array of {name,kind,amount,posting_date,cash_date} with positive amounts and kind income/expense/principal/transfer. Principal affects only cash. With daily rates put expense keys in included or additional. For a maximum payment set reserve and payment_test={payment_date}. To test paying more include the positive increment in payment_test.excess. The solver checks every close without adding an actual debit.",
+                  "description": "Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation. For financial.projection use as_of (actual close) and currency. Omit start_date and end_date for that calendar month. Custom periods require both inclusive dates. Omit opening to use the ledger. Standalone scenarios require opening={opening_cash,realized_net}. daily=[{name,rate},{name,rate,start_date,end_date}] replaces the undated base on the stated days. Add only new events as an array of {name,kind,amount,posting_date,cash_date} with positive amounts and kind income/expense/principal/transfer. Principal affects only cash. With daily rates, classify only eligible expense occurrences in included or additional. Omit both for rates alone. For a maximum payment set reserve and payment_test={payment_date}. To test paying more include the positive increment in payment_test.excess. The solver checks every close without adding an actual debit.",
                   "title": "Parameters",
                   "type": "object"
                 },
@@ -5978,6 +5978,7 @@
                 "enum": [
                   "revise",
                   "deliver",
+                  "final_answer",
                   "activity_title"
                 ]
               },
@@ -5989,6 +5990,7 @@
               "propertyNames": {
                 "enum": [
                   "program",
+                  "final_answer",
                   "activity_title"
                 ]
               },
@@ -6031,7 +6033,7 @@
                 }
               ],
               "default": null,
-              "description": "Output projection after derive, where, group_by and aggregates. For grouped results, names are group keys or aggregate names. Omit to retain the result's columns.",
+              "description": "Output projection after derive, where, group_by and aggregates. For grouped results, names are group keys or aggregate names. Omit to retain the result's columns. Key and default fields by domain on the default view: transaction(transaction_id, transaction_date, description, source_account, transaction_type, entry_kind, category, amount, currency, reporting_amount.amount, reporting_amount.currency), account(id, name, account_type, posted_balance, currency_code, is_liquid), category(category_id, name, category_type, parent_id), subscription(id, name, account_name, category_path, amount, frequency, next_due_date, active), installment(id, name, account_name, category_path, remaining_principal, remaining_fee, regular_payment_amount, next_due_date, status), payment(source_id, occurrence_key, name, due_date, amount, currency, account_name, payment_effect), budget(month, total_amount, spent, remaining, availability), goal(id, definition.title, lifecycle_state).",
               "title": "Columns"
             },
             "deliver": {
@@ -6078,6 +6080,10 @@
               ],
               "title": "Domain",
               "type": "string"
+            },
+            "final_answer": {
+              "description": "End chat with the selected values only. Omit if the request also needs an explanation, table, approval or further action.",
+              "type": "boolean"
             },
             "fresh": {
               "default": false,
@@ -6131,7 +6137,7 @@
             },
             "parameters": {
               "additionalProperties": true,
-              "description": "Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation. For financial.projection use as_of (actual close) and currency. Omit start_date and end_date for that calendar month. Custom periods require both inclusive dates. Omit opening to use the ledger. Standalone scenarios require opening={opening_cash,realized_net}. daily=[{name,rate},{name,rate,start_date,end_date}] replaces the undated base on the stated days. Add only new events as an array of {name,kind,amount,posting_date,cash_date} with positive amounts and kind income/expense/principal/transfer. Principal affects only cash. With daily rates put expense keys in included or additional. For a maximum payment set reserve and payment_test={payment_date}. To test paying more include the positive increment in payment_test.excess. The solver checks every close without adding an actual debit.",
+              "description": "Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation. For financial.projection use as_of (actual close) and currency. Omit start_date and end_date for that calendar month. Custom periods require both inclusive dates. Omit opening to use the ledger. Standalone scenarios require opening={opening_cash,realized_net}. daily=[{name,rate},{name,rate,start_date,end_date}] replaces the undated base on the stated days. Add only new events as an array of {name,kind,amount,posting_date,cash_date} with positive amounts and kind income/expense/principal/transfer. Principal affects only cash. With daily rates, classify only eligible expense occurrences in included or additional. Omit both for rates alone. For a maximum payment set reserve and payment_test={payment_date}. To test paying more include the positive increment in payment_test.excess. The solver checks every close without adding an actual debit.",
               "title": "Parameters",
               "type": "object"
             },
@@ -6207,7 +6213,7 @@
                     "minLength": 1,
                     "type": "string"
                   },
-                  "description": "Finish a numbers-only request with these computed metrics. Map each requested metric name to its short display label in the user's language. For financial projection fields use zh or en to select the producer label. The server publishes those values and their evidence. Use the user's stated premises directly. Omit while exploring or when an assumption you introduced needs an explanation.",
+                  "description": "Map each selected metric name to a short display label in the user's language. For financial projection fields use zh or en to select the producer label.",
                   "propertyNames": {
                     "$ref": "#/$defs/Identifier"
                   },

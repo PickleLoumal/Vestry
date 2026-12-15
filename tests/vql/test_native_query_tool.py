@@ -332,6 +332,24 @@ async def test_native_read_declaration_and_planner_agree_on_source_and_selection
         "deepseek", [tool.render_tool()]
     ).mutable_declarations()
     validator = Draft202012Validator(wire["parameters"])
+    fields = wire["parameters"]["properties"]["columns"]["description"]
+    for domain in ("account", "transaction"):
+        relation = service.catalog.resolve(domain)
+        expected = dict.fromkeys((*relation.keys, *relation.default_columns))
+        assert f"{domain}({', '.join(expected)})" in fields
+    with pytest.raises(ToolInvocationResolutionError, match=r"\$\.domain"):
+        validate_tool_arguments(tool, {"parameters": {"currency": "HKD"}})
+    with pytest.raises(
+        ToolInvocationResolutionError, match=r"\$\.deliver"
+    ) as misplaced:
+        validate_tool_arguments(
+            tool,
+            {
+                "program": {"queries": [{"name": "tx", "domain": "transaction"}]},
+                "deliver": {"fields": ["ending_cash"], "language": "zh"},
+            },
+        )
+    assert "$.domain" not in str(misplaced.value)
     source = {"domain": "financial", "view": "expense_categories"}
     named = {"name": "data", **source}
     graph = {
@@ -351,6 +369,20 @@ async def test_native_read_declaration_and_planner_agree_on_source_and_selection
         assert diagnostic["validation_keyword"] and diagnostic[
             "validation_path"
         ].startswith("$")
+
+    for selection in (
+        {"domain": "financial", "view": "projection"},
+        {"revise": {"changes": [{"name": "home", "value": 50, "unit": "HKD/day"}]}},
+        {"program": graph},
+    ):
+        args = {**selection, "final_answer": True}
+        validator.validate({**args, "activity_title": "核对结余"})
+        prepared = tool.runtime.prepare_arguments(
+            validate_tool_arguments(tool, args), None
+        )
+        assert prepared.snapshot_arguments == args
+        assert "final_answer" not in prepared.handler_arguments
+        assert "final_answer" not in dict(prepared.handler_arguments["program"])
 
     for args in (source, {"program": graph}):
         assert validator.is_valid({**args, "activity_title": "核对支出"})
