@@ -781,7 +781,11 @@ def _blocks_markdown(
                 reference = (evidence_references or {}).get(
                     block.result_evidence_id, block.result_evidence_id
                 )
-                from vestry.vql.coordinates import field_reference, result_table_cell_id
+                from vestry.vql.coordinates import (
+                    field_reference,
+                    result_table_cell_id,
+                    selected_row_ordinal,
+                )
 
                 manifest = (result_manifests or {}).get(block.result_evidence_id)
                 if manifest is None or (
@@ -797,8 +801,11 @@ def _blocks_markdown(
                     rendered_blocks.append(result_anchor(reference))
                     continue
                 source_rows = {
-                    result_table_cell_id(block.block_id, i, 0): i
-                    for i in range(len(manifest["rows"]))
+                    row[0].cell_id: selected_row_ordinal(
+                        block.block_id, row[0].cell_id, len(manifest["rows"])
+                    )
+                    for row in block.rows
+                    if row
                 }
             width = max(
                 (len(block.header), *(len(row) for row in block.rows)),

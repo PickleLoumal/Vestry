@@ -7,6 +7,7 @@ from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import chain
 
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import AttributionRunSnapshot, EvidenceItem
 from vestry.attribution.references import (
     EvidenceRecord,
@@ -105,6 +106,7 @@ def _catalog_line(
     item: EvidenceItem,
     *,
     reference: str,
+    replayed: bool = False,
 ) -> str:
     manifest = item.metadata.get("vql_result")
     if isinstance(manifest, dict):
@@ -159,7 +161,7 @@ def _catalog_line(
         qualifiers.append(f"entity={literal_key.entity_id}")
         if literal_key.period_id:
             qualifiers.append(f"period_id={literal_key.period_id}")
-    display = _catalog_cell_display(cell)
+    display = f"ref={reference}" if replayed else _catalog_cell_display(cell)
     return f"- {item.label}: {display}; " + "; ".join(qualifiers)
 
 
@@ -206,7 +208,9 @@ def _record_catalog_line(
     )
 
 
-def _replayed_vql_cell_refs(provider_input: Collection[object]) -> Iterator[str]:
+def _replayed_vql_cells(
+    provider_input: Collection[object],
+) -> Iterator[tuple[str, str]]:
     """Select only fields whose values are present in a replayed ledger receipt."""
     calls = {
         item.get("call_id")
@@ -245,8 +249,9 @@ def _replayed_vql_cell_refs(provider_input: Collection[object]) -> Iterator[str]
                         isinstance(cell, dict)
                         and "value" in cell
                         and isinstance(cell.get("ref"), str)
+                        and isinstance(cell.get("answer_token"), str)
                     ):
-                        yield cell["ref"]
+                        yield cell["ref"], cell["answer_token"]
 
 
 def project_evidence_catalog(
@@ -261,20 +266,23 @@ def project_evidence_catalog(
     references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
     replayed_ids = {
         item.evidence_id
-        for ref in _replayed_vql_cell_refs(provider_input)
+        for ref, token in _replayed_vql_cells(provider_input)
         if (item := references.evidence_for_reference(ref)) is not None
+        and token == value_anchor(ref, item.display_value or None)
     }
     if replayed_ids:
         if selected_ids is None:
             selected_ids = {item.evidence_id for item in snapshot.evidence}
         replayed_ids.intersection_update(selected_ids)
-        selected_ids.difference_update(replayed_ids)
     record_index = EvidenceRecordIndex.from_snapshot(snapshot)
     record_candidates = [
         record
         for record in record_index.records
-        if selected_ids is None
-        or all(evidence_id in selected_ids for evidence_id in record.evidence_ids)
+        if replayed_ids.isdisjoint(record.evidence_ids)
+        and (
+            selected_ids is None
+            or all(evidence_id in selected_ids for evidence_id in record.evidence_ids)
+        )
     ]
     grouped_evidence_ids = {
         eid for record in record_candidates for eid in record.evidence_ids
@@ -297,6 +305,7 @@ def project_evidence_catalog(
         line = _catalog_line(
             item,
             reference=reference,
+            replayed=item.evidence_id in replayed_ids,
         )
         lines.append((line, (item.evidence_id,)))
     if not lines:
@@ -309,7 +318,8 @@ def project_evidence_catalog(
             evidence_id
             for _line, line_evidence_ids in lines
             for evidence_id in line_evidence_ids
-        ) | replayed_ids,
+        )
+        | replayed_ids,
     )
 
 

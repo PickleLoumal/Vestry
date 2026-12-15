@@ -80,10 +80,9 @@ from vestry.attribution.references import (
 from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
 from vestry.quantities.display import format_quantity_reference
 from vestry.vql.coordinates import (
-    field_reference,
-    result_reference,
     result_table_cell_id,
 )
+from vestry.vql.projection import SelectedCell, select_metrics, select_rows
 
 _CLAIM_BOUNDARY_RE = re.compile(
     # CJK prose normally has no whitespace after sentence punctuation. Latin
@@ -692,11 +691,7 @@ class _MarkdownAttributionCompiler:
             for eid in node.evidence_ids
             if evidence[eid].quantity is not None
         }
-        roots = [
-            item
-            for item in self.state.snapshot.evidence
-            if isinstance(item.metadata.get("vql_result"), dict)
-        ]
+        roots = self.state.references.result_roots.values()
         uses_ledger = any(evidence[eid].tool_name == "vql" for eid in values) or (
             bool(values)
             and any(
@@ -817,31 +812,9 @@ class _MarkdownAttributionCompiler:
         if len(selected) != len(measures):
             return None
 
-        owners = defaultdict(dict)
-        for root in roots:
-            manifest = root.metadata["vql_result"]
-            if (
-                manifest.get("scope", {}).get("scope_kind") != "named_metric"
-                or len(manifest["rows"]) != 1
-                or tuple(manifest["columns"]) != ("value",)
-            ):
-                continue
-            locator = manifest["rows"][0]["cells"].get("value")
-            cell = self._result_cell_evidence(root, manifest, locator)
-            if not cell or cell.evidence_id not in selected:
-                continue
-            ref = selected[cell.evidence_id]
-            if ref.startswith("vql://") and ref != field_reference(
-                manifest["presentation_id"], 0, "value"
-            ):
-                continue
-            owners[root.origin_run_id, root.origin_call_id][cell.evidence_id] = root
-        matches = [
-            group for group in owners.values() if all(key in group for key in selected)
-        ]
-        if len(matches) != 1:
+        group = select_metrics(selected, roots, self.state.references.result_cell)
+        if group is None:
             return None
-        group = matches[0]
         self.state.result_evidence_ids.extend(
             group[key].evidence_id for key in selected
         )
@@ -891,92 +864,17 @@ class _MarkdownAttributionCompiler:
                 )
                 if ref:
                     root_refs.add(ref.partition("#")[0])
-                cells.append((item.evidence_id if item else None, text, ref))
-            if not any(eid for eid, _, _ in cells):
-                return None
+                cells.append(
+                    SelectedCell(item.evidence_id if item else None, text, ref)
+                )
             authored.append(cells)
 
-        match = None
-        anchors = {eid for row in authored for eid, _, _ in row if eid}
-        labels = {text for row in authored for eid, text, _ in row if not eid}
-        owners = {
-            (evidence[eid].origin_run_id, evidence[eid].origin_call_id)
-            for eid in anchors
-        }
-        for root in roots:
-            manifest = root.metadata["vql_result"]
-            result_id = manifest["presentation_id"]
-            if root_refs and root_refs != {result_reference(result_id)}:
-                continue
-            if (
-                root.origin_run_id,
-                root.origin_call_id,
-            ) not in owners and anchors.isdisjoint(
-                manifest.get("evidence_bindings", {}).values()
-            ):
-                continue
-            positions = defaultdict(set)
-            row_fields = {}
-            for ordinal, row in enumerate(manifest["rows"]):
-                fields = defaultdict(set)
-                for column, locator in row["cells"].items():
-                    item = self._result_cell_evidence(root, manifest, locator)
-                    if item is None:
-                        continue
-                    if item.evidence_id in anchors:
-                        positions[item.evidence_id].add(ordinal)
-                        fields[item.evidence_id, None].add(column)
-                    if item.quantity is None and item.display_value in labels:
-                        fields[None, item.display_value].add(column)
-                if fields:
-                    row_fields[ordinal] = fields
-
-            columns = None
-            ordinals = []
-            for cells in authored:
-                candidates = set.intersection(
-                    *(positions[eid] for eid, _, _ in cells if eid)
-                )
-                matches = []
-                for ordinal in candidates:
-                    choices = []
-                    for eid, text, ref in cells:
-                        fields = row_fields[ordinal].get(
-                            (eid, None) if eid else (None, text), ()
-                        )
-                        if ref:
-                            fields = {
-                                col
-                                for col in fields
-                                if field_reference(result_id, ordinal, col) == ref
-                            }
-                        choices.append(fields)
-                    if all(len(choice) == 1 for choice in choices):
-                        names = tuple(next(iter(choice)) for choice in choices)
-                        if len(set(names)) == len(names) and (
-                            columns is None or columns == names
-                        ):
-                            matches.append((ordinal, names))
-                if len(matches) != 1:
-                    break
-                ordinal, columns = matches[0]
-                ordinals.append(ordinal)
-            else:
-                if columns and len(set(ordinals)) == len(ordinals):
-                    if match is not None:
-                        return None
-                    default_columns = tuple(
-                        manifest.get("default_columns") or manifest["columns"]
-                    )
-                    if (
-                        columns == default_columns
-                        and len(ordinals) == len(manifest["rows"])
-                        and all(i == ordinal for i, ordinal in enumerate(ordinals))
-                    ):
-                        match = root, None, None
-                    else:
-                        match = root, columns, tuple(ordinals)
-        return match
+        if len(root_refs) > 1:
+            return None
+        if root_refs:
+            root = self.state.references.evidence_for_reference(next(iter(root_refs)))
+            roots = (root,) if root is not None else ()
+        return select_rows(authored, roots, self.state.references.result_cell)
 
     def _paragraph_blocks(
         self, block_id: str, raw: list[_RawInline]
@@ -1100,21 +998,11 @@ class _MarkdownAttributionCompiler:
             result_columns=tuple(columns),
         )
 
-    def _result_cell_evidence(self, root, manifest, locator):
-        binding = manifest.get("evidence_bindings", {}).get(locator)
-        return (
-            self.state.references.evidence_by_id.get(binding)
-            if binding
-            else self.state.references.evidence_by_locator.get(
-                (root.origin_run_id, root.origin_call_id, locator)
-            )
-        )
-
     def _result_field(self, root, manifest, row, column, presentation=None):
         locator = row["cells"].get(column)
         if locator is None:
             return _RawInline(type="text", text="—")
-        item = self._result_cell_evidence(root, manifest, locator)
+        item = self.state.references.result_cell(root, locator)
         if item is None:
             raise AttributionContractError("Result field evidence is unavailable")
         display = None

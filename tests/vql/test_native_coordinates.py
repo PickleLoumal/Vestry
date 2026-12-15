@@ -516,10 +516,10 @@ async def test_result_expands_once_in_paragraphs_and_cannot_bind_table_cells():
 
 @pytest.mark.asyncio
 async def test_financial_draft_and_format_followup_publish_the_selected_result():
+    from tests.support.vql_publication import NativeRuntime
     from vestry.agents.guardian import GuardianAgent
     from vestry.attribution.verification import check_citation_draft
     from vestry.runtime.loop.source_evidence import TurnEvidenceReview
-    from tests.support.vql_publication import NativeRuntime
 
     native = NativeRuntime(engine()[0])
     receipt = await native.query(
@@ -581,3 +581,51 @@ async def test_imported_ledger_value_keeps_its_producer_and_claim_edit_location(
     assert "BARE_QUANTITY" in report["issue_counts"]
     ((start, end),) = report["edit_ranges"]
     assert draft[start:end] == draft.split("\n\n")[0]
+
+
+def test_explicit_projection_reads_only_selected_rows_and_validates_source_positions():
+    from types import SimpleNamespace
+
+    from vestry.vql.coordinates import result_table_cell_id, selected_row_ordinal
+    from vestry.vql.projection import SelectedCell, select_rows
+
+    rid = "b" * 32
+
+    class Rows:
+        def __len__(self):
+            return 1000000
+
+        def __getitem__(self, i):
+            assert i in (999999, 2)
+            return {"cells": {"amount": str(i)}}
+
+    root = SimpleNamespace(
+        metadata={
+            "vql_result": {
+                "presentation_id": rid,
+                "columns": {"amount": {}},
+                "rows": Rows(),
+            }
+        }
+    )
+
+    def resolve(_, path):
+        return SimpleNamespace(evidence_id=path, quantity=True)
+
+    authored = [
+        [SelectedCell(str(i), "1 HKD", field_reference(rid, i, "amount"))]
+        for i in (999999, 2)
+    ]
+    assert select_rows(authored, [root], resolve) == (root, ("amount",), (999999, 2))
+    assert select_rows([authored[0], authored[0]], [root], resolve) is None
+    assert (
+        selected_row_ordinal("b:0", result_table_cell_id("b:0", 999999, 0), 1000000)
+        == 999999
+    )
+    for invalid in (
+        "b:0:cell:02:0",
+        "b:0:cell:1000000:0",
+        "b:0:cell:" + ("9" * 5000) + ":0",
+        "b:1:cell:2:0",
+    ):
+        assert selected_row_ordinal("b:0", invalid, 1000000) is None
