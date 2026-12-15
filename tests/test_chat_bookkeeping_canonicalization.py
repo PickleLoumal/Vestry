@@ -70,14 +70,15 @@ async def test_agent_turn_executor_has_no_ledger_inventory_prompt_dependency(
         compile_tool_execution_snapshot,
     )
     from vestry.runtime.loop.execution import AgentTurnExecutor
-    from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
 
     captured_prompt_kwargs: dict[str, object] = {}
 
-    class _FakeModelToolLoop:
-        def __init__(self, *, client, tool_registry=None, **kwargs):
-            del client, tool_registry, kwargs
-
+    class _FakeModelToolLoop(ModelToolLoop):
         async def run(self, **kwargs):
             del kwargs
             yield RuntimeTextDelta(text="Ready.")
@@ -153,6 +154,7 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
                         "date": "2026-04-01",
                         "source_account_id": "汇丰One(3197)",
                         "category_id": "身体 / 运动与健身",
+                        "tags": ["Daily Expenses"],
                     }
                 ]
             },
@@ -170,4 +172,5 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
         "date": "2026-04-01",
         "source_account_id": "8a6d7f20-8f58-4fbd-9af8-46f6cf5ff111",
         "category_id": "0bd4fc37-16ae-4d37-b7d9-d54cd86cb222",
+        "tags": ["Daily Expenses"],
     }

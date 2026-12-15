@@ -10,4 +10,4 @@ For example, a custom USD 80 statement payment funded by HKD 626 uses these dire
 {"account_id":"usd-card","statement_id":"october","funding_account_id":"hkd-bank","payment_date":"2026-11-02","mode":"custom","custom_amount":80,"funding_amount":626}
 ```
 
-For an ordinary cross-currency transfer, record the amount and currency sent plus the actual amount and currency received. If the received amount is missing, offer a transaction-date FX estimate and let the user enter the bank amount or defer. Pass the confirmed `settled_amount` and `settled_currency`. The ledger derives the executed rate and fee/FX loss. For purchases and income, keep the original amount and currency; include a supplied bank settlement and ask for it if the service reports a missing rate.
+For an ordinary cross-currency transfer, record the amount and currency sent plus the actual amount and currency received. If the received amount is missing, offer a transaction-date FX estimate and let the user enter the bank amount or defer. Pass the confirmed `settled_amount` and `settled_currency`. The ledger derives the executed rate and fee/FX loss.

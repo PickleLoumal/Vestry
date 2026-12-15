@@ -4152,11 +4152,6 @@ class AgentTurnExecutor:
             ),
             environment=_derive_session_environment(turn_context),
         )
-        if any(tool.name == "web_search" for tool in execution_snapshot.exposed_tool_defs):
-            base_prompt += (
-                "\n\nUse the built-in web search directly for current news and explicit web "
-                "research requests. Carry out the search before delivering a final answer."
-            )
         automation_sections = await _automation_prompt_sections(
             execution_snapshot=execution_snapshot, turn_context=turn_context
         )

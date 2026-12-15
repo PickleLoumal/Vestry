@@ -367,6 +367,7 @@ async def test_available_skill_catalog_reaches_the_executor_in_each_approval_mod
     assert "`fs-financial-plan`" in captured["skill_runtime_section"]
     assert 'action="search"' in captured["skill_runtime_section"]
     assert "- `citation`:" in captured["skill_runtime_section"]
+    assert "- `bookkeeping`:" in captured["skill_runtime_section"]
 
     assigned = _execution_context(
         extra_metadata={

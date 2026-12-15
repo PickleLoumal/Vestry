@@ -149,6 +149,28 @@ async def test_catalog_api_and_source_api_share_the_loaded_protocol():
 
 
 @pytest.mark.asyncio
+async def test_bookkeeping_reads_compile_against_the_native_catalog():
+    from vestry.application.services.vql import build_domain_engine
+    from vestry.orchestrator.tool_invocation import validate_tool_arguments
+    from vestry.orchestrator.tools.vql import make_vql_read_tools
+    from vestry.orchestrator.vql_runtime import prepare_vql
+
+    skill = await skill_tool_handler({"skill": "bookkeeping"})
+    reads = [
+        json.loads(example)
+        for example in re.findall(r'`(\{"domain":.*?\})`', skill["protocol_markdown"])
+    ]
+    assert {q["domain"] for q in reads} >= {"account", "transaction"}
+    service = build_domain_engine(None)
+    query, _ = make_vql_read_tools(service, None)
+    for read in reads:
+        prepared = query.runtime.prepare_arguments(
+            validate_tool_arguments(query, read), None
+        )
+        await prepare_vql(prepared.handler_arguments["program"], None, engine=service)
+
+
+@pytest.mark.asyncio
 async def test_bookkeeping_payment_example_uses_the_active_command_contract():
     from pydantic import ValidationError
 

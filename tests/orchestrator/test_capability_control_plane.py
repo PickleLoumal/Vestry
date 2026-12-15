@@ -1345,7 +1345,7 @@ def test_resolution_recovery_preserves_execution_boundary(code, action):
 @pytest.mark.parametrize(
     ("origin", "arguments", "source"),
     [
-        ("Skill", {"skill": "bookkeeping"}, "skill"),
+        ("Skill", {"skill": "pf-financial-planning"}, "skill"),
         ("tool_search", {"exact": "market_fx_rates"}, "exact"),
     ],
 )
@@ -1447,14 +1447,23 @@ def test_direct_write_must_have_been_declared_on_the_request():
     assert raised.value.code == "capability_not_admitted"
 
 
-@pytest.mark.parametrize("current_version", [True, False])
-def test_resume_skill_only_checkpoint_checks_loaded_version(current_version):
+@pytest.mark.parametrize(
+    "skill_id,current_version,needs_quote",
+    [
+        ("pf-financial-planning", True, True),
+        ("pf-financial-planning", False, False),
+        ("bookkeeping", True, False),
+    ],
+)
+def test_resume_skill_only_checkpoint_checks_loaded_version(
+    skill_id, current_version, needs_quote
+):
     from tests.test_tools_registry_golden import _build_registry
     from vestry.runtime.loop.model_loop import ModelToolLoop
     from vestry.runtime.skills.registry import get_skill_registry
 
     snapshot = _build_registry()
-    skill = get_skill_registry().get("bookkeeping")
+    skill = get_skill_registry().get(skill_id)
     state = ToolRuntimeState(
         active_skills=[skill.id],
         invoked_skills=[
@@ -1466,4 +1475,4 @@ def test_resume_skill_only_checkpoint_checks_loaded_version(current_version):
     )
     loop = ModelToolLoop(client=None, tool_registry=snapshot, tool_runtime_state=state)
     names = loop._resolved_tools().function_names
-    assert ("market_fx_rates" in names) is current_version
+    assert ("market_fx_rates" in names) is needs_quote
