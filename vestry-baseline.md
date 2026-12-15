@@ -34,8 +34,42 @@ A financial table is a selected VQL result. Each published row, amount, percenta
 
 When DeepSeek carries the final answer as a function call, its wire request requires a choice between a business tool and the final submission. An answer-only continuation selects only the submission function.
 
-For a numbers-only request, one VQL program can publish the requested metrics and their display labels together. A checked, complete projection ends the turn at the tool receipt. Exploratory outputs never join the published answer. A multi-measure projection is atomic: zero is a value and a missing measure leaves the answer with the author. A single fact token can also be used in a narrative answer. Requests for explanations and tables use the normal answer format. A forecast carries forward the user's daily-budget inclusions and counts mutually exclusive date ranges once. A self-chosen rate that materially affects a forecast is disclosed. Monthly surplus uses included income and expense. Cash after reserving principal and cash needed before a receipt are separate measures. A change between scenarios uses their calculated difference.
+For a numbers-only request, one VQL program can publish the requested metrics and their display labels together. A standalone native query in chat can finish the turn at the committed receipt when every requested metric is available and complete. A pending user update, a sibling tool, a required planning step or an automation keeps its own completion policy. A prior publication never overrides a later draft. Exploratory outputs never join the published answer. A multi-measure projection is atomic: zero is a value and a missing measure leaves the answer with the author. A single fact token can also be used in a narrative answer. Requests for explanations and tables use the normal answer format. A forecast carries forward the user's daily-budget inclusions and counts mutually exclusive date ranges once. A self-chosen rate that materially affects a forecast is disclosed. Monthly surplus uses included income and expense. Cash after reserving principal and cash needed before a receipt are separate measures. A change between scenarios uses their calculated difference.
 
 A horizontal comparison of scalar metrics from one VQL result set displays the producer's labels and bound values. Each cell retains its own proof. A row of record fields from different selections cannot form a new ledger row.
 
-A citation correction can replace only an identified statement or broken reference. Binding-only edits preserve the original claim, amount and unit. The runtime retains the surrounding Markdown and follow-up actions across editing and resumption, then verifies the assembled answer. An ambiguous location stays flagged. Saved receipts can be replayed without issuing a ledger mutation.
+A citation correction can replace only an identified statement or broken reference. A binding-only edit selects the exact offered source reference or abstains. The server keeps the original claim, amount and unit and inserts the link. The runtime retains the surrounding Markdown and follow-up actions across editing and resumption, then verifies the assembled answer. An ambiguous location stays flagged. Saved receipts can be replayed without issuing a ledger mutation.
+
+A dated financial scenario uses `financial.projection`, `financial.projection_days`
+and `financial.projection_events`. One capture owns the calendar, membership,
+included flows, settlements, opening position and reserve. The cash policy
+assumes payment of issued actionable remaining bills in full on their due date.
+Opening cash includes overdrafts on liquid accounts. A future card charge or
+overdue payment needs a known or assumed cash date. Unissued balances due in
+the window and suppressed unpaid statements leave payment coverage incomplete.
+Amounts are measured in one reporting currency. Incomplete coverage and missing
+settlement dates appear in `issues`. Dated source fields use producer-owned
+labels selected with `zh` or `en`. Unbound hypothetical operands require
+explanation and stay available as calculations.
+
+Only an owned projection can be revised through `vql_query.revise`. Edits
+retain original units and use a current user quantity reference or an explicit
+hypothetical value. They can introduce daily rates or occurrences and change
+budget membership or settlement timing. Each version retains its captured basis
+and parent. One current version is selected automatically. Multiple alternatives
+need an explicit result ID and revisiting a superseded version requires a branch.
+
+For the calendar month supply `as_of`. Custom periods require both inclusive
+bounds. In a later turn, use `fresh=true` to replace a saved basis deliberately.
+Select native amounts and dates through `deliver.fields` and `deliver.language`.
+Use `deliver.include_events` for dated occurrences. A comparison selects
+the same fields on the named alternatives in `program.queries`. The receipt
+records the ordered result IDs and fields. Only the complete selection from
+this call can finish a turn. A missing amount keeps the answer with the author.
+
+A `payment_test` selects a debit date. The summary reports `payment_capacity`,
+`binding_date` and `minimum_at_capacity` over the dated path. An infeasible
+path leaves them unavailable. A positive `excess` requests a separate trial
+above capacity. Its `tested_payment`, `tested_minimum` and `tested_shortfall`
+describe the new payment, lowest close and first breach. The original cash
+and surplus remain available on the same result.

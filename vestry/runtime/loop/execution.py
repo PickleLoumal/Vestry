@@ -2877,7 +2877,13 @@ class AgentTurnExecutor:
             evidence_ids=initial_evidence_ids,
             provider_input=history,
         )
-        initial_catalog = projection.text
+        from vestry.vql.projection_history import ProjectionHistory
+
+        saved = ProjectionHistory(
+            attribution_run.reference_index().result_roots.values(),
+            ledger_id=admitted.turn_context.active_ledger_id,
+        )
+        initial_catalog = "\n".join(filter(None, (projection.text, saved.catalog())))
         visible_evidence_ids = projection.evidence_ids
         contract_snapshot = contract_snapshot or IntentContractSnapshot(
             system_prompt=system_prompt,
@@ -4175,7 +4181,14 @@ class AgentTurnExecutor:
         automation_sections = await _automation_prompt_sections(
             execution_snapshot=execution_snapshot, turn_context=turn_context
         )
-        prompt = _append_prompt_sections(base_prompt, automation_sections)
+        tool_sections = (
+            section
+            for tool in execution_snapshot.exposed_tool_defs
+            if (section := tool.render_prompt())
+        )
+        prompt = _append_prompt_sections(
+            base_prompt, (*tool_sections, *automation_sections)
+        )
         if (
             get_settings().financial_missions_enabled
             and execution_snapshot.request.mode == _FINANCIAL_MISSION_MODE

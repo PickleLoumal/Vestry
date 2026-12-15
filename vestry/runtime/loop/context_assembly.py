@@ -1626,6 +1626,10 @@ class CanonicalChatTranscriptStore:
             if handle.alias in request.aliases
         )
         selected.update(request.evidence_ids)
+        from vestry.vql.projection_history import ProjectionHistory
+
+        versions = ProjectionHistory(references.result_roots.values()).versions
+        selected.update(v.root.evidence_id for v in versions.values())
         for reference in request.query_references:
             if item := references.evidence_for_reference(reference):
                 selected.add(item.evidence_id)

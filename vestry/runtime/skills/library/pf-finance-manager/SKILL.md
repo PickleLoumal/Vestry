@@ -2,7 +2,7 @@
 name: pf-finance-manager
 display_name: Finance manager
 domain: personal_finance
-version: "28"
+version: "31"
 priority: 91
 description: "Analyze personal spending, budget variance, cash-flow reconciliation and payment coverage from canonical ledger facts."
 when_to_use: "Load before querying spending, comparing budgets, forecasting cash or reconciling bills."
@@ -52,22 +52,52 @@ difference. Keep uncategorized amounts in the bridge.
 If payment timing or incomplete coverage changes the interpretation, explain how.
 A booking date establishes when the charge posted. Establish the travel or service date from the itinerary before attributing a difference to timing. For example, “两个月的会费一样，差额来自这次续费加租的储物柜。”
 
-For month-end surplus, read `financial.cashflow` from the start of the month
-through the as-of date. It supplies included income and expense in reporting
-currency. Add future income and deduct unpaid included expenses. Apply a daily
-allowance once per remaining day, starting tomorrow. Home and travel days
-are disjoint. Subscriptions already inside that allowance stay inside it.
+For dated surplus or liquidity, use the `financial.projection` relation. Its
+calendar defaults to the month containing `as_of`. Omit both bounds for that
+month. Custom windows include their first and last dates. The ledger basis
+reads the liquid balance at close of `as_of`, included flows since
+`start_date` and known future events through `end_date` (up to 365 days). Use
+`opening` only for a standalone hypothetical case with both balances supplied.
+Use `projection_events` for occurrence keys and `projection_days` for the path.
+Query sibling views together with the same parameters to share a snapshot.
 
-- **Known rates or a revised budget.** Carry forward prior dates, payments and
-  inclusions. Change only the supplied inputs. Finish a request for the revised
-  figure with `program.publish` selecting that measure alone. A requested
-  comparison selects both measures or their computed difference.
+- **Known rates or a revised budget.** Supply one undated base in `daily` and
+  dated replacements such as travel. Send dates, never hand-count days. For
+  every eligible expense put the occurrence key in `included` or `additional`
+  according to the user's budget. Resolve ambiguous coverage before concluding.
+  Enter only incremental events. Record principal separately from interest.
+  A settlement changes cash on its own date. Unknown timing stays unknown.
+- **Changing one condition.** Use `vql_query.revise` on the current version.
+  Specify a result ID to select between alternatives. Add new rates with `daily`.
+  Change a named rate with its original unit and the current user's quantity
+  `ref` when available. Use `add_events` for a new payment and `settlements` for
+  a new cash date. Move an expense into or out of daily spending with its
+  key in `included` or `additional`. Use `branch=true` for an earlier alternative.
+  Compare saved result IDs via `program.reuse`.
+- **Delivery.** Read `ending_surplus` and `ending_cash` separately. For a
+  request for amounts, dates or scheduled items add `deliver` alongside the
+  projection or revision. Select summary keys in `fields` and set `language`
+  to `zh` or `en`. Set `deliver.include_events=true` for the dated ledger events.
+  For a comparison use named projections in `program.queries` and select their
+  common summary fields in `program.deliver`.
+  For coverage check `minimum_cash`, `first_shortfall`, `reserve_headroom` and
+  `issues`. For the maximum payment, supply `payment_test` with `payment_date`
+  and read `payment_capacity`, `binding_date` and `minimum_at_capacity`.
+  When the user asks what happens above the maximum, set the positive
+  increment in `payment_test.excess`. Include `tested_payment`, `tested_minimum`
+  and `tested_shortfall` in the same delivery. Delivery ends the turn.
+  To explore all dates read `projection_days.payment_capacity`
+  and `binding_date` on the candidate date before adding it. The latter is the
+  first close that limits this payment. This keeps all future daily closes
+  at or above the reserve. A null capacity means the path is incomplete or
+  already breaches the reserve. State settlement assumptions. Daily closes
+  cannot establish the order of same-day payments.
 - **Missing daily budget.** The known flows establish how much remains **before
   daily spending**. Give that amount under that name. If estimating from the
   household's actual pace or budget, state that basis alongside the conditional
   estimate. Attribute a shortfall only to a contribution computed on that basis.
 - **A previous estimate.** Reuse its bound value. For an older plain-text plan,
-  its stated figures can be scenario inputs to reconstruct that estimate.
+  establish the original dated projection before applying changes.
 
 For a spending cut, identify what can still change within the period. Only
 compare with allocations when the question is about the budget. For a

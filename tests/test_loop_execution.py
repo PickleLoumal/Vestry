@@ -366,7 +366,7 @@ async def test_available_skill_catalog_reaches_the_executor_in_each_approval_mod
     )
     assert "`fs-financial-plan`" in captured["skill_runtime_section"]
     assert 'action="search"' in captured["skill_runtime_section"]
-    assert 'skill="citation"' in captured["skill_runtime_section"]
+    assert "- `citation`:" in captured["skill_runtime_section"]
 
     assigned = _execution_context(
         extra_metadata={
@@ -1144,3 +1144,23 @@ async def test_history_import_is_one_atomic_batch(monkeypatch, reject_second):
         assert result.freeze().evidence == original.evidence
         assert result.freeze().sources == original.sources
         executor._ingest_current_turn_evidence.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_tool_protocol_belongs_to_the_exposed_snapshot():
+    from vestry.orchestrator.tools.vql import make_vql_read_tools
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+
+    query, _ = make_vql_read_tools(None, None)
+    snapshot = compile_tool_execution_snapshot(ToolRegistry(tool_defs=(query,)))
+    executor = AgentTurnExecutor(
+        tool_registry=snapshot, system_prompt_builder=lambda **_: "system"
+    )
+    context = _execution_context(query="Compare two scenarios.")
+    section = query.render_prompt()
+    assert section
+    assert (await executor._build_system_prompt(context)).count(section) == 1
+    hidden = await executor._build_system_prompt(
+        context, tool_registry=_empty_tool_snapshot()
+    )
+    assert section not in hidden

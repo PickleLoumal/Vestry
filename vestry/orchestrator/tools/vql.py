@@ -22,7 +22,14 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.vql.catalog import command_schema
-from vestry.vql.contracts import CommandInputError, Program, Selection, Write
+from vestry.vql.contracts import (
+    CommandInputError,
+    Delivery,
+    Program,
+    ScenarioRevision,
+    Selection,
+    Write,
+)
 
 
 def native_vql_output(published):
@@ -158,14 +165,23 @@ def make_vql_read_tools(engine, commands):
 
     selection = parameter_schema(Selection)
     program = parameter_schema(Program)
+    revision = parameter_schema(ScenarioRevision)
     definitions = program.pop("$defs")
+    definitions.update(revision.pop("$defs"))
     sources = definitions["Query"]["properties"]
     schema = {
         "type": "object",
         "additionalProperties": False,
         "$defs": definitions,
         "oneOf": [
-            {"required": ["domain"], "not": {"required": ["program"]}},
+            {
+                "required": ["domain"],
+                "not": {"anyOf": [{"required": ["program"]}, {"required": ["revise"]}]},
+            },
+            {
+                "required": ["revise"],
+                "propertyNames": {"enum": ["revise", "deliver", "activity_title"]},
+            },
             {
                 "required": ["program"],
                 "propertyNames": {"enum": ["program", "activity_title"]},
@@ -174,16 +190,33 @@ def make_vql_read_tools(engine, commands):
         "properties": {
             **{
                 key: sources[key]
-                for key in ("domain", "view", "parameters", "all_rows")
+                for key in ("domain", "view", "parameters", "all_rows", "fresh")
             },
             **selection["properties"],
             "program": program,
+            "revise": revision,
+            "deliver": {"$ref": "#/$defs/Delivery"},
         },
     }
 
     def prepare(arguments, context):
-        if "program" in arguments:
+        snapshot = arguments
+        deliver = None
+        if "deliver" in arguments:
+            arguments = dict(arguments)
+            try:
+                deliver = Delivery.model_validate(arguments.pop("deliver"))
+            except ValidationError as exc:
+                raise ToolInputRepairError(f"Invalid field delivery: {exc}") from exc
+        if "revise" in arguments:
             if len(arguments) != 1:
+                raise ToolInputRepairError("Pass revise alone for an assumption change")
+            try:
+                program = ScenarioRevision.model_validate(arguments["revise"])
+            except ValidationError as exc:
+                raise ToolInputRepairError(f"Invalid scenario revision: {exc}") from exc
+        elif "program" in arguments:
+            if len(arguments) != 1 or deliver is not None:
                 raise ToolInputRepairError("Pass program alone for a query graph")
             program = parse_vql_program(arguments["program"], prefix=("program",))
         else:
@@ -193,13 +226,20 @@ def make_vql_read_tools(engine, commands):
                 )
             program = arguments
         return PreparedToolArguments(
-            handler_arguments={"program": program, "context": context},
-            snapshot_arguments=arguments,
+            handler_arguments={
+                "program": program,
+                "context": context,
+                "deliver": deliver,
+            },
+            snapshot_arguments=snapshot,
         )
 
     async def query(arguments):
         published = await execute_vql(
-            arguments["program"], arguments["context"], engine=engine
+            arguments["program"],
+            arguments["context"],
+            engine=engine,
+            deliver=arguments["deliver"],
         )
         return native_vql_output(published)
 
@@ -242,16 +282,26 @@ def make_vql_read_tools(engine, commands):
             handler=query,
             input_schema=schema,
             description_builder=(
-                "Query the ledger directly. Set domain and optional view. Pass the relation's reporting window in parameters. "
-                "where filters returned fields; group_by and aggregates summarize those rows. financial.expense_categories returns "
-                "category amount, percentage and transaction count together. account.balance_history "
-                "returns monthly account balances and their changes. For a numerical answer, "
-                "program.publish selects the final metrics and their short labels. Other queries "
-                "return reusable results. rows_previewed marks a partial display; row_count covers the selection. Use program for "
-                "joins, windows, metrics or multiple outputs. Reuse an existing result with "
-                "program.reuse when its snapshot, filters, columns, grain and limits cover the "
-                "next selection. Query the source for broader coverage or newer data. "
-                "vql_describe provides the contract."
+                "Query a ledger relation or compute a standalone scenario. For dated "
+                "cash, surplus, daily budgets and payments use domain=financial, "
+                "view=projection. Inspect daily closes with projection_days and "
+                "occurrences with projection_events. Discover fields and parameters "
+                "with vql_describe. Filter with where, summarize with group_by and "
+                "aggregates. rows_previewed signals partial display. Use program "
+                "for joins, windows and metrics."
+            ),
+            prompt_builder=(
+                "Use vql_query for dated finances. When the user wants only facts, "
+                "finish with one exclusive call selecting exactly the requested "
+                "fields in order. Exclude intermediate results and input balances "
+                "unless requested. For actual balances plus scheduled items use "
+                'deliver={"fields":["opening_cash","realized_net"],'
+                '"include_events":true,"language":"zh"} for one snapshot. '
+                "A budgeted expense consumes its daily allocation. Keep period "
+                "surplus separate from cash after principal. For a maximum and "
+                "an above-limit trial, deliver both outcomes together. "
+                "On follow-ups use revise with a new deliver. Compute differences "
+                "between saved versions with program.reuse and program.publish."
             ),
             runtime=ToolRuntimeSpec(prepare_arguments=prepare),
             semantics=ToolSemanticsSpec(interrupt_behavior="cancel"),
@@ -265,6 +315,7 @@ def make_vql_read_tools(engine, commands):
             ),
             catalog=ToolCatalogSpec(
                 namespace="ledger",
+                contract_version="2",
                 permission_class="read",
                 resource_claims=(ResourceClaim("ledger"),),
                 open_input_schema_paths=(
@@ -297,7 +348,9 @@ def make_vql_read_tools(engine, commands):
                 collapse_kind="read",
                 result_kind="document",
             ),
-            catalog=ToolCatalogSpec(namespace="ledger", permission_class="read"),
+            catalog=ToolCatalogSpec(
+                namespace="ledger", permission_class="read", contract_version="2"
+            ),
             results=ToolResultSpec(never_persist=True, fetch_tool_name=None),
         ),
     )

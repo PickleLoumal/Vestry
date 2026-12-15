@@ -325,6 +325,49 @@ async def test_no_covered_balance_is_distinct_from_zero():
     assert basis.query_scope["opening_coverage"] == "no_covered_positions"
 
 
+async def test_native_revision_keeps_frozen_basis_and_ledger_schedule(card_case):
+    from tests.support.vql_publication import NativeRuntime
+    from vestry.application.services.vql import build_domain_engine
+    from vestry.orchestrator.tools.vql import make_vql_read_tools
+
+    c = card_case
+    await subscription(c["cash"], "2026-10-17")
+    basis = await read()
+    [payment] = basis.events
+    native = NativeRuntime(build_domain_engine(PROVIDER))
+    initial = await native.query(
+        {
+            "domain": "financial",
+            "view": "projection",
+            "parameters": {
+                "start_date": START.isoformat(),
+                "as_of": TODAY.isoformat(),
+                "end_date": END.isoformat(),
+                "currency": "HKD",
+                "daily": [{"name": "daily", "rate": 100}],
+                "included": [payment.occurrence_key],
+            },
+        }
+    )
+    item = initial.result["items"]["selected"]
+    assert Decimal(item["rows"][0]["ending_cash"]["value"]) == 2200
+    await post(c, "income", 700, "2026-10-02")
+    tool, _ = make_vql_read_tools(native.engine, None)
+    request = {
+        "revise": {
+            "result_id": item["result_id"],
+            "changes": [{"name": "daily", "value": 80, "unit": "HKD/day"}],
+        }
+    }
+    revised = await tool.handler(
+        tool.runtime.prepare_arguments(request, native.context).handler_arguments
+    )
+    row = revised["items"]["selected"]["rows"][0]
+    assert Decimal(row["opening_cash"]["value"]) == 5000
+    assert Decimal(row["ending_cash"]["value"]) == 2760
+    assert (await read()).opening_cash == 5700
+
+
 async def test_open_cycle_exposure_is_distinct_from_posted_expense(card_case):
     c = card_case
     await post(c, "expense", 450, "2026-10-01", source_account_id=c["card"])
