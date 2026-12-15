@@ -1,0 +1,418 @@
+{
+  "boundary": [
+    {
+      "travel": 600,
+      "principal": 3000,
+      "minimum": 0
+    },
+    {
+      "travel": 600,
+      "principal": 3001,
+      "minimum": -1
+    },
+    {
+      "travel": 400,
+      "principal": 4000,
+      "minimum": 0
+    },
+    {
+      "travel": 401,
+      "principal": 4000,
+      "minimum": -5
+    }
+  ],
+  "timing": {
+    "19": {
+      "surplus": 7200,
+      "cash": 1200,
+      "minimum": -1000,
+      "low_date": "2026-12-27",
+      "first_shortfall": "2026-12-24"
+    },
+    "29": {
+      "surplus": 7200,
+      "cash": 1200,
+      "minimum": 1200,
+      "low_date": "2026-12-31",
+      "first_shortfall": null
+    }
+  },
+  "vql_daily_cash": {
+    "19": {
+      "2026-12-13": 7800,
+      "2026-12-14": 7600,
+      "2026-12-15": 7400,
+      "2026-12-16": 7200,
+      "2026-12-17": 7000,
+      "2026-12-18": 6800,
+      "2026-12-19": 2600,
+      "2026-12-20": 2000,
+      "2026-12-21": 1400,
+      "2026-12-22": 800,
+      "2026-12-23": 200,
+      "2026-12-24": -400,
+      "2026-12-25": -600,
+      "2026-12-26": -800,
+      "2026-12-27": -1000,
+      "2026-12-28": 1800,
+      "2026-12-29": 1600,
+      "2026-12-30": 1400,
+      "2026-12-31": 1200
+    },
+    "29": {
+      "2026-12-13": 7800,
+      "2026-12-14": 7600,
+      "2026-12-15": 7400,
+      "2026-12-16": 7200,
+      "2026-12-17": 7000,
+      "2026-12-18": 6800,
+      "2026-12-19": 6600,
+      "2026-12-20": 6000,
+      "2026-12-21": 5400,
+      "2026-12-22": 4800,
+      "2026-12-23": 4200,
+      "2026-12-24": 3600,
+      "2026-12-25": 3400,
+      "2026-12-26": 3200,
+      "2026-12-27": 3000,
+      "2026-12-28": 5800,
+      "2026-12-29": 1600,
+      "2026-12-30": 1400,
+      "2026-12-31": 1200
+    }
+  },
+  "results": [
+    {
+      "case": "A",
+      "expected": {
+        "surplus": 6200,
+        "cash": 4200
+      },
+      "actual": {
+        "surplus": 6200,
+        "cash": 4200
+      },
+      "selected": true,
+      "visible": "月末结余: 6,200.00 HKD\n\n月末现金: 4,200.00 HKD",
+      "citation": "passed",
+      "proof": "passed",
+      "correct": true
+    },
+    {
+      "case": "B",
+      "expected": {
+        "surplus": 7200,
+        "cash": 5200
+      },
+      "actual": {
+        "surplus": 7200,
+        "cash": 5200
+      },
+      "selected": true,
+      "visible": "月末结余: 7,200.00 HKD\n\n月末现金: 5,200.00 HKD",
+      "citation": "passed",
+      "proof": "passed",
+      "correct": true
+    },
+    {
+      "case": "C",
+      "expected": {
+        "surplus": 7200,
+        "cash": 3200
+      },
+      "actual": {
+        "surplus": 7200,
+        "cash": 3200
+      },
+      "selected": true,
+      "visible": "月末结余: 7,200.00 HKD\n\n月末现金: 3,200.00 HKD",
+      "citation": "passed",
+      "proof": "passed",
+      "correct": true
+    },
+    {
+      "case": "D",
+      "expected": {
+        "surplus": 6200,
+        "cash": 2200
+      },
+      "actual": {
+        "surplus": 6200,
+        "cash": 2200
+      },
+      "selected": true,
+      "visible": "月末结余: 6,200.00 HKD\n\n月末现金: 2,200.00 HKD",
+      "citation": "passed",
+      "proof": "passed",
+      "correct": true
+    },
+    {
+      "case": "compare",
+      "expected": {
+        "increase": 1000
+      },
+      "actual": {
+        "increase": 1000
+      },
+      "selected": true,
+      "visible": "结余变动: 1,000.00 HKD",
+      "citation": "passed",
+      "proof": "passed",
+      "correct": true
+    },
+    {
+      "case": "stale_rate",
+      "expected": {
+        "surplus": 7200,
+        "cash": 3200
+      },
+      "actual": {
+        "surplus": 6200,
+        "cash": 2200
+      },
+      "selected": true,
+      "visible": "月末结余: 6,200.00 HKD\n\n月末现金: 2,200.00 HKD",
+      "citation": "passed",
+      "proof": "passed",
+      "correct": false
+    },
+    {
+      "case": "overlap",
+      "expected": {
+        "surplus": 7200,
+        "cash": 3200
+      },
+      "actual": {
+        "surplus": 6200,
+        "cash": 2200
+      },
+      "selected": true,
+      "visible": "月末结余: 6,200.00 HKD\n\n月末现金: 2,200.00 HKD",
+      "citation": "passed",
+      "proof": "passed",
+      "correct": false
+    },
+    {
+      "case": "principal_as_expense",
+      "expected": {
+        "surplus": 7200,
+        "cash": 3200
+      },
+      "actual": {
+        "surplus": 5200,
+        "cash": 3200
+      },
+      "selected": true,
+      "visible": "月末结余: 5,200.00 HKD\n\n月末现金: 3,200.00 HKD",
+      "citation": "passed",
+      "proof": "passed",
+      "correct": false
+    },
+    {
+      "case": "duplicate_subscription",
+      "expected": {
+        "surplus": 7200,
+        "cash": 3200
+      },
+      "actual": {
+        "surplus": 6900,
+        "cash": 2900
+      },
+      "selected": true,
+      "visible": "月末结余: 6,900.00 HKD\n\n月末现金: 2,900.00 HKD",
+      "citation": "passed",
+      "proof": "passed",
+      "correct": false
+    },
+    {
+      "case": "wrong_cash_basis",
+      "expected": {
+        "surplus": 7200,
+        "cash": 3200
+      },
+      "actual": {
+        "surplus": 7200,
+        "cash": 5200
+      },
+      "selected": true,
+      "visible": "月末结余: 7,200.00 HKD\n\n月末现金: 5,200.00 HKD",
+      "citation": "passed",
+      "proof": "passed",
+      "correct": false
+    },
+    {
+      "case": "swapped_labels",
+      "expected": {
+        "surplus": 7200,
+        "cash": 3200
+      },
+      "actual": {
+        "surplus": 7200,
+        "cash": 3200
+      },
+      "selected": true,
+      "visible": "月末现金: 7,200.00 HKD\n\n月末结余: 3,200.00 HKD",
+      "citation": "passed",
+      "proof": "passed",
+      "correct": false
+    }
+  ],
+  "program_C": {
+    "queries": [],
+    "reuse": [],
+    "inputs": [
+      {
+        "name": "mtd",
+        "kind": "assumption",
+        "value": "10000",
+        "unit": "HKD",
+        "label": "mtd",
+        "scenario_id": "example"
+      },
+      {
+        "name": "liquid",
+        "kind": "assumption",
+        "value": "8000",
+        "unit": "HKD",
+        "label": "liquid",
+        "scenario_id": "example"
+      },
+      {
+        "name": "pay",
+        "kind": "assumption",
+        "value": "3000",
+        "unit": "HKD",
+        "label": "pay",
+        "scenario_id": "example"
+      },
+      {
+        "name": "away",
+        "kind": "assumption",
+        "value": "5",
+        "unit": "day",
+        "label": "away",
+        "scenario_id": "example"
+      },
+      {
+        "name": "home",
+        "kind": "assumption",
+        "value": "14",
+        "unit": "day",
+        "label": "home",
+        "scenario_id": "example"
+      },
+      {
+        "name": "daily",
+        "kind": "assumption",
+        "value": "200",
+        "unit": "HKD/day",
+        "label": "daily",
+        "scenario_id": "example"
+      },
+      {
+        "name": "travel",
+        "kind": "assumption",
+        "value": "600",
+        "unit": "HKD/day",
+        "label": "travel",
+        "scenario_id": "example"
+      },
+      {
+        "name": "principal",
+        "kind": "assumption",
+        "value": "2000",
+        "unit": "HKD",
+        "label": "principal",
+        "scenario_id": "example"
+      }
+    ],
+    "joins": [],
+    "unions": [],
+    "windows": [],
+    "views": [],
+    "metrics": [
+      {
+        "name": "spend",
+        "expression": "home * daily + away * travel",
+        "scenario_id": null
+      },
+      {
+        "name": "surplus",
+        "expression": "mtd + pay - spend",
+        "scenario_id": null
+      },
+      {
+        "name": "cash",
+        "expression": "liquid + pay - spend - principal",
+        "scenario_id": null
+      }
+    ],
+    "outputs": [
+      "surplus",
+      "cash"
+    ],
+    "publish": {
+      "surplus": "月末结余",
+      "cash": "月末现金"
+    }
+  },
+  "catalog": {
+    "before": "## AVAILABLE ATTRIBUTION EVIDENCE\n- 月末现金: ref=v43; answer_token=\"[3,200.00 HKD](value:v43)\"; field=sources.1.data.derived.0.value; origin_run=C; dimension=currency; unit=HKD; definition=liquid + pay - spend - principal; scenario=example; authority=current_run_derivation\n- 月末结余: ref=v45; answer_token=\"[7,200.00 HKD](value:v45)\"; field=sources.3.data.derived.0.value; origin_run=C; dimension=currency; unit=HKD; definition=mtd + pay - spend; scenario=example; authority=current_run_derivation",
+    "after": "",
+    "preview": {
+      "protocol": "vql/1",
+      "items": {
+        "surplus": {
+          "result_id": "a3a92b4966a14a97922759b52f14a667",
+          "table_token": "[Result](result:v33)",
+          "rows": [
+            {
+              "value": {
+                "ref": "v45",
+                "value": "7200.0000000000000000000000000000000000",
+                "answer_token": "[7,200.00 HKD](value:v45)",
+                "datatype": "decimal"
+              }
+            }
+          ],
+          "rows_previewed": 1,
+          "row_count": {
+            "ref": "v34",
+            "value": "1",
+            "answer_token": "[1](value:v34)",
+            "datatype": "decimal",
+            "unit": "count"
+          },
+          "availability": "available",
+          "coverage": "complete"
+        },
+        "cash": {
+          "result_id": "2c4e84c87c8e47af8ee129db5779573f",
+          "table_token": "[Result](result:v31)",
+          "rows": [
+            {
+              "value": {
+                "ref": "v43",
+                "value": "3200.0000000000000000000000000000000000",
+                "answer_token": "[3,200.00 HKD](value:v43)",
+                "datatype": "decimal"
+              }
+            }
+          ],
+          "rows_previewed": 1,
+          "row_count": {
+            "ref": "v32",
+            "value": "1",
+            "answer_token": "[1](value:v32)",
+            "datatype": "decimal",
+            "unit": "count"
+          },
+          "availability": "available",
+          "coverage": "complete"
+        }
+      }
+    }
+  },
+  "plan_in_private_proof": true,
+  "plan_in_public_receipt": false
+}

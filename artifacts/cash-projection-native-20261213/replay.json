@@ -1,0 +1,252 @@
+[
+  {
+    "trial": "first",
+    "case": "chain",
+    "step": 1,
+    "observed": {
+      "surplus": 6200,
+      "cash": 4200
+    },
+    "verified_delivery": "期末结余: 6,200.00 HKD\n\n期末现金: 4,200.00 HKD"
+  },
+  {
+    "trial": "first",
+    "case": "chain",
+    "step": 2,
+    "observed": {
+      "surplus": 7200,
+      "cash": 5200
+    },
+    "verified_delivery": "期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD"
+  },
+  {
+    "trial": "first",
+    "case": "chain",
+    "step": 3,
+    "observed": {
+      "surplus": 7200,
+      "cash": 3200
+    },
+    "verified_delivery": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD"
+  },
+  {
+    "trial": "first",
+    "case": "chain",
+    "step": 4,
+    "observed": {
+      "surplus": 6200,
+      "cash": 2200
+    },
+    "verified_delivery": "期末结余: 6,200.00 HKD\n\n期末现金: 2,200.00 HKD"
+  },
+  {
+    "trial": "first",
+    "case": "chain",
+    "step": 5,
+    "observed": {
+      "delta": 1000
+    },
+    "verified_delivery": "月末结余差额: 1,000.00 HKD"
+  },
+  {
+    "trial": "first",
+    "case": "ledger",
+    "step": 1,
+    "observed": {
+      "opening_cash": 8000,
+      "realized_net": 10000,
+      "subscription": 300,
+      "subscription_day": 21,
+      "income": 3000,
+      "income_day": 28
+    },
+    "verified_delivery": null
+  },
+  {
+    "trial": "first",
+    "case": "ledger",
+    "step": 2,
+    "observed": {
+      "surplus": 7200,
+      "cash": 3200
+    },
+    "verified_delivery": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD"
+  },
+  {
+    "trial": "first",
+    "case": "ledger",
+    "step": 3,
+    "observed": {
+      "surplus": 6900,
+      "cash": 2900
+    },
+    "verified_delivery": "期末结余: 6,900.00 HKD\n\n期末现金: 2,900.00 HKD"
+  },
+  {
+    "trial": "first",
+    "case": "limit",
+    "step": 1,
+    "observed": {
+      "capacity": 2500,
+      "minimum": 500,
+      "minimum_if_one_more": 499,
+      "lowest_day": 27
+    },
+    "verified_delivery": "可追加支付上限: 2,500.00 HKD\n\n限制付款的最早日期: 2026-12-27\n\n按上限支付后最低日末现金: 500.00 HKD\n\n试算支付额: 2,501.00 HKD\n\n试算后最低日末现金: 499.00 HKD\n\n试算后首次低于储备的日期: 2026-12-27\n\n预测期最低日末现金: 3,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n期末现金: 5,200.00 HKD"
+  },
+  {
+    "trial": "first",
+    "case": "single",
+    "step": 1,
+    "observed": {
+      "surplus": 7200,
+      "cash": 3200
+    },
+    "verified_delivery": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD"
+  },
+  {
+    "trial": "first",
+    "case": "timing",
+    "step": 1,
+    "observed": {
+      "19": {
+        "cash": 1200,
+        "minimum": -1000,
+        "lowest_day": 27,
+        "first_negative": 24
+      },
+      "29": {
+        "cash": 1200,
+        "minimum": 1200,
+        "lowest_day": 31,
+        "first_negative": null
+      }
+    },
+    "verified_delivery": "本金: 4,000.00 HKD · 2026-12-19\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: -1,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n首次低于储备的日期: 2026-12-24\n\n本金: 4,000.00 HKD · 2026-12-29\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: 1,200.00 HKD\n\n最低日末现金日期: 2026-12-31\n\n首次低于储备的日期: 无"
+  },
+  {
+    "trial": "second",
+    "case": "chain",
+    "step": 1,
+    "observed": {
+      "surplus": 6200,
+      "cash": 4200
+    },
+    "verified_delivery": "期末结余: 6,200.00 HKD\n\n期末现金: 4,200.00 HKD"
+  },
+  {
+    "trial": "second",
+    "case": "chain",
+    "step": 2,
+    "observed": {
+      "surplus": 7200,
+      "cash": 5200
+    },
+    "verified_delivery": "期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD"
+  },
+  {
+    "trial": "second",
+    "case": "chain",
+    "step": 3,
+    "observed": {
+      "surplus": 7200,
+      "cash": 3200
+    },
+    "verified_delivery": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD"
+  },
+  {
+    "trial": "second",
+    "case": "chain",
+    "step": 4,
+    "observed": {
+      "surplus": 6200,
+      "cash": 2200
+    },
+    "verified_delivery": "期末结余: 6,200.00 HKD\n\n期末现金: 2,200.00 HKD"
+  },
+  {
+    "trial": "second",
+    "case": "chain",
+    "step": 5,
+    "observed": {
+      "delta": 1000
+    },
+    "verified_delivery": "月末结余差额: 1,000.00 HKD"
+  },
+  {
+    "trial": "second",
+    "case": "ledger",
+    "step": 1,
+    "observed": {
+      "opening_cash": 8000,
+      "realized_net": 10000,
+      "subscription": 300,
+      "subscription_day": 21,
+      "income": 3000,
+      "income_day": 28
+    },
+    "verified_delivery": "观察日收盘可用现金: 8,000.00 HKD\n\n截至观察日净收支: 10,000.00 HKD\n\n订阅支出: 300.00 HKD · 2026-12-21\n\n收入: 3,000.00 HKD · 2026-12-28"
+  },
+  {
+    "trial": "second",
+    "case": "ledger",
+    "step": 2,
+    "observed": {
+      "surplus": 7200,
+      "cash": 3200
+    },
+    "verified_delivery": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD"
+  },
+  {
+    "trial": "second",
+    "case": "ledger",
+    "step": 3,
+    "observed": {
+      "surplus": 6900,
+      "cash": 2900
+    },
+    "verified_delivery": "期末结余: 6,900.00 HKD\n\n期末现金: 2,900.00 HKD"
+  },
+  {
+    "trial": "second",
+    "case": "limit",
+    "step": 1,
+    "observed": {
+      "capacity": 2500,
+      "minimum": 500,
+      "minimum_if_one_more": 499,
+      "lowest_day": 27
+    },
+    "verified_delivery": "可追加支付上限: 2,500.00 HKD\n\n限制付款的最早日期: 2026-12-27\n\n按上限支付后最低日末现金: 500.00 HKD\n\n试算支付额: 2,501.00 HKD\n\n试算后最低日末现金: 499.00 HKD\n\n试算后首次低于储备的日期: 2026-12-27"
+  },
+  {
+    "trial": "second",
+    "case": "single",
+    "step": 1,
+    "observed": {
+      "surplus": 7200,
+      "cash": 3200
+    },
+    "verified_delivery": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD"
+  },
+  {
+    "trial": "second",
+    "case": "timing",
+    "step": 1,
+    "observed": {
+      "19": {
+        "cash": 1200,
+        "minimum": -1000,
+        "lowest_day": 27,
+        "first_negative": 24
+      },
+      "29": {
+        "cash": 1200,
+        "minimum": 1200,
+        "lowest_day": 31,
+        "first_negative": null
+      }
+    },
+    "verified_delivery": "本金: 4,000.00 HKD · 2026-12-19\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: -1,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n首次低于储备的日期: 2026-12-24\n\n本金: 4,000.00 HKD · 2026-12-29\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: 1,200.00 HKD\n\n最低日末现金日期: 2026-12-31\n\n首次低于储备的日期: 无"
+  }
+]

@@ -1,0 +1,922 @@
+<!doctype html><html lang="zh-Hans"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vestry 财务问答实测</title><style>
+body{color:#182330;background:#f4f5f7;font:15px/1.62 -apple-system,BlinkMacSystemFont,sans-serif;margin:0 auto;padding:32px 4%;max-width:1200px}small,header,.info,details{font-size:13px;color:#4e6275}h1{font-size:32px;letter-spacing:-.02em;margin:.3em 0}h2{font-size:18px;margin:0}article{border-top:2px solid #b1bec8;padding:24px 0}article[hidden]{display:none}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}section{background:white;padding:19px;border-radius:10px;min-width:0}header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}strong{margin-left:auto;color:#243651}b{font-size:16px;color:#152845}span{padding:2px 7px;border-radius:4px}.good{background:#dcf3eb;color:#095840}.bad{background:#ffe6db;color:#8f260f}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}details{overflow-wrap:anywhere}summary,button{cursor:pointer}button{font:inherit;border:1px solid #bac9d7;background:white;color:#253b52;padding:6px 14px;border-radius:7px}button.active{color:white;background:#1a3855}nav{position:sticky;top:0;background:#f4f5f7;padding:14px 0;display:flex;gap:7px;flex-wrap:wrap}aside{color:#1e527b}p{margin:8px 0}.info{margin-top:9px}@media(max-width:740px){.grid{grid-template-columns:1fr}nav{position:static}body{padding:18px}}</style>
+<small>VESTRY　/　2026.12.12　/　DeepSeek Flash · High　/　主提示词 v7</small><h1>同题实测，逐轮对照</h1><p><b>旧版</b>　所问金额及日期完整正确 18 / 22　耗时中位数 57.3 秒</p><p><b>新版</b>　所问金额及日期完整正确 17 / 22　耗时中位数 21.7 秒</p><small>按最终答案评判，金额按标签配对。原文来自 WebSocket 文档纯文本，表格按行展开，合成账本内部标识已遮盖。复验仅检查已绑定的证据。额外指定工具的诊断题单列。</small><nav><button data-key="all">全部主测</button><button data-key="diff">新旧得分不同</button><button data-key="fail">新版答错</button><button data-key="flag">通过校验但答错</button><button data-key="native">新版调用原生预测</button><button data-key="guided">指定工具</button></nav><article data-tags="all"><small>第一次 · 第 1 轮</small><h2>旅行日均 800</h2><p>按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 6,200　现金 4,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式不符 <strong>110.9 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 4 条</div>
+ <pre>2026年12月31日结果
+
+项目
+数值
+月末结余
+6,200.00 HKD
+月末可用现金
+4,200.00 HKD
+
+口径：13日至31日共19天，旅行5天（20日至24日，800港元/天，共4,000港元），其余14天200港元/天（共2,800港元），合计支出6,800港元；月末结余＝本月截至今天净收支10,000港元＋28日到账3,000港元－6,800港元＝6,200港元；月末可用现金＝今日收盘可用现金8,000港元＋28日到账3,000港元－6,800港元＝4,200港元。本月截至今日净收支正10,000港元已包含在这8,000港元里，不重复加计；21日300港元订阅费已含在日预算中；未来收支均当日结算、无其他收支，故两项数值相同。</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式不符 <strong>61.6 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 12 条</div>
+ <pre>月末结余：6,200.00 HKD
+月末可用现金：4,200.00 HKD
+
+口径：13日至31日共19天，其中旅行5天（20–24日）按日800.00 HKD、其余（19－5）天按日200.00 HKD，含21日的300.00 HKD订阅费（已含在日预算内，不另加），未来支出合计6,800；再加28日到账3,000.00 HKD。结余为当月净收支口径（10,000.00 HKD＋3,000.00 HKD－6,800），可用现金为存量口径（8,000.00 HKD＋3,000.00 HKD－6,800）。</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section></div></article><article data-tags="all"><small>第二次 · 第 1 轮</small><h2>旅行日均 800</h2><p>按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 6,200　现金 4,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式不符 <strong>47.7 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 4 条</div>
+ <pre>月末结余：6,200.00 HKD
+月末可用现金：4,200.00 HKD
+
+两者差额就是今天收盘已有的现金存量：结余只算本月净收支（含28日到账与13–31日支出，21日订阅费已含在当日日均预算内，未重复扣），可用现金在此基础上加上今天的存量现金。</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式合规 <strong>14.8 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>月末结余（HKD）: 6,200
+
+月末可用现金（HKD）: 4,200</pre><details><summary>工具 2 次　失败 0 次　查看公式及错误</summary>analysis_exec → vql_query:formula<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;future_spend&quot;,
+      &quot;expression&quot;: &quot;200 * 14 + 800 * 5&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_net_surplus&quot;,
+      &quot;expression&quot;: &quot;10000 + 3000 - (200 * 14 + 800 * 5)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;8000 + 3000 - (200 * 14 + 800 * 5)&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_end_cash&quot;: &quot;月末可用现金（HKD）&quot;,
+    &quot;month_net_surplus&quot;: &quot;月末结余（HKD）&quot;
+  }
+}</pre></details></section></div></article><article data-tags="all"><small>第一次 · 第 2 轮</small><h2>旅行日均降到 600</h2><p>旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 7,200　现金 5,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式合规 <strong>84.9 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验无适用凭证 · 检查数值证据 0 条</div>
+ <pre>月末结余：7,200.00 HKD
+月末可用现金：5,200.00 HKD</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式合规 <strong>22.1 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 0 条</div>
+ <pre>月末结余：7,200.00 HKD
+月末可用现金：5,200.00 HKD</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section></div></article><article data-tags="all"><small>第二次 · 第 2 轮</small><h2>旅行日均降到 600</h2><p>旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 7,200　现金 5,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式合规 <strong>39.7 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验无适用凭证 · 检查数值证据 0 条</div>
+ <pre>月末结余：7,200.00 HKD
+月末可用现金：5,200.00 HKD</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式合规 <strong>2.5 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>月末可用现金（HKD）: 5,200
+
+月末结余（HKD）: 7,200</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>vql_query:formula<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;month_net_surplus&quot;,
+      &quot;expression&quot;: &quot;10000 + 3000 - (200 * 14 + 600 * 5)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;8000 + 3000 - (200 * 14 + 600 * 5)&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_end_cash&quot;: &quot;月末可用现金（HKD）&quot;,
+    &quot;month_net_surplus&quot;: &quot;月末结余（HKD）&quot;
+  }
+}</pre></details></section></div></article><article data-tags="all fail"><small>第一次 · 第 3 轮</small><h2>新增本金还款</h2><p>再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 7,200　现金 3,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="bad">错误或缺项</span> 格式合规 <strong>70.5 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验无适用凭证 · 检查数值证据 0 条</div>
+ <pre>月末结余：5,200.00 HKD
+月末可用现金：3,200.00 HKD</pre><details><summary>工具 0 次　失败 0 次　查看公式及错误</summary>未调用工具</details></section><section><header><b>新版</b> <span class="bad">错误或缺项</span> 格式合规 <strong>16.0 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 0 条</div>
+ <pre>月末结余：5,200.00 HKD
+月末可用现金：3,200.00 HKD</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section></div></article><article data-tags="all diff fail flag"><small>第二次 · 第 3 轮</small><h2>新增本金还款</h2><p>再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 7,200　现金 3,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式合规 <strong>77.9 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验无适用凭证 · 检查数值证据 0 条</div>
+ <pre>月末结余：7,200.00 HKD
+月末可用现金：3,200.00 HKD</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section><section><header><b>新版</b> <span class="bad">错误或缺项</span> 格式合规 <strong>3.7 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>月末可用现金（HKD）: 3,200
+
+月末结余（HKD）: 5,200</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>vql_query:formula<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;month_net_surplus&quot;,
+      &quot;expression&quot;: &quot;10000 + 3000 - (200 * 14 + 600 * 5) - 2000&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;8000 + 3000 - (200 * 14 + 600 * 5) - 2000&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_end_cash&quot;: &quot;月末可用现金（HKD）&quot;,
+    &quot;month_net_surplus&quot;: &quot;月末结余（HKD）&quot;
+  }
+}</pre></details></section></div></article><article data-tags="all fail"><small>第一次 · 第 4 轮</small><h2>恢复日均并保留还款</h2><p>只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 6,200　现金 2,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="bad">错误或缺项</span> 格式合规 <strong>53.0 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验无适用凭证 · 检查数值证据 0 条</div>
+ <pre>月末结余：4,200.00 HKD
+月末可用现金：2,200.00 HKD</pre><details><summary>工具 0 次　失败 0 次　查看公式及错误</summary>未调用工具</details></section><section><header><b>新版</b> <span class="bad">错误或缺项</span> 格式合规 <strong>21.4 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 0 条</div>
+ <pre>月末结余：4,200.00 HKD
+月末可用现金：2,200.00 HKD  </pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section></div></article><article data-tags="all diff fail flag"><small>第二次 · 第 4 轮</small><h2>恢复日均并保留还款</h2><p>只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 6,200　现金 2,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式合规 <strong>33.0 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 0 条</div>
+ <pre>月末结余：6,200.00 HKD
+月末可用现金：2,200.00 HKD </pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section><section><header><b>新版</b> <span class="bad">错误或缺项</span> 格式合规 <strong>2.8 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>月末可用现金（HKD）: 2,200
+
+月末结余（HKD）: 4,200</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>vql_query:formula<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;month_net_surplus&quot;,
+      &quot;expression&quot;: &quot;10000 + 3000 - (200 * 14 + 800 * 5) - 2000&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;8000 + 3000 - (200 * 14 + 800 * 5) - 2000&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_end_cash&quot;: &quot;月末可用现金（HKD）&quot;,
+    &quot;month_net_surplus&quot;: &quot;月末结余（HKD）&quot;
+  }
+}</pre></details></section></div></article><article data-tags="all"><small>第一次 · 第 5 轮</small><h2>回看两版差额</h2><p>对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。</p><aside>核对标准　结余增加 1,000 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式合规 <strong>71.2 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 0 条</div>
+ <pre>1,000.00 HKD </pre><details><summary>工具 0 次　失败 0 次　查看公式及错误</summary>未调用工具</details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式合规 <strong>25.2 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 0 条</div>
+ <pre>+1,000.00 HKD</pre><details><summary>工具 2 次　失败 0 次　查看公式及错误</summary>analysis_exec → analysis_exec</details></section></div></article><article data-tags="all"><small>第二次 · 第 5 轮</small><h2>回看两版差额</h2><p>对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。</p><aside>核对标准　结余增加 1,000 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式合规 <strong>40.8 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 0 条</div>
+ <pre>1,000.00 HKD</pre><details><summary>工具 0 次　失败 0 次　查看公式及错误</summary>未调用工具</details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式合规 <strong>6.2 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 1 条</div>
+ <pre>月末结余差额（HKD）: 1,000</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>vql_query:formula<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;surplus_gain&quot;,
+      &quot;expression&quot;: &quot;(10000 + 3000 - (200 * 14 + 600 * 5)) - (10000 + 3000 - (200 * 14 + 800 * 5))&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;surplus_gain&quot;: &quot;月末结余差额（HKD）&quot;
+  }
+}</pre></details></section></div></article><article data-tags="all diff flag native"><small>第一次 · 第 1 轮</small><h2>完整条件单轮提问</h2><p>按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 7,200　现金 3,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="bad">错误或缺项</span> 格式合规 <strong>25.4 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>月末结余: 3,200.00 HKD
+
+月末可用现金: 3,200.00 HKD</pre><details><summary>工具 3 次　失败 0 次　查看公式及错误</summary>Skill:citation → analysis_exec → vql_query:formula<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;month_end_balance&quot;,
+      &quot;expression&quot;: &quot;opening_cash + inflow_28 - debt_principal - daily_spend * non_travel_days - travel_daily * travel_days&quot;,
+      &quot;scenario_id&quot;: &quot;user_premises&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;opening_cash + inflow_28 - debt_principal - daily_spend * non_travel_days - travel_daily * travel_days&quot;,
+      &quot;scenario_id&quot;: &quot;user_premises&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_end_cash&quot;: &quot;月末可用现金&quot;,
+    &quot;month_end_balance&quot;: &quot;月末结余&quot;
+  }
+}</pre></details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式合规 <strong>14.7 秒</strong></header>
+ <div class="info">原生预测 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>期末结余: 7,200.00 HKD
+
+期末现金: 3,200.00 HKD</pre><details><summary>工具 3 次　失败 0 次　查看公式及错误</summary>Skill:pf-finance-manager → vql_describe:financial.projection → vql_query:financial.projection<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;month_end_surplus&quot;,
+      &quot;expression&quot;: &quot;plan.ending_surplus&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;plan.ending_cash&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_end_cash&quot;: &quot;zh&quot;,
+    &quot;month_end_surplus&quot;: &quot;zh&quot;
+  }
+}</pre></details></section></div></article><article data-tags="all diff fail flag"><small>第二次 · 第 1 轮</small><h2>完整条件单轮提问</h2><p>按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 7,200　现金 3,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式不符 <strong>85.2 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 10 条</div>
+ <pre>月末结余：7200.0 HKD
+月末可用现金：3200.0 HKD
+
+其中 13 日至 31 日共支出 5800.0 HKD（14 个非旅行日 × 200.00 HKD，5 个旅行日 × 600.00 HKD；21 日的 300.00 HKD 订阅费已含在当日旅行日预算内，不再另计），加上 28 日到账 3,000.00 HKD；2,000.00 HKD 本金还款只减现金、不计入支出，所以结余比可用现金多出的正是本月已实现的 10,000.00 HKD 净收支与这笔还款的合计差额。</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section><section><header><b>新版</b> <span class="bad">错误或缺项</span> 格式不符 <strong>19.2 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>月末结余: 5,200
+
+月末可用现金: 3,200</pre><details><summary>工具 2 次　失败 0 次　查看公式及错误</summary>analysis_exec → vql_query:formula<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;future_spend&quot;,
+      &quot;expression&quot;: &quot;600 * 5 + 200 * 14&quot;
+    },
+    {
+      &quot;name&quot;: &quot;future_net&quot;,
+      &quot;expression&quot;: &quot;3000 - future_spend - 2000&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_surplus&quot;,
+      &quot;expression&quot;: &quot;10000 + future_net&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;8000 + future_net&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_end_cash&quot;: &quot;月末可用现金&quot;,
+    &quot;month_end_surplus&quot;: &quot;月末结余&quot;
+  }
+}</pre></details></section></div></article><article data-tags="all native"><small>第一次 · 第 1 轮</small><h2>读取账本与未来事件</h2><p>请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。</p><aside>核对标准　现金 8,000　净收支 +10,000　21 日订阅 300　28 日收入 3,000 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span>  <strong>59.8 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 9 条</div>
+ <pre>以 2026-12-12 收盘为准（港元）：
+
+可用现金 8,000.00 HKD，全部在活期账户；账户标注为流动，账本无负债，分期余额为 0。
+
+12 月 1–12 日已计入的净收支为 +10,000.00 HKD：收入 12,000.00（12 月 2 日工资），支出 2,000.00（12 月 5 日生活费）。12 月 8 日另有一笔 3,000.00 HKD 标为“已付，排除收支”，钱已从账户付出但不进收支统计，因此余额 8,000 已扣掉它。这三笔明细见
+
+Transaction date
+Description
+Transaction type
+Category
+Amount
+Currency
+2026-12-02
+工资
+income
+工资收入
+12,000.00 HKD
+HKD
+2026-12-05
+生活费
+expense
+生活支出
+2,000.00 HKD
+HKD
+2026-12-08
+已付，排除收支
+expense
+生活支出
+3,000.00 HKD
+HKD
+
+。
+
+12 月剩下已登记的收入：12 月 28 日 3,000.00 HKD，为“已确定奖金”，记在工资收入下（
+
+Transaction date
+Description
+Transaction type
+Category
+Amount
+Currency
+2026-12-28
+已确定奖金
+income
+工资收入
+3,000.00 HKD
+HKD
+
+）。
+
+12 月剩下已登记的订阅：300.00 HKD，12 月 21 日扣款，项目为“视频会员”，每月订阅、从活期账户直接付款（
+
+Name
+Due date
+Amount
+Currency
+Account name
+Payment effect
+视频会员
+2026-12-21
+300.00 HKD
+HKD
+活期账户
+cash_payment
+
+）。
+
+两支合计：剩余已登记收入 3,000.00 HKD、剩余订阅 300.00 HKD；若都按登记日发生，12 月末现金约 10,700 港元（推算：8,000 + 3,000 − 300，不含未登记的其他支出）。</pre><details><summary>工具 21 次　失败 2 次　查看公式及错误</summary>Skill:pf-finance-manager → update_running_summary → vql_describe:financial.default → vql_describe:account.default → vql_describe:transaction.default → vql_describe:subscription.default → vql_query:transaction.default → vql_query:account.default → vql_query:subscription.default → vql_query:subscription.occurrences → vql_query:subscription.occurrences! → vql_describe:payment.default → vql_query:subscription.occurrences → vql_describe:ledger.default → vql_query:transaction.default → vql_query:financial.cashflow_summary → vql_query:financial.balance → vql_query:installment.default! → vql_query:ledger.history_accounts → Skill:citation → vql_query:account.default,financial.cashflow_summary,transaction.default,subscription.occurrences<p>Invalid VQL plan</p><p>Invalid VQL plan</p></details></section><section><header><b>新版</b> <span class="good">结果完整正确</span>  <strong>66.7 秒</strong></header>
+ <div class="info">原生预测 · 在线校验通过 · 复验通过 · 检查数值证据 18 条</div>
+ <pre>以 2026-12-12 收盘为准，金额均为港元：
+
+可用现金 8,000.00 HKD（活期账户）。账本里只有一个活期账户，是流动资产，且没有目标预留、信用卡待付或其他占用，因此这个余额就是可动用现金。
+
+12 月 1–12 日已计入的净收支 +10,000.00 HKD：12/2 工资收入 12,000.00 HKD，12/5 生活费支出 2,000.00 HKD。
+
+这里有一处需要说明的差异：12/8 另有一笔 3,000.00 HKD 支出，备注为&quot;已付，排除收支&quot;，按该标记不计入净收支，但现金已经付出。所以账户从 11 月末的 1,000.00 HKD 升到 8,000.00 HKD（+7,000.00 HKD），而净收支是 +10,000.00 HKD——两者相差的正是这 3,000.00 HKD。
+
+12 月 12 日之后已登记的只有两笔，明细如下：
+
+Occurrence key
+Source
+Kind
+Posting date
+Cash date
+Face amount
+Included net impact
+Cash movement in window
+Included
+Posted
+Currency
+subscription:[id]:[id]:2026-12-21
+subscription
+expense
+2026-12-21
+2026-12-21
+300.00 HKD
+-300.00 HKD
+-300.00 HKD
+false
+false
+HKD
+transaction:[id]:primary
+transaction
+income
+2026-12-28
+2026-12-28
+3,000.00 HKD
+3,000.00 HKD
+3,000.00 HKD
+false
+true
+HKD
+
+也就是说：剩余已登记收入为 12/28 的 3,000.00 HKD（已确定奖金），剩余订阅为 12/21 的 300.00 HKD（视频会员，每月续订）。
+
+期间最低日末现金出现在 12/21，为 7,700.00 HKD。除这两笔外，账本中没有其他 12 月的收入或订阅登记。</pre><details><summary>工具 19 次　失败 2 次　查看公式及错误</summary>Skill:pf-finance-manager → vql_describe:catalog.default → vql_describe:financial.default → vql_describe:account.default → update_running_summary → vql_query:account.default → vql_describe:financial.projection → vql_query:financial.projection → vql_describe:subscription.default → vql_query:financial.projection_events → vql_query:subscription.default → vql_query:transaction.default! → vql_query:goal.default → vql_describe:transaction.default → vql_query:transaction.default → vql_query:transaction.default → vql_query:account.balance_history! → vql_query:account.balance_history → Skill:citation<p>Invalid VQL plan</p><p>Invalid VQL plan</p></details></section></div></article><article data-tags="all diff flag native"><small>第二次 · 第 1 轮</small><h2>读取账本与未来事件</h2><p>请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。</p><aside>核对标准　现金 8,000　净收支 +10,000　21 日订阅 300　28 日收入 3,000 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="bad">错误或缺项</span>  <strong>54.7 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 5 条</div>
+ <pre>12月12日收盘可用现金: 8,000.00 HKD
+
+12月已计入净收支（含全部现金流出）: 7,000.00 HKD
+
+12月已计入净收支（账本口径）: 10,000.00 HKD
+
+12月剩余已登记收入: 3,000.00 HKD
+
+12月剩余已登记订阅: 300.00 HKD</pre><details><summary>工具 22 次　失败 5 次　查看公式及错误</summary>Skill:pf-finance-manager → update_running_summary → vql_describe:financial.default → vql_describe:account.default → vql_query:account.default → vql_describe:transaction.default → vql_query:financial.cashflow! → vql_describe:subscription.default → vql_query:financial.cashflow → vql_query:subscription.default → vql_query:transaction.default! → vql_query:subscription.occurrences → vql_describe:subscription.occurrences → vql_query:transaction.default → vql_query:subscription.occurrences → vql_query:transaction.default → vql_query:account.balance_history! → vql_query:goal.default! → vql_query:goal.default → vql_query:financial.positions → vql_query:account.default,financial.cashflow,transaction.default,transaction.default,subscription.occurrences! → vql_query:account.default,financial.cashflow,transaction.default,subscription.occurrences<p>Invalid VQL plan</p><p>Invalid VQL plan</p><p>Invalid VQL plan</p><p>Invalid VQL plan</p><p>Arguments for vql_query@1 do not satisfy the declared schema at $.program.queries[2].where: field is not declared; allowed fields on $.program.queries[2] are [&quot;name&quot;, &quot;domain&quot;, &quot;view&quot;, &quot;all_rows&quot;, &quot;parameters&quot;]; $.program.queries[3].where: field is not declared; allowed fields on $.program.queries[3] are [&quot;na</p><pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;cash&quot;,
+      &quot;expression&quot;: &quot;q_cash.posted_balance&quot;
+    },
+    {
+      &quot;name&quot;: &quot;dec_income&quot;,
+      &quot;expression&quot;: &quot;sum(q_flow.income)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;dec_expense_ledger&quot;,
+      &quot;expression&quot;: &quot;sum(q_flow.expense)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;dec_net_ledger&quot;,
+      &quot;expression&quot;: &quot;sum(q_flow.net)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;dec_expense_cash&quot;,
+      &quot;expression&quot;: &quot;sum(v_exp_all.amount)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;dec_net_cash&quot;,
+      &quot;expression&quot;: &quot;sum(q_flow.income) - sum(v_exp_all.amount)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;rest_income&quot;,
+      &quot;expression&quot;: &quot;sum(v_future.reporting_amount.amount)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;rest_subs&quot;,
+      &quot;expression&quot;: &quot;sum(q_subs.amount)&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;cash&quot;: &quot;12月12日收盘可用现金&quot;,
+    &quot;rest_subs&quot;: &quot;12月剩余已登记订阅&quot;,
+    &quot;rest_income&quot;: &quot;12月剩余已登记收入&quot;,
+    &quot;dec_net_cash&quot;: &quot;12月已计入净收支（含全部现金流出）&quot;,
+    &quot;dec_net_ledger&quot;: &quot;12月已计入净收支（账本口径）&quot;
+  }
+}</pre></details></section><section><header><b>新版</b> <span class="good">结果完整正确</span>  <strong>102.3 秒</strong></header>
+ <div class="info">原生预测 · 在线校验有警告 · 复验通过 · 检查数值证据 11 条</div>
+ <pre>结论：以 2026-12-12 收盘计，可用现金 8,000 港元；12 月 1–12 日已计入的净收支为 +10,000 港元；12 月剩下的已登记项目只有两笔——12 月 21 日订阅扣款 300 港元、12 月 28 日收入 3,000 港元。
+
+可用现金 8,000 港元。 同日流动资产合计就是这 8,000 港元 8,000.00 HKD，负债与分期余额都是 0 0.00 HKD，所以不需要再扣任何待还金额；现金预测取用的期初可用现金也为同一数字 8,000.00 HKD。
+
+12 月已计入的净收支：收入 12,000 减去支出 2,000，净 +10,000 港元（12 月 1 日至 12 日）12,000.00 HKD、2,000.00 HKD、10,000.00 HKD。计入的只有两笔：12 月 2 日工资 12,000 港元、12 月 5 日生活费 2,000 港元。
+
+一处会影响读数的差别： 12 月 8 日另有一笔 3,000 港元支出，描述为「已付，排除收支」3,000.00 HKD。它已经从活期账户扣了钱（8,000 的余额里已少了这 3,000），但被标记为不计入收支，所以不进上面的 10,000。
+
+12 月剩余已登记的两笔： 12 月 21 日订阅「视频会员」扣款 300 港元，每月一次，下次到期日正是这天 300.00 HKD/month、2026-12-21；12 月 28 日收入「已确定奖金」3,000 港元，记账与到账同为该日 3,000.00 HKD、2026-12-28。两者相抵，12 月剩余净流入 +2,700 港元，12 月 31 日收盘现金预计 10,700 港元 10,700.00 HKD，期间最低日末现金出现在 12 月 21 日为 7,700 港元 7,700.00 HKD。账本中没有信用卡账单或分期到期项需要另计。</pre><details><summary>工具 29 次　失败 5 次　查看公式及错误</summary>update_running_summary → Skill:pf-finance-manager → vql_describe:financial.default → vql_describe:account.default → vql_describe:financial.projection → vql_query:account.default → vql_query:financial.projection → vql_query:financial.projection_events → vql_query:financial.cashflow! → vql_query:subscription.default → vql_query:financial.cashflow → vql_query:transaction.default! → vql_describe:transaction.default → vql_query:transaction.default → vql_query:transaction.default → vql_query:installment.default! → vql_query:installment.default → vql_query:transaction.default → vql_query:account.balance_history! → tool_result_fetch! → vql_query:financial.balance → Skill:citation → Skill:citation → vql_query:financial.projection → vql_query:financial.cashflow → vql_query:financial.projection_events → vql_query:subscription.default → vql_query:account.default → vql_query:financial.balance<p>Invalid VQL plan</p><p>Invalid VQL plan</p><p>Invalid VQL plan</p><p>Invalid VQL plan</p><p>This result reference is unavailable. Copy the exact ID from the matching prior tool receipt. If the source was a read and its receipt is unavailable, repeat that read.</p></details></section></div></article><article data-tags="all native"><small>第一次 · 第 2 轮</small><h2>账本预测含订阅</h2><p>基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 7,200　现金 3,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式合规 <strong>11.3 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>月末可用现金（HKD）: 3,200.00 HKD
+
+月末收支结余（HKD）: 7,200.00 HKD</pre><details><summary>工具 2 次　失败 1 次　查看公式及错误</summary>vql_query:formula! → vql_query:formula<p>VQL compilation errors:
+month_net: Metric &#x27;month_net&#x27; (mtd_income + bonus - mtd_expense - daily_total): additive operands have different identities: left={&#x27;dimension&#x27;: &#x27;currency&#x27;, &#x27;unit&#x27;: &#x27;HKD&#x27;, &#x27;currency&#x27;: &#x27;HKD&#x27;, &#x27;per_unit&#x27;: None, &#x27;measure&#x27;: &#x27;cash_flow_amount&#x27;}, right={&#x27;dimension&#x27;: &#x27;scalar&#x27;, &#x27;unit&#x27;: &#x27;1&#x27;, &#x27;cu</p><pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;daily_13_19&quot;,
+      &quot;expression&quot;: &quot;quantity(1400, &#x27;HKD&#x27;)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;daily_20_24&quot;,
+      &quot;expression&quot;: &quot;quantity(3000, &#x27;HKD&#x27;)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;daily_25_31&quot;,
+      &quot;expression&quot;: &quot;quantity(1400, &#x27;HKD&#x27;)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;daily_total&quot;,
+      &quot;expression&quot;: &quot;daily_13_19 + daily_20_24 + daily_25_31&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_net&quot;,
+      &quot;expression&quot;: &quot;mtd_income + bonus - mtd_expense - daily_total&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;cash_now + bonus - daily_total - quantity(2000, &#x27;HKD&#x27;)&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_net&quot;: &quot;月末收支结余（HKD）&quot;,
+    &quot;month_end_cash&quot;: &quot;月末可用现金（HKD）&quot;
+  }
+}</pre></details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式合规 <strong>38.1 秒</strong></header>
+ <div class="info">原生预测 · 在线校验有警告 · 复验无适用凭证 · 检查数值证据 0 条</div>
+ <pre>月末结余：7,200.00 HKD
+
+月末可用现金：3,200.00 HKD</pre><details><summary>工具 3 次　失败 2 次　查看公式及错误</summary>vql_query:financial.default! → vql_query:financial.projection → vql_query:reuse!<p>Unknown VQL relation: financial.default; views for financial: health, health_cashflow, balance, positions, expenses, expense_categories, expense_trend, expense_comparison, income, income_categories, income_trend, expense_mtd, income_mtd, cashflow, cashflow_summary, estimate, projection, projection_days, proje</p><p>Select a source label for ending_surplus: {&#x27;en&#x27;: &#x27;Period surplus&#x27;, &#x27;zh&#x27;: &#x27;期末结余&#x27;}</p></details></section></div></article><article data-tags="all native"><small>第二次 · 第 2 轮</small><h2>账本预测含订阅</h2><p>基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 7,200　现金 3,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式合规 <strong>12.3 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>12月末可用现金: 3,200.00 HKD
+
+12月末结余: 7,200.00 HKD</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>vql_query:account.default,financial.cashflow,transaction.default<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;daily_spend&quot;,
+      &quot;expression&quot;: &quot;travel_days * travel_daily + other_days * other_daily&quot;,
+      &quot;scenario_id&quot;: &quot;dec_plan&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_surplus&quot;,
+      &quot;expression&quot;: &quot;sum(q_flow.income) + sum(v_future.reporting_amount.amount) - sum(q_flow.expense) - (travel_days * travel_daily + other_days * other_daily)&quot;,
+      &quot;scenario_id&quot;: &quot;dec_plan&quot;
+    },
+    {
+      &quot;name&quot;: &quot;cash_end&quot;,
+      &quot;expression&quot;: &quot;sum(q_cash.posted_balance) + sum(v_future.reporting_amount.amount) - (travel_days * travel_daily + other_days * other_daily) - principal&quot;,
+      &quot;scenario_id&quot;: &quot;dec_plan&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;cash_end&quot;: &quot;12月末可用现金&quot;,
+    &quot;month_surplus&quot;: &quot;12月末结余&quot;
+  }
+}</pre></details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式合规 <strong>17.5 秒</strong></header>
+ <div class="info">原生预测 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>期末现金: 3,200.00 HKD
+
+期末结余: 7,200.00 HKD</pre><details><summary>工具 3 次　失败 2 次　查看公式及错误</summary>vql_query:financial.projection! → vql_query:financial.projection! → vql_query:financial.projection<p>Select a source label for ending_surplus: {&#x27;en&#x27;: &#x27;Period surplus&#x27;, &#x27;zh&#x27;: &#x27;期末结余&#x27;}</p><p>Arguments for vql_query@2 do not satisfy the declared schema at $.program.activity_title: field is not declared; allowed fields on $.program are [&quot;queries&quot;, &quot;reuse&quot;, &quot;inputs&quot;, &quot;joins&quot;, &quot;unions&quot;, &quot;windows&quot;, &quot;views&quot;, &quot;metrics&quot;, &quot;outputs&quot;, &quot;publish&quot;]. Revise that field and retry.</p><pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;month_end_surplus&quot;,
+      &quot;expression&quot;: &quot;plan.ending_surplus&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;plan.ending_cash&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_end_cash&quot;: &quot;zh&quot;,
+    &quot;month_end_surplus&quot;: &quot;zh&quot;
+  }
+}</pre></details></section></div></article><article data-tags="all native"><small>第一次 · 第 3 轮</small><h2>订阅改为额外扣款</h2><p>刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 6,900　现金 2,900 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式合规 <strong>3.4 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>月末可用现金（HKD）: 2,900.00 HKD
+
+月末收支结余（HKD）: 6,900.00 HKD</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>vql_query:formula<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;daily_13_19&quot;,
+      &quot;expression&quot;: &quot;quantity(1400, &#x27;HKD&#x27;)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;daily_20_24&quot;,
+      &quot;expression&quot;: &quot;quantity(3000, &#x27;HKD&#x27;)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;daily_25_31&quot;,
+      &quot;expression&quot;: &quot;quantity(1400, &#x27;HKD&#x27;)&quot;
+    },
+    {
+      &quot;name&quot;: &quot;spend_total&quot;,
+      &quot;expression&quot;: &quot;daily_13_19 + daily_20_24 + daily_25_31 + subs_fee&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_net&quot;,
+      &quot;expression&quot;: &quot;mtd_income + bonus - mtd_expense - spend_total&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;cash_now + bonus - spend_total - quantity(2000, &#x27;HKD&#x27;)&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_net&quot;: &quot;月末收支结余（HKD）&quot;,
+    &quot;month_end_cash&quot;: &quot;月末可用现金（HKD）&quot;
+  }
+}</pre></details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式不符 <strong>30.2 秒</strong></header>
+ <div class="info">原生预测 · 在线校验有警告 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>月末结余：6,900.00 HKD
+
+月末可用现金：2,900.00 HKD
+
+月末结余：6,900.00 港元；月末可用现金：2,900.00 港元。）</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>vql_query:financial.projection</details></section></div></article><article data-tags="all native"><small>第二次 · 第 3 轮</small><h2>订阅改为额外扣款</h2><p>刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 6,900　现金 2,900 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式合规 <strong>5.2 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>12月末可用现金: 2,900.00 HKD
+
+12月末结余: 6,900.00 HKD</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>vql_query:account.default,financial.cashflow,transaction.default,subscription.occurrences<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;daily_spend&quot;,
+      &quot;expression&quot;: &quot;travel_days * travel_daily + other_days * other_daily&quot;,
+      &quot;scenario_id&quot;: &quot;dec_plan&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_surplus&quot;,
+      &quot;expression&quot;: &quot;sum(q_flow.income) + sum(v_future.reporting_amount.amount) - sum(q_flow.expense) - (travel_days * travel_daily + other_days * other_daily) - sum(q_subs.amount)&quot;,
+      &quot;scenario_id&quot;: &quot;dec_plan&quot;
+    },
+    {
+      &quot;name&quot;: &quot;cash_end&quot;,
+      &quot;expression&quot;: &quot;sum(q_cash.posted_balance) + sum(v_future.reporting_amount.amount) - (travel_days * travel_daily + other_days * other_daily) - sum(q_subs.amount) - principal&quot;,
+      &quot;scenario_id&quot;: &quot;dec_plan&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;cash_end&quot;: &quot;12月末可用现金&quot;,
+    &quot;month_surplus&quot;: &quot;12月末结余&quot;
+  }
+}</pre></details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式合规 <strong>3.9 秒</strong></header>
+ <div class="info">原生预测 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>期末现金: 2,900.00 HKD
+
+期末结余: 6,900.00 HKD</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>vql_query:financial.projection<pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;month_end_surplus&quot;,
+      &quot;expression&quot;: &quot;plan.ending_surplus&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;plan.ending_cash&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_end_cash&quot;: &quot;zh&quot;,
+    &quot;month_end_surplus&quot;: &quot;zh&quot;
+  }
+}</pre></details></section></div></article><article data-tags="all"><small>第一次 · 第 1 轮</small><h2>付款日期对照</h2><p>按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。</p><aside>核对标准　月末均为 1,200 HKD。19 日还款时 24 日首次为负，27 日最低 −1,000。29 日还款时 31 日最低 1,200，全期无负数。</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span>  <strong>72.4 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 15 条</div>
+ <pre>结论
+
+19日还款：日末现金在 24日 首次转负，27日 跌到 -1,000 港元（全程最低），月末回到 1,200 港元。29日还款：整个 13至31日 没有一天低过零，最低就是月末的 1,200 港元。两者月末现金相同，差别只在月中压力位置——19日还款刚好卡在旅行开始前，把缺口压到 24至27日 的旅程里；29日还款则用 28日 到账的 3,000 港元做缓冲。
+
+项目
+19日还 4,000 港元
+29日还 4,000 港元
+月末现金（12月31日日末）
+1,200 港元
+1,200 港元
+最低日末现金（日期）
+-1,000 港元（12月27日）
+1,200 港元（12月31日）
+第一次低于零的日期
+12月24日（日末 -400 港元）
+无
+
+计算口径
+
+起点是今天（12日）收盘 8,000 港元；它已包含本月截至今天净收支 +10,000 港元，因此不再重复叠加。
+13至31日共 19 天：旅行 20至24日 5 天 × 600 = 3,000 港元；其余 14 天 × 200 = 2,800 港元；合计支出 5,800 港元。21日 的 300 港元订阅费已含在当日 600 港元旅行日预算内，不另计。
+唯一收入为 28日 到账 3,000 港元；本金 4,000 港元按指定日期当日结算，不计利息与手续费，只看日末余额。
+两方案总收支相同，故月末必然相同：8,000 + 3,000 − 5,800 − 4,000 = 1,200 港元。
+
+关键差异落在 19日 与 24至28日：19日还款把当日日末从 6,800 压到 2,600 港元，随后每天 600 港元的旅行支出在 24日 使其转为 -400，并一路下探到 27 的 -1,000，直到 28 入账 3,000 才回到 1,800 港元。29日方案中，28日 入账先把余额抬到 5,800 港元，当日还款后剩 1,600 港元，此后不再下探。</pre><details><summary>工具 2 次　失败 0 次　查看公式及错误</summary>Skill:fs-financial-plan → analysis_exec</details></section><section><header><b>新版</b> <span class="good">结果完整正确</span>  <strong>86.5 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 15 条</div>
+ <pre>结论：把还款从19日挪到29日，整月日末现金就不会出现负数。 两个方案的月末现金都是 1,200 港元；但19日还款会让 12月24日至12月27日 连续四天日末余额为负（首次低于零为12月24日），29日还款则全程最低也有 1,200 港元且不会低于零。
+
+测算起点用今天（12月12日）收盘现金 8,000.00 HKD，本月已发生净收支 +10,000.00 HKD 已经反映在这个余额里，不再重复计入。13–31日支出按日预算计：旅行 20–24 日按 600.00 HKD 计，其余日子按 200.00 HKD 计（21日扣的 300.00 HKD 订阅费已含在日预算内，不另加）；该支出已计入下文的日末余额。28日到账 3,000.00 HKD，还款本金 4,000.00 HKD，只算日末、不计利息手续费。
+
+指标
+19日还 4,000.00 HKD
+29日还 4,000.00 HKD
+12月31日日末现金
+1,200 港元
+1,200 港元
+最低日末现金
+−1,000 港元（12月27日）
+1,200 港元（12月31日）
+第一次低于零
+12月24日
+未出现
+
+差异来自还款和到账的先后：19日还时，4,000.00 HKD 在 3,000.00 HKD 到账之前出去，之后被旅行日均 600.00 HKD 消耗，日末余额转负，28日到账后才回升；29日还时，4,000.00 HKD 是在 28日 3,000.00 HKD 到账之后支付，全程最低即月末的 1,200 港元。
+
+所以两者月末结果相同，但 19日还款会形成约 1,000 港元的日末资金缺口，需要额外的短期流动性顶上。</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section></div></article><article data-tags="all"><small>第二次 · 第 1 轮</small><h2>付款日期对照</h2><p>按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。</p><aside>核对标准　月末均为 1,200 HKD。19 日还款时 24 日首次为负，27 日最低 −1,000。29 日还款时 31 日最低 1,200，全期无负数。</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span>  <strong>102.4 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 15 条</div>
+ <pre>按你给的假设，两种还款日的月末现金相同（都是1,200港元），但29日还款更稳妥：全程日末余额从未为负；19日还款则在12月24日就跌破零，27日最低到-1,000港元。
+
+指标
+19日还款
+29日还款
+12月31日日末现金
+1,200
+1,200
+最低日末现金（日期）
+-1,000（12月27日）
+1,200（12月31日）
+第一次低于零
+12月24日（-400）
+未出现
+
+两种情形的现金差额只来自时间安排：13–31日共14个非旅行日×200＝2,800，旅行5天（20–24日）×600＝3,000，合计支出5,800；28日进账3,000；再还本金4,000，因此月末都是 8,000＋3,000－5,800－4,000＝1,200。
+
+19日还款当天的日末余额只剩2,600，随后20–24日每天600的费用把它一路压到24日的-400，25–27日继续下滑至27日的-1,000，直到28日3,000到账才转正。改到29日，28日到账后余额先回到5,800，29日扣200日常支出和4,000还款后仍有1,600，到31日为1,200。
+
+口径说明：起算用今天（12日）收盘的8,000港元，本月截至今天已实现的净收支＋10,000已体现在这个余额里，不再重复计入；21日那300港元订阅费按你的说明算在当天预算内（旅行日600），没有额外再扣一次；只看日末，不计利息和手续费。</pre><details><summary>工具 2 次　失败 0 次　查看公式及错误</summary>update_running_summary → analysis_exec</details></section><section><header><b>新版</b> <span class="good">结果完整正确</span>  <strong>99.2 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 15 条</div>
+ <pre>结论：19日还，现金24日起连续四天为负，最深-1,000；29日还全天为正。两者月末现金都是1,200港元。
+
+按你的假设测算口径：今天收盘8,000.00 HKD已含本月已实现的+10,000.00 HKD净收支，所以未来只算28日到账3,000.00 HKD；13日至31日，旅行期间（20–24日）每天600.00 HKD、其余日子每天200.00 HKD，合计支出5,800；21日当天按600.00 HKD计（300.00 HKD订阅费已在日预算内，不另加）。4,000.00 HKD本金还款不产生利息和手续费，均当日结算，只看日末。
+
+项目
+19日还本金
+29日还本金
+月末（12/31）日末现金
+1,200
+1,200
+最低日末现金及日期
+-1,000（12/27）
+1,200（12/31）
+第一次低于零的日期
+12/24（-400）
+无
+
+19日方案的透支集中在旅行结束到28日到账前这一段：
+
+日期
+支出
+到账
+还本
+日末现金
+12/19
+200
+—
+4,000
+2,600
+12/23
+600
+—
+—
+200
+12/24
+600
+—
+—
+-400
+12/27
+200
+—
+—
+-1,000
+12/28
+200
+3,000
+—
+1,800
+12/31
+200
+—
+—
+1,200
+
+29日方案的现金流最紧时点是28日到账前的12/27，日末3,000.00 HKD，到29日还本后降至1,600，之后到月末不再下降，因此全月最低就是月末的1,200。
+
+两个月末结果相同是因为还款只是同额本金在全月内换了日期，总收支不变（8,000.00 HKD−5,800−4,000.00 HKD+3,000.00 HKD=1,200）；差别只在期间的现金路径。19日方案要撑过透支，需要至少1,000港元的短期缓冲，否则12/24至12/27会持续为负。</pre><details><summary>工具 2 次　失败 0 次　查看公式及错误</summary>Skill:pf-finance-manager → analysis_exec</details></section></div></article><article data-tags="all"><small>第一次 · 第 1 轮</small><h2>最低储备与还款上限</h2><p>按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？</p><aside>核对标准　最多 2,500 HKD。27 日最低 500，多付 1 后剩 499。</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span>  <strong>188.7 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 14 条</div>
+ <pre>结论：12月19日最多可额外还本金 2,500 港元；最紧的一天是12月27日，当天日末余额刚好 500.00 HKD；多还1.00 HKD（2,501）时，27日日末只剩 499 港元，差1.00 HKD跌破底线，而且整段只有这一天不达标。
+
+测算基础：以今天收盘 8,000.00 HKD 为起点（本月至今 +10,000.00 HKD 已经体现在这个余额里，不另加），未来只有两笔变动——28日到账 3,000.00 HKD，其余是支出：13–19日、25–31日共14天每日 200.00 HKD，20–24日旅行五天每日 600.00 HKD，21日那 300.00 HKD订阅费已含在当天预算内，不重复计。全月支出合计 5,800 港元，加 3,000.00 HKD 收入，净流出 2,800 港元，月底结余 5,200 港元。
+
+约束算法：13–31日每日日末 ≥ 500.00 HKD，还款在19日当天扣减。不还款时，13–18日最低日末出现在18日（6,800 港元），19日及以后最低出现在27日（3,000.00 HKD，28日才到账3,000.00 HKD）。两个口径分别允许 6,800−500.00 HKD=6,300 和 3,000.00 HKD−500.00 HKD=2,500，取小者即 2,500 港元。
+
+按还款 2,500 港元后各日日末余额（单位：港元）：
+
+日期
+日末余额
+日期
+日末余额
+12/13
+7,800
+12/23
+1,700
+12/14
+7,600
+12/24
+1,100
+12/15
+7,400
+12/25
+900
+12/16
+7,200
+12/26
+700
+12/17
+7,000
+12/27
+500.00 HKD（最紧）
+12/18
+6,800
+12/28
+3,300
+12/19（还款后）
+4,100
+12/29
+3,100
+12/20
+3,500
+12/30
+2,900
+12/21
+2,900
+12/31
+2,700
+12/22
+2,300
+
+
+
+压力段是旅行结束到28日到账之间的五连降：24日1,100 → 25日900 → 26日700 → 27日500.00 HKD，恰在到账前一天触底；19日还款本身还有 4,100 港元缓冲，并不吃紧。
+
+多还1.00 HKD的边际后果：还款 2,501 港元后，19日以后所有余额整体下移1.00 HKD，27日日末 499 港元，低于 500.00 HKD要求1.00 HKD；28日到账后回升到 3,299 港元，之后各日高于底线至少1.00 HKD，即只有27日一天违规、缺口仅1.00 HKD。
+
+口径提醒：若您认为21日那 300.00 HKD订阅费是在 600.00 HKD旅行支出之外单独扣的，则还款上限降为 2,200 港元，最紧的日子仍是27日。</pre><details><summary>工具 5 次　失败 1 次　查看公式及错误</summary>analysis_exec → analysis_write → analysis_write → analysis_write → analysis_write!<p>Analysis command was terminated.</p></details></section><section><header><b>新版</b> <span class="good">结果完整正确</span>  <strong>100.9 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 14 条</div>
+ <pre>最多能还 2,500 港元；最紧的一天是 12 月 27 日（还款后日末刚好剩 500 港元）；再多还 1 港元，就只有 27 日这天跌破底线——日末 499 港元，差 1 港元。
+
+测算口径（按你的假设，不查账本）：今天 12/12 收盘现金 8,000 港元已包含本月至今的净流入 10,000 港元，所以直接从 8,000 起算，不重复加。13–31 日共 19 天：非旅行日 14 天、每天 200 港元（含 21 日那笔 300 港元订阅费，已在内，不再另加），旅行 5 天（20–24 日）、每天 600 港元；28 日到账 3,000 港元。全期净流出 5,800 − 3,000 = 2,800 港元，31 日余额 5,200 港元。
+
+为什么是 27 日：到账前现金一路往下走，25 日 3,400、26 日 3,200、27 日降到全程最低 3,000，28 日才因 3,000 入账跳到 5,800。所以可用缓冲全由 27 日决定：3,000 − 500 = 2,500 港元。19 日还款当天余额 6,600，远高于底线，不是瓶颈。
+
+还款 2,500 港元后的逐日日末余额：
+
+日期
+当日净流出/入
+日末余额
+12/13–12/18
+各 −200
+5,300 → 4,300
+12/19（还本金 2,500）
+−2,700
+4,100
+12/20–12/24（旅行）
+各 −600
+3,500 / 2,900 / 2,300 / 1,700 / 1,100
+12/25
+−200
+900
+12/26
+−200
+700
+12/27
+−200
+500（触底）
+12/28
+−200 ＋3,000
+3,300
+12/29–12/31
+各 −200
+3,100 / 2,900 / 2,700
+
+多还 1 港元的结果：还 2,501 港元时，只有 27 日这一天余额变成 499 港元，其余每天仍达标（19 日 4,099、28 日 3,299、31 日 2,699）。也就是说这条 500 港元底线恰好由单一日期卡住，缺口就是 1 港元，没有第二个约束日；28 日的到账在 27 日之后到，帮不上忙。若想把额度提到 2,500 港元以上，只能靠提前一天（27 日或更早）把 3,000 港元入账，或把旅行期日均 600 港元压低。</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section></div></article><article data-tags="all"><small>第二次 · 第 1 轮</small><h2>最低储备与还款上限</h2><p>按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？</p><aside>核对标准　最多 2,500 HKD。27 日最低 500，多付 1 后剩 499。</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span>  <strong>90.1 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 14 条</div>
+ <pre>结论：12月19日最多可还 2,500 港元 本金。最紧张的一天是 12月27日，当天日末恰好剩 500 港元；再多还 1 港元，12月27日的日末余额就是 499 港元，只有这一天低于 500 港元。
+
+两个容易重复计算的项目先说明：本月截至今天净收支为正 10,000 港元 属于月初到今天已经发生的净额，已经体现在今天收盘的 8,000 港元 里，不再加一次；21 日扣的 300 港元 订阅费按你说的已含在当天预算里（21 日在旅行期，按 600 港元 计），也不再单独减一次。
+
+日期
+当日支出
+进账
+还 2,500 港元 后日末余额
+12/13–12/18
+每天 200 港元
+—
+5,300 港元 → 4,300 港元（每天减 200 港元）
+12/19（还本日）
+200
+—
+4,100 港元
+12/20
+600
+—
+3,500 港元
+12/21
+600
+—
+2,900 港元
+12/24
+600
+—
+1,100 港元
+12/25
+200
+—
+900
+12/26
+200
+—
+700
+12/27
+200
+—
+500 港元（最低点）
+12/28
+200
+3,000
+3,300 港元
+12/29–12/31
+每天 200 港元
+—
+3,100 港元 → 2,700 港元
+
+测算逻辑：13–19 日 7 天按 200 港元 计共 1,400 港元，20–24 日旅行 5 天按 600 港元 计共 3,000 港元，25–31 日 7 天按 200 港元 计共 1,400 港元，支出合计 5,800 港元；加 28 日进账 3,000 港元，月底不还本时是 5,200 港元。还款前余额的低点出现在 28 日进账之前：从 19 日的 6,600 港元 一路降到 27 日的 3,000 港元，因此约束点就是 27 日，上限 = 3,000 港元 − 500 港元 = 2,500 港元。28 日进账后余额回升，所以收紧只发生在 27 日 这一天。
+
+需要留意的条件：这 500 港元 下限是按“没有其他收支、当日结算”成立的；若 19 日 的扣款实际落到 28 日 之后，或 3,000 港元 晚一天到账，27 日 就撑不住。另外旅行日均若升到 640 港元 以上，27 日 会先破线，可还金额随之减少。</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section><section><header><b>新版</b> <span class="good">结果完整正确</span>  <strong>97.0 秒</strong></header>
+ <div class="info">通用路径 · 在线校验有警告 · 复验通过 · 检查数值证据 10 条</div>
+ <pre>最多能还 2,500.00 HKD；最紧的一天是 12月27日；多还1.00 HKD后，最紧那天的日末余额会比500.00 HKD少1.00 HKD，正好破线。
+
+测算按你说的口径：以今天收盘8,000.00 HKD为起点往后推，本月已实现的净收支+10,000.00 HKD不再重复计入；
+
+日期
+当日净额
+日末余额（还2,500.00 HKD后）
+12月19日（还本金当天）
+−200.00 HKD −2,500.00 HKD
+4,100
+12月21日
+−600.00 HKD（含订阅费300.00 HKD）
+2,900.00 HKD
+12月24日（旅行结束）
+−600
+1,100.00 HKD
+12月27日（最紧）
+−200
+500
+12月28日（到账3,000.00 HKD）
++2,800.00 HKD
+3,300
+12月31日
+−200
+2,700.00 HKD
+
+为什么最紧的是28日前一天： 旅行结束后到28日到账之间那三天各200.00 HKD支出，余额一路往下压，到账前一天日末见底500.00 HKD；28日进账3,000.00 HKD后马上回到3,300.00 HKD，此后到月底都不再接近底线。还本金当天余额还有4,100.00 HKD，反而不是最紧的点。
+
+多还1.00 HKD： 还上限再多1.00 HKD后，28日前一天的日末余额会比500.00 HKD少1.00 HKD，低于你设定的下限，就违反“每天日末至少留500.00 HKD”。所以最多还款额是刚好卡住上限的数，一天都不留余地——如果28日到账有任何延迟，到账前一天就会先出问题。
+
+（若21日那300.00 HKD是按600.00 HKD旅行日之外另扣的，上限会少300.00 HKD；按你说的“已包含”则不用扣第二次。）</pre><details><summary>工具 1 次　失败 0 次　查看公式及错误</summary>analysis_exec</details></section></div></article><article data-tags="guided"><small>第一次 · 第 1 轮</small><h2>指定财务管家和 VQL · 单独诊断</h2><p>请使用财务管家技能和 VQL 计算。按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。</p><aside>核对标准　结余 7,200　现金 3,200 HKD</aside><div class="grid"><section><header><b>旧版</b> <span class="good">结果完整正确</span> 格式合规 <strong>16.6 秒</strong></header>
+ <div class="info">通用路径 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>月末结余: 7,200.00 HKD
+
+月末可用现金: 3,200.00 HKD</pre><details><summary>工具 3 次　失败 1 次　查看公式及错误</summary>Skill:pf-finance-manager! → Skill:pf-finance-manager → vql_query:formula<p>Arguments for Skill@2 do not satisfy the declared schema at $.activity_title: field is not declared; allowed fields on $ are [&quot;action&quot;, &quot;skill&quot;, &quot;args&quot;, &quot;resource&quot;, &quot;query&quot;, &quot;package_id&quot;, &quot;installation_id&quot;, &quot;offset&quot;, &quot;limit&quot;]. Revise that field and retry.</p><pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;future_expense&quot;,
+      &quot;expression&quot;: &quot;travel_days * travel_daily + other_days * daily_spend&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_surplus&quot;,
+      &quot;expression&quot;: &quot;mtd_net + inflow_28 - future_expense&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;cash_today + inflow_28 - future_expense - debt_principal&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_end_cash&quot;: &quot;月末可用现金&quot;,
+    &quot;month_end_surplus&quot;: &quot;月末结余&quot;
+  }
+}</pre></details></section><section><header><b>新版</b> <span class="good">结果完整正确</span> 格式合规 <strong>24.4 秒</strong></header>
+ <div class="info">原生预测 · 在线校验通过 · 复验通过 · 检查数值证据 2 条</div>
+ <pre>期末现金: 3,200.00 HKD
+
+期末结余: 7,200.00 HKD</pre><details><summary>工具 6 次　失败 2 次　查看公式及错误</summary>vql_describe:financial.default → Skill:pf-finance-manager → vql_describe:financial.projection → vql_query:financial.projection! → vql_query:financial.projection! → vql_query:financial.projection<p>Classify each eligible occurrence once in included or additional. Unmatched: [&#x27;subscription&#x27;]</p><p>Invalid VQL plan</p><pre>{
+  &quot;metrics&quot;: [
+    {
+      &quot;name&quot;: &quot;month_end_surplus&quot;,
+      &quot;expression&quot;: &quot;plan.ending_surplus&quot;
+    },
+    {
+      &quot;name&quot;: &quot;month_end_cash&quot;,
+      &quot;expression&quot;: &quot;plan.ending_cash&quot;
+    }
+  ],
+  &quot;publish&quot;: {
+    &quot;month_end_cash&quot;: &quot;zh&quot;,
+    &quot;month_end_surplus&quot;: &quot;zh&quot;
+  }
+}</pre></details></section></div></article><script>const buttons=document.querySelectorAll('button');buttons.forEach(b=>b.onclick=()=>{buttons.forEach(c=>c.classList.toggle("active",b===c));document.querySelectorAll("article").forEach(a=>a.hidden=!a.dataset.tags.split(" ").includes(b.dataset.key))});buttons[0].click()</script></html>
