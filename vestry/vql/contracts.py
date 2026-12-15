@@ -20,7 +20,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError, to_json
 
-from vestry.attribution.formula_semantics import quantity_unit_syntax
+from vestry.quantities.formula_semantics import quantity_unit_syntax
 from vestry.financial_formulas import PERIODIC_FORMULA_SYNTAX
 from vestry.predicates import (
     PredicateOperator,

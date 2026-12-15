@@ -460,7 +460,7 @@ def test_budget_evidence_preserves_producer_rounding_and_zero_measures() -> None
     assert by_path[prefix + "/overspend_amount"].numeric_value == 0
     assert by_path[prefix + "/overspend_pct"].numeric_value == 0
 
-    from vestry.attribution.formula_semantics import evaluate_decimal_expression
+    from vestry.quantities.formula_semantics import evaluate_decimal_expression
 
     value, _, _ = evaluate_decimal_expression(
         daily.derivation.expression,

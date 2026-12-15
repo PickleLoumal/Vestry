@@ -364,7 +364,7 @@ async def test_converted_row_retains_source_scope_when_used_with_an_aggregate(pe
 
 @pytest.mark.asyncio
 async def test_identity_quantity_views_reuse_original_fact_and_precision(monkeypatch):
-    import vestry.attribution.formula_semantics as quantities
+    import vestry.quantities.formula_semantics as quantities
 
     service, _ = quantities_engine(
         amount="1.23456789012345678901234567890123456789", currency="HKD"

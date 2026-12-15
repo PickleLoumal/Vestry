@@ -612,7 +612,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                                 f"{node.source}.{derivation.field} has schema {shape}"
                             )
                         if shape.get("per_unit"):
-                            from vestry.attribution.formula_semantics import (
+                            from vestry.quantities.formula_semantics import (
                                 period_conversion_expression,
                             )
 

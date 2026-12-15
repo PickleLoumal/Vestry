@@ -10,8 +10,6 @@ from vestry.attribution.contracts import (
     CanonicalQuantity,
     EvidenceDraft,
 )
-from vestry.attribution.financial_evidence import format_currency as _format_currency
-from vestry.attribution.formula_semantics import DECLARED_UNIT_DIMENSIONS
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
     parse_visible_quantities,
@@ -21,6 +19,8 @@ from vestry.attribution.scope import (
     scope_payload_with_fingerprint,
 )
 from vestry.ledger.currencies import is_supported_currency
+from vestry.quantities.display import format_currency as _format_currency
+from vestry.quantities.formula_semantics import DECLARED_UNIT_DIMENSIONS
 
 _DIMENSION_LABELS = {
     "currency": "amount",

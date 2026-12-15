@@ -558,7 +558,7 @@ async def test_composed_financial_arithmetic_preserves_canonical_decimal_evidenc
 ):
     from ibis.expr import datatypes as dt
 
-    from vestry.attribution.formula_semantics import evaluate_decimal_expression
+    from vestry.quantities.formula_semantics import evaluate_decimal_expression
     from vestry.vql.column_expression import sql_expression
 
     cases = [

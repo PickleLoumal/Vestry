@@ -15,7 +15,7 @@ from vestry.financial.evidence import extract_financial_evidence
 from vestry.financial.flow_summary import FinancialFlowSummaryReader
 from vestry.ledger.cashflow_windows import CashFlowWindow
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
-from vestry.attribution.formula_semantics import evaluate_decimal_expression
+from vestry.quantities.formula_semantics import evaluate_decimal_expression
 
 card_case = _card_case
 pytestmark = pytest.mark.skipif(

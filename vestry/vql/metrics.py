@@ -11,16 +11,16 @@ from vestry.attribution.contracts import (
     EvidenceDerivationInput,
     LiteralSemanticKey,
 )
-from vestry.attribution.financial_evidence import format_quantity
-from vestry.attribution.formula_semantics import (
-    declared_quantity_signature,
-)
 from vestry.attribution.scope import scope_fingerprint
-from vestry.attribution.semantic_context import aggregate_context, derivation_origin
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     VerifiableDerivationObservation,
 )
+from vestry.quantities.display import format_quantity
+from vestry.quantities.formula_semantics import (
+    declared_quantity_signature,
+)
+from vestry.quantities.semantic_context import aggregate_context, derivation_origin
 from vestry.vql import VQL_DECIMAL_PRECISION
 from vestry.vql.quantity_types import field_quantity_shape, resolved_shape
 from vestry.vql.results import combined_result_status

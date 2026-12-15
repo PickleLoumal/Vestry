@@ -5,7 +5,7 @@ are disjoint parts of the same field context, not inherited query assumptions.
 The complete source graph remains in evidence storage.
 """
 
-from vestry.attribution.semantic_context import quantity_context
+from vestry.quantities.semantic_context import quantity_context
 
 
 def _take_common(cells):

@@ -229,7 +229,7 @@ def test_regenerated_contracts_import_the_public_source_reference(tmp_path):
 def test_generated_api_retains_shared_identifier_and_unit_vocabulary():
     from inspect import getsource
 
-    from vestry.attribution.formula_semantics import declared_quantity_signature
+    from vestry.quantities.formula_semantics import declared_quantity_signature
 
     schema = Program.model_json_schema()
     defs = schema["$defs"]

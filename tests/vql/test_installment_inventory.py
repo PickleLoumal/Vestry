@@ -234,11 +234,11 @@ def test_installment_amounts_combine_with_counts_and_final_payment():
     from vestry.application.services.ledger_evidence import (
         extract_installments_read_evidence,
     )
-    from vestry.attribution.formula_semantics import (
+    from vestry.attribution.tool_evidence import observation_to_evidence
+    from vestry.quantities.formula_semantics import (
         infer_formula_quantity_signature,
         quantity_signature,
     )
-    from vestry.attribution.tool_evidence import observation_to_evidence
 
     observations = extract_installments_read_evidence(
         {"total": 1, "items": [plan("active")]}
@@ -275,11 +275,11 @@ def test_payment_occurrence_fee_scales_by_remaining_count():
     from vestry.application.services.ledger_evidence import (
         extract_upcoming_payments_read_evidence,
     )
-    from vestry.attribution.formula_semantics import (
+    from vestry.attribution.tool_evidence import observation_to_evidence
+    from vestry.quantities.formula_semantics import (
         infer_formula_quantity_signature,
         quantity_signature,
     )
-    from vestry.attribution.tool_evidence import observation_to_evidence
 
     payload = {
         "obligations": [

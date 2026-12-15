@@ -62,7 +62,6 @@ from vestry.attribution.contracts import (
     table_claim_contexts,
 )
 from vestry.attribution.dependencies import EvidenceDependencies
-from vestry.attribution.financial_evidence import format_quantity_reference
 from vestry.attribution.markdown import cjk_emphasis_plugin
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
@@ -79,6 +78,7 @@ from vestry.attribution.references import (
     is_model_evidence_reference,
 )
 from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
+from vestry.quantities.display import format_quantity_reference
 from vestry.vql.coordinates import (
     field_reference,
     result_reference,

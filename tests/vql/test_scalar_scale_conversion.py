@@ -7,13 +7,13 @@ import pytest
 from tests.support.vql_publication import NativeRuntime, returned_item
 from tests.vql.test_domain_protocol import engine
 from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.formula_semantics import (
+from vestry.attribution.posthoc_verification import verify_answer_snapshot
+from vestry.quantities.formula_semantics import (
     SCALAR_QUANTITY_SIGNATURE,
     evaluate_decimal_expression,
     infer_formula_quantity_signature,
     quantity_signatures_compatible,
 )
-from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.vql.sdk.ledger_client import _decode_result
 from vestry.vql.sdk.ledger_client.presentation import format_quantity_display
 

@@ -12,16 +12,7 @@ from vestry.attribution.contracts import (
     EvidenceDerivationInput,
     LiteralSemanticKey,
 )
-from vestry.attribution.financial_evidence import format_currency
-from vestry.attribution.formula_semantics import (
-    QUANTITY_SCALE_CONVERSIONS,
-    declared_quantity_signature,
-    map_expression_variables,
-    quantity_literal,
-    round_places,
-)
 from vestry.attribution.scope import inherited_source_scope
-from vestry.attribution.semantic_context import aggregate_context, derivation_origin
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     VerifiableDerivationObservation,
@@ -35,6 +26,15 @@ from vestry.postgres_decimal import (
     numeric_power,
     numeric_round,
 )
+from vestry.quantities.display import format_currency
+from vestry.quantities.formula_semantics import (
+    QUANTITY_SCALE_CONVERSIONS,
+    declared_quantity_signature,
+    map_expression_variables,
+    quantity_literal,
+    round_places,
+)
+from vestry.quantities.semantic_context import aggregate_context, derivation_origin
 from vestry.vql import VQL_DECIMAL_PRECISION
 from vestry.vql.quantity_types import field_quantity_shape
 

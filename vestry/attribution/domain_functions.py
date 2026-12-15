@@ -43,7 +43,7 @@ def verify_domain_function(formula, output, inputs, invocations):
             == ("null" if value is None else str(value))
         )
     quantity = output.quantity
-    from vestry.attribution.formula_semantics import declared_quantity_signature
+    from vestry.quantities.formula_semantics import declared_quantity_signature
 
     dimension, canonical_unit, currency, per_unit, _ = declared_quantity_signature(
         unit=unit.replace("currency", request["arguments"]["currency"])

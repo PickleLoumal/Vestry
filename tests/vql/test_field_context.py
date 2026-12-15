@@ -93,7 +93,7 @@ async def test_projection_preserves_host_origins_and_derived_input_definitions()
 def test_financial_basis_dimensions_survive_selection_and_mixed_aggregation():
     from types import SimpleNamespace
 
-    from vestry.attribution.semantic_context import aggregate_context, quantity_context
+    from vestry.quantities.semantic_context import aggregate_context, quantity_context
 
     bases = [
         {

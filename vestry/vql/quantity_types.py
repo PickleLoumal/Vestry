@@ -2,12 +2,12 @@
 
 from dataclasses import dataclass, field
 
-from vestry.attribution.formula_semantics import (
+from vestry.canonical_json import canonical_json_bytes
+from vestry.quantities.formula_semantics import (
     QuantityParameter,
     declared_quantity_signature,
     infer_formula_quantity_signature,
 )
-from vestry.canonical_json import canonical_json_bytes
 from vestry.vql import VqlQueryError
 from vestry.vql.catalog import column_label
 
@@ -74,7 +74,7 @@ def derived_shape(shape, name):
         **{
             key: value
             for key, value in shape.items()
-            if key not in {"label", "description", "title"}
+            if key not in {"label", "labels", "description", "title"}
         },
         "label": column_label(name),
     }

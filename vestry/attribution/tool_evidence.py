@@ -45,12 +45,12 @@ from vestry.attribution.contracts import (
     StructuredValue,
     TextSimilarityDerivationDraft,
 )
-from vestry.attribution.formula_semantics import DECLARED_UNIT_DIMENSIONS
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
     parse_visible_quantities,
 )
 from vestry.attribution.scope import FrozenScope, ScopePool
+from vestry.quantities.formula_semantics import DECLARED_UNIT_DIMENSIONS
 
 _CURRENCY_UNITS = frozenset({"currency", "money"})
 _PERCENT_UNITS = frozenset({"%", "pct", "percent", "percentage"})

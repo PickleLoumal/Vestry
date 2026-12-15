@@ -252,7 +252,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
     if item.get("label"):
         cell["label"] = str(item["label"])
     if metadata:
-        from vestry.attribution.semantic_context import quantity_context
+        from vestry.quantities.semantic_context import quantity_context
 
         cell.update(quantity_context(metadata))
         if metadata.get("url"):

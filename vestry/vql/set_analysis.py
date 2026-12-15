@@ -364,12 +364,12 @@ def _union_row(key, members, fields, name, observations, output):
         EvidenceDerivationInput,
         LiteralSemanticKey,
     )
-    from vestry.attribution.semantic_context import (
+    from vestry.attribution.tool_evidence import EvidenceObservation
+    from vestry.quantities.semantic_context import (
         aggregate_context,
         derivation_origin,
         distinct_measure,
     )
-    from vestry.attribution.tool_evidence import EvidenceObservation
     from vestry.vql.results import scalar_value
 
     if len(members) == 1:

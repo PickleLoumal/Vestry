@@ -9,11 +9,11 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel
 
-from vestry.attribution.formula_semantics import (
+from vestry.financial_formulas import PERIODIC_FORMULAS
+from vestry.quantities.formula_semantics import (
     QUANTITY_SCALE_CONVERSIONS,
     round_places,
 )
-from vestry.financial_formulas import PERIODIC_FORMULAS
 from vestry.vql import VQL_DECIMAL_PRECISION
 
 

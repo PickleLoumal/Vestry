@@ -20,7 +20,6 @@ from vestry.attribution.contracts import (
     EvidenceReference,
     LiteralSemanticKey,
 )
-from vestry.attribution.financial_evidence import format_currency
 from vestry.attribution.scope import (
     ScopePool,
     canonical_scope_payload,
@@ -31,6 +30,7 @@ from vestry.attribution.source_locator import (
     resolve_source_locator_context,
 )
 from vestry.attribution.tool_evidence import EvidenceObservation, observation_identity
+from vestry.quantities.display import format_currency
 from vestry.vql.catalog import column_label, dynamic_value_schema
 from vestry.vql.coordinates import field_reference
 from vestry.vql.field_context import (

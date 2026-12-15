@@ -8,12 +8,12 @@ import pytest
 from tests.support.vql_database import relational_session
 from tests.support.vql_publication import NativeRuntime, returned_item
 from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.formula_semantics import (
+from vestry.attribution.posthoc_verification import verify_answer_snapshot
+from vestry.quantities.formula_semantics import (
     declared_quantity_signature,
     evaluate_decimal_expression,
     infer_formula_quantity_signature,
 )
-from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.vql.catalog import Catalog
 from vestry.vql.engine import DomainQueryEngine
 

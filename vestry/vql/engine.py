@@ -16,18 +16,18 @@ from vestry.attribution.contracts import (
     EvidenceDerivationInput,
     LiteralSemanticKey,
 )
-from vestry.attribution.financial_evidence import format_currency
 from vestry.attribution.scope import (
     canonical_scope_payload,
     inherited_source_scope,
     scope_fingerprint,
 )
-from vestry.attribution.semantic_context import aggregate_context, derivation_origin
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     VerifiableDerivationObservation,
 )
 from vestry.canonical_json import canonical_json_bytes
+from vestry.quantities.display import format_currency
+from vestry.quantities.semantic_context import aggregate_context, derivation_origin
 from vestry.query_session import query_session_scope, read_source, remember_results
 from vestry.vql import VQL_DECIMAL_PRECISION, VqlQueryError
 from vestry.vql.catalog import Catalog, qualified_columns

@@ -8,7 +8,6 @@ an ``evidence_value`` node or reported as leaks.
 from __future__ import annotations
 
 import decimal
-import re
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
@@ -43,12 +42,6 @@ from vestry.attribution.contracts import (
     contextual_claim_text,
     table_claim_contexts,
 )
-from vestry.attribution.formula_semantics import (
-    declared_quantity_signature,
-    evaluate_decimal_expression,
-    infer_formula_quantity_signature,
-    quantity_signature,
-)
 from vestry.attribution.quantity_parser import (
     ParsedVisibleQuantity,
     cited_literal_integer_spans,
@@ -60,7 +53,17 @@ from vestry.attribution.quantity_parser import (
     normalize_visible_unit as _normalize_unit,
 )
 from vestry.attribution.references import UNBOUND_REFERENCE_RE
-from vestry.attribution.web_trends import conflicting_trend, quantity_trend, subject_directions
+from vestry.attribution.web_trends import (
+    conflicting_trend,
+    quantity_trend,
+    subject_directions,
+)
+from vestry.quantities.formula_semantics import (
+    declared_quantity_signature,
+    evaluate_decimal_expression,
+    infer_formula_quantity_signature,
+    quantity_signature,
+)
 
 # CanonicalQuantity stores percentages with canonical_unit "percent"; visible
 # prose renders them with the "%" sign.
@@ -1550,8 +1553,8 @@ def _validate_authored_text(
 def _distinct_value(item):
     from datetime import datetime
 
-    from vestry.attribution.formula_semantics import quantity_signature
     from vestry.canonical_json import canonical_json_bytes
+    from vestry.quantities.formula_semantics import quantity_signature
 
     if item.quantity is not None:
         return quantity_signature(item.quantity)[:-1], item.quantity.decimal_value
@@ -1594,7 +1597,7 @@ def _verify_text_similarity(formula, output, source, invocations):
 
 
 def _verify_distinct_value(output, inputs):
-    from vestry.attribution.semantic_context import (
+    from vestry.quantities.semantic_context import (
         combined_period_state,
         distinct_measure,
     )
@@ -1652,9 +1655,9 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
             "period_equivalent",
         }:
             from vestry.attribution.domain_functions import verify_domain_function
-            from vestry.attribution.formula_semantics import verify_period_equivalent
             from vestry.attribution.literal_aggregates import verify_literal_extremum
             from vestry.attribution.temporal import verify_date_bucket
+            from vestry.quantities.formula_semantics import verify_period_equivalent
 
             try:
                 matches = (
