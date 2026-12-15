@@ -2,7 +2,7 @@
 
 2026-12-12 香港时间 · DeepSeek Flash · High · 普通 Chat · 主提示词 v7
 
-[逐题查看用户原文和两版答案](comparison.html) · [机器可读结果](results.json) · [输入问题](questions.json) · [独立逐日计算](oracle.py)
+[逐题查看用户原文和两版答案](https://github.com/PickleLoumal/Vestry/blob/d2f24faf18b27f8f4ea6ca82e31a7a0f545ef3a2/artifacts/cash-projection-ab-20261212/comparison.html) · [机器可读结果](results.json) · [输入问题](questions.json) · [独立逐日计算](oracle.py)
 
 **这批问题里，新版通常更快，财务正确率没有提升。** 22 对自然提问里，两版共同答对 15 对，共同答错 2 对。仅新版正确 2 对，仅旧版正确 3 对。第一次重复是旧版 8/11、新版 9/11，第二次是旧版 10/11、新版 8/11。每条链中的各轮相互依赖，适合定位故障，样本量也很小。
 
