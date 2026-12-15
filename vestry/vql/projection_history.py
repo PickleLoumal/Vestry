@@ -75,6 +75,7 @@ class ProjectionHistory:
                 scope = version.scope
                 if (
                     scope["as_of"] == plan.as_of.isoformat()
+                    and scope["start_date"] == plan.start_date.isoformat()
                     and scope["reporting_currency"] == plan.currency
                     and scope["end_date"] == plan.end_date.isoformat()
                 ):

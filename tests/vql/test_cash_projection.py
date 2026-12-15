@@ -148,7 +148,9 @@ def test_conflicting_or_incomplete_coverage_never_becomes_a_prediction():
         report(daily=data["daily"][1:])
     with pytest.raises(ValueError, match="membership"):
         report(additional=["streaming"])
-    with pytest.raises(ValueError, match="streaming"):
+    with pytest.raises(ValueError, match=r"Missing: .*streaming.*Remove: .*home"):
+        report(included=[], additional=["home"])
+    with pytest.raises(ValueError, match=r"Missing: .*streaming"):
         report(included=[])
     with pytest.raises(ValueError, match="unique name"):
         report(events=[*data["events"], data["events"][2]])
@@ -812,6 +814,25 @@ async def test_payment_test_replays_the_same_day_and_a_distinct_first_breach():
     assert summary.tested_shortfall == date(2026, 12, 26)
     assert summary.binding_date == date(2026, 12, 27)
     assert summary.ending_cash == 5200
+
+
+async def test_different_start_date_is_a_new_period_without_refresh():
+    prior = runtime()
+    data = scenario()
+    await call(prior, domain="financial", view="projection", parameters=data)
+    current = NativeRuntime(prior.engine, run_id="next")
+    snapshot = prior.run.freeze()
+    current.run.import_snapshot(
+        snapshot, evidence_ids=tuple(e.evidence_id for e in snapshot.evidence)
+    )
+    current.proofs.extend(prior.proofs)
+    data["start_date"] = "2026-12-05"
+    selected = await call(
+        current, domain="financial", view="projection", parameters=data
+    )
+    scope = selected["items"]["selected"]["scope"]
+    assert scope["start_date"] == data["start_date"]
+    assert not scope.get("parent_result_id")
 
 
 async def test_later_turn_requires_explicit_fresh_basis_across_every_query_form():

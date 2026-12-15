@@ -60,7 +60,8 @@ and parent. One current version is selected automatically. Multiple alternatives
 need an explicit result ID and revisiting a superseded version requires a branch.
 
 For the calendar month supply `as_of`. Custom periods require both inclusive
-bounds. In a later turn, use `fresh=true` to replace a saved basis deliberately.
+bounds. A saved period matches both bounds, the as-of date and the reporting currency.
+Use `fresh=true` to replace the same period’s basis deliberately.
 Select native amounts and dates through `deliver.fields` and `deliver.language`.
 Use `deliver.include_events` for dated occurrences. A comparison selects
 the same fields on the named alternatives in `program.queries`. The receipt

@@ -335,11 +335,13 @@ def _residuals(plan, calendar, events):
         and not e.exclude_from_budget
         and plan.as_of < e.posting_date <= plan.end_date
     }
-    unmatched = set(eligible).symmetric_difference((*plan.included, *plan.additional))
-    if unmatched:
+    classified = set(plan.included) | set(plan.additional)
+    if classified != eligible.keys():
+        missing = eligible.keys() - classified
+        extra = classified - eligible.keys()
         raise ValueError(
-            "Classify each eligible occurrence once in included or additional. "
-            f"Unmatched: {sorted(unmatched)}"
+            "Only eligible expense occurrences belong in included or additional. "
+            f"Missing: {sorted(missing)}. Remove: {sorted(extra)}."
         )
     committed = defaultdict(Decimal)
     for key in plan.included:
