@@ -899,6 +899,13 @@ def _bind_relation(read, data, scope, scope_hash, revision, identity_at, observa
                 continue
             observation = observations.get(locator)
             shape = columns.get(field, {})
+            if observation is None and read.cell_extractor is not None:
+                extracted = read.cell_extractor(data, record, field, locator)
+                if extracted is not None:
+                    observation = _prefix_observation(
+                        extracted, "", scope, scope_hash, revision, identity_at
+                    )
+                    observations[locator] = observation
             if (
                 observation is None
                 and value is not None

@@ -1208,6 +1208,7 @@ def build_catalog(market_data_provider, workspace=None):
         "Canonical merchant aggregation; pagination completeness is explicit.",
     )
     from vestry.application.services.vql_artifacts import artifact_relations
+    from vestry.application.services.vql_cash_projection import projection_relations
     from vestry.application.services.vql_financial import financial_relations
     from vestry.application.services.vql_fx import fx_relation
 
@@ -1216,6 +1217,7 @@ def build_catalog(market_data_provider, workspace=None):
             *relations,
             *artifact_relations(market_data_provider, workspace, columns_for_model),
             *financial_relations(market_data_provider, columns_for_model),
+            *projection_relations(market_data_provider),
             fx_relation(market_data_provider, columns_for_model),
         ],
         parameter_defaults={"as_of": ledger_business_date},

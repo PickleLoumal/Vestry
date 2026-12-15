@@ -10,6 +10,50 @@ from different queries in the same ledger while retaining each exact source
 scope, including accounts, filters and dates. The scope fingerprint proves
 source identity; it does not establish financial comparability.
 
+## Dated cash projection
+
+A cash event has one occurrence key, an economic posting date and a settlement
+date. A booked occurrence supersedes its schedule. A purchase affects included
+expense, a principal payment affects cash and a fee has its own recognition.
+Unknown settlement leaves the cash path unavailable independently of income
+and expense. Balances and flows use separate additive identities.
+
+The observation date selects its calendar month. A custom range supplies
+both endpoints, inclusive. A projection starts with the signed close-of-day
+balance of liquid asset accounts, including overdrafts, and the period's
+included net through the same date. The first projected day follows that close. A one-time additional payment
+reduces each subsequent balance by its amount. Its daily capacity is the lowest
+balance from the payment day onward less the reserve. The binding date is the
+earliest close attaining that minimum on or after the payment. An existing breach or
+unknown path leaves capacity undefined. Exact equality permits zero additional
+spending. At capacity the lowest close equals the reserve. A positive excess
+reduces that minimum by the increment. The first close below the reserve
+can precede the limiting close and is found on the dated path.
+
+With a daily plan, each date belongs to one budget. Dated rates
+replace the base. An included commitment consumes the
+budget of its posting date without moving its cash date. Category and tag caps
+remain independent of this user-specified spending scenario.
+
+The summary, daily path and event list share a source version. Revising the
+projection retains that captured basis and records its parent. A deliberate
+branch can use an earlier version. Replacing a current projection over the
+same horizon in a later turn requires an explicit fresh read.
+The evaluator, captured inputs and parent determine version identity. Different
+views of that version share a single history entry, while restoring an earlier
+rate on a later branch preserves the intervening changes. The active transcript
+owns the available result roots. An implicit revision needs exactly one current
+version for the active ledger or a standalone scenario.
+
+A calculation with unbound input quantities remains available for analysis.
+Only fully observed metrics qualify for independent numeric publication.
+A delivery selects native summary cells, dated occurrences or parallel
+scenarios from one program. The planner binds each authored query once.
+Every event view inherits its summary's validated parameters and capture.
+Projection field labels travel with their source through selections and reuse.
+The answer compiler consumes a successful publication receipt and resolves the
+selected fields against current evidence. It never reconstructs the plan.
+
 ## Category view
 
 A Category view declares the aggregation grain of category analysis:

@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from vestry.vql.runtime_contract import result_column
 
 if TYPE_CHECKING:
+    from vestry.vql.contracts import ScenarioRevision
     from vestry.vql.native_plan import NativeSource
 
 SCHEMA_BASE = "vql://schemas/"
@@ -105,6 +106,8 @@ class ResultShape:
     column_references: Mapping[str, str] = field(default_factory=dict)
     parents: tuple[ParentColumn, ...] = ()
     element: str | None = None
+    # Derivations over large date series are materialized only for bound cells.
+    cell_extractor: Callable | None = None
 
     def __post_init__(self):
         object.__setattr__(
@@ -123,6 +126,8 @@ class Relation(ResultShape):
     view: str
     parameters: type[BaseModel]
     execute: Callable[[BaseModel], Awaitable["dict[str, Any] | NativeSource"]]
+    # Only an owned immutable producer capture can supply a revision basis.
+    revise: Callable[[dict, "ScenarioRevision"], tuple[BaseModel, dict]] | None = None
     parameter_defaults: Mapping[str, Callable[[], Any]] = field(default_factory=dict)
     effect: Literal["read", "projection", "external", "rehearsal"] = "read"
     effect_when_present: str | None = None

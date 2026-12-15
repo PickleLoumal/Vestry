@@ -7,6 +7,8 @@ once and selects values with their producer-owned types, including null states.
 from decimal import Decimal
 
 from vestry.attribution.budget_formula_v1 import CAPTURED_FORMULAS
+from vestry.domain.cash_projection import VERSION as PROJECTION_VERSION
+from vestry.domain.cash_projection import projection_result, replay_projection
 from vestry.ledger.budget_forecast import FORECAST_OUTPUT_UNITS, replay_budget_forecast
 from vestry.ledger.budget_statistics import BudgetStatistics
 
@@ -23,6 +25,7 @@ def _budget_statistics(arguments):
 
 FUNCTIONS = {
     **CAPTURED_FORMULAS,
+    PROJECTION_VERSION: (replay_projection, projection_result),
     "budget-forecast-v2": (replay_budget_forecast, FORECAST_OUTPUT_UNITS),
     "budget-statistics-v1": (_budget_statistics, BudgetStatistics.output_units),
 }
@@ -34,8 +37,11 @@ def verify_domain_function(formula, output, inputs, invocations):
     function, units = FUNCTIONS[request["evaluator_version"]]
     if source.evidence_id not in invocations:
         invocations[source.evidence_id] = function(request["arguments"])
-    value = invocations[source.evidence_id][formula.output_path]
-    unit = units[formula.output_path]
+    report = invocations[source.evidence_id]
+    if callable(units):
+        value, unit = units(report, formula.output_path)
+    else:
+        value, unit = report[formula.output_path], units[formula.output_path]
     if value is None or unit in {"date", "string"}:
         return output.literal is not None and (
             output.literal.datatype == ("null" if value is None else unit)

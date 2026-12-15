@@ -37,7 +37,6 @@ from vestry.vql.contracts import (
 )
 from vestry.vql.metric_expression import (
     ColumnExpression,
-    MetricExpression,
     Operand,
     RelationCall,
 )
@@ -87,6 +86,7 @@ class PreparedQuery:
     plan: Plan
     reused: dict
     evidence_bindings: dict
+    revised_source: dict | None = None
 
 
 def operator_references(node):
@@ -148,8 +148,14 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         message = "Unknown VQL field {field} in {scope}"
         context = {"field": repr(name), "scope": scope}
         related = next(
-            (r for r in catalog if isinstance(relation, Query)
-             and r.domain == relation.domain and r.view == name and r.view != relation.view),
+            (
+                r
+                for r in catalog
+                if isinstance(relation, Query)
+                and r.domain == relation.domain
+                and r.view == name
+                and r.view != relation.view
+            ),
             None,
         )
         if related is not None:
@@ -397,7 +403,7 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
                     calls[key] = Operand(name, "value")
                 operand = calls[key]
             operands[reference] = operand
-        return MetricExpression(bound.expression, operands)
+        return replace(bound, operands=operands)
 
     for metric in program.metrics:
         add_node(
@@ -723,6 +729,25 @@ def compile_plan(program: Program, catalog: Catalog, reused: dict) -> Plan:
         binding_errors.extend(field_errors)
     if binding_errors:
         raise ValidationError.from_exception_data("VQL plan", binding_errors)
+    if delivery := program.deliver:
+        # Only authored queries bind parameters. Event views share the bound
+        # model, so validation and diagnostics always belong to the author.
+        for read in tuple(reads):
+            for field in delivery.fields:
+                if not read.relation.columns.get(field, {}).get("labels"):
+                    raise ValueError(f"Unknown projection delivery field {field!r}")
+            if delivery.include_events or (
+                len(program.queries) > 1 and read.parameters.events
+            ):
+                name = temporary(f"{read.query.name}_events")
+                relation = catalog.resolve("financial", "projection_events")
+                event_view = read.query.model_copy(
+                    update={"name": name, "view": "projection_events"}
+                )
+                add_node(event_view)
+                schemas[name] = dict(relation.columns)
+                reads.append(Read(event_view, relation, read.parameters))
+                outputs += (name,)
     # Bind the whole submitted program once, then schedule only the dependency
     # closure consumed by its outputs and native presentation.
     required = set(outputs)

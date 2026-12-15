@@ -20,13 +20,19 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError, to_json
 
-from vestry.quantities.formula_semantics import quantity_unit_syntax
+from vestry.domain.cash_projection import (
+    DailyBudget,
+    PaymentTest,
+    PlannedEvent,
+    Settlement,
+)
 from vestry.financial_formulas import PERIODIC_FORMULA_SYNTAX
 from vestry.predicates import (
     PredicateOperator,
     comparison_operand,
     predicate_schema,
 )
+from vestry.quantities.formula_semantics import quantity_unit_syntax
 
 type Identifier = Annotated[
     str,
@@ -97,6 +103,11 @@ class Query(Contract):
         "ledger",
     ]
     view: str = "default"
+    fresh: bool = Field(
+        default=False,
+        exclude_if=lambda v: not v,
+        description="Explicitly start a new projection or refresh the ledger basis.",
+    )
     all_rows: bool = Field(
         default=False,
         exclude_if=lambda value: not value,
@@ -107,7 +118,19 @@ class Query(Contract):
         description=(
             "Operation arguments declared by describe(domain, view)['relations']"
             "[domain + '.' + view]['parameters']. Pass a reporting window here when "
-            "the relation declares it. View.where filters fields returned by the relation."
+            "the relation declares it. View.where filters fields returned by "
+            "the relation. For financial.projection use as_of (actual close) and "
+            "currency. Omit start_date and end_date for that calendar month. Custom "
+            "periods require both inclusive dates. Omit opening to use the ledger. "
+            "Standalone scenarios require opening={opening_cash,realized_net}. "
+            "daily=[{name,rate},{name,rate,start_date,end_date}] replaces the "
+            "undated base on the stated days. Add only new events as an array of "
+            "{name,kind,amount,posting_date,cash_date} with positive amounts and "
+            "kind income/expense/principal/transfer. Principal affects only cash. "
+            "With daily rates put expense keys in included or additional. For a "
+            "maximum payment set reserve and payment_test={payment_date}. To "
+            "test paying more include the positive increment in payment_test.excess. "
+            "The solver checks every close without adding an actual debit."
         ),
     )
 
@@ -499,7 +522,126 @@ class Metric(Contract):
             ) from exc
 
 
+class AssumptionChange(Contract):
+    name: Identifier
+    unit: QuantityUnit
+    value: Decimal | None = Field(
+        default=None, allow_inf_nan=False, exclude_if=lambda v: v is None
+    )
+    ref: SourceAddress | None = Field(
+        default=None,
+        exclude_if=lambda v: v is None,
+        description="Use the current user quantity reference for a changed value.",
+    )
+
+    @model_validator(mode="after")
+    def exactly_one(self):
+        if (self.ref is None) == (self.value is None):
+            raise ValueError("Supply one current user ref or one hypothetical value")
+        return self
+
+
+class Delivery(Contract):
+    """Finish with projection amounts, dates and events. Omit for advice or exploration.
+
+    For alternative dates vary the same named events across program.queries
+    and select common fields in program.deliver.
+    """
+
+    include_events: bool = Field(
+        default=False,
+        description="Include each dated occurrence alongside the summary.",
+    )
+
+    fields: list[Identifier] = Field(
+        min_length=1,
+        description=(
+            "Use opening_cash and realized_net "
+            "for the actual close, ending_surplus and ending_cash for period end, "
+            "minimum_cash, minimum_date and first_shortfall for timing. For a "
+            "maximum payment select payment_capacity, binding_date and "
+            "minimum_at_capacity. If asked about paying more include tested_payment, "
+            "tested_minimum and tested_shortfall in this same delivery."
+        ),
+    )
+    language: Literal["zh", "en"]
+
+    @model_validator(mode="after")
+    def unique_fields(self):
+        if len(set(self.fields)) != len(self.fields):
+            raise ValueError("Select each field only once")
+        return self
+
+
+class ScenarioRevision(Contract):
+    """Change only the requested assumptions on the frozen ledger or scenario.
+
+    Omit result_id for the unique current projection. Use changes to edit named
+    amounts with the original unit (currency/day for rates), daily for new rates,
+    settlements for changed cash dates and add_events for new payments.
+    """
+
+    result_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    payment_test: PaymentTest | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
+    daily: list[DailyBudget] = Field(
+        default_factory=list,
+        exclude_if=lambda v: not v,
+        description="Add named daily budgets. Edit existing rates with changes.",
+    )
+    changes: list[AssumptionChange] = Field(default_factory=list)
+    settlements: list[Settlement] = Field(
+        default_factory=list,
+        exclude_if=lambda v: not v,
+        description="Set a future cash date by occurrence key or event name.",
+    )
+    add_events: list[PlannedEvent] = Field(
+        default_factory=list,
+        exclude_if=lambda v: not v,
+        description="New events. Classify eligible expenses by membership.",
+    )
+    included: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda v: not v,
+        description="Place new or existing expenses inside their daily budget.",
+    )
+    additional: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda v: not v,
+        description="Place new or existing expenses outside their daily budget.",
+    )
+    branch: bool = Field(
+        default=False,
+        exclude_if=lambda v: not v,
+        description="Create an alternative from a superseded projection.",
+    )
+
+    @model_validator(mode="after")
+    def unique_changes(self):
+        if len({s.occurrence_key for s in self.settlements}) != len(self.settlements):
+            raise ValueError("A settlement can change only once")
+        membership = self.included + self.additional
+        if self.branch and not self.result_id:
+            raise ValueError("A branch requires an explicit result_id")
+        if not (
+            self.payment_test
+            or self.daily
+            or self.changes
+            or self.add_events
+            or self.settlements
+            or membership
+        ):
+            raise ValueError("Change an amount, settlement, event or budget membership")
+        if len(set(membership)) != len(membership):
+            raise ValueError("An occurrence can have only one budget membership")
+        if len({change.name for change in self.changes}) != len(self.changes):
+            raise ValueError("Each assumption can change only once per revision")
+        return self
+
+
 class Program(Contract):
+    deliver: Delivery | None = Field(default=None, exclude_if=lambda v: v is None)
     queries: list[Query] = Field(default_factory=list)
     reuse: list[Reuse] = Field(default_factory=list)
     inputs: list[Input] = Field(
@@ -531,7 +673,9 @@ class Program(Contract):
             description=(
                 "Finish a numbers-only request with these computed metrics. Map each "
                 "requested metric name to its short display label in the user's "
-                "language. The server publishes those values and their evidence. "
+                "language. For financial projection fields use zh or en to select "
+                "the producer label. The server publishes those values and their "
+                "evidence. "
                 "Use the user's stated premises directly. Omit while exploring or "
                 "when an assumption you introduced needs an explanation."
             ),
@@ -575,7 +719,30 @@ class Program(Contract):
         ]
         if duplicates:
             raise ValidationError.from_exception_data("VQL relation names", duplicates)
+        if self.deliver:
+            if (
+                self.publish
+                or not self.queries
+                or self.outputs is not None
+                or any(
+                    group for name, group in self.relation_groups() if name != "queries"
+                )
+                or any(
+                    q.domain != "financial" or q.view != "projection"
+                    for q in self.queries
+                )
+            ):
+                raise ValueError(
+                    "deliver selects complete financial.projection queries only"
+                )
+            if self.deliver.include_events and len(self.queries) != 1:
+                raise ValueError("Select one projection for event details")
         if self.publish:
+            if any(
+                not label.strip() or len(label.splitlines()) > 1
+                for label in self.publish.values()
+            ):
+                raise ValueError("publish labels must be nonblank single lines")
             if self.publish.keys() - {metric.name for metric in self.metrics}:
                 raise ValueError("publish selects named scalar metrics in this program")
             if self.outputs is None:

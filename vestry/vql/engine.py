@@ -79,6 +79,22 @@ class DomainQueryEngine:
         )
 
     async def execute_prepared(self, prepared):
+        if prepared.revised_source is not None:
+            # A revision has one already-resolved input. No database or live read,
+            # and no cache identity shared with the equivalent fresh parameters.
+            read = prepared.plan.reads[0]
+            parameters, key = self._read_arguments(read)
+            captured = CapturedSource.capture(
+                read.relation, parameters, prepared.revised_source
+            )
+            if any(
+                self._read_arguments(other)[1] != key for other in prepared.plan.reads
+            ):
+                raise ValueError(
+                    "All revision views must share the same captured basis"
+                )
+            bundle = await self._execute_prepared(prepared, {key: (captured, True)})
+            return remember_results(bundle)
         # Source captures and completed programs share the run-owned read
         # lifetime. Repeating a program retains its calculation and field IDs;
         # it must not rematerialize an identical aggregate with a new identity.
