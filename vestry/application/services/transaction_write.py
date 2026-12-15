@@ -64,6 +64,7 @@ class TransactionBatchResult:
     rows: list[CurrentTransactionModel]
     sources: list[TransactionSourceIdentityModel]
     responses: dict
+    fx_by_journal_entry: dict[uuid.UUID, FxExecutionContextModel]
 
 
 WRITABLE_SYSTEM_ACCOUNT_PURPOSES = {
@@ -193,7 +194,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
 
     async def _write_batch(self, payloads, *, session, ledger_id):
         if not payloads:
-            return TransactionBatchResult([], [], {})
+            return TransactionBatchResult([], [], {}, {})
         payloads = [normalize_transaction_provenance(payload) for payload in payloads]
         account_ids = {
             account_id
@@ -566,7 +567,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         if pending:
             await session.flush()
         return TransactionBatchResult(
-            [by_id[identity] for identity in ids], source_rows, responses
+            [by_id[identity] for identity in ids], source_rows, responses, basis["fx"]
         )
 
     def _idempotency_key(self, payload: dict[str, Any]) -> str | None:

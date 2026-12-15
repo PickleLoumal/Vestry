@@ -219,6 +219,7 @@ async def test_source_rows_use_batch_writer_and_return_typed_journal_evidence(
                     )
                 ],
                 sources=[],
+                fx_by_journal_entry={},
             )
 
     monkeypatch.setattr(module, "session_scope", transaction)

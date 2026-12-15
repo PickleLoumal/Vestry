@@ -97,6 +97,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         tx = relation.c
         source = aliased(AccountModel, name="source_account")
         destination = aliased(AccountModel, name="destination_account")
+        fx = FxExecutionContextModel
         subscription = SubscriptionModel
         plan = InstallmentModel
         linked = aliased(InstallmentModel, name="source_plan")
@@ -136,6 +137,8 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 tx.type.label("transaction_type"),
                 tx.amount,
                 func.upper(tx.currency, type_=String).label("currency"),
+                fx.original_amount,
+                fx.original_currency,
                 tx.date.label("transaction_date"),
                 tx.description,
                 tx.recorded_at,
@@ -188,6 +191,13 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             .join(
                 source,
                 and_(source.ledger_id == tx.ledger_id, source.id == tx.account_id),
+            )
+            .outerjoin(
+                fx,
+                and_(
+                    fx.ledger_id == tx.ledger_id,
+                    fx.journal_entry_id == tx.journal_entry_id,
+                ),
             )
             .outerjoin(
                 destination,

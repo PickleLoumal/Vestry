@@ -56,26 +56,7 @@ from vestry.vql.catalog import Command, ParentColumn, ResultShape
 from vestry.vql.commands import CommandExecutor
 
 
-def transaction_evidence(data):
-    for i, row in enumerate(data["items"]):
-        yield EvidenceObservation(
-            source="ledger",
-            kind="metric",
-            label="Committed transaction amount",
-            display_value=f"{row['amount']} {row['currency']}",
-            numeric_value=Decimal(row["amount"]),
-            unit="currency",
-            currency=row["currency"],
-            measure="cash_flow_amount",
-            locator=f"items.{i}.amount",
-            metadata={
-                "source_record_key": row["transaction_id"],
-                "journal_entry_id": row["journal_entry_id"],
-            },
-        )
-
-
-def transaction_receipt_row(row):
+def transaction_receipt_row(row, fx):
     category = row.category_snapshot or {}
     return {
         "transaction_id": str(row.id),
@@ -98,6 +79,8 @@ def transaction_receipt_row(row):
         "exclude_from_ei": row.exclude_from_ei,
         "amount": str(row.amount),
         "currency": row.currency,
+        "original_amount": str(fx.original_amount) if fx is not None else None,
+        "original_currency": fx.original_currency if fx is not None else None,
     }
 
 
@@ -181,7 +164,12 @@ def build_command_executor(market_data_provider, *, catalog=None):
         # Seal values and evidence before this transaction commits. The
         # writer's returned rows supply the receipt without another read.
         yield {
-            "items": [transaction_receipt_row(row) for row in batch.rows],
+            "items": [
+                transaction_receipt_row(
+                    row, batch.fx_by_journal_entry.get(row.journal_entry_id)
+                )
+                for row in batch.rows
+            ],
             "query_scope": {
                 "ledger_id": str(ledger_id),
                 "as_of": ledger_business_date().isoformat(),
@@ -204,7 +192,7 @@ def build_command_executor(market_data_provider, *, catalog=None):
             parameters=resolve_command("transaction", "insert").parameters,
             execute=insert_transactions,
             batch_field="rows",
-            extractors=(transaction_evidence,),
+            extractors=posted.extractors,
             rows="items",
             keys=("transaction_id",),
             meaning=("Committed journal transactions with recorded category ancestry."),
