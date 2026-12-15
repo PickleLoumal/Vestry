@@ -82,6 +82,8 @@ def bind_inputs(inputs, evidence):
             )
             scope = item.metadata.get("scope_payload") or {}
             context = quantity_context(item.metadata)
+            if labels := item.metadata.get("labels"):
+                context["labels"] = labels
             kind = context.pop(
                 "value_kind", "derived" if item.kind == "calculation" else "observation"
             )
@@ -123,6 +125,11 @@ def bind_inputs(inputs, evidence):
                 "value": {
                     **shape,
                     "label": observation.label,
+                    **(
+                        {"labels": labels}
+                        if (labels := observation.metadata.get("labels"))
+                        else {}
+                    ),
                     **{
                         field: getattr(observation, field)
                         for field in ("unit", "currency", "per_unit", "measure")

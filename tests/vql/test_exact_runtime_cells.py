@@ -12,7 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from vestry.attribution.anchors import value_anchor
-from vestry.vql.results import result_cells
+from vestry.vql.receipts import result_cells
 from vestry.vql.sdk import ledger_client
 
 

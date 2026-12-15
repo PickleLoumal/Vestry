@@ -318,7 +318,7 @@ def test_many_tool_notifications_share_immutable_ordinal_windows(monkeypatch):
             for j in range(100)
         ]
         r.ingest_tool_result(call_id=f"call-{i}", tool_name="vql", drafts=drafts)
-        publisher._publish_tool_evidence_frontier()
+        publisher.publish_evidence_frontier()
     prefixes = [e.evidence_records.evidence for e in em.events]
     assert [len(prefix) for prefix in prefixes] == list(range(100, 1201, 100))
     assert all(prefix._records is prefixes[-1]._records for prefix in prefixes)

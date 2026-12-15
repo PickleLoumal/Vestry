@@ -28,7 +28,7 @@ def test_source_display_survives_markdown_without_rewriting_the_value(text):
         LiteralSemanticKey,
     )
     from vestry.attribution.run import AttributionRun
-    from vestry.vql.results import result_cell
+    from vestry.vql.receipts import result_cell
 
     run = AttributionRun.open(run_id="display", session_id="display")
     run.ingest_tool_result(

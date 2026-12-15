@@ -43,7 +43,8 @@ async def test_missing_financial_cells_return_to_research_before_publication(
     )
     assert review.action == "select_result" and review.revision is None
     assert review.feedback == next(
-        issue["detail"] for issue in check["issues"]
+        issue["detail"]
+        for issue in check["issues"]
         if issue["code"] == "LEDGER_TABLE_REQUIRES_RESULT"
     )
     exhausted = await TurnEvidenceReview(run, None, None, AsyncMock()).review(
@@ -160,8 +161,17 @@ async def test_evidence_catalog_supplements_only_cells_missing_from_replay():
     assert with_receipt.evidence_ids == compacted.evidence_ids == selected
     token = rows[0]["amount"]["answer_token"]
     assert token in compacted.text and token not in with_receipt.text
+    first = index.evidence_for_reference(rows[0]["amount"]["ref"])
+    assert f"ref={rows[0]['amount']['ref']}; field={first.locator}" in with_receipt.text
+    assert f"unit={first.quantity.canonical_unit}" in with_receipt.text
     for row in rows[1:]:
         assert row["amount"]["answer_token"] in with_receipt.text
+    preview["items"]["selected"]["rows"][0]["amount"].pop("answer_token")
+    history[1]["output"] = json.dumps(preview)
+    incomplete = project_evidence_catalog(
+        snapshot, evidence_ids=selected, provider_input=history
+    )
+    assert token in incomplete.text
 
 
 @pytest.mark.asyncio
@@ -380,9 +390,10 @@ async def forecast():
     native = NativeRuntime(engine()[0])
     selected = await native.query(
         {
+            "queries": [{"name": "tx", "domain": "transaction"}],
             "metrics": [
-                {"name": "收入", "expression": "quantity(1500, 'HKD')"},
-                {"name": "支出", "expression": "quantity(1200, 'HKD')"},
+                {"name": "收入", "expression": "sum(tx.amount) * 150"},
+                {"name": "支出", "expression": "sum(tx.amount) * 120"},
                 {
                     "name": "差额",
                     "expression": "收入 - 支出",
@@ -395,31 +406,28 @@ async def forecast():
     return native, selected.result["items"]
 
 
-async def test_direct_result_survives_wrong_missing_and_table_only_answers(forecast):
+def publication_fields(native):
+    receipt = native.publications[-1]
+    return receipt.publication_fields(receipt.result["items"])
+
+
+async def test_query_receipt_does_not_replace_a_later_explanation(forecast):
     native, items = forecast
     review = TurnEvidenceReview(native.run, None, None, native.persist)
     income, expense, net = (
         item["rows"][0]["value"]["answer_token"] for item in items.values()
     )
-    correct = f"预计结余为 {net}。"
-    assert items["差额"]["fact_token"] == review.selected_answer()
-    both = f"收入为 {income}。{correct}"
-    for incomplete in (
-        both, correct,
-        f"预计结余为 {income}。",
-        f"预计为正。收入 {income}。支出 {expense}。",
-        f"`{net}`",
-        items["差额"]["answer_token"],
-    ):
-        assert (
-            await review.review(incomplete, {}, allow_revision=True)
-        ).action == "finalize", incomplete
-        last = await review.review(incomplete, {}, allow_revision=False)
+    assert items["差额"]["fact_token"] == review.selected_answer(
+        publication_fields(native)
+    )
+    draft = f"收入为 {income}。支出为 {expense}。预计结余为 {net}。"
+    for allow_revision in (True, False):
+        last = await review.review(draft, {}, allow_revision=allow_revision)
+        assert last.markdown == draft
         answer = _compile_answer_for_delivery(
             draft=last.markdown, snapshot=native.run.freeze(), visibility="user"
         )
-        assert answer.document.plain_text == "预计结余: 300.00 HKD"
-        assert GuardianAgent().validate(answer).is_valid
+        assert GuardianAgent().validate(answer).checked_mention_count == 3
 
     # Reading the previous turn's answers does not impose its question on a follow-up.
     later = AttributionRun.open(run_id="another-turn", session_id=native.run.session_id)
@@ -440,40 +448,50 @@ async def test_direct_result_survives_wrong_missing_and_table_only_answers(forec
 async def test_exploration_cannot_extend_a_published_projection(forecast):
     native, _ = forecast
     review = TurnEvidenceReview(native.run, None, None, native.persist)
-    original = review.selected_answer()
+    fields = publication_fields(native)
+    original = review.selected_answer(fields)
     metrics = [
-        {"name": "income", "expression": "quantity(1500, 'HKD')"},
-        {"name": "outlay", "expression": "quantity(1200, 'HKD')"},
+        {"name": "income", "expression": "sum(tx.amount) * 150"},
+        {"name": "outlay", "expression": "sum(tx.amount) * 120"},
     ]
-    await native.query({"metrics": metrics})
-    assert review.selected_answer() == original
-    await native.query({
-        "metrics": metrics, "publish": {"income": "预计收入", "outlay": "预计支出"},
-    })
+    queries = [{"name": "tx", "domain": "transaction"}]
+    await native.query(
+        {"queries": queries, "metrics": metrics, "outputs": ["income", "outlay"]}
+    )
+    assert not publication_fields(native)
+    assert review.selected_answer(fields) == original
+    await native.query(
+        {
+            "queries": queries,
+            "metrics": metrics,
+            "publish": {"income": "预计收入", "outlay": "预计支出"},
+        }
+    )
     answer = _compile_answer_for_delivery(
-        draft=review.selected_answer(), snapshot=native.run.freeze(), visibility="user"
+        draft=review.selected_answer(publication_fields(native)),
+        snapshot=native.run.freeze(),
+        visibility="user",
     )
     assert answer.document.plain_text.splitlines() == [
-        "预计收入: 1,500.00 HKD", "", "预计支出: 1,200.00 HKD",
+        "预计收入: 1,500.00 HKD",
+        "",
+        "预计支出: 1,200.00 HKD",
     ]
     assert GuardianAgent().validate(answer).checked_mention_count == 2
 
 
-async def test_explicit_publication_owns_the_numeric_answer(forecast):
+async def test_review_keeps_unverified_claim_local_after_numeric_query(forecast):
     native, items = forecast
     review = TurnEvidenceReview(native.run, None, None, native.persist)
     net = items["差额"]["rows"][0]["value"]["answer_token"]
     draft = f"预计结余为 {net}。\n\n另有 9,999.00 HKD。"
-    assert (await review.review(draft, {}, allow_revision=True)).action == "finalize"
-    final = await review.review(draft, {}, allow_revision=False)
-    answer = _compile_answer_for_delivery(
-        draft=final.markdown, snapshot=native.run.freeze(), visibility="user"
-    )
-    assert answer.document.plain_text == "预计结余: 300.00 HKD"
-    assert GuardianAgent().validate(answer).is_valid
+    revised = await review.review(draft, {}, allow_revision=True)
+    assert revised.action == "revise"
+    assert revised.revision.claims == {"claim_1": "另有 9,999.00 HKD。"}
+    assert revised.revision.apply({"claim_1": ""}).strip() == f"预计结余为 {net}。"
 
 
-async def test_history_keeps_published_result_and_drops_replaced_provider_text(
+async def test_history_keeps_authored_provider_text_after_prior_query(
     forecast,
 ):
     from tests.test_model_tool_loop import _FakeResponsesClient
@@ -508,7 +526,8 @@ async def test_history_keeps_published_result_and_drops_replaced_provider_text(
     )
     review = TurnEvidenceReview(native.run, None, None, native.persist)
     loop = ModelToolLoop(
-        client=client, evidence_review=review,
+        client=client,
+        evidence_review=review,
         progress_policy=LoopProgressPolicy(max_citation_revisions=0),
     )
     events = [
@@ -518,10 +537,12 @@ async def test_history_keeps_published_result_and_drops_replaced_provider_text(
         )
     ]
     terminal = next(e for e in events if isinstance(e, RuntimeCompleted))
-    assert "provider_item" not in terminal.final_response_identity
+    assert terminal.final_response_identity["provider_item"] == raw
     assert terminal.final_response_identity["item_id"] == "answer"
     answer = _compile_answer_for_delivery(
-        draft=review.selected_answer(), snapshot=native.run.freeze(), visibility="user"
+        draft=review.selected_answer(publication_fields(native)),
+        snapshot=native.run.freeze(),
+        visibility="user",
     )
     replay = model_visible_answer_text(answer.document, answer.attribution)
     restored = _compile_answer_for_delivery(
@@ -535,10 +556,11 @@ async def test_zero_and_empty_recalculations_supersede_an_old_estimate(forecast)
     native, _ = forecast
     await native.query(
         {
+            "queries": [{"name": "tx", "domain": "transaction"}],
             "metrics": [
                 {
                     "name": "net",
-                    "expression": "quantity(0, 'HKD')",
+                    "expression": "sum(tx.amount) - sum(tx.amount)",
                 },
             ],
             "publish": {"net": "预计结余"},
@@ -546,7 +568,9 @@ async def test_zero_and_empty_recalculations_supersede_an_old_estimate(forecast)
     )
     review = TurnEvidenceReview(native.run, None, None, native.persist)
     answer = _compile_answer_for_delivery(
-        draft=review.selected_answer(), snapshot=native.run.freeze(), visibility="user"
+        draft=review.selected_answer(publication_fields(native)),
+        snapshot=native.run.freeze(),
+        visibility="user",
     )
     assert answer.document.plain_text == "预计结余: 0.00 HKD"
 
@@ -571,7 +595,7 @@ async def test_zero_and_empty_recalculations_supersede_an_old_estimate(forecast)
             "publish": {"net": "预计结余"},
         }
     )
-    assert review.requested_values() == ()
+    assert publication_fields(native) == ()
 
 
 async def test_scalar_comparison_keeps_source_fields_in_history(forecast):
@@ -614,11 +638,15 @@ async def test_numeric_binding_edit_preserves_the_claim_on_resume(forecast):
         for cell in candidates
     )
     scope = CitationRevision.model_validate_json(review.revision.model_dump_json())
-    assert scope.binding_only == ("claim_1",)
+    assert tuple(scope.bindings) == ("claim_1",)
     for bad in ("", "收入为正。", f"预计支出为 {token}。"):
         assert scope.apply({"claim_1": bad}) == original
     bound = items["收入"]["rows"][0]["value"]["answer_token"]
-    fixed = scope.apply({"claim_1": f"收入为 {bound}。"})
+    reference = items["收入"]["rows"][0]["value"]["ref"]
+    assert scope.response_format()["format"]["schema"]["properties"]["claim_1"][
+        "enum"
+    ] == [reference, ""]
+    fixed = scope.apply({"claim_1": reference})
     assert (
         bound in fixed
         and check_citation_draft(fixed, native.run.freeze())["status"] == "passed"
@@ -628,14 +656,14 @@ async def test_numeric_binding_edit_preserves_the_claim_on_resume(forecast):
         other = await reviewer.review(
             f"预计结余为 {token}。\n\n{unsupported}", {}, allow_revision=True
         )
-        assert other.revision.binding_only == ()
+        assert not other.revision.bindings
 
 
 @pytest.mark.parametrize(
     ("turns", "empty_limit", "error"),
     [(4, 1, "no complete action or answer"), (1, 3, "provider turn budget")],
 )
-async def test_stalled_provider_uses_only_a_current_answer(
+async def test_stalled_provider_cannot_publish_an_unrelated_query(
     forecast, turns, empty_limit, error
 ):
     from tests.test_model_tool_loop import _FakeResponsesClient
@@ -665,12 +693,225 @@ async def test_stalled_provider_uses_only_a_current_answer(
             if isinstance(event, RuntimeTextDelta)
         ]
 
-    (published,) = await finish()
-    answer = _compile_answer_for_delivery(
-        draft=published.text, snapshot=native.run.freeze(), visibility="user"
-    )
-    assert answer.document.plain_text == "预计结余: 300.00 HKD"
-    assert GuardianAgent().validate(answer).is_valid
-    review.request_evidence_offset = native.run.evidence_count
     with pytest.raises(RuntimeError, match=error):
         await finish()
+    fields = publication_fields(native)
+    review.request_evidence_offset = native.run.evidence_count
+    assert not review.selected_answer(fields)
+    with pytest.raises(RuntimeError, match=error):
+        await finish()
+
+
+@pytest.mark.parametrize(
+    "mode", ["numbers", "mixed", "automation", "blocked", "indirect"]
+)
+async def test_only_exclusive_native_publication_can_close_a_committed_turn(mode):
+    from tests.support.vql_publication import NativeRuntime
+    from tests.test_model_tool_loop import (
+        ResponseCompleted,
+        ResponseToolCall,
+        _FakeResponsesClient,
+        _runtime_tool_handler,
+        _tool_snapshot,
+        assistant_message_events,
+    )
+    from tests.vql.test_domain_protocol import engine
+    from vestry.orchestrator.tool_pool import ToolPoolRequest
+    from vestry.orchestrator.tools.vql import make_vql_read_tools
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
+    from vestry.runtime.loop_state import ResponsesLoopState
+
+    native = NativeRuntime(engine()[0])
+    tool, _ = make_vql_read_tools(native.engine, None)
+    review = TurnEvidenceReview(native.run, None, None, native.persist)
+    program = {
+        "queries": [{"name": "tx", "domain": "transaction"}],
+        "metrics": [{"name": "net", "expression": "sum(tx.amount) - sum(tx.amount)"}],
+        "publish": {"net": "预计结余"},
+    }
+
+    @_runtime_tool_handler
+    async def query(args):
+        prepared = tool.runtime.prepare_arguments(args, native.context)
+        return await tool.handler(prepared.handler_arguments)
+
+    @_runtime_tool_handler
+    async def lookup(_):
+        return {"status": "ok"}
+
+    name = "lookup_via_sdk" if mode == "indirect" else "vql_query"
+    calls = [
+        ResponseToolCall(
+            call_id="query", tool_name=name, arguments=json.dumps({"program": program})
+        )
+    ]
+    if mode == "mixed":
+        calls.append(
+            ResponseToolCall(call_id="other", tool_name="lookup", arguments="{}")
+        )
+    client = _FakeResponsesClient(
+        [
+            [*calls, ResponseCompleted(response_id="tools", usage={})],
+            [
+                *assistant_message_events(
+                    "补充解释。", phase="final_answer", item_id="explanation"
+                ),
+                ResponseCompleted(response_id="answer", usage={}),
+            ],
+        ]
+    )
+    checkpoints = []
+
+    async def compact(state):
+        checkpoints.append(state)
+        return None
+
+    request = (
+        ToolPoolRequest(mode="automation", enabled_tool_names=frozenset({name}))
+        if mode == "automation"
+        else ToolPoolRequest()
+    )
+    loop = ModelToolLoop(
+        client=client,
+        evidence_review=review,
+        tool_registry=_tool_snapshot({name: query, "lookup": lookup}, request=request),
+    )
+    committed = []
+
+    async def checkpoint(state):
+        committed.append(
+            ResponsesLoopState.model_validate_json(state.loop_state.model_dump_json())
+        )
+
+    async def finish():
+        return [
+            event.text
+            async for event in loop.run(
+                model="test",
+                input="预计结余",
+                frontier_checkpoint_sink=checkpoint,
+                frontier_compactor=compact,
+                block_final_until_planning_complete=mode == "blocked",
+                planning_gate_binding=lambda: object()
+                if len(client.create_calls) > 1
+                else None,
+            )
+            if isinstance(event, RuntimeTextDelta)
+        ]
+
+    output = "".join(await finish())
+    if mode == "numbers":
+        assert not checkpoints and len(client.create_calls) == 1
+        assert committed[-1].published_fields
+        assert output == review.selected_answer(committed[-1].published_fields)
+        answer = _compile_answer_for_delivery(
+            draft=output, snapshot=native.run.freeze(), visibility="user"
+        )
+        assert answer.document.plain_text == "预计结余: 0.00 HKD"
+        assert GuardianAgent().validate(answer).is_valid
+    else:
+        assert len(client.create_calls) == 2 and "补充解释" in output
+        assert not committed[0].published_fields
+
+
+@pytest.mark.parametrize("kind", ["missing", "null", "zero"])
+async def test_missing_and_null_do_not_publish_a_partial_vector(kind):
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_null_values import nullable_engine
+
+    native = NativeRuntime(nullable_engine())
+    publication = await native.query(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "views": [
+                {
+                    "name": "zero",
+                    "source": "tx",
+                    "where": [{"field": "transaction_id", "op": "eq", "value": "zero"}],
+                },
+                {
+                    "name": "one",
+                    "source": "tx",
+                    "where": [{"field": "transaction_id", "op": "eq", "value": kind}],
+                },
+            ],
+            "metrics": [
+                {"name": "known", "expression": "zero.amount"},
+                {"name": "total", "expression": "one.amount"},
+            ],
+            "publish": {"known": "固定金额", "total": "实际金额"},
+        }
+    )
+    assert bool(publication_fields(native)) == (kind == "zero")
+    assert ("fact_token" in publication.result["items"]["total"]) == (kind == "zero")
+    assert publication.result["items"]["total"]["rows"][0]["value"]["datatype"] == (
+        "decimal" if kind == "zero" else kind
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [{"availability": "partial"}, {"availability": "unavailable"}, {"has_more": True}],
+)
+async def test_incomplete_aggregate_keeps_data_without_publishing_total(status):
+    from dataclasses import replace
+
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_domain_protocol import engine
+    from vestry.vql.catalog import Catalog
+    from vestry.vql.coordinates import field_reference
+
+    service = engine(n=1)[0]
+    read = service.catalog.resolve("transaction")
+
+    async def partial(args):
+        return {**(await read.execute(args)), **status}
+
+    service.catalog = Catalog([replace(read, execute=partial)])
+    native = NativeRuntime(service)
+    publication = await native.query(
+        {
+            "queries": [{"name": "tx", "domain": "transaction"}],
+            "metrics": [{"name": "total", "expression": "sum(tx.amount)"}],
+            "publish": {"total": "月度总支出"},
+        }
+    )
+    total = publication.result["items"]["total"]
+    assert total["rows"][0]["value"]["datatype"] == "decimal"
+    assert not publication_fields(native) and "fact_token" not in total
+    review = TurnEvidenceReview(native.run, None, None, native.persist)
+    assert not review.selected_answer(
+        (field_reference(total["result_id"], 0, "value"),)
+    )
+
+
+async def test_equal_amounts_cannot_swap_a_binding_during_revision():
+    from tests.support.vql_publication import NativeRuntime
+    from tests.vql.test_domain_protocol import engine
+
+    native = NativeRuntime(engine()[0])
+    result = await native.query(
+        {
+            "metrics": [
+                {"name": label, "expression": "quantity(1500, 'HKD')"}
+                for label in ("收入", "支出")
+            ]
+        }
+    )
+    review = TurnEvidenceReview(native.run, None, None, native.persist)
+    income, expense = (
+        result.result["items"][label]["rows"][0]["value"] for label in ("收入", "支出")
+    )
+    draft = "收入为 1,500.00 HKD。"
+    revision = (await review.review(draft, {}, allow_revision=True)).revision
+    restored = CitationRevision.model_validate_json(revision.model_dump_json())
+    for bad in (expense["ref"], "收入为 " + expense["answer_token"] + "。", ""):
+        assert restored.apply({"claim_1": bad}) == draft
+    assert (
+        restored.apply({"claim_1": income["ref"]})
+        == "收入为 " + income["answer_token"] + "。"
+    )
+    for other in ("净收入为 1,500.00 HKD。", "支出为 1,500.00 USD。"):
+        assert not (
+            await review.review(other, {}, allow_revision=True)
+        ).revision.bindings

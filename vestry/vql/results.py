@@ -6,14 +6,12 @@ from dataclasses import dataclass, replace
 from dataclasses import field as dataclass_field
 from datetime import datetime
 from decimal import Decimal
-from functools import cached_property
 from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.compute as pc
 from pydantic_core import to_jsonable_python
 
-from vestry.attribution.anchors import fact_anchor, result_anchor, value_anchor
 from vestry.attribution.contracts import (
     CanonicalLiteral,
     EvidenceDerivationInput,
@@ -32,12 +30,8 @@ from vestry.attribution.source_locator import (
 from vestry.attribution.tool_evidence import EvidenceObservation, observation_identity
 from vestry.quantities.display import format_currency
 from vestry.vql.catalog import column_label, dynamic_value_schema
-from vestry.vql.coordinates import field_reference
 from vestry.vql.field_context import (
-    ScopeProjector,
-    factor_context,
     field_origin,
-    observation_context,
 )
 from vestry.vql.observation_storage import observation_records, pack_observations
 from vestry.vql.quantity_types import projected_columns
@@ -205,6 +199,9 @@ def result_observations(bundle, *, records=None):
     available to a coding caller. Derived outputs include their operands even
     when those operands are not themselves returned columns.
     """
+    from vestry.vql.publication import selection
+
+    publication = selection(bundle)
     bindings = bundle.get("evidence_bindings", {})
     result = []
     for value in observation_records(bundle) if records is None else records:
@@ -223,6 +220,7 @@ def result_observations(bundle, *, records=None):
                         **observation.metadata,
                         "vql_result": {
                             "presentation_id": item["result_id"],
+                            **({"publication": publication} if publication else {}),
                             "columns": item["columns"],
                             "default_columns": item["default_columns"],
                             "meaning": item["meaning"],
@@ -1238,18 +1236,6 @@ def seal_result(output, observations):
                 "scope_payload": item["scope"],
             },
         )
-    if published := (output.get("plan") or {}).get("publish"):
-        refs = []
-        for name in published:
-            item = items[name]
-            cell = observations[item["rows"][0]["cells"]["value"]]
-            if cell.numeric_value is None:
-                refs.clear()
-                break
-            refs.append(field_reference(item["result_id"], 0, "value"))
-        # One receipt owns the entire selection, including an unavailable result.
-        root = observations[f"items.{next(iter(published))}.result_id"]
-        root.metadata["published_fields"] = refs
     required = {f"items.{name}.result_id" for name in items}
     # Frontier and availability remain proof inputs even for an empty result.
     required.update(contextual_observations(observations))
@@ -1394,154 +1380,3 @@ def runtime_rows(item, observations, *, columns=None):
 
 def _count_value(count):
     return {"numeric_value": Decimal(count), "display_value": str(count)}
-
-
-def result_cell(observation, reference):
-    """Serialize one source-owned value for any result position."""
-    numeric = observation.get("numeric_value") is not None
-    return {
-        "ref": reference,
-        "value": to_jsonable_python(scalar_value(observation)),
-        "answer_token": value_anchor(reference, observation["display_value"] or None),
-        "datatype": (
-            "decimal"
-            if numeric
-            else "json"
-            if observation.get("structured") is not None
-            else observation["literal"]["datatype"]
-            if observation.get("literal")
-            else "string"
-        ),
-    }
-
-
-def result_cells(item, observations, references, columns):
-    """Complete code-readable cells; display defaults do not limit query data."""
-    rows = []
-    for row in item["rows"]:
-        cells = {
-            field: result_cell(observations[path], references[path])
-            if (path := row["cells"].get(field)) is not None
-            else {"ref": None, "value": None, "datatype": "missing"}
-            for field in columns
-        }
-        rows.append(cells)
-    scope = ScopeProjector(item["scope"])
-    origins = {
-        field: field_origin(item, field, column) for field, column in columns.items()
-    }
-    context = factor_context(
-        columns,
-        [
-            {
-                field: observation_context(
-                    observations[path], columns[field], scope, origin=origins[field]
-                )
-                for field, path in row["cells"].items()
-            }
-            for row in item["rows"]
-        ],
-    )
-    return {
-        "rows": rows,
-        **context,
-    }
-
-
-@dataclass(frozen=True)
-class PublishedResult:
-    """One published object; consumers select a projection without republishing."""
-
-    bundle: dict
-    references: dict
-    proof_refs: tuple
-
-    @cached_property
-    def result(self):
-        return result_manifest(self.bundle, self.references)
-
-    def preview(self, row_limit):
-        if all(
-            len(self.bundle["items"][name]["rows"]) <= row_limit
-            for name in self.bundle["outputs"]
-        ):
-            return self.result
-        return result_manifest(self.bundle, self.references, row_limit=row_limit)
-
-    @cached_property
-    def receipt(self):
-        from vestry.vql.activity import project_result_activity
-
-        return {
-            "result": project_result_activity(self.preview(0)),
-            "proof_refs": list(self.proof_refs),
-        }
-
-
-def result_manifest(bundle, references, *, row_limit=None):
-    """Project visible rows while preserving the full count, identity and scope."""
-    rows = {
-        name: (
-            bundle["items"][name]["rows"]
-            if row_limit is None
-            else bundle["items"][name]["rows"][:row_limit]
-        )
-        for name in bundle["outputs"]
-    }
-    required = {
-        path
-        for visible in rows.values()
-        for row in visible
-        for path in row["cells"].values()
-    }
-    observations = (
-        {o["locator"]: o for o in observation_records(bundle, locators=required)}
-        if required
-        else {}
-    )
-    items = {}
-    for name in bundle["outputs"]:
-        item = bundle["items"][name]
-        receipt = {
-            key: item[key]
-            for key in (
-                "result_id",
-                "default_columns",
-                "grain",
-                "meaning",
-                "availability",
-                "coverage",
-            )
-        }
-        receipt["scope"] = ScopeProjector(item["scope"]).base
-        receipt["relation"] = item.get("relation", {})
-        receipt["columns"] = {
-            field: dict(schema) for field, schema in item["columns"].items()
-        }
-        receipt["ref"] = references[f"items.{name}.result_id"]
-        receipt["answer_token"] = result_anchor(receipt["ref"])
-        count_path = f"items.{name}.row_count"
-        receipt["row_count"] = {
-            **result_cell(_count_value(item["row_count"]), references[count_path]),
-            "unit": "count",
-        }
-        visible = rows[name]
-        if len(visible) < len(item["rows"]):
-            receipt["rows_previewed"] = len(visible)
-        receipt.update(
-            result_cells(
-                {**item, "rows": visible}, observations, references, receipt["columns"]
-            )
-        )
-        if item["scope"].get("scope_kind") == "named_metric" and receipt["rows"]:
-            value = receipt["rows"][0]["value"]
-            if value["datatype"] == "decimal":
-                receipt["fact_token"] = fact_anchor(
-                    field_reference(item["result_id"], 0, "value")
-                )
-        items[name] = receipt
-    return {
-        "protocol": "vql/1",
-        **({"committed": bundle["committed"]} if "committed" in bundle else {}),
-        "items": items,
-    }

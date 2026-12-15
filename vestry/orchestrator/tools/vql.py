@@ -26,12 +26,22 @@ from vestry.vql.contracts import CommandInputError, Program, Selection, Write
 
 
 def native_vql_output(published):
-    return {**published.preview(20), "proof_refs": list(published.proof_refs)}
+    preview = published.preview(20)
+    fields = published.publication_fields(preview["items"])
+    return {
+        **preview,
+        **({"published_fields": list(fields)} if fields else {}),
+        "proof_refs": list(published.proof_refs),
+    }
 
 
 def native_vql_model_output(output):
     """Expose the layout action separately from the cell evidence in a VQL receipt."""
-    projected = {key: value for key, value in output.items() if key != "proof_refs"}
+    projected = {
+        key: value
+        for key, value in output.items()
+        if key not in {"proof_refs", "published_fields"}
+    }
     if "items" in projected:
         tables = {}
         for name, item in projected["items"].items():
@@ -100,7 +110,12 @@ def native_vql_preview(output, budget=None):
         item = items[name]
         if "committed" in output and item.get("meaning"):
             insert(target, "meaning", item["meaning"])
-        if item["scope"].get("scope_kind") != "named_metric":
+        if item["scope"].get("scope_kind") == "named_metric":
+            if "fact_token" in item:
+                insert(target, "fact_token", item["fact_token"])
+            insert(target, "fields", item["columns"])
+            insert(target, "scope", item["scope"])
+        else:
             for key in ("relation", "grain"):
                 insert(target, key, item[key])
             insert(target, "fields", list(item["columns"]))

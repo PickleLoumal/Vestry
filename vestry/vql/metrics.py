@@ -33,6 +33,9 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
     )
     operands = []
     scopes = {}
+    # An explicit quantity literal is a new premise. Scalar coefficients keep
+    # the source units and do not introduce a new financial observation.
+    grounded = bool(metric.bound.operands) and not metric.bound.has_quantity_literal
     source_paths = []
     for name, selector in metric.bound.operands.items():
         source = items[selector.source]
@@ -69,8 +72,14 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
         metadata = original.metadata if original is not None else {}
         scope = metadata.get("scope_payload") or source["scope"]
         if scope.get("scope_kind") == "named_metric":
+            grounded = grounded and scope.get("grounded") is True
             scopes.update(scope["inputs"])
         else:
+            grounded = grounded and (
+                original is not None
+                and original.source_authority != "parametric_unattributed"
+                and original.semantic_role != "formula_constant"
+            )
             # The derivation edges own expression topology. A scope owns the
             # original selections, not recursively copied parent calculations.
             # Reuse the producer's identity; do not hash each operand again.
@@ -117,10 +126,28 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
         )
     measure = shape.get("measure")
     label = (output.get("plan") or {}).get("publish", {}).get(metric.name)
-    if (
-        expression == "x0" and operands
-        and not (metric.scenario_id or label)
-    ):
+    selected_relation = None
+    labels = {}
+    if expression == "x0" and operands and label:
+        selector = next(iter(metric.bound.operands.values()))
+        source = items[selector.source]
+        column = source["columns"][selector.field]
+        if locales := column.get("labels"):
+            # A field selection keeps the source derivation and semantic identity.
+            # Only the display language is authored by the caller.
+            labels = {"en": column["label"], **locales}
+            language = (
+                label
+                if label in labels
+                else (
+                    "zh"
+                    if any("\u4e00" <= char <= "\u9fff" for char in label)
+                    else "en"
+                )
+            )
+            label = labels.get(language, column["label"])
+            selected_relation = source.get("relation")
+    if expression == "x0" and operands and not (metric.scenario_id or label):
         selector = next(iter(metric.bound.operands.values()))
         return _field_projection(
             items[selector.source], selector.field, operands[0].locator
@@ -134,6 +161,7 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
         raise ValueError("Metric inputs belong to different ledgers")
     scope = {
         "scope_kind": "named_metric",
+        "grounded": grounded,
         "ledger_id": next(iter(ledger_ids), None),
         "expression": metric.expression,
         "inputs": scopes,
@@ -191,17 +219,20 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
             "scope_fingerprint": identity,
             "source_scope_locator": scope_locator,
             "selection_kind": "named_metric",
+            **({"labels": labels} if labels else {}),
             "operand_count": len(metric.bound.operands),
             **({"value_state": "undefined"} if value is None else {}),
         },
     )
     return {
+        **({"relation": selected_relation} if selected_relation else {}),
         "rows": [{"key": identity, "cells": {"value": locator}}],
         "source_paths": list(dict.fromkeys(source_paths)),
         "columns": {
             "value": {
                 "type": "quantity",
                 "label": label or metric.name,
+                **({"labels": labels} if labels else {}),
                 "description": metric.expression,
                 "unit": unit,
                 "currency": currency,

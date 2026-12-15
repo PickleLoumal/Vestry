@@ -10,13 +10,17 @@ from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import quote
 
-from vestry.attribution.anchors import citation_anchor, fact_anchor
+from vestry.attribution.anchors import citation_anchor, result_anchor
 from vestry.attribution.contracts import EvidenceDraft, EvidenceItem
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
     parse_visible_quantities,
 )
-from vestry.attribution.references import UNBOUND_REFERENCE_RE, model_evidence_cell, model_references_in
+from vestry.attribution.references import (
+    UNBOUND_REFERENCE_RE,
+    model_evidence_cell,
+    model_references_in,
+)
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.source_snapshot import (
@@ -32,11 +36,15 @@ from vestry.attribution.user_evidence import (
     user_quantity_evidence,
     user_query_source_payload,
 )
-from vestry.attribution.verification import check_citation_draft, is_local_citation_defect
+from vestry.attribution.verification import (
+    check_citation_draft,
+    is_local_citation_defect,
+)
 from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
 from vestry.runtime.loop.assistant_text import MarkdownFieldDecoder, decode_answer_json
-
-from vestry.runtime.loop_state import CitationRevision
+from vestry.runtime.loop_state import CitationRevision, QuantityBinding
+from vestry.vql.coordinates import result_reference
+from vestry.vql.publication import publication_draft
 
 CurrentTurnSourceSnapshotSink = Callable[
     [ToolResultSnapshot],
@@ -433,9 +441,55 @@ class DraftReview:
     revision: CitationRevision | None = None
 
 
+def _quantity_bindings(revision, items, run):
+    """Offer a reference-only edit for an exact, unique label/value declaration.
+
+    A bare number in explanatory prose does not identify a receipt. Neither does
+    a partial field name, a rounded display collision, or a repeated observation.
+    """
+    candidates = {}
+    for item in items:
+        if (quantity := item.quantity) and not quantity.per_unit and item.label.strip():
+            key = (
+                item.label.strip(),
+                quantity.decimal_value,
+                normalize_visible_unit(quantity.canonical_unit),
+            )
+            candidates.setdefault(key, []).append(item)
+    bindings = {}
+    for name, claim in revision.claims.items():
+        values = parse_visible_quantities(claim)
+        if len(values) != 1:
+            continue
+        value = values[0]
+        if claim[value.end :].strip() not in {"", "。", "."}:
+            continue
+        prefix = claim[: value.start].strip()
+        # Only the complete field, with an optional assignment delimiter, is eligible.
+        labels = {prefix}
+        for delimiter in (":", "\uff1a", "=", "为", "為", " is"):
+            if prefix.endswith(delimiter):
+                labels.add(prefix[: -len(delimiter)].strip())
+        matches = [
+            item
+            for label in labels
+            for item in candidates.get(
+                (label, value.decimal_value, normalize_visible_unit(value.unit)), ()
+            )
+        ]
+        if len(matches) == 1:
+            bindings[name] = QuantityBinding(
+                reference=run.handle_for_id(matches[0].evidence_id).model_reference,
+                start=value.start,
+                end=value.end,
+            )
+    return bindings
+
+
 @dataclass
 class TurnEvidenceReview:
     """Admit native receipts before local tools and review the selected draft."""
+
     run: AttributionRun
     user_id: str | None
     ledger_id: str | None
@@ -444,22 +498,30 @@ class TurnEvidenceReview:
 
     request_evidence_offset: int = 0
 
-    def requested_values(self) -> tuple[str, ...]:
-        for item in reversed(self.run.evidence_since(self.request_evidence_offset)):
+    def selected_answer(self, fields: tuple[str, ...]) -> str:
+        """Check the explicit receipt against this request's immutable roots."""
+        if not fields or len(set(fields)) != len(fields):
+            return ""
+        index = self.run.reference_index()
+        calls = set()
+        for ref in fields:
+            root = index.result_roots.get(ref.partition("#")[0])
+            manifest = root.metadata.get("vql_result") if root else None
             if (
-                item.origin_run_id == self.run.run_id
-                and item.tool_name == "vql"
-                and "published_fields" in item.metadata
+                not manifest
+                or root.origin_run_id != self.run.run_id
+                or root.tool_name != "vql"
+                or index.handle_by_evidence_id[root.evidence_id].ordinal
+                <= self.request_evidence_offset
             ):
-                return tuple(item.metadata["published_fields"])
-        return ()
-
-    def selected_answer(self) -> str:
-        markdown = "\n\n".join(fact_anchor(ref) for ref in self.requested_values())
-        if (
-            markdown
-            and check_citation_draft(markdown, self.run.freeze())["status"] == "passed"
-        ):
+                return ""
+            calls.add(root.origin_call_id)
+        if len(calls) != 1:
+            return ""
+        markdown = publication_draft(fields, index)
+        if not markdown:
+            return ""
+        if check_citation_draft(markdown, self.run.freeze())["status"] == "passed":
             return markdown
         return ""
 
@@ -493,8 +555,6 @@ class TurnEvidenceReview:
         allow_revision: bool,
         visible_evidence_ids: Collection[str] = (),
     ) -> DraftReview:
-        if selected := self.selected_answer():
-            return DraftReview(selected)
         visible = [
             item
             for item in self.run.evidence_since(0)
@@ -533,7 +593,26 @@ class TurnEvidenceReview:
         )
         for issue in report["issues"]:
             if issue["code"] == "LEDGER_TABLE_REQUIRES_RESULT":
-                return DraftReview(markdown, "select_result", issue["detail"])
+                choices = [
+                    {
+                        "name": item.label,
+                        "table_token": result_anchor(
+                            result_reference(manifest["presentation_id"])
+                        ),
+                        "columns": manifest.get("default_columns")
+                        or list(manifest["columns"]),
+                        "availability": manifest.get("availability"),
+                        "coverage": manifest.get("coverage"),
+                    }
+                    for item in reversed(visible)
+                    if isinstance(manifest := item.metadata.get("vql_result"), dict)
+                ]
+                detail = issue["detail"]
+                if choices:
+                    detail += "\nAvailable tables: " + json.dumps(
+                        choices[:8], ensure_ascii=False
+                    )
+                return DraftReview(markdown, "select_result", detail)
         defects = [
             issue for issue in report["issues"] if is_local_citation_defect(issue)
         ]
@@ -615,31 +694,11 @@ class TurnEvidenceReview:
         # A mixed-source answer needs space for both the ledger and web evidence.
         budget = 6000 if current and pages else 12000
         revision = CitationRevision(draft=markdown, ranges=report["edit_ranges"])
-        # A coincidentally equal number in another field or currency does not
-        # establish the claim. Keep such claims open to substantive correction.
-        source_labels: dict[tuple, set[str]] = {}
-        for item in current:
-            if quantity := item.quantity:
-                unit = normalize_visible_unit(quantity.canonical_unit)
-                source_labels.setdefault((quantity.decimal_value, unit), set()).add(
-                    item.label.casefold()
-                )
-        binding_only = tuple(
-            key
-            for key, claim in revision.claims.items()
-            if (values := parse_visible_quantities(claim))
-            and all(
-                any(
-                    label in claim.casefold()
-                    for label in source_labels.get((q.decimal_value, q.unit), ())
-                )
-                for q in values
-            )
-        )
-        revision = revision.model_copy(update={"binding_only": binding_only})
+        bindings = _quantity_bindings(revision, current, self.run)
+        revision = revision.model_copy(update={"bindings": bindings})
         feedback = {
             "claims": revision.claims,
-            "binding_only": binding_only,
+            "binding_only": {key: slot.reference for key, slot in bindings.items()},
             "issues": defects,
             "evidence": bounded_cells(current, budget) + bounded_cells(pages, budget),
         }

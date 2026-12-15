@@ -705,6 +705,34 @@ def _find_buffered_call(
     raise KeyError(f"Buffered tool call {call_id!r} was not found")
 
 
+def _publication_fields(calls, results) -> tuple[str, ...]:
+    """Only an exclusive, successful VQL publication can finish a numeric request."""
+    if len(calls) != 1:
+        return ()
+    call = next(iter(calls))
+    if call.effective_tool_name != "vql_query":
+        return ()
+    for batch in results:
+        for event in batch.events:
+            if (
+                isinstance(event, SchedulerToolResult)
+                and event.call_id == call.call_id
+                and event.outcome.kind is ToolOutcomeKind.SUCCEEDED
+            ):
+                payload = event.outcome.canonical_payload()
+                if not isinstance(payload, dict):
+                    return ()
+                fields = payload.get("published_fields")
+                if (
+                    isinstance(fields, list)
+                    and fields
+                    and all(isinstance(f, str) and f for f in fields)
+                    and len(fields) == len(set(fields))
+                ):
+                    return tuple(fields)
+    return ()
+
+
 def _rejected_call_signatures(calls, turn_results) -> set[str]:
     """Fingerprint wholly rejected batches. Any productive sibling resets recovery."""
     by_id = {call.call_id: call for call in calls}
@@ -1556,11 +1584,27 @@ class ModelToolLoop:
                 restored_loop_state.request_evidence_offset
             )
 
+        published_fields = (
+            restored_loop_state.published_fields if restored_loop_state else ()
+        )
+
+        def can_publish_metrics() -> bool:
+            return (
+                evidence_review is not None
+                and self._execution_snapshot.request.mode in (None, "chat")
+                and self._execution_snapshot.request.automation_id is None
+                and not citation_revision
+                and not (
+                    block_final_until_planning_complete
+                    and planning_gate_binding() is None
+                )
+            )
+
         async def _drain_pending_turn_input(
             *,
             provider_turn: int,
         ) -> list[ModelResponseItem]:
-            nonlocal empty_response_count
+            nonlocal empty_response_count, published_fields
             nonlocal consumed_input_ordinal, citation_revision_count, citation_revision
             if pending_input_source is None:
                 return []
@@ -1590,6 +1634,7 @@ class ModelToolLoop:
                         consumed_input_ordinal or 0, pending.ordinal
                     )
             if accepted_items:
+                published_fields = ()
                 if evidence_review:
                     evidence_review.request_evidence_offset = (
                         evidence_review.run.evidence_count
@@ -1613,6 +1658,7 @@ class ModelToolLoop:
                 resolved_max_tool_calls=resolved_max_tool_calls,
                 response_items=tuple(rollout_response_items),
                 empty_response_count=empty_response_count,
+                published_fields=published_fields,
                 request_evidence_offset=(
                     evidence_review.request_evidence_offset if evidence_review else 0
                 ),
@@ -1975,7 +2021,8 @@ class ModelToolLoop:
                 accept_response=False,
                 resuming=True,
                 replayed_input_count=replayed_input_count,
-                allow_compaction=self._tool_runtime_state.final_answer_markdown is None,
+                allow_compaction=self._tool_runtime_state.final_answer_markdown is None
+                and not published_fields,
             )
         elif recovering_admission:
             # An admission checkpoint may precede the first saved frontier.
@@ -1993,8 +2040,16 @@ class ModelToolLoop:
 
         while True:
             final_body = self._tool_runtime_state.final_answer_markdown
-            if not final_body and current_previous_response_id and evidence_review:
-                final_body = evidence_review.selected_answer() or None
+            if published_fields:
+                if (
+                    not final_body
+                    and current_previous_response_id
+                    and can_publish_metrics()
+                ):
+                    final_body = (
+                        evidence_review.selected_answer(published_fields) or None
+                    )
+                published_fields = ()
             stalled = (
                 empty_response_count > 0
                 and empty_response_count >= self._progress_policy.max_empty_responses
@@ -2595,9 +2650,10 @@ class ModelToolLoop:
                     "Edit only the supplied claim fragments. Each JSON field replaces its "
                     "named span verbatim inside an existing answer. Return one inline "
                     "replacement per field in the original language, preserving supported "
-                    "values and their units. For binding_only fields, change only the "
-                    "evidence binding. Keep the statement, quantity and unit. "
-                    "If there is no matching receipt, return the original fragment. "
+                    "values and their units. For binding_only fields return ONLY the "
+                    "listed source ref if the receipt supports the claim, or an empty "
+                    "string to abstain. The server inserts the link. For other fields "
+                    "return the original fragment if there is no matching receipt. "
                     "The surrounding answer already exists."
                 )
             if provider_input_projector is not None:
@@ -4058,8 +4114,17 @@ class ModelToolLoop:
                     steered_input = await _drain_pending_turn_input(
                         provider_turn=next_turn_index,
                     )
+                    if (
+                        not steered_input
+                        and not native_receipts
+                        and can_publish_metrics()
+                    ):
+                        published_fields = _publication_fields(
+                            buffered_tool_calls, completed_turn_results
+                        )
                     allow_compaction = (
                         self._tool_runtime_state.final_answer_markdown is None
+                        and not published_fields
                     )
                 finally:
                     # Finalization may await more VQL work, then fail. Persist

@@ -54,8 +54,8 @@ class CommittedResultError(RuntimeError):
 async def publish_vql_result(arguments, bundle, context):
     """Capture the native proof and assign field handles before returning to code."""
     from vestry.attribution.source_snapshot import ToolResultProofRef
+    from vestry.vql.receipts import PublishedResult
     from vestry.vql.results import (
-        PublishedResult,
         bind_captured_evidence,
         result_observations,
     )

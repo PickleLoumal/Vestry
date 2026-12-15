@@ -10,9 +10,8 @@ from typing import Any, Literal
 
 from pydantic import Field, field_serializer, field_validator, model_validator
 
-from vestry.attribution.anchors import MARKER_RE, REFERENCE_LINK_RE
+from vestry.attribution.anchors import MARKER_RE, REFERENCE_LINK_RE, value_anchor
 from vestry.attribution.contracts import SuggestedAction
-from vestry.attribution.quantity_parser import parse_visible_quantities
 from vestry.runtime.contracts import RuntimeModel
 from vestry.runtime.transcript_items import ModelRolloutItem
 
@@ -32,24 +31,28 @@ class CompactionPrefill(RuntimeModel):
     input_tokens: int = Field(ge=0)
 
 
-def _claim_content(text: str) -> tuple:
-    """Compare visible content, allowing equivalent quantities and bindings."""
-    text = REFERENCE_LINK_RE.sub(lambda m: m["label"], text)
-    text = MARKER_RE.sub(lambda m: "" if m["kind"].lower() == "cite" else m[0], text)
-    parts = []
-    offset = 0
-    for number in parse_visible_quantities(text):
-        parts.extend(
-            (text[offset : number.start].strip(), number.decimal_value, number.unit)
-        )
-        offset = number.end
-    return (*parts, text[offset:].strip())
+class QuantityBinding(RuntimeModel):
+    """One fixed occurrence. The editor selects its source or abstains."""
+
+    reference: str = Field(min_length=1)
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+
+    def render(self, original: str, choice: str) -> str:
+        if choice != self.reference:
+            return original
+        token = value_anchor(self.reference, original[self.start : self.end])
+        return original[: self.start] + token + original[self.end :]
 
 
 class CitationRevision(RuntimeModel):
     draft: str
     ranges: tuple[tuple[int, int], ...]
     suggested_actions: tuple[SuggestedAction, ...] = ()
+    bindings: dict[str, QuantityBinding] = Field(
+        default_factory=dict, exclude_if=lambda value: not value
+    )
+    # Keep older checkpoints intact when no typed choice exists.
     binding_only: tuple[str, ...] = Field(
         default=(), exclude_if=lambda value: not value
     )
@@ -71,12 +74,20 @@ class CitationRevision(RuntimeModel):
             if not previous <= start < end <= len(self.draft):
                 raise ValueError("Invalid citation edit range")
             previous = end
+        claims = self.claims
+        for name, binding in self.bindings.items():
+            if name not in claims or not binding.start < binding.end <= len(
+                claims[name]
+            ):
+                raise ValueError("Invalid quantity binding range")
         return self
 
     @property
     def claims(self) -> dict[str, str]:
-        return {f"claim_{i}": self.draft[start:end]
-                for i, (start, end) in enumerate(self.ranges, 1)}
+        return {
+            f"claim_{i}": self.draft[start:end]
+            for i, (start, end) in enumerate(self.ranges, 1)
+        }
 
     def response_format(self) -> dict:
         names = list(self.claims)
@@ -87,7 +98,15 @@ class CitationRevision(RuntimeModel):
                 "strict": True,
                 "schema": {
                     "type": "object",
-                    "properties": {name: {"type": "string"} for name in names},
+                    "properties": {
+                        name: {
+                            "type": "string",
+                            "enum": [self.bindings[name].reference, ""],
+                        }
+                        if name in self.bindings
+                        else {"type": "string"}
+                        for name in names
+                    },
                     "required": names,
                     "additionalProperties": False,
                 },
@@ -104,9 +123,9 @@ class CitationRevision(RuntimeModel):
         for key, (start, end) in zip(self.claims, self.ranges, strict=True):
             replacement = edits[key]
             original = self.draft[start:end]
-            if key in self.binding_only and _claim_content(original) != _claim_content(
-                replacement
-            ):
+            if binding := self.bindings.get(key):
+                replacement = binding.render(original, replacement)
+            elif key in self.binding_only:
                 replacement = original
             # Each target belongs to one inline container. A citation edit cannot
             # create another paragraph, an embedded table or a sibling cell.
@@ -144,9 +163,14 @@ class ResponsesLoopState(RuntimeModel):
     resolved_max_tool_calls: int | None = Field(ge=0)
     response_items: tuple[ModelRolloutItem, ...]
     empty_response_count: int = Field(ge=0)
+    published_fields: tuple[str, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
     request_evidence_offset: int = Field(default=0, ge=0, exclude_if=lambda v: not v)
     rejected_call_signatures: tuple[str, ...] = ()
-    citation_revision: CitationRevision | None = Field(default=None, exclude_if=lambda value: value is None)
+    citation_revision: CitationRevision | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     citation_revision_count: int = Field(
         default=0,
         ge=0,
@@ -185,6 +209,7 @@ class ResponsesLoopState(RuntimeModel):
         "response_items",
         "visible_evidence_ids",
         "rejected_call_signatures",
+        "published_fields",
         mode="before",
     )
     @classmethod
