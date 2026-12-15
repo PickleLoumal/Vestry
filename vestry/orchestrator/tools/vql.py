@@ -247,7 +247,7 @@ def make_vql_read_tools(engine, commands):
         return PreparedToolArguments(
             handler_arguments={
                 "selectors": arguments,
-                "unlimited": context.invocation.unlimited,
+                "context": context,
             },
             snapshot_arguments=arguments,
         )
@@ -258,22 +258,24 @@ def make_vql_read_tools(engine, commands):
             if len(selectors) != 1:
                 raise ToolInputRepairError("Pass program alone for the graph schema")
             return parameter_schema(Program)
-        available = (
-            commands.commands.values() if arguments["unlimited"] else PROPOSAL_COMMANDS
-        )
+        context = arguments["context"]
+        unlimited = context.invocation.unlimited
+        available = commands.commands.values() if unlimited else PROPOSAL_COMMANDS
         try:
             description = describe_catalog(engine.catalog, available, **selectors)
         except ValueError as exc:
             raise ToolInputRepairError(str(exc)) from exc
         # The catalog describes VQL independently of its host. The chat tool
         # supplies the transport for each kind of operation in this mode.
-        description["tools"] = {}
-        if description["relations"]:
-            description["tools"]["relations"] = "vql_query"
-        if description["commands"]:
-            description["tools"]["commands"] = (
-                "vql_write" if arguments["unlimited"] else "vql_propose"
-            )
+        transports = {
+            "relations": "vql_query",
+            "commands": "vql_write" if unlimited else "vql_propose",
+        }
+        description["tools"] = {
+            kind: name
+            for kind, name in transports.items()
+            if description[kind] and context.declares(name)
+        }
         return description
 
     return (
@@ -397,9 +399,8 @@ def make_vql_write_tool(commands):
         handler=write,
         input_schema=schema,
         description_builder=(
-            "Commit ledger changes in Unlimited mode. Pass a nonempty commands array, "
-            "with one element per named command in the same transaction. Use vql_describe for "
-            "the selected command. Read the returned rows for the actual effect."
+            "Commit named ledger commands in one transaction. Use vql_describe "
+            "for the selected command's parameters."
         ),
         runtime=ToolRuntimeSpec(
             execution_mode=ExecutionMode.EXTERNAL_WRITE,
@@ -511,9 +512,8 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
         handler=propose,
         input_schema=command_schema(PROPOSAL_COMMANDS),
         description_builder=(
-            "Prepare a VQL domain command in the existing proposal card. "
-            "The card displays the proposed changes. Use the saved "
-            "approval preference and check proposal_state for the outcome."
+            "Prepare a ledger change under the saved approval preference. "
+            "Returns proposal_state and any required approval card."
         ),
         runtime=ToolRuntimeSpec(
             execution_mode=ExecutionMode.EXTERNAL_WRITE,

@@ -1,1 +1,1 @@
-Use `vql_propose` for ledger changes. Batch related changes unless they need separate approval decisions. Only approved items have executed. For pending items, name only the proposed change in future tense and point to the approval card. Example: “请在卡片中确认，确认后这笔午餐会归入餐饮。” For a mixed outcome, distinguish completed items from those still awaiting action.
+Batch related changes unless they need separate approval decisions. Follow `proposal_state`. For `await_card_approval`, the approval card shows the details. The entire reply is one sentence asking the user to confirm the card.

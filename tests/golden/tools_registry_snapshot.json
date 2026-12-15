@@ -4270,7 +4270,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:963b2528c7f6d34f0fe599262e2ded0d064f3fbc439b5913eb58630c3a31550b",
+        "schema_digest": "sha256:58e4568c4c6ea95ef991d599ab7e6a062ed03ec83f829833f0f2d2441910e0d0",
         "tool_ref": "tool_search@1"
       },
       "display": {
@@ -4303,7 +4303,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Search the capability catalog. Matching tools are loaded with their native parameter schemas for the next call.",
+        "description": "Find tools missing from the current declarations. Direct tools are already available. Deferred matches load for the next call.",
         "name": "tool_search",
         "parameters": {
           "additionalProperties": false,
@@ -4346,7 +4346,7 @@
               "type": "string"
             },
             "query": {
-              "description": "BM25 query over capability names, aliases, descriptions, namespaces, and parameter names.",
+              "description": "Search by task, tool name, alias or parameter.",
               "type": "string"
             }
           },
@@ -4657,7 +4657,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a VQL domain command in the existing proposal card. The card displays the proposed changes. Use the saved approval preference and check proposal_state for the outcome.",
+        "description": "Prepare a ledger change under the saved approval preference. Returns proposal_state and any required approval card.",
         "name": "vql_propose",
         "parameters": {
           "$defs": {
@@ -6410,7 +6410,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Commit ledger changes in Unlimited mode. Pass a nonempty commands array, with one element per named command in the same transaction. Use vql_describe for the selected command. Read the returned rows for the actual effect.",
+        "description": "Commit named ledger commands in one transaction. Use vql_describe for the selected command's parameters.",
         "name": "vql_write",
         "parameters": {
           "$defs": {

@@ -22,10 +22,7 @@ from vestry.application.services.ledger_commands import support as command_suppo
 from vestry.application.services.ledger_commands.catalog import resolve_command
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.proposals_store import InMemoryProposalStore
-from vestry.orchestrator.tool_invocation import (
-    ToolInvocationResolutionError,
-    validate_tool_arguments,
-)
+from vestry.orchestrator.tool_invocation import validate_tool_arguments
 
 
 def _receipt(*, key: str, kind: str) -> dict[str, Any]:
@@ -208,36 +205,6 @@ async def test_goal_binding_proposal_uses_shared_typed_actionability(
 
 
 @pytest.mark.asyncio
-async def test_bind_reason_is_repairable_through_native_transport():
-    from vestry.application.services.ledger_commands.context import (
-        command_request_scope,
-    )
-    from vestry.orchestrator.tool_contract import ToolInputContractError
-    from vestry.orchestrator.tools.vql import make_vql_proposal_tool
-
-    tool = make_vql_proposal_tool(
-        None, ProposalService(store=InMemoryProposalStore(), executors={})
-    )
-    with (
-        command_request_scope(actor="actor", session_id="session"),
-        pytest.raises(ToolInputContractError) as raised,
-    ):
-        await tool.runtime.prepare_arguments(
-            {
-                "domain": "goal",
-                "action": "funding",
-                "parameters": {
-                    "action": "bind",
-                    "goal_id": "goal-1",
-                    "funding_mode": "virtual",
-                    "reason": "Invalid on bind",
-                },
-            },
-            None,
-        )
-    assert "reason" in str(raised.value.cause)
-
-
 @pytest.mark.parametrize(
     "action,parameters",
     [
@@ -268,16 +235,27 @@ async def test_bind_reason_is_repairable_through_native_transport():
         ),
     ],
 )
-def test_goal_native_public_schema_rejects_invalid_intent(action, parameters):
+async def test_goal_native_preparation_rejects_invalid_intent(action, parameters):
     from pydantic import ValidationError
 
+    from vestry.application.services.ledger_commands.context import (
+        command_request_scope,
+    )
+    from vestry.orchestrator.tool_contract import ToolInputContractError
     from vestry.orchestrator.tools.vql import make_vql_proposal_tool
 
     tool = make_vql_proposal_tool(None, None)
-    with pytest.raises(ToolInvocationResolutionError):
-        validate_tool_arguments(
-            tool, {"domain": "goal", "action": action, "parameters": parameters}
+    request = {"domain": "goal", "action": action, "parameters": parameters}
+    with (
+        command_request_scope(actor="actor", session_id="session"),
+        pytest.raises(ToolInputContractError) as rejected,
+    ):
+        await tool.runtime.prepare_arguments(
+            validate_tool_arguments(tool, request), None
         )
+    assert rejected.value.path_prefix == ("parameters",)
+    if "reason" in parameters:
+        assert "reason" in str(rejected.value.cause)
     with pytest.raises(ValidationError):
         resolve_command("goal", action).parameters.model_validate(parameters)
 

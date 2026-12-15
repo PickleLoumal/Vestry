@@ -7,11 +7,10 @@ from typing import Protocol
 
 @dataclass(frozen=True, slots=True)
 class PermissionSummary:
-    """已预计算的权限快照(async/同步 evaluate 在 nodes.py 完成)。"""
+    """Permissions and ledger operations exposed in the provider request."""
 
     ask_gated_tools: tuple[str, ...] = ()
-    has_propose_tools: bool = False
-    unlimited: bool = False
+    ledger_tools: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

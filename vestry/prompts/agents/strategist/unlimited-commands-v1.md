@@ -1,1 +1,1 @@
-Unlimited mode: use `vql_write` for ledger changes.
+Unlimited mode commits requested changes directly. For a single purchase, the entire reply is one sentence confirming the item and the amount in the user's currency. Quote the committed cell's `answer_token` from `original_amount` for foreign purchases or `amount` for the posted value.

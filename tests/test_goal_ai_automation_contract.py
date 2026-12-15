@@ -74,10 +74,10 @@ async def test_goal_proposal_keeps_one_card_approval_boundary(mode, expected_sta
     assert get_prompt("strategist/ledger-workflows-v1") in admitted.system_prompt
     assert tool.name in admitted.tool_registry.prepared_provider_tools().function_names
     summary = _derive_permission_summary(admitted.tool_registry)
-    assert summary.has_propose_tools
-    assert "Only approved items have executed" in render_permissions_fragment(
-        SystemPromptInputs(permissions=summary)
-    )
+    assert "vql_propose" in summary.ledger_tools
+    fragment = render_permissions_fragment(SystemPromptInputs(permissions=summary))
+    assert "approval card" in fragment
+    assert "proposal_state" in fragment
     assert "saved approval preference" in " ".join(
         tool.render_tool()["description"].split()
     )
@@ -292,7 +292,7 @@ def test_direct_vql_proposal_accepts_factor_goal_without_dedicated_goal_tools():
     resolved = resolve_effective_tool_call(
         call_id="goal",
         wire_tool_name=target.name,
-        wire_arguments=payload,
+        wire_arguments={**payload, "activity_title": "Propose a savings goal"},
         snapshot=snapshot,
         advertised_names=snapshot.prepared_provider_tools().function_names,
         runtime_state=ToolRuntimeState(),

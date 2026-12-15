@@ -60,12 +60,8 @@ def test_template_requires_all_variables_and_keeps_values_literal():
     )
 
 
-@pytest.mark.parametrize(
-    "unlimited,proposals", [(False, True), (True, False), (True, True)]
-)
-def test_assembled_prompt_uses_one_identity_and_the_selected_transport(
-    unlimited, proposals
-):
+@pytest.mark.parametrize("writer", ["vql_write", "vql_propose", None])
+def test_assembled_prompt_uses_one_identity_and_the_selected_transport(writer):
     from vestry.orchestrator.prompts.fragments import PermissionSummary
     from vestry.orchestrator.prompts.system import build_unified_system_prompt
     from vestry.runtime.skills.catalog_formatter import (
@@ -80,7 +76,7 @@ def test_assembled_prompt_uses_one_identity_and_the_selected_transport(
         )
     )
     prompt = build_unified_system_prompt(
-        permissions=PermissionSummary(has_propose_tools=proposals, unlimited=unlimited),
+        permissions=PermissionSummary(ledger_tools=(writer,) if writer else ()),
         skill_runtime_section=section,
     )
     identity = get_prompt("strategist/unified-system-v1")
@@ -92,8 +88,8 @@ def test_assembled_prompt_uses_one_identity_and_the_selected_transport(
     assert prompt.count(identity) == 1
     assert "transaction.defaults" not in prompt
     assert "transaction.defaults" in SkillRegistry.default().load_body("bookkeeping")
-    assert (proposal in prompt) is (not unlimited)
-    assert (direct in prompt) is unlimited
+    assert (proposal in prompt) is (writer == "vql_propose")
+    assert (direct in prompt) is (writer == "vql_write")
 
 
 class TestPromptGovernance:

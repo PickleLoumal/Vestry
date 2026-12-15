@@ -265,6 +265,7 @@ class ToolRuntimePreparationContext:
     attribution_run: AttributionRun
     evidence_resolver: EvidenceAuthoringResolver
     invocation: ToolInvocationContext
+    declares: Callable[[str], bool]
     source_snapshot_resolver: ToolSourceSnapshotResolver | None = None
     publish_result: Callable[..., Awaitable[ToolResultPublication]] | None = None
 

@@ -87,7 +87,7 @@ def selected_plugin_instructions(
     actor: str | None,
 ) -> Iterator[str]:
     """Project explicit selections against this request's callable capabilities."""
-    from vestry.orchestrator.tool_pool import is_discoverable_tool_admitted
+    from vestry.orchestrator.tool_pool import is_tool_admitted
     from vestry.runtime.skills.constants import SKILL_TOOL_NAME
     from vestry.runtime.skills.context import get_skill_invocation_context
     from vestry.runtime.skills.registry import get_skill_registry
@@ -139,7 +139,7 @@ def selected_plugin_instructions(
                 or (
                     "tool_search" in direct
                     and tool.catalog.exposure == "searchable"
-                    and is_discoverable_tool_admitted(tool, snapshot.request)
+                    and is_tool_admitted(tool, snapshot.request)
                 )
             )
             for tool in snapshot.tool_defs

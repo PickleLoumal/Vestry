@@ -21,7 +21,6 @@ from vestry.orchestrator.tool_outcome import (
 from vestry.orchestrator.tool_pool import (
     ToolExecutionSnapshot,
     ToolRegistry,
-    is_discoverable_tool_admitted,
     is_tool_admitted,
 )
 from vestry.orchestrator.tool_runtime_state import (
@@ -441,7 +440,7 @@ def record_skill_dependencies(
         tool = snapshot.registry.get(name)
         if tool is None or tool.catalog.exposure != "searchable":
             continue
-        if not is_discoverable_tool_admitted(tool, snapshot.request):
+        if not is_tool_admitted(tool, snapshot.request):
             continue
         if restore and runtime_state.capability_grant(tool.tool_ref) is not None:
             continue
@@ -521,27 +520,19 @@ def resolve_effective_tool_call(
         )
     tool_ref = tool_def.tool_ref
     arguments = wire_arguments
-    if tool_def.catalog.readiness != "ready":
-        raise ToolInvocationResolutionError(
-            "capability_not_ready",
-            (
-                f"Capability {tool_def.tool_ref!r} is currently "
-                f"{tool_def.catalog.readiness}."
-            ),
-            details={
-                "tool_ref": tool_def.tool_ref,
-                "readiness": tool_def.catalog.readiness,
-            },
-        )
-    if not is_tool_admitted(
-        tool_def,
-        resolved_request,
-        ignore_enabled_name_allowlist=(
-            tool_def.catalog.exposure == "searchable"
-            and resolved_request.mode == "chat"
-            and resolved_request.automation_id is None
-        ),
-    ):
+    if not is_tool_admitted(tool_def, resolved_request):
+        if tool_def.catalog.readiness != "ready":
+            raise ToolInvocationResolutionError(
+                "capability_not_ready",
+                (
+                    f"Capability {tool_def.tool_ref!r} is currently "
+                    f"{tool_def.catalog.readiness}."
+                ),
+                details={
+                    "tool_ref": tool_def.tool_ref,
+                    "readiness": tool_def.catalog.readiness,
+                },
+            )
         if not tool_def.supports_provider(resolved_request.provider):
             raise ToolInvocationResolutionError(
                 "provider_incompatible",

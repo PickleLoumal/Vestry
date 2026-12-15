@@ -45,7 +45,7 @@ def test_permissions_fragment_lists_ask_gated_and_propose_hint():
         SystemPromptInputs(
             permissions=PermissionSummary(
                 ask_gated_tools=("propose_transaction", "propose_account"),
-                has_propose_tools=True,
+                ledger_tools=("vql_propose",),
             )
         )
     )
@@ -106,8 +106,12 @@ def test_environment_fragment_empty_when_no_fields():
 def test_unlimited_changes_command_transport_not_financial_identity():
     from vestry.orchestrator.prompts.fragments.sections import identity_fragment
 
-    normal = SystemPromptInputs(permissions=PermissionSummary(has_propose_tools=True))
-    unlimited = SystemPromptInputs(permissions=PermissionSummary(unlimited=True))
+    normal = SystemPromptInputs(
+        permissions=PermissionSummary(ledger_tools=("vql_propose",))
+    )
+    unlimited = SystemPromptInputs(
+        permissions=PermissionSummary(ledger_tools=("vql_write",))
+    )
     assert identity_fragment(normal) == identity_fragment(unlimited)
     assert "personal wealth adviser" in identity_fragment(unlimited)
     assert "vql_write" in render_permissions_fragment(unlimited)
@@ -124,7 +128,7 @@ def test_ledger_workflows_follow_tools_exposed_to_the_model():
     snapshot = _build_registry()
     assert "vql_propose" in {tool.name for tool in snapshot.exposed_tool_defs}
     summary = _derive_permission_summary(snapshot)
-    assert summary.has_propose_tools
+    assert "vql_propose" in summary.ledger_tools
     prompt = render_permissions_fragment(SystemPromptInputs(permissions=summary))
     assert "transaction.defaults" not in prompt
     assert "vql_propose" in prompt
@@ -140,7 +144,7 @@ def test_ledger_workflows_follow_tools_exposed_to_the_model():
         ),
     ):
         restricted = compile_tool_execution_snapshot(snapshot.registry, request)
-        assert not _derive_permission_summary(restricted).has_propose_tools
+        assert "vql_propose" not in _derive_permission_summary(restricted).ledger_tools
 
     restricted = compile_tool_execution_snapshot(
         snapshot.registry,
@@ -151,5 +155,7 @@ def test_ledger_workflows_follow_tools_exposed_to_the_model():
         ),
     )
     summary = _derive_permission_summary(restricted)
-    assert not summary.unlimited
-    assert "vql_write" not in (render_permissions_fragment(SystemPromptInputs(permissions=summary)) or "")
+    assert "vql_write" not in summary.ledger_tools
+    assert "vql_write" not in (
+        render_permissions_fragment(SystemPromptInputs(permissions=summary)) or ""
+    )

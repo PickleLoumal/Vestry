@@ -145,6 +145,64 @@ def test_catalog_exposes_versioned_refs_and_stable_schema_digests() -> None:
     assert registry.catalog_revision.startswith("sha256:")
 
 
+@pytest.mark.parametrize("unlimited", [False, True])
+async def test_ledger_search_matches_active_declarations_and_prompt(
+    unlimited, monkeypatch
+):
+    from tests.test_tools_registry_golden import _build_registry
+    from vestry.runtime.loop.execution import _derive_permission_summary
+
+    registry = _build_registry().registry
+    request = ToolPoolRequest(
+        provider="deepseek", model="deepseek-flash", unlimited=unlimited
+    )
+    snapshot = compile_tool_execution_snapshot(registry, request)
+    search = snapshot.get_handler("tool_search").for_request(request)
+    writer = "vql_write" if unlimited else "vql_propose"
+    inactive = "vql_propose" if unlimited else "vql_write"
+    expected = {"vql_query", "vql_describe", writer}
+    declared = snapshot.prepared_provider_tools().function_names
+    assert expected <= declared
+    assert inactive not in declared
+    assert set(_derive_permission_summary(snapshot).ledger_tools) == expected
+
+    deferred = await search({"exact": "market_fx_rates"})
+    assert len(deferred["discovery_grants"]) == 1
+    assert "already_available" not in deferred["results"][0]
+    monkeypatch.setattr(
+        "vestry.orchestrator.tool_search.MAX_ACTIVE_SEARCHABLE_SCHEMA_BYTES", 1
+    )
+    page = await search({"namespace": "ledger", "limit": len(expected)})
+    assert page["next_offset"] is None
+    assert {row["name"] for row in page["results"]} == expected
+    assert page["discovery_grants"] == []
+    for name in declared:
+        exact = await search({"exact": name})
+        assert [row["name"] for row in exact["results"]] == [name]
+        assert exact["results"][0]["already_available"] is True
+        assert "execution" not in exact["results"][0]
+        assert exact["discovery_grants"] == []
+    assert not (await search({"query": inactive}))["results"]
+    ranked = await search({"query": "ledger transaction insert record expense"})
+    assert writer in {row["name"] for row in ranked["results"]}
+    native = await search({"query": "web_search"})
+    assert native["results"][0]["execution"] == "provider_native"
+    assert native["discovery_grants"] == []
+
+    for restricted in (
+        replace(request, disabled_tool_names=frozenset({writer})),
+        replace(request, enabled_tool_names=frozenset({"tool_search", "vql_query"})),
+        replace(
+            request, mode="automation", enabled_tool_names=frozenset({"tool_search"})
+        ),
+    ):
+        scoped = search.for_request(restricted)
+        assert not (await scoped({"exact": registry.get(writer).tool_ref}))["results"]
+        assert writer not in {
+            row["name"] for row in (await scoped({"namespace": "ledger"}))["results"]
+        }
+
+
 async def test_bm25_search_returns_full_schema_and_namespace_browse() -> None:
     market = ToolDef(
         name="market_fx_rates",

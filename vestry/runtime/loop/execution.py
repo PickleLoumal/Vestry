@@ -457,23 +457,6 @@ _DIRECT_SYSTEM_PROMPT = (
 )
 
 
-def _rendered_tool_names(tools: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
-    """Read canonical names from either Responses or function-wrapper schemas."""
-
-    names: list[str] = []
-    for tool in tools:
-        raw_name = tool.get("name")
-        if not isinstance(raw_name, str):
-            function = tool.get("function")
-            raw_name = function.get("name") if isinstance(function, Mapping) else None
-        if not isinstance(raw_name, str):
-            continue
-        name = raw_name.strip()
-        if name and name not in names:
-            names.append(name)
-    return tuple(names)
-
-
 def _artifact_payloads_from_tool_output(output: Any) -> tuple[ArtifactPayload, ...]:
     if not isinstance(output, Mapping):
         return ()
@@ -508,10 +491,7 @@ def _derive_permission_summary(
     actor_id: str | None = None,
 ) -> PermissionSummary | None:
     """Describe the permissions of tools exposed on this turn."""
-    if tool_registry is None or not tool_registry.tool_defs:
-        return None
-    rendered_names = set(_rendered_tool_names(tool_registry.provider_tools()))
-    if not rendered_names:
+    if tool_registry is None or not tool_registry.exposed_tool_defs:
         return None
     req = tool_registry.request
     is_automation = req.mode == "automation" or req.automation_id is not None
@@ -521,9 +501,12 @@ def _derive_permission_summary(
         else build_default_tool_policy_engine()
     )
     ask: list[str] = []
-    for td in tool_registry.tool_defs:
-        if td.name not in rendered_names:
+    ledger: list[str] = []
+    for td in tool_registry.exposed_tool_defs:
+        if td.is_native:
             continue
+        if td.catalog.namespace == "ledger":
+            ledger.append(td.name)
         decision = engine.evaluate(
             ToolPermissionContext(
                 call_id="",
@@ -538,11 +521,7 @@ def _derive_permission_summary(
             ask.append(td.name)
     return PermissionSummary(
         ask_gated_tools=tuple(ask),
-        unlimited=req.unlimited and "vql_write" in rendered_names,
-        has_propose_tools=any(
-            td.name in rendered_names and td.display.interaction_kind == "proposal"
-            for td in tool_registry.tool_defs
-        ),
+        ledger_tools=tuple(ledger),
     )
 
 
@@ -1798,13 +1777,15 @@ def _resume_admitted_tool_names(
 def _admitted_tool_names(
     *,
     turn_context: TurnContextSnapshot,
-    available_names: tuple[str, ...],
+    tool_registry: ToolExecutionSnapshot,
     resume: _ResumeDirective,
 ) -> tuple[str, ...]:
     if resume.is_resume and resume.persisted_tool_pool_request is None:
         return _resume_admitted_tool_names(
             turn_context=turn_context,
-            available_names=set(available_names),
+            available_names={
+                td.name for td in tool_registry.exposed_tool_defs if not td.is_native
+            },
         )
     return ()
 
@@ -2777,7 +2758,7 @@ class AgentTurnExecutor:
         )
         admitted_tool_names = _admitted_tool_names(
             turn_context=turn_context,
-            available_names=_rendered_tool_names(tool_registry.provider_tools()),
+            tool_registry=tool_registry,
             resume=resume,
         )
         if admitted_tool_names:
@@ -3282,8 +3263,6 @@ class AgentTurnExecutor:
             snapshot_user_id=checkpoint_user_id,
             snapshot_ledger_id=turn_context.active_ledger_id,
             tool_snapshot_id=tool_registry.snapshot_id,
-            unlimited=tool_registry.request.unlimited,
-            auto_approval_grant=tool_registry.request.auto_approval_grant,
         )
         raw_tool_runtime_state = (
             thaw_json_object(context.tool_runtime_state)

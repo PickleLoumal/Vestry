@@ -7,6 +7,7 @@ from tests.support.vql_results import result_contract
 from tests.vql.test_domain_protocol import engine, materialize, restored_rows
 from vestry.attribution.run import AttributionRun
 from vestry.orchestrator.tool_contract import ExecutionMode, ToolDef, ToolRuntimeSpec
+from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.query_session import QuerySession, query_session_scope, writing_scope
 
@@ -186,7 +187,7 @@ async def test_coding_reads_share_capture_until_native_command_writes():
         custom_tool_handlers={definition.name: coding},
         tool_defs=(definition,),
         attribution_run=AttributionRun.open(run_id="coding", session_id="test"),
-        unlimited=True,
+        request_ctx=ToolPoolRequest(unlimited=True),
     )
     for call in ("first", "second"):
         result = await handlers["analysis_exec"]({"cmd": "read"}, call_id=call)

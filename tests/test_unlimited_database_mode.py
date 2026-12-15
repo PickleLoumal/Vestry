@@ -213,7 +213,7 @@ def test_unlimited_prompt_preserves_skills_and_overrides_mutation_transport():
     from vestry.orchestrator.prompts.fragments.base import PermissionSummary
 
     prompt = build_unified_system_prompt(
-        permissions=PermissionSummary(unlimited=True),
+        permissions=PermissionSummary(ledger_tools=("vql_write",)),
         skill_runtime_section="SENTINEL_PROPOSAL_SKILL",
     )
     assert "SENTINEL_PROPOSAL_SKILL" in prompt
@@ -249,7 +249,7 @@ def test_selected_account_identity_reaches_unlimited_prompt():
         ),
     )
     prompt = build_unified_system_prompt(
-        permissions=PermissionSummary(unlimited=True),
+        permissions=PermissionSummary(ledger_tools=("vql_write",)),
         environment=_derive_session_environment(turn),
     )
     assert "account ID: selected-card" in prompt

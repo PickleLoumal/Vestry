@@ -131,7 +131,6 @@ class RuntimeOperation(TypedDict):
     effect: NotRequired[str]
     effect_when_present: NotRequired[str]
     execution: NotRequired[str]
-    tool: NotRequired[Literal["vql_propose"]]
     temporal_basis: NotRequired[str]
     relational_fields: NotRequired[list[str]]
     results: NotRequired[dict[str, dict[str, Any]]]

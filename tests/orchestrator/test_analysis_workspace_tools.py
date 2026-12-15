@@ -319,6 +319,7 @@ async def test_failed_code_retains_completed_vql_result_references(count):
 
     from tests.support.vql_publication import NativeRuntime
     from tests.vql.test_domain_protocol import engine
+    from vestry.orchestrator.tool_pool import ToolPoolRequest
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 
     service, _ = engine(n=count)
@@ -347,7 +348,7 @@ async def test_failed_code_retains_completed_vql_result_references(count):
         attribution_run=run,
         source_snapshot_sink=runtime.persist,
         snapshot_user_id="partial-user",
-        unlimited=True,
+        request_ctx=ToolPoolRequest(unlimited=True),
     )
     outcome = await handlers["analysis_exec"]({"cmd": "false"}, call_id="partial")
     assert outcome.kind is ToolOutcomeKind.HANDLER_FAILED

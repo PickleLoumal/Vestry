@@ -124,6 +124,7 @@ async def extract_onboarding_entities(
         snapshot = snapshot.with_runtime_handlers(
             build_runtime_tool_handlers(
                 custom_tool_handlers=dict(snapshot.handlers),
+                request_ctx=snapshot.request,
                 attribution_run=attribution,
                 tool_defs=definitions,
                 intent_actor_id=owner_user_id,

@@ -402,7 +402,7 @@ class ToolExecutionSnapshot:
             if not (
                 tool_def is not None
                 and tool_def.catalog.exposure == "searchable"
-                and is_discoverable_tool_admitted(tool_def, self.request)
+                and is_tool_admitted(tool_def, self.request)
             ):
                 if reference in pin_set:
                     raise ToolContractCompilationError(
@@ -569,10 +569,11 @@ def _matches_requested_name(tool_def: ToolDef, requested_names: frozenset[str]) 
 def is_tool_admitted(
     tool_def: ToolDef,
     request: ToolPoolRequest,
-    *,
-    ignore_enabled_name_allowlist: bool = False,
 ) -> bool:
-    """Return whether the request policy admits a capability for execution."""
+    """One admission policy for declarations, discovery, resume and execution."""
+
+    if tool_def.catalog.readiness != "ready":
+        return False
 
     if tool_def.is_native and not request.allow_native_tools:
         return False
@@ -593,15 +594,15 @@ def is_tool_admitted(
 
     explicitly_enabled = _matches_requested_name(tool_def, request.enabled_tool_names)
     is_automation = request.mode == "automation" or request.automation_id is not None
-    # Only scheduled Automations have a frozen tool allowlist. Mission planning
-    # uses the same analysis catalog as its owning Chat turn.
-    if is_automation and not explicitly_enabled:
-        return False
-
-    if (
-        request.enabled_tool_names
-        and not explicitly_enabled
-        and not ignore_enabled_name_allowlist
+    # Chat can discover deferred tools outside its initial declarations.
+    # An Automation's allowlist is exhaustive, including when it is empty.
+    deferred_chat = (
+        tool_def.catalog.exposure == "searchable"
+        and request.mode == "chat"
+        and not is_automation
+    )
+    if not explicitly_enabled and (
+        is_automation or (request.enabled_tool_names and not deferred_chat)
     ):
         return False
 
@@ -618,25 +619,17 @@ def is_tool_admitted(
         return False
 
     predicate = tool_def.semantics.is_enabled
-    return predicate is None or predicate(request)
-
-
-def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
-    if not is_tool_admitted(tool_def, request):
+    if predicate is not None and not predicate(request):
         return False
 
-    # Searchable declarations join the provider view after discovery.
-    return tool_def.catalog.exposure != "searchable"
-
-
-def is_discoverable_tool_admitted(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
-    """Admission shared by capability retrieval and deferred declarations."""
-    return tool_def.catalog.readiness == "ready" and is_tool_admitted(
-        tool_def,
-        request,
-        ignore_enabled_name_allowlist=(
-            request.mode == "chat" and request.automation_id is None
-        ),
+    # Native tools have no local handler. Only providers that can actually
+    # declare them may expose them through discovery or the request snapshot.
+    return not tool_def.is_native or bool(
+        project_provider_tools(
+            request.provider,
+            (tool_def.render_tool(request),),
+            gemini_vertex=request.provider_tool_variant == "vertex",
+        ).declarations
     )
 
 
@@ -1002,7 +995,8 @@ def compile_tool_execution_snapshot(
             for tool_def in registry._terminal_defs
             if tool_def.name != _MODEL_AUTHORED_AUTOMATION_FINALIZER
             and tool_def.results.automation_completion_resolver is not None
-            and _is_tool_enabled(tool_def, resolved_request)
+            and tool_def.catalog.exposure != "searchable"
+            and is_tool_admitted(tool_def, resolved_request)
         )
         if is_automation_request
         else ()
@@ -1025,7 +1019,7 @@ def compile_tool_execution_snapshot(
         )
 
     for tool_def in registry._direct_defs:
-        if not _is_tool_enabled(tool_def, resolved_request):
+        if not is_tool_admitted(tool_def, resolved_request):
             continue
 
         selected_defs.append(tool_def)
@@ -1040,42 +1034,17 @@ def compile_tool_execution_snapshot(
             )
         frozen_tools.append(frozen)
 
-    # The catalog stays complete for handler/discovery resolution. The
-    # provider request view contains only declarations that survive the
-    # canonical wire projection, so request schemas and capability admission
-    # cannot disagree.
-    if resolved_request.provider in {"deepseek", "openai", "chatgpt"}:
-        projection = project_provider_tools(resolved_request.provider, frozen_tools)
-        if resolved_request.provider == "deepseek":
-            # This projection preserves input tool types and order, so its
-            # accepted types select the corresponding advertised view directly.
-            accepted_types = {tool["type"] for tool in projection.declarations}
-            request_tools = [
-                tool for tool in frozen_tools if tool.get("type") in accepted_types
-            ]
-        else:
-            request_tools = frozen_tools
-    else:
-        request_tools = [
-            tool
-            for tool in frozen_tools
-            if project_provider_tools(
-                resolved_request.provider,
-                (tool,),
-                gemini_vertex=resolved_request.provider_tool_variant == "vertex",
-            ).declarations
-        ]
-        projection = project_provider_tools(
-            resolved_request.provider,
-            request_tools,
-            gemini_vertex=resolved_request.provider_tool_variant == "vertex",
-        )
+    projection = project_provider_tools(
+        resolved_request.provider,
+        frozen_tools,
+        gemini_vertex=resolved_request.provider_tool_variant == "vertex",
+    )
 
     snapshot_manifest = {
         "catalog_revision": registry.catalog_revision,
         "invocation_pipeline_revision": TOOL_INVOCATION_PIPELINE_REVISION,
         "request": _request_manifest(resolved_request),
-        "rendered_tools": [thaw_json_value(tool) for tool in request_tools],
+        "rendered_tools": [thaw_json_value(tool) for tool in frozen_tools],
         "wire_format": projection.wire_format,
         "wire_tools": [
             thaw_json_value(declaration) for declaration in projection.declarations
@@ -1097,15 +1066,7 @@ def compile_tool_execution_snapshot(
             tuple(
                 tool
                 for tool in registry.tool_defs
-                if is_tool_admitted(
-                    tool,
-                    resolved_request,
-                    ignore_enabled_name_allowlist=(
-                        tool.catalog.exposure == "searchable"
-                        and resolved_request.mode == "chat"
-                        and resolved_request.automation_id is None
-                    ),
-                )
+                if is_tool_admitted(tool, resolved_request)
             )
         ),
         # Keep the existing manifest bytes valid for persisted Automation proofs.
@@ -1120,7 +1081,7 @@ def compile_tool_execution_snapshot(
         registry=registry,
         request=resolved_request,
         exposed_tool_defs=tuple(selected_defs),
-        rendered_tools=tuple(request_tools),
+        rendered_tools=tuple(frozen_tools),
         wire_tools=projection.declarations,
         wire_format=projection.wire_format,
         handlers=catalog_handlers,

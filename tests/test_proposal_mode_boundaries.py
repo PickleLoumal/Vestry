@@ -90,7 +90,10 @@ async def test_mode_changes_apply_at_new_admission_and_revoke_old_auto_grants(
 @pytest.mark.parametrize("writable", [False, True])
 async def test_runtime_catalog_describes_the_executable_transport(writable):
     tool = _build_registry().get_tool_def("vql_describe")
-    context = SimpleNamespace(invocation=SimpleNamespace(unlimited=writable))
+    writer = "vql_write" if writable else "vql_propose"
+    context = SimpleNamespace(
+        invocation=SimpleNamespace(unlimited=writable), declares={writer}.__contains__
+    )
     for command in PROPOSAL_COMMANDS:
         prepared = tool.runtime.prepare_arguments(
             {"domain": command.domain, "action": command.action}, context
@@ -98,6 +101,7 @@ async def test_runtime_catalog_describes_the_executable_transport(writable):
         schema = await tool.handler(prepared.handler_arguments)
         actual = schema["commands"][f"{command.domain}.{command.action}"]
         assert actual["execution"] == ("direct_write" if writable else "proposal")
+        assert schema["tools"] == {"commands": writer}
+        assert "tool" not in actual
         if not writable:
-            assert actual["tool"] == "vql_propose"
             assert actual["parameters"] == command.describe()["parameters"]

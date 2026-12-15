@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -109,9 +110,10 @@ def test_background_policy_cannot_be_bypassed_by_explicit_or_deferred_discovery(
         mode="chat_suggestions", enabled_tool_names=frozenset({"capability"})
     )
     assert is_tool_admitted(tool, request) is allowed
-    assert (
-        is_tool_admitted(tool, request, ignore_enabled_name_allowlist=True) is allowed
-    )
+    deferred = replace(tool, catalog=replace(tool.catalog, exposure="searchable"))
+    assert is_tool_admitted(deferred, request) is allowed
+    restricted = replace(request, enabled_tool_names=frozenset({"tool_search"}))
+    assert not is_tool_admitted(deferred, restricted)
 
 
 @pytest.mark.asyncio
@@ -171,9 +173,6 @@ async def test_background_can_load_real_skill_and_read_dream_without_enabling_wr
                 "ask_user_question",
             ):
                 assert not is_tool_admitted(tools[name], request)
-                assert not is_tool_admitted(
-                    tools[name], request, ignore_enabled_name_allowlist=True
-                )
     finally:
         reset_active_tool_runtime_state(token)
 
@@ -1309,10 +1308,7 @@ async def test_source_selection_is_enforced_on_actual_discovered_tool_catalog():
         request_ctx=ToolPoolRequest(mode="chat_suggestions"),
     )
     tools = {tool.name: tool for tool in registry.tool_defs}
-    for name in ["vql_propose"]:
-        assert not is_tool_admitted(
-            tools[name], snapshot.request, ignore_enabled_name_allowlist=True
-        )
+    assert not is_tool_admitted(tools["vql_propose"], snapshot.request)
     assert is_tool_admitted(tools["Skill"], snapshot.request)
     assert is_tool_admitted(tools["analysis_exec"], snapshot.request)
 
