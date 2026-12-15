@@ -59,3 +59,18 @@ def test_unknown_encoding_is_not_interpreted_as_an_empty_result():
 def test_query_reader_rejects_unmigrated_observations():
     with pytest.raises(ValueError, match="storage format"):
         observation_records({"observations": []})
+
+
+def test_logical_proof_distinguishes_plain_sources_from_invalid_bundles():
+    from vestry.vql.observation_storage import logical_proof_payload
+
+    source = {"amount": "0"}
+    assert logical_proof_payload(source) == source
+    with pytest.raises(KeyError, match="observations"):
+        logical_proof_payload({"protocol": "vql/1", **source})
+    with pytest.raises(ValueError, match="storage format"):
+        logical_proof_payload({"observations": [], **source})
+    records = [{"locator": "a", "value": "0"}]
+    assert logical_proof_payload({"observations": pack_observations(records)}) == {
+        "observations": records
+    }

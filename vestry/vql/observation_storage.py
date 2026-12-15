@@ -47,6 +47,17 @@ def pack_observations(records):
     return {"format": FORMAT, "data": base64.b64encode(sink.getvalue()).decode("ascii")}
 
 
+def logical_proof_payload(payload):
+    """Hash logical observation records, independent of the physical Arrow stream.
+
+    A tool identity can also own a plain source snapshot. Only bundles declare
+    the VQL observation encoding. Missing or corrupt bundle records must fail.
+    """
+    if "observations" not in payload and payload.get("protocol") != "vql/1":
+        return payload
+    return {**payload, "observations": observation_records(payload)}
+
+
 def observation_records(bundle, *, locators=None):
     """Read the canonical logical records from the single stored format."""
     stored = bundle["observations"]

@@ -22,6 +22,7 @@ from vestry.attribution.contracts import (
     EvidenceItem,
     StructuredEvidenceSpan,
     TextEvidenceSpan,
+    canonical_attribution_graph_hash,
 )
 from vestry.attribution.dependencies import EvidenceDependencies
 from vestry.attribution.quantity_parser import (
@@ -874,6 +875,15 @@ def verify_answer_snapshot(
 
     graph = answer.attribution
     input_graph_hash = stored_graph_hash or graph.graph_hash
+    # Historical readers preserve the publication hash even after upcasting.
+    # Only an explicit audit seals the actual projection used by the verifier.
+    projection_hash = (
+        canonical_attribution_graph_hash(
+            graph.model_dump(mode="json", exclude={"graph_hash"})
+        )
+        if stored_graph_hash is not None
+        else graph.graph_hash
+    )
     if interaction_id != graph.run_id:
         raise ValueError("post-hoc interaction_id must match attribution run_id")
     report = validate_attribution(document=answer.document, attribution=graph)
@@ -1203,8 +1213,8 @@ def verify_answer_snapshot(
             "document_digest": answer.document.digest,
             "graph_hash": input_graph_hash,
             **(
-                {"projection_graph_hash": graph.graph_hash}
-                if input_graph_hash != graph.graph_hash
+                {"projection_graph_hash": projection_hash}
+                if input_graph_hash != projection_hash
                 else {}
             ),
             "source_proofs": proof_inputs,
@@ -1219,7 +1229,7 @@ def verify_answer_snapshot(
         graph_id=graph.graph_id,
         graph_hash=input_graph_hash,
         projection_graph_hash=(
-            graph.graph_hash if input_graph_hash != graph.graph_hash else None
+            projection_hash if input_graph_hash != projection_hash else None
         ),
         run_id=graph.run_id,
         session_id=graph.session_id,

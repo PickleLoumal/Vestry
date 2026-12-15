@@ -426,9 +426,13 @@ class EvidenceHandle(AttributionModel):
     display_value: str
 
     @property
+    def ordinal(self) -> int:
+        return int(self.alias.removeprefix("e_"), 16)
+
+    @property
     def model_reference(self) -> str:
         """Display the ordinal already assigned by the run owner."""
-        return f"v{int(self.alias.removeprefix('e_'), 16)}"
+        return f"v{self.ordinal}"
 
     @classmethod
     def alias_for_ordinal(cls, ordinal: int) -> str:
@@ -862,6 +866,33 @@ class _AnswerDocumentContent(AttributionModel):
 
 class AnswerDocument(_AnswerDocumentContent):
     digest: str = Field(min_length=64, max_length=64)
+
+    @field_validator("digest")
+    @classmethod
+    def validate_digest(cls, digest: str, info: ValidationInfo) -> str:
+        """Check an externally decoded document once, before binding it to a graph.
+
+        Creation seals the same typed content directly. Passing an already
+        validated instance to another model does not re-run field validators.
+        """
+        content = _AnswerDocumentContent.model_construct(**info.data)
+        payload = content.model_dump(mode="json")
+        if digest == canonical_answer_document_hash(payload):
+            return digest
+        # Early value inlines had no optional display override. The compact
+        # wire form omits defaults while retaining every populated field.
+        compact = content.model_dump(mode="json", exclude_none=True)
+        if digest == canonical_answer_document_hash(compact):
+            return digest
+        # Earlier v2 writers included explicit null layout fields, with or
+        # without the later suggested_actions default. Preserve both wire forms.
+        if digest == _hash_payload(payload):
+            return digest
+        if not payload.get("suggested_actions"):
+            payload.pop("suggested_actions", None)
+            if digest == _hash_payload(payload):
+                return digest
+        raise ValueError("AnswerDocument digest does not match its canonical payload")
 
     @classmethod
     def create(
