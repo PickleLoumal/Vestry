@@ -8,14 +8,14 @@ import pytest
 
 from tests.test_credit_card_lifecycle_postgres import card_case as _card_case
 from tests.test_goal_assessment_service import _factor
+from vestry.application.services.financial_analysis import cashflow, health
 from vestry.application.services.financial_dashboard import dashboard_report
+from vestry.application.services.goal_assessment import GoalAssessmentService
 from vestry.financial.evidence import extract_financial_evidence
 from vestry.financial.flow_summary import FinancialFlowSummaryReader
-from vestry.application.services.financial_analysis import cashflow, health
-from vestry.application.services.goal_assessment import GoalAssessmentService
-from vestry.attribution.formula_semantics import evaluate_decimal_expression
 from vestry.ledger.cashflow_windows import CashFlowWindow
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.attribution.formula_semantics import evaluate_decimal_expression
 
 card_case = _card_case
 pytestmark = pytest.mark.skipif(
@@ -31,6 +31,7 @@ async def test_cashflow_window_agrees_across_reports_and_wire(card_case, amount)
         await card_case["transactions"].create(
             {
                 "type": kind,
+                "category_id": card_case[f"{kind}_category"],
                 "amount": str(value),
                 "currency": "HKD",
                 "source_account_id": card_case["cash"],

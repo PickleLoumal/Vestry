@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from vestry.application.services.installment_policy import installment_posting_reference
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 
 
@@ -77,7 +78,7 @@ def build_installment_charge_payload(
         source_id=installment_id,
         entry_kind="installment_charge",
         description=name,
-        external_ref=f"installment:{installment_id}:{payment_number}",
+        external_ref=installment_posting_reference(installment_id, payment_number),
         amount=installment_amount,
         original_currency=contract_currency,
         settlement_account_id=settlement_account_id,
@@ -117,7 +118,9 @@ def build_installment_fee_payload(
         source_id=installment_id,
         entry_kind="adjustment",
         description=name,
-        external_ref=f"installment_fee:{installment_id}:{payment_number}",
+        external_ref=installment_posting_reference(
+            installment_id, payment_number, fee=True
+        ),
         amount=fee_amount,
         original_currency=contract_currency,
         settlement_account_id=settlement_account_id,

@@ -1006,13 +1006,17 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 positions[position_date] = {
                     "reporting_currency": base_currency,
                     "net_worth": None,
-                    "financial_structure": {"liquid_assets": None},
+                    "financial_structure": {
+                        "liquid_assets": None,
+                        "signed_liquid_balance": None,
+                    },
                     "coverage": coverage,
                 }
                 continue
             total_assets = Decimal("0")
             total_liabilities = Decimal("0")
             liquid_assets = Decimal("0")
+            signed_liquid_balance = Decimal("0")
             active_account_ids: set[Any] = set()
             for account in accounts:
                 if not _net_worth_account_visible_as_of(
@@ -1042,8 +1046,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 )
                 total_assets += asset_amount
                 total_liabilities += liability_amount
-                if asset_amount > 0 and account.type == "asset" and account.is_liquid:
+                if account.type == "asset" and account.is_liquid:
+                    # Balance sheets separate overdrafts into liabilities. A cash
+                    # trajectory must carry the signed position across zero.
                     liquid_assets += asset_amount
+                    signed_liquid_balance += balance
             for exposure in exposure_series[position_date]:
                 if exposure.account_id not in active_account_ids:
                     continue
@@ -1062,6 +1069,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 "net_worth": total_assets - total_liabilities,
                 "financial_structure": {
                     "liquid_assets": liquid_assets,
+                    "signed_liquid_balance": signed_liquid_balance,
                 },
             }
         return positions
@@ -1094,16 +1102,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     else None
                 ),
                 "financial_structure": {
-                    "liquid_assets": (
-                        quantize_currency_amount(
-                            Decimal(
-                                str(position["financial_structure"]["liquid_assets"])
-                            ),
-                            base_currency,
-                        )
-                        if position["financial_structure"]["liquid_assets"] is not None
-                        else None
-                    )
+                    key: quantize_currency_amount(amount, base_currency)
+                    if amount is not None
+                    else None
+                    for key, amount in position["financial_structure"].items()
                 },
             }
             for as_of, position in positions.items()

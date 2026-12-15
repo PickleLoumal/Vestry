@@ -205,6 +205,15 @@ async def test_installment_principal_uses_schedule_paid_counter_and_occurrence_i
     assert len(principal) == 1
     assert principal[0]["amount"] == 100
     assert principal[0]["due_date"].day == 21
+    assert principal[0]["occurrence_key"] == f"installment:{installment}:3:2026-10-21"
+    assert {
+        row["occurrence_key"]
+        for row in result.occurrences
+        if row["category_id"] is None
+    } == {
+        f"installment:{installment}:2:2026-10-14:fee",
+        f"installment:{installment}:3:2026-10-21:fee",
+    }
     assert (
         sum(
             item["amount"] for item in result.occurrences if item["category_id"] is None
