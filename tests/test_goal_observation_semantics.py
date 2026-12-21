@@ -16,10 +16,10 @@ from tests.test_goal_assessment_service import (
     _revision,
 )
 from vestry.application.services.goal_assessment import GoalAssessmentService
-from vestry.attribution.formula_semantics import evaluate_decimal_expression
 from vestry.domain.goals import GOAL_FACTOR_CATALOG
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.presentation.schemas.goals import GoalFactorObservationResponse
+from vestry.quantities.formula_semantics import evaluate_decimal_expression
 
 
 class PostedFlows(AnalyticsRepo):

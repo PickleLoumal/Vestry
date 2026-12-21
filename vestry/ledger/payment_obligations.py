@@ -10,6 +10,7 @@ from enum import StrEnum
 from typing import Any
 
 from vestry.application.services.installment_policy import (
+    installment_occurrence_key,
     persisted_installment_schedule,
     scheduled_due_date,
     scheduled_installment_amount,
@@ -224,6 +225,7 @@ def project_subscription_obligations(
         start=date.min if scope.include_overdue else scope.horizon_start,
         end=scope.horizon_date,
         pauses=pauses,
+        as_of=scope.as_of,
     ):
         if occurrence.due_date in posted_dates:
             continue
@@ -324,8 +326,8 @@ def project_installment_obligations(
             PaymentObligation(
                 source_type=ObligationSourceType.INSTALLMENT,
                 source_id=source_id,
-                occurrence_key=(
-                    f"installment:{source_id}:{payment_number}:{due_date.isoformat()}"
+                occurrence_key=installment_occurrence_key(
+                    source_id, payment_number, due_date
                 ),
                 name=str(row.get("name") or "Installment"),
                 amount=Decimal(snapshot[payment_number - 1]["total"])

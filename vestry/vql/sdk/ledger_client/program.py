@@ -100,13 +100,17 @@ class Query(TypedDict):
         "ledger",
     ]
     view: NotRequired[str]
+    fresh: NotRequired[bool]
+    """
+    Explicitly start a new projection or refresh the ledger basis.
+    """
     all_rows: NotRequired[bool]
     """
     Allow an intentional full detail export.
     """
     parameters: NotRequired[dict[str, Any]]
     """
-    Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation.
+    Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation. For financial.projection use as_of (actual close) and currency. Omit start_date and end_date for that calendar month. Custom periods require both inclusive dates. Omit opening to use the ledger. Standalone scenarios require opening={opening_cash,realized_net}. daily=[{name,rate},{name,rate,start_date,end_date}] replaces the undated base on the stated days. Add only new events as an array of {name,kind,amount,posting_date,cash_date} with positive amounts and kind income/expense/principal/transfer. Principal affects only cash. With daily rates, classify only eligible expense occurrences in included or additional. Omit both for rates alone. For a maximum payment set reserve and payment_test={payment_date}. To test paying more include the positive increment in payment_test.excess. The solver checks every close without adding an actual debit.
     """
 
 
@@ -231,6 +235,25 @@ class DateBucket(TypedDict):
     """
 
 
+class Delivery(TypedDict):
+    """
+    Select projection amounts, dates and events.
+
+    For alternative dates vary the same named events across program.queries
+    and select common fields in program.deliver.
+    """
+
+    include_events: NotRequired[bool]
+    """
+    Include each dated occurrence alongside the summary.
+    """
+    fields: list[Identifier]
+    """
+    Use opening_cash and realized_net for the actual close, ending_surplus and ending_cash for period end, minimum_cash, minimum_date and first_shortfall for timing. For a maximum payment select payment_capacity, binding_date and minimum_at_capacity. If asked about paying more include tested_payment, tested_minimum and tested_shortfall in this same delivery.
+    """
+    language: Literal["zh", "en"]
+
+
 class FactInput(TypedDict):
     """
     An existing typed fact from any source; its original evidence is retained.
@@ -279,6 +302,7 @@ type Inputs = FactInput | AssumptionInput
 
 
 class Program(TypedDict):
+    deliver: NotRequired[Delivery | None]
     queries: NotRequired[list[Query]]
     reuse: NotRequired[list[Reuse]]
     inputs: NotRequired[list[Inputs]]
@@ -294,6 +318,10 @@ class Program(TypedDict):
     """
     Named relations to return. Omit to return terminal relations (those not consumed by another operator).
     """
+    publish: NotRequired[dict[Identifier, str]]
+    """
+    Map each selected metric name to a short display label in the user's language. For financial projection fields use zh or en to select the producer label.
+    """
 
 
 __all__ = [
@@ -301,6 +329,7 @@ __all__ = [
     "Analytic",
     "AssumptionInput",
     "DateBucket",
+    "Delivery",
     "Derive",
     "Expression",
     "FactInput",

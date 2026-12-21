@@ -219,6 +219,7 @@ async def test_source_rows_use_batch_writer_and_return_typed_journal_evidence(
                     )
                 ],
                 sources=[],
+                fx_by_journal_entry={},
             )
 
     monkeypatch.setattr(module, "session_scope", transaction)
@@ -501,10 +502,19 @@ async def test_command_description_identifies_the_chat_tool(unlimited, expected)
     from vestry.orchestrator.tools.vql import make_vql_read_tools
 
     _, describe = make_vql_read_tools(engine(n=1)[0], build_command_executor(None))
-    context = SimpleNamespace(invocation=SimpleNamespace(unlimited=unlimited))
+    context = SimpleNamespace(
+        invocation=SimpleNamespace(unlimited=unlimited),
+        declares={expected}.__contains__,
+    )
     prepared = describe.runtime.prepare_arguments(
         {"domain": "transaction", "action": "insert"}, context
     )
     result = await describe.handler(prepared.handler_arguments)
     assert result["tools"] == {"commands": expected}
     assert "transaction.insert" in result["commands"]
+
+    context.declares = {"vql_describe"}.__contains__
+    prepared = describe.runtime.prepare_arguments({"domain": "transaction"}, context)
+    restricted = await describe.handler(prepared.handler_arguments)
+    assert restricted["tools"] == {}
+    assert "transaction.insert" in restricted["commands"]

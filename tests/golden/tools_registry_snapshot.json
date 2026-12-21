@@ -305,7 +305,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nUse vql_query for ledger reads and calculations and vql_describe for their contracts.\nNetwork access from this workspace is separate from provider-native tools. Use the relevant provider tool directly for external research.\nIf status is running, poll execution_id with analysis_write. On failure, inspect the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later script failure.",
+        "description": "Execute code in an isolated workspace. Files persist; each call starts a fresh shell at workdir (default: $VESTRY_WORKSPACE_DIR).\nFor short Python programs use a heredoc (python - <<'PY'\n...\nPY); for reusable scripts use relative paths. $TMPDIR is private writable scratch; do not hardcode /tmp or /var/tmp. Select a subdirectory with workdir instead of combining cd with repeated path prefixes.\nRead attachments from $VESTRY_DATA_DIR/_manifest.json. Write artifacts under $VESTRY_OUTPUTS_DIR. To publish files, write a JSON object to $VESTRY_RESULTS_PATH with an artifacts array; each entry has artifact_id, relative_path (from outputs), and mime_type.\nLedger tools: vql_query for data and calculations, vql_describe for schemas.\nNetwork access from this workspace is separate from provider-native tools. Use the relevant provider tool directly for external research.\nIf status is running, poll execution_id with analysis_write. On failure, inspect the named source and field in diagnostics before retrying that read; completed queries, committed writes and files survive a later script failure.",
         "name": "analysis_exec",
         "parameters": {
           "additionalProperties": false,
@@ -4270,7 +4270,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:963b2528c7f6d34f0fe599262e2ded0d064f3fbc439b5913eb58630c3a31550b",
+        "schema_digest": "sha256:58e4568c4c6ea95ef991d599ab7e6a062ed03ec83f829833f0f2d2441910e0d0",
         "tool_ref": "tool_search@1"
       },
       "display": {
@@ -4303,7 +4303,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Search the capability catalog. Matching tools are loaded with their native parameter schemas for the next call.",
+        "description": "Find tools missing from the current declarations. Direct tools are already available. Deferred matches load for the next call.",
         "name": "tool_search",
         "parameters": {
           "additionalProperties": false,
@@ -4346,7 +4346,7 @@
               "type": "string"
             },
             "query": {
-              "description": "BM25 query over capability names, aliases, descriptions, namespaces, and parameter names.",
+              "description": "Search by task, tool name, alias or parameter.",
               "type": "string"
             }
           },
@@ -4526,14 +4526,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:e77e743ad32bb10ccc7367df2f7499241a5a74fe6aae9907284d4381890bfa19",
-        "tool_ref": "vql_describe@1"
+        "tool_ref": "vql_describe@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4657,7 +4657,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a VQL domain command in the existing proposal card. The card displays the proposed changes. Use the saved approval preference and check proposal_state for the outcome.",
+        "description": "Prepare a ledger change under the saved approval preference. Returns proposal_state and any required approval card.",
         "name": "vql_propose",
         "parameters": {
           "$defs": {
@@ -4731,14 +4731,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:09724f3b53c0217058946d9e56f2ae7df86f7d6fc83123944dc126bf45122c79",
-        "tool_ref": "vql_query@1"
+        "schema_digest": "sha256:ea5df6623ce74c7dcc6eb021198e51f87812429a1ae30ecdc80b51abfae98698",
+        "tool_ref": "vql_query@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4770,7 +4770,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Query the ledger directly. Set domain and optional view. Pass the relation's reporting window in parameters. where filters returned fields; group_by and aggregates summarize those rows. financial.expense_categories returns category amount, percentage and transaction count together. account.balance_history returns monthly account balances and their changes. Each output table includes a result_id for reuse. Its answer_token displays the table on a separate line. Use the cell's answer_token at each exact value in prose. rows_previewed marks a partial display; row_count covers the complete selected table. Use program for joins, windows, metrics or multiple outputs. Reuse an existing result with program.reuse when its snapshot, filters, columns, grain and limits cover the next selection. Query the source for broader coverage or newer data. vql_describe provides the contract.",
+        "description": "Query a ledger domain and optional view. Use top-level where, e.g. [{\"field\":\"description\",\"op\":\"contains\",\"value\":\"coffee\"}] for transaction.default. Use parameters only for inputs declared by vql_describe. Select columns, group_by and aggregates directly. For joins, windows or metrics, bind sources in program.queries and filter them in program.views. row_count covers the selection, rows_previewed the displayed subset. financial.expense_categories returns amount, percentage and count.",
         "name": "vql_query",
         "parameters": {
           "$defs": {
@@ -4811,6 +4811,18 @@
               ],
               "title": "Aggregate",
               "type": "object"
+            },
+            "Amount": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,38}|(?=[\\d.]{1,39}0*$)\\d*\\.\\d*0*$)",
+                  "type": "string"
+                }
+              ]
             },
             "Analytic": {
               "additionalProperties": false,
@@ -4889,6 +4901,51 @@
               "title": "Analytic",
               "type": "object"
             },
+            "AssumptionChange": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Identifier"
+                },
+                "ref": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/SourceAddress"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Use the current user quantity reference for a changed value."
+                },
+                "unit": {
+                  "$ref": "#/$defs/QuantityUnit"
+                },
+                "value": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Value"
+                }
+              },
+              "required": [
+                "name",
+                "unit"
+              ],
+              "title": "AssumptionChange",
+              "type": "object"
+            },
             "AssumptionInput": {
               "additionalProperties": false,
               "description": "A new hypothetical quantity proposed for a scenario.\n\nRecorded targets, budgets and estimates are source facts, even when they\nconcern the future. Read their native fields, such as goal.rules healthy_boundary.",
@@ -4936,6 +4993,50 @@
               "title": "AssumptionInput",
               "type": "object"
             },
+            "DailyBudget": {
+              "additionalProperties": false,
+              "description": "An undated base or one inclusive replacement window, pooled by name.",
+              "properties": {
+                "end_date": {
+                  "anyOf": [
+                    {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "End Date"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "rate": {
+                  "$ref": "#/$defs/Magnitude"
+                },
+                "start_date": {
+                  "anyOf": [
+                    {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Start Date"
+                }
+              },
+              "required": [
+                "name",
+                "rate"
+              ],
+              "title": "DailyBudget",
+              "type": "object"
+            },
             "DateBucket": {
               "additionalProperties": false,
               "properties": {
@@ -4977,6 +5078,52 @@
               ],
               "title": "DateBucket",
               "type": "object"
+            },
+            "Delivery": {
+              "additionalProperties": false,
+              "description": "Select projection amounts, dates and events.\n\nFor alternative dates vary the same named events across program.queries\nand select common fields in program.deliver.",
+              "properties": {
+                "fields": {
+                  "description": "Use opening_cash and realized_net for the actual close, ending_surplus and ending_cash for period end, minimum_cash, minimum_date and first_shortfall for timing. For a maximum payment select payment_capacity, binding_date and minimum_at_capacity. If asked about paying more include tested_payment, tested_minimum and tested_shortfall in this same delivery.",
+                  "items": {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  "minItems": 1,
+                  "title": "Fields",
+                  "type": "array"
+                },
+                "include_events": {
+                  "default": false,
+                  "description": "Include each dated occurrence alongside the summary.",
+                  "title": "Include Events",
+                  "type": "boolean"
+                },
+                "language": {
+                  "enum": [
+                    "zh",
+                    "en"
+                  ],
+                  "title": "Language",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "fields",
+                "language"
+              ],
+              "title": "Delivery",
+              "type": "object"
+            },
+            "EventKind": {
+              "enum": [
+                "income",
+                "expense",
+                "principal",
+                "transfer_in",
+                "transfer_out",
+                "transfer"
+              ],
+              "type": "string"
             },
             "Expression": {
               "description": "Decimal arithmetic with source-owned units and evidence. Operators: + - * / **, abs, round, ln (natural logarithm) and exp. ln/exp take dimensionless inputs. quantity(6, 'month') constructs a typed constant; recorded values use source references. Multiplying a recurring rate by a typed duration produces an amount. percent_to_ratio changes 3 percent to 0.03 ratio; ratio_to_percent changes 0.03 ratio to 3 percent. Both retain cadence. period_equivalent(value, 'month') converts recurring rates within calendar periods (month/quarter/year) or fixed periods (day/week); it expresses equivalent cost, not dated cash paid or compound return. convert_currency(value, 'HKD', fx) uses the named financial.fx relation and retains currency, cadence and rate evidence. Functions compose inside arithmetic. Periodic finance: fv(rate, nper, pmt, pv, when=0), pv(rate, nper, pmt, fv=0, when=0), pmt(rate, nper, pv, fv=0, when=0), nper(rate, pmt, pv, fv=0, when=0); arguments are positional. rate is the decimal return per payment period. nper accepts a typed duration or number of payments; recurring payment cadence and duration agree. when is literal 0 for period end or 1 for beginning. Cash received is positive, cash paid/invested is negative. Zero interest uses the linear cash-flow limit. For example fv(0.04/12, quantity(51, 'month'), -monthly_saving, -capital) returns wealth; pmt(0.04/12, quantity(51, 'month'), -capital, target) returns the signed monthly contribution. nper returns the payment cadence's duration or a count for unperiodized payments. When no unique finite real period solves the cash-flow equation, nper returns a calculated null (undefined) with its expression and input sources. ",
@@ -5067,6 +5214,18 @@
               "title": "Join",
               "type": "object"
             },
+            "Magnitude": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "number"
+                },
+                {
+                  "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,38}|(?=[\\d.]{1,39}0*$)\\d*\\.\\d*0*$)",
+                  "type": "string"
+                }
+              ]
+            },
             "Metric": {
               "additionalProperties": false,
               "description": "A scalar expression, with references to its actual dependencies.",
@@ -5099,6 +5258,11 @@
               "title": "Metric",
               "type": "object"
             },
+            "Name": {
+              "maxLength": 100,
+              "pattern": "^[^\\W\\d]\\w*$",
+              "type": "string"
+            },
             "Order": {
               "additionalProperties": false,
               "properties": {
@@ -5116,6 +5280,86 @@
                 "field"
               ],
               "title": "Order",
+              "type": "object"
+            },
+            "PaymentTest": {
+              "additionalProperties": false,
+              "description": "A one-off debit against the unmodified path. No booking is created.",
+              "properties": {
+                "excess": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Amount"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "Additional amount above the maximum, strictly positive. Omit for capacity alone. Supply the requested increment for a stress test."
+                },
+                "payment_date": {
+                  "format": "date",
+                  "title": "Payment Date",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "payment_date"
+              ],
+              "title": "PaymentTest",
+              "type": "object"
+            },
+            "PlannedEvent": {
+              "additionalProperties": false,
+              "description": "One additional occurrence. Split principal and interest into distinct events.",
+              "properties": {
+                "amount": {
+                  "$ref": "#/$defs/Magnitude"
+                },
+                "cash_date": {
+                  "anyOf": [
+                    {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Settlement date, or null when unknown. May be after end_date.",
+                  "title": "Cash Date"
+                },
+                "exclude_from_budget": {
+                  "default": false,
+                  "title": "Exclude From Budget",
+                  "type": "boolean"
+                },
+                "exclude_from_ei": {
+                  "default": false,
+                  "title": "Exclude From Ei",
+                  "type": "boolean"
+                },
+                "kind": {
+                  "$ref": "#/$defs/EventKind"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "posting_date": {
+                  "format": "date",
+                  "title": "Posting Date",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "kind",
+                "amount",
+                "posting_date",
+                "cash_date"
+              ],
+              "title": "PlannedEvent",
               "type": "object"
             },
             "Predicate": {
@@ -5373,12 +5617,18 @@
                   "title": "Domain",
                   "type": "string"
                 },
+                "fresh": {
+                  "default": false,
+                  "description": "Explicitly start a new projection or refresh the ledger basis.",
+                  "title": "Fresh",
+                  "type": "boolean"
+                },
                 "name": {
                   "$ref": "#/$defs/Identifier"
                 },
                 "parameters": {
                   "additionalProperties": true,
-                  "description": "Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation.",
+                  "description": "Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation. For financial.projection use as_of (actual close) and currency. Omit start_date and end_date for that calendar month. Custom periods require both inclusive dates. Omit opening to use the ledger. Standalone scenarios require opening={opening_cash,realized_net}. daily=[{name,rate},{name,rate,start_date,end_date}] replaces the undated base on the stated days. Add only new events as an array of {name,kind,amount,posting_date,cash_date} with positive amounts and kind income/expense/principal/transfer. Principal affects only cash. With daily rates, classify only eligible expense occurrences in included or additional. Omit both for rates alone. For a maximum payment set reserve and payment_test={payment_date}. To test paying more include the positive increment in payment_test.excess. The solver checks every close without adding an actual debit.",
                   "title": "Parameters",
                   "type": "object"
                 },
@@ -5465,6 +5715,28 @@
                 "sources"
               ],
               "title": "SetUnion",
+              "type": "object"
+            },
+            "Settlement": {
+              "additionalProperties": false,
+              "description": "Explicit settlement for an outstanding event. Does not change its posting.",
+              "properties": {
+                "cash_date": {
+                  "format": "date",
+                  "title": "Cash Date",
+                  "type": "string"
+                },
+                "occurrence_key": {
+                  "minLength": 1,
+                  "title": "Occurrence Key",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "occurrence_key",
+                "cash_date"
+              ],
+              "title": "Settlement",
               "type": "object"
             },
             "SourceAddress": {
@@ -5684,8 +5956,17 @@
           "oneOf": [
             {
               "not": {
-                "required": [
-                  "program"
+                "anyOf": [
+                  {
+                    "required": [
+                      "program"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "revise"
+                    ]
+                  }
                 ]
               },
               "required": [
@@ -5695,7 +5976,21 @@
             {
               "propertyNames": {
                 "enum": [
+                  "revise",
+                  "deliver",
+                  "final_answer",
+                  "activity_title"
+                ]
+              },
+              "required": [
+                "revise"
+              ]
+            },
+            {
+              "propertyNames": {
+                "enum": [
                   "program",
+                  "final_answer",
                   "activity_title"
                 ]
               },
@@ -5738,8 +6033,11 @@
                 }
               ],
               "default": null,
-              "description": "Output projection after derive, where, group_by and aggregates. For grouped results, names are group keys or aggregate names. Omit to retain the result's columns.",
+              "description": "Output projection after derive, where, group_by and aggregates. For grouped results, names are group keys or aggregate names. Omit to retain the result's columns. Key and default fields by domain on the default view: transaction(transaction_id, transaction_date, description, source_account, transaction_type, entry_kind, category, amount, currency, reporting_amount.amount, reporting_amount.currency), account(id, name, account_type, posted_balance, currency_code, is_liquid), category(category_id, name, category_type, parent_id), subscription(id, name, account_name, category_path, amount, frequency, next_due_date, active), installment(id, name, account_name, category_path, remaining_principal, remaining_fee, regular_payment_amount, next_due_date, status), payment(source_id, occurrence_key, name, due_date, amount, currency, account_name, payment_effect), budget(month, total_amount, spent, remaining, availability), goal(id, definition.title, lifecycle_state).",
               "title": "Columns"
+            },
+            "deliver": {
+              "$ref": "#/$defs/Delivery"
             },
             "derive": {
               "description": "Column transformations evaluated in order before filtering/grouping. expression composes Decimal arithmetic, currency and period conversions over named fields. text_similarity scores text on [0,1] for filtering or ranking. date_bucket groups dates or timestamps into calendar dates (Monday weeks), using its timezone for timestamp instants. Every selected row is transformed, with original evidence retained.",
@@ -5782,6 +6080,16 @@
               ],
               "title": "Domain",
               "type": "string"
+            },
+            "final_answer": {
+              "description": "End chat with the selected values only. Omit if the request also needs an explanation, table, approval or further action.",
+              "type": "boolean"
+            },
+            "fresh": {
+              "default": false,
+              "description": "Explicitly start a new projection or refresh the ledger basis.",
+              "title": "Fresh",
+              "type": "boolean"
             },
             "group_by": {
               "items": {
@@ -5829,13 +6137,24 @@
             },
             "parameters": {
               "additionalProperties": true,
-              "description": "Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation.",
+              "description": "Operation arguments declared by describe(domain, view)['relations'][domain + '.' + view]['parameters']. Pass a reporting window here when the relation declares it. View.where filters fields returned by the relation. For financial.projection use as_of (actual close) and currency. Omit start_date and end_date for that calendar month. Custom periods require both inclusive dates. Omit opening to use the ledger. Standalone scenarios require opening={opening_cash,realized_net}. daily=[{name,rate},{name,rate,start_date,end_date}] replaces the undated base on the stated days. Add only new events as an array of {name,kind,amount,posting_date,cash_date} with positive amounts and kind income/expense/principal/transfer. Principal affects only cash. With daily rates, classify only eligible expense occurrences in included or additional. Omit both for rates alone. For a maximum payment set reserve and payment_test={payment_date}. To test paying more include the positive increment in payment_test.excess. The solver checks every close without adding an actual debit.",
               "title": "Parameters",
               "type": "object"
             },
             "program": {
               "additionalProperties": false,
               "properties": {
+                "deliver": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Delivery"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
                 "inputs": {
                   "description": "Named single-row relations with a value field. References preserve published source types; assumptions explicitly declare a scenario quantity and its unit (e.g. HKD or month). Metrics compose these relations with queried or reused results.",
                   "items": {
@@ -5888,6 +6207,19 @@
                   "description": "Named relations to return. Omit to return terminal relations (those not consumed by another operator).",
                   "title": "Outputs"
                 },
+                "publish": {
+                  "additionalProperties": {
+                    "maxLength": 160,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "description": "Map each selected metric name to a short display label in the user's language. For financial projection fields use zh or en to select the producer label.",
+                  "propertyNames": {
+                    "$ref": "#/$defs/Identifier"
+                  },
+                  "title": "Publish",
+                  "type": "object"
+                },
                 "queries": {
                   "items": {
                     "$ref": "#/$defs/Query"
@@ -5925,6 +6257,91 @@
                 }
               },
               "title": "Program",
+              "type": "object"
+            },
+            "revise": {
+              "additionalProperties": false,
+              "description": "Change only the requested assumptions on the frozen ledger or scenario.\n\nOmit result_id for the unique current projection. Use changes to edit named\namounts with the original unit (currency/day for rates), daily for new rates,\nsettlements for changed cash dates and add_events for new payments.",
+              "properties": {
+                "add_events": {
+                  "description": "New events. Classify eligible expenses by membership.",
+                  "items": {
+                    "$ref": "#/$defs/PlannedEvent"
+                  },
+                  "title": "Add Events",
+                  "type": "array"
+                },
+                "additional": {
+                  "description": "Place new or existing expenses outside their daily budget.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Additional",
+                  "type": "array"
+                },
+                "branch": {
+                  "default": false,
+                  "description": "Create an alternative from a superseded projection.",
+                  "title": "Branch",
+                  "type": "boolean"
+                },
+                "changes": {
+                  "items": {
+                    "$ref": "#/$defs/AssumptionChange"
+                  },
+                  "title": "Changes",
+                  "type": "array"
+                },
+                "daily": {
+                  "description": "Add named daily budgets. Edit existing rates with changes.",
+                  "items": {
+                    "$ref": "#/$defs/DailyBudget"
+                  },
+                  "title": "Daily",
+                  "type": "array"
+                },
+                "included": {
+                  "description": "Place new or existing expenses inside their daily budget.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Included",
+                  "type": "array"
+                },
+                "payment_test": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/PaymentTest"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "result_id": {
+                  "anyOf": [
+                    {
+                      "pattern": "^[a-f0-9]{32}$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Result Id"
+                },
+                "settlements": {
+                  "description": "Set a future cash date by occurrence key or event name.",
+                  "items": {
+                    "$ref": "#/$defs/Settlement"
+                  },
+                  "title": "Settlements",
+                  "type": "array"
+                }
+              },
+              "title": "ScenarioRevision",
               "type": "object"
             },
             "view": {
@@ -5999,7 +6416,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Commit ledger changes in Unlimited mode. Pass a nonempty commands array, with one element per named command in the same transaction. Use vql_describe for the selected command. Read the returned rows for the actual effect.",
+        "description": "Commit named ledger commands in one transaction. Use vql_describe for the selected command's parameters.",
         "name": "vql_write",
         "parameters": {
           "$defs": {

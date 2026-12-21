@@ -2,10 +2,10 @@
 
 from uuid import uuid4
 
-from vestry.attribution.financial_evidence import format_quantity
-from vestry.attribution.formula_semantics import declared_quantity_signature
-from vestry.attribution.semantic_context import quantity_context
 from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.quantities.display import format_quantity
+from vestry.quantities.formula_semantics import declared_quantity_signature
+from vestry.quantities.semantic_context import quantity_context
 from vestry.vql import VqlQueryError
 from vestry.vql.contracts import AssumptionInput
 from vestry.vql.results import scalar_value, seal_result
@@ -20,9 +20,13 @@ def bind_inputs(inputs, evidence):
         path = f"sources.0.data.{node.name}.value"
         if isinstance(node, AssumptionInput):
             try:
-                _, unit, currency, per_unit, measure = declared_quantity_signature(unit=node.unit)
+                _, unit, currency, per_unit, measure = declared_quantity_signature(
+                    unit=node.unit
+                )
             except ValueError as exc:
-                raise VqlQueryError(f"Invalid unit for assumption {node.name!r}: {exc}") from exc
+                raise VqlQueryError(
+                    f"Invalid unit for assumption {node.name!r}: {exc}"
+                ) from exc
             scope = {"scenario_id": node.scenario_id}
             observation = EvidenceObservation(
                 source="calc",
@@ -78,6 +82,8 @@ def bind_inputs(inputs, evidence):
             )
             scope = item.metadata.get("scope_payload") or {}
             context = quantity_context(item.metadata)
+            if labels := item.metadata.get("labels"):
+                context["labels"] = labels
             kind = context.pop(
                 "value_kind", "derived" if item.kind == "calculation" else "observation"
             )
@@ -119,6 +125,11 @@ def bind_inputs(inputs, evidence):
                 "value": {
                     **shape,
                     "label": observation.label,
+                    **(
+                        {"labels": labels}
+                        if (labels := observation.metadata.get("labels"))
+                        else {}
+                    ),
                     **{
                         field: getattr(observation, field)
                         for field in ("unit", "currency", "per_unit", "measure")

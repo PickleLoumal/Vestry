@@ -76,6 +76,99 @@ def test_chat_uses_the_same_resume_compatibility_as_automation():
         resume(contract(old), changed)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("activity", ["none", "approval", "write", "frontier"])
+async def test_updated_chat_catalog_can_only_readmit_an_unstarted_request(
+    history_database, activity
+):
+    from vestry.orchestrator.tool_pool import ToolPoolRequest, tool_pool_request_payload
+    from vestry.runtime.contracts import ExecutionMode
+    from vestry.runtime.loop.context import TurnContextSnapshot
+    from vestry.runtime.loop.execution import (
+        AgentTurnExecutor,
+        _contract_snapshot_from_resume,
+        _ResumeDirective,
+    )
+
+    _, memory = history_database
+    request = ToolPoolRequest(provider="openai", model="gpt-test", mode="chat")
+    registry = compile_tool_execution_snapshot(snapshots(Reader())[0].registry, request)
+    saved = checkpoint().model_copy(
+        update={"tool_pool_request": tool_pool_request_payload(request)}
+    )
+    store, lease = await admit(memory, saved)
+    identity = {"user_id": "owner", "session_id": "session", "run_id": "run"}
+    if activity == "frontier":
+        assert await store.save(saved, lease_id=lease)
+    if activity == "approval":
+        runtime = RuntimeStore()
+        runtime._connection = memory._connection
+        pending = _pending(run_id="run")
+        await runtime.persist_tool_continuation(
+            snapshot=PermissionSession.serialize_pending(pending),
+            **identity,
+            call_id=pending.call_id,
+        )
+    if activity == "write":
+        attempt = durable_intent.DurableToolExecutionAttempt.create(
+            provider_call_id="write",
+            provider_turn=0,
+            tool_name="vql_write",
+            arguments={},
+            execution_mode=ExecutionMode.EXTERNAL_WRITE,
+        )
+        assert await store.admit_tool_execution_attempt(
+            **identity, lease_id=lease, attempt=attempt
+        )
+        await store.begin_tool_execution(**identity, lease_id=lease, attempt=attempt)
+
+    current = await store.read_checkpoint(**identity)
+    payload = current.resume_payload(lease_id=lease)
+    turn = TurnContextSnapshot(
+        **identity,
+        actor="owner",
+        query=saved.query,
+        provider="openai",
+        business_date="2026-12-15",
+        intent_resume=payload,
+    )
+    admission = SimpleNamespace(
+        tool_registry=registry,
+        turn_context=turn,
+        resume=_ResumeDirective.from_turn_context(turn),
+    )
+    executor = AgentTurnExecutor(
+        tool_registry=registry, memory_service=memory, system_prompt_builder=str
+    )
+    allowed = await executor._can_readmit_chat(admission)
+    assert allowed is (activity == "none")
+    context = SimpleNamespace(
+        request=SimpleNamespace(query=saved.query),
+        provider=SimpleNamespace(
+            name=SimpleNamespace(value="openai"), model="gpt-test"
+        ),
+    )
+
+    def resume_chat():
+        return _contract_snapshot_from_resume(
+            context=context,
+            intent_payload=payload,
+            tool_snapshot_id=registry.snapshot_id,
+            resume_contract_id=registry.resume_contract_id,
+            unstarted_chat=allowed,
+        )
+
+    if allowed:
+        assert resume_chat() is None
+        context.request.query = "changed"
+        admission.tool_registry = compile_tool_execution_snapshot(
+            registry.registry, replace(request, unlimited=True)
+        )
+        assert not await executor._can_readmit_chat(admission)
+    with pytest.raises(ValueError, match="Durable intent contract"):
+        resume_chat()
+
+
 def test_persisted_automation_contract_key_remains_readable():
     old, new = snapshots(Reader())
     payload = contract(old).model_dump(mode="json")

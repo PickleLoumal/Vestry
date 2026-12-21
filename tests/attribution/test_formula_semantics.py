@@ -6,17 +6,17 @@ from itertools import permutations, product
 import pytest
 
 from vestry.attribution.contracts import CanonicalQuantity
-from vestry.attribution.formula_semantics import (
+from vestry.attribution.tool_evidence import (
+    EvidenceObservation,
+    observation_to_evidence,
+)
+from vestry.quantities.formula_semantics import (
     additive_quantity_signature,
     declared_quantity_signature,
     evaluate_decimal_expression,
     infer_formula_quantity_signature,
     period_conversion_expression,
     quantity_signature,
-)
-from vestry.attribution.tool_evidence import (
-    EvidenceObservation,
-    observation_to_evidence,
 )
 
 

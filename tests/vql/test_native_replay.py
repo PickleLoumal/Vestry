@@ -13,6 +13,7 @@ from vestry.attribution.authoring import EvidenceAuthoringResolver
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.attribution.run import AttributionRun
+from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.analysis_workspace import (
     _tool_output,
@@ -169,7 +170,7 @@ async def test_durable_code_replay_restores_native_proofs_without_query_or_write
             snapshot_user_id="user",
             source_snapshot_sink=runtime.persist,
             source_snapshot_resolver=runtime.resolve,
-            unlimited=True,
+            request_ctx=ToolPoolRequest(unlimited=True),
         )
 
     await handlers(runtime.run)["analysis_exec"]({"cmd": "false"}, call_id="first")

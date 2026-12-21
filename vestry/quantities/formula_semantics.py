@@ -15,9 +15,9 @@ from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import Any
 
-from vestry.attribution.contracts import CanonicalQuantity
-from vestry.attribution.quantity_parser import normalize_visible_unit
 from vestry.financial_formulas import PERIODIC_FORMULAS, nper_has_finite_solution
+from vestry.quantities.types import CanonicalQuantity
+from vestry.quantities.units import normalize_visible_unit
 from vestry.vql.sdk.ledger_client.presentation import DECIMAL_RATIO_UNITS
 
 
@@ -191,7 +191,10 @@ def declared_quantity_signature(
     per_unit = pricing_basis(basis) if basis else None
     if separator and not (
         per_unit in DECLARED_UNIT_DIMENSIONS
-        or (_COUNT_NAME_RE.fullmatch(per_unit or "") or _CURRENCY_CODE_RE.fullmatch(per_unit or ""))
+        or (
+            _COUNT_NAME_RE.fullmatch(per_unit or "")
+            or _CURRENCY_CODE_RE.fullmatch(per_unit or "")
+        )
     ):
         raise ValueError(f"Invalid quantity denominator: {unit!r}")
     if normalized_unit and _CURRENCY_CODE_RE.fullmatch(normalized_unit):
@@ -382,6 +385,18 @@ def additive_quantity_signature(
         )
     left_measure = left[4]
     right_measure = right[4]
+    # Dated projections declare two independent conservation equations.
+    # A cash movement rolls a liquid position forward. Recognized income and
+    # expense accumulate separately, even when all three share a currency.
+    measures = {left_measure, right_measure}
+    if "recognized_flow" in measures and measures & {
+        "liquid_balance",
+        "liquid_movement",
+    }:
+        raise ValueError(
+            "Recognized flows and cash effects are distinct. Use net_change for "
+            "period surplus and cash_change for liquid balances."
+        )
     measure = left_measure if left_measure == right_measure else None
     return (*left[:4], measure)
 
@@ -540,12 +555,20 @@ def infer_formula_quantity_signature(
                 continue
             # A generic row count scales an amount. A named count carries the
             # pricing basis and cancels only a denominator with that name.
-            if dimension == "count" and unit == "count" and any(
-                s[0] not in DIMENSIONLESS_QUANTITY_DIMENSIONS | {"count"}
-                for s, _ in factors
+            if (
+                dimension == "count"
+                and unit == "count"
+                and any(
+                    s[0] not in DIMENSIONLESS_QUANTITY_DIMENSIONS | {"count"}
+                    for s, _ in factors
+                )
             ):
                 continue
-            named_count = dimension == "count" and isinstance(unit, str) and unit.startswith("count:")
+            named_count = (
+                dimension == "count"
+                and isinstance(unit, str)
+                and unit.startswith("count:")
+            )
             if dimension == "duration" or named_count:
                 if dimension == "count":
                     unit = unit.removeprefix("count:")
@@ -566,9 +589,7 @@ def infer_formula_quantity_signature(
             literal_percent_scale += direction * conversion
 
         base_powers = {key: power for key, power in base_powers.items() if power}
-        basis_powers = {
-            unit: power for unit, power in basis_powers.items() if power
-        }
+        basis_powers = {unit: power for unit, power in basis_powers.items() if power}
         if percentage_power and (
             base_powers or any(power > 0 for power in basis_powers.values())
         ):
@@ -620,9 +641,7 @@ def infer_formula_quantity_signature(
                     return ("ratio", "ratio", None, None, None)
                 return SCALAR_QUANTITY_SIGNATURE
             numerators = [unit for unit, power in basis_powers.items() if power == 1]
-            denominators = [
-                unit for unit, power in basis_powers.items() if power == -1
-            ]
+            denominators = [unit for unit, power in basis_powers.items() if power == -1]
             if len(numerators) + len(denominators) != len(basis_powers):
                 invalid()
             if len(numerators) > 1 or len(denominators) > 1:
@@ -659,8 +678,11 @@ def infer_formula_quantity_signature(
                 ),
                 None,
             )
-            if (isinstance(duration_unit, str) and duration_unit not in DECLARED_UNIT_DIMENSIONS
-                and _COUNT_NAME_RE.fullmatch(duration_unit)):
+            if (
+                isinstance(duration_unit, str)
+                and duration_unit not in DECLARED_UNIT_DIMENSIONS
+                and _COUNT_NAME_RE.fullmatch(duration_unit)
+            ):
                 return ("count", f"count:{duration_unit}", None, per_unit, measure)
             return ("duration", duration_unit, None, per_unit, measure)
 
@@ -746,6 +768,12 @@ def infer_formula_quantity_signature(
         if left[0] in literal_dimensions and isinstance(node.right, ast.Constant):
             right = left
         result = additive_quantity_signature(left, right)
+        if {left[4], right[4]} == {"liquid_balance", "liquid_movement"}:
+            if isinstance(node.op, ast.Sub) and left[4] == "liquid_movement":
+                raise ValueError("Subtract movements from a liquid balance")
+            return (*result[:4], "liquid_balance")
+        if left[4] == right[4] == "liquid_balance" and isinstance(node.op, ast.Sub):
+            return (*result[:4], "liquid_movement")
         if (
             isinstance(node.op, ast.Sub)
             and left[0] == right[0] == "percentage"

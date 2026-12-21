@@ -11,7 +11,6 @@ from typing import Any
 
 from vestry.attribution.contracts import EvidenceDraft, EvidenceReference
 from vestry.attribution.financial_evidence import extract_availability_evidence
-from vestry.attribution.formula_semantics import evaluate_decimal_expression
 from vestry.attribution.scope import ScopePool, scope_fingerprint
 from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.tool_evidence import (
@@ -22,6 +21,7 @@ from vestry.attribution.tool_evidence import (
 )
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_contract import ToolEvidenceSpec
+from vestry.quantities.formula_semantics import evaluate_decimal_expression
 
 logger = get_logger(__name__)
 

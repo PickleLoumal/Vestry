@@ -92,9 +92,9 @@ def publish(run, markdown):
     )
 
 
-async def test_entry_example_publishes_each_visible_field_and_the_passage(guides):
-    entry, _ = guides
-    entry = entry.split("## 3. Substitute", 1)[1]
+async def test_example_publishes_each_visible_field_and_the_passage(guides):
+    _, examples = guides
+    entry = examples.split("## Quote figures and a preference", 1)[1]
     run = AttributionRun.open(run_id="citation-example", session_id="example")
     refs = bind_inputs(
         run,
@@ -127,9 +127,8 @@ async def test_entry_example_publishes_each_visible_field_and_the_passage(guides
 
 
 async def test_nightly_recipe_executes_and_cites_the_division(guides):
-    entry, recipe = guides
-    entry = entry.split("## 3. Substitute", 1)[0]
-    recipe = recipe.split("## Build a table", 1)[0]
+    _, examples = guides
+    recipe = examples.split("## Build a table", 1)[0]
     run = AttributionRun.open(run_id="citation-nightly", session_id="example")
     refs = bind_inputs(
         run,
@@ -139,7 +138,7 @@ async def test_nightly_recipe_executes_and_cites_the_division(guides):
         ],
         ["v71", "v72"],
     )
-    program = rebind_model_references(json.loads(example(entry, "json")), refs)
+    program = rebind_model_references(json.loads(example(recipe, "json")), refs)
     native = NativeRuntime(engine()[0], run=run)
     result = await native.query(program["program"])
     cell = result.result["items"]["nightly"]["rows"][0]["value"]
@@ -160,6 +159,7 @@ async def test_nightly_recipe_executes_and_cites_the_division(guides):
 async def test_comparison_recipe_keeps_the_unexplained_residual(guides):
     _, recipe = guides
     recipe = recipe.split("## Explain a difference", 1)[1]
+    recipe = recipe.split("## Quote figures", 1)[0]
     run = AttributionRun.open(run_id="citation-residual", session_id="example")
     refs = bind_inputs(
         run,

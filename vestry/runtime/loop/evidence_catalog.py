@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
+from itertools import chain
 
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import AttributionRunSnapshot, EvidenceItem
 from vestry.attribution.references import (
     EvidenceRecord,
@@ -104,6 +106,7 @@ def _catalog_line(
     item: EvidenceItem,
     *,
     reference: str,
+    replayed: bool = False,
 ) -> str:
     manifest = item.metadata.get("vql_result")
     if isinstance(manifest, dict):
@@ -112,7 +115,7 @@ def _catalog_line(
 
         token = result_anchor(result_reference(manifest["presentation_id"]))
         columns = manifest.get("default_columns") or list(manifest["columns"])
-        return f"- {item.label}: {token}; columns={', '.join(columns)}"
+        return f"- {item.label}: table_token={token}; columns={', '.join(columns)}"
     scope = item.quantity
     cell = model_evidence_cell(reference, item.model_dump(mode="json"))
     qualifiers = [f"field={item.locator}", f"origin_run={item.origin_run_id}"]
@@ -158,7 +161,7 @@ def _catalog_line(
         qualifiers.append(f"entity={literal_key.entity_id}")
         if literal_key.period_id:
             qualifiers.append(f"period_id={literal_key.period_id}")
-    display = _catalog_cell_display(cell)
+    display = f"ref={reference}" if replayed else _catalog_cell_display(cell)
     return f"- {item.label}: {display}; " + "; ".join(qualifiers)
 
 
@@ -205,21 +208,81 @@ def _record_catalog_line(
     )
 
 
+def _replayed_vql_cells(
+    provider_input: Collection[object],
+) -> Iterator[tuple[str, str]]:
+    """Select only fields whose values are present in a replayed ledger receipt."""
+    calls = {
+        item.get("call_id")
+        for item in provider_input
+        if isinstance(item, Mapping)
+        and item.get("type") == "function_call"
+        and item.get("name") in {"vql_query", "vql_write"}
+    }
+    for item in provider_input:
+        if not isinstance(item, Mapping) or item.get("type") != "function_call_output":
+            continue
+        if item.get("call_id") not in calls:
+            continue
+        output = item.get("output")
+        if isinstance(output, str):
+            try:
+                output = json.loads(output)
+            except ValueError:
+                continue
+        if not isinstance(output, dict) or output.get("protocol") != "vql/1":
+            continue
+        tables = output.get("items")
+        if not isinstance(tables, dict):
+            continue
+        for table in tables.values():
+            if not isinstance(table, dict):
+                continue
+            rows = table.get("rows")
+            if not isinstance(rows, list):
+                continue
+            for row in chain(({"row_count": table.get("row_count")},), rows):
+                if not isinstance(row, dict):
+                    continue
+                for cell in row.values():
+                    if (
+                        isinstance(cell, dict)
+                        and "value" in cell
+                        and isinstance(cell.get("ref"), str)
+                        and isinstance(cell.get("answer_token"), str)
+                    ):
+                        yield cell["ref"], cell["answer_token"]
+
+
 def project_evidence_catalog(
     snapshot: AttributionRunSnapshot,
     *,
     evidence_ids: Collection[str] | None = None,
+    provider_input: Collection[object] = (),
 ) -> EvidenceCatalogProjection:
-    """Project the complete selected canonical evidence frontier."""
+    """Supplement the visible receipts while retaining all their evidence IDs."""
 
     selected_ids = set(evidence_ids) if evidence_ids is not None else None
     references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+    replayed_ids = {
+        item.evidence_id
+        for ref, token in _replayed_vql_cells(provider_input)
+        if (item := references.evidence_for_reference(ref)) is not None
+        and token == value_anchor(ref, item.display_value or None)
+    }
+    if replayed_ids:
+        if selected_ids is None:
+            selected_ids = {item.evidence_id for item in snapshot.evidence}
+        replayed_ids.intersection_update(selected_ids)
     record_index = EvidenceRecordIndex.from_snapshot(snapshot)
     record_candidates = [
         record
         for record in record_index.records
-        if selected_ids is None
-        or all(evidence_id in selected_ids for evidence_id in record.evidence_ids)
+        if replayed_ids.isdisjoint(record.evidence_ids)
+        and (
+            selected_ids is None
+            or all(evidence_id in selected_ids for evidence_id in record.evidence_ids)
+        )
     ]
     grouped_evidence_ids = {
         eid for record in record_candidates for eid in record.evidence_ids
@@ -242,10 +305,11 @@ def project_evidence_catalog(
         line = _catalog_line(
             item,
             reference=reference,
+            replayed=item.evidence_id in replayed_ids,
         )
         lines.append((line, (item.evidence_id,)))
     if not lines:
-        return EvidenceCatalogProjection(text="", evidence_ids=frozenset())
+        return EvidenceCatalogProjection(text="", evidence_ids=frozenset(replayed_ids))
     return EvidenceCatalogProjection(
         text="\n".join(
             ("## AVAILABLE ATTRIBUTION EVIDENCE", *(line for line, _ids in lines))
@@ -254,7 +318,8 @@ def project_evidence_catalog(
             evidence_id
             for _line, line_evidence_ids in lines
             for evidence_id in line_evidence_ids
-        ),
+        )
+        | replayed_ids,
     )
 
 
@@ -262,12 +327,14 @@ def format_evidence_catalog(
     snapshot: AttributionRunSnapshot,
     *,
     evidence_ids: Collection[str] | None = None,
+    provider_input: Collection[object] = (),
 ) -> str:
     """Render the model-facing text from one canonical evidence projection."""
 
     return project_evidence_catalog(
         snapshot,
         evidence_ids=evidence_ids,
+        provider_input=provider_input,
     ).text
 
 

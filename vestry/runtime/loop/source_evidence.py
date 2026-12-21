@@ -6,14 +6,21 @@ import asyncio
 import json
 import re
 from collections.abc import Awaitable, Callable, Collection, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import quote
 
 from vestry.attribution.anchors import citation_anchor, result_anchor
 from vestry.attribution.contracts import EvidenceDraft, EvidenceItem
-from vestry.attribution.quantity_parser import parse_visible_quantities
-from vestry.attribution.references import UNBOUND_REFERENCE_RE, model_evidence_cell, model_references_in
+from vestry.attribution.quantity_parser import (
+    normalize_visible_unit,
+    parse_visible_quantities,
+)
+from vestry.attribution.references import (
+    UNBOUND_REFERENCE_RE,
+    model_evidence_cell,
+    model_references_in,
+)
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.source_snapshot import (
@@ -29,12 +36,15 @@ from vestry.attribution.user_evidence import (
     user_quantity_evidence,
     user_query_source_payload,
 )
-from vestry.attribution.verification import check_citation_draft, is_local_citation_defect
+from vestry.attribution.verification import (
+    check_citation_draft,
+    is_local_citation_defect,
+)
 from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
 from vestry.runtime.loop.assistant_text import MarkdownFieldDecoder, decode_answer_json
-
-from vestry.runtime.loop_state import CitationRevision
+from vestry.runtime.loop_state import CitationRevision, QuantityBinding
 from vestry.vql.coordinates import result_reference
+from vestry.vql.publication import publication_draft
 
 CurrentTurnSourceSnapshotSink = Callable[
     [ToolResultSnapshot],
@@ -431,16 +441,89 @@ class DraftReview:
     revision: CitationRevision | None = None
 
 
+def _quantity_bindings(revision, items, run):
+    """Offer a reference-only edit for an exact, unique label/value declaration.
+
+    A bare number in explanatory prose does not identify a receipt. Neither does
+    a partial field name, a rounded display collision, or a repeated observation.
+    """
+    candidates = {}
+    for item in items:
+        if (quantity := item.quantity) and not quantity.per_unit and item.label.strip():
+            key = (
+                item.label.strip(),
+                quantity.decimal_value,
+                normalize_visible_unit(quantity.canonical_unit),
+            )
+            candidates.setdefault(key, []).append(item)
+    bindings = {}
+    for name, claim in revision.claims.items():
+        values = parse_visible_quantities(claim)
+        if len(values) != 1:
+            continue
+        value = values[0]
+        if claim[value.end :].strip() not in {"", "。", "."}:
+            continue
+        prefix = claim[: value.start].strip()
+        # Only the complete field, with an optional assignment delimiter, is eligible.
+        labels = {prefix}
+        for delimiter in (":", "\uff1a", "=", "为", "為", " is"):
+            if prefix.endswith(delimiter):
+                labels.add(prefix[: -len(delimiter)].strip())
+        matches = [
+            item
+            for label in labels
+            for item in candidates.get(
+                (label, value.decimal_value, normalize_visible_unit(value.unit)), ()
+            )
+        ]
+        if len(matches) == 1:
+            bindings[name] = QuantityBinding(
+                reference=run.handle_for_id(matches[0].evidence_id).model_reference,
+                start=value.start,
+                end=value.end,
+            )
+    return bindings
+
+
 @dataclass
 class TurnEvidenceReview:
     """Admit native receipts before local tools and review the selected draft."""
+
     run: AttributionRun
     user_id: str | None
     ledger_id: str | None
     snapshot_sink: CurrentTurnSourceSnapshotSink
-    reload_citation_skill: Callable[[], Awaitable[str | None]] | None = None
     start_checking: Callable[[], None] | None = None
-    _citation_guidance: str | None = field(default=None, init=False, repr=False)
+
+    request_evidence_offset: int = 0
+
+    def selected_answer(self, fields: tuple[str, ...]) -> str:
+        """Check the explicit receipt against this request's immutable roots."""
+        if not fields or len(set(fields)) != len(fields):
+            return ""
+        index = self.run.reference_index()
+        calls = set()
+        for ref in fields:
+            root = index.result_roots.get(ref.partition("#")[0])
+            manifest = root.metadata.get("vql_result") if root else None
+            if (
+                not manifest
+                or root.origin_run_id != self.run.run_id
+                or root.tool_name != "vql"
+                or index.handle_by_evidence_id[root.evidence_id].ordinal
+                <= self.request_evidence_offset
+            ):
+                return ""
+            calls.add(root.origin_call_id)
+        if len(calls) != 1:
+            return ""
+        markdown = publication_draft(fields, index)
+        if not markdown:
+            return ""
+        if check_citation_draft(markdown, self.run.freeze())["status"] == "passed":
+            return markdown
+        return ""
 
     async def admit(self, items: tuple[dict[str, Any], ...]) -> None:
         sources = native_search_evidence_sources(items, run_id=self.run.run_id)
@@ -487,7 +570,6 @@ class TurnEvidenceReview:
             else draft
         )
         if not allow_revision:
-            # The final compiler still verifies each block. No unused review pass.
             return DraftReview(markdown)
         cited_refs = model_references_in(markdown)
         if not (
@@ -505,35 +587,32 @@ class TurnEvidenceReview:
             self.start_checking()
             checking_started = True
         report = await asyncio.to_thread(
-            check_citation_draft, markdown, self.run.freeze()
+            check_citation_draft,
+            markdown,
+            self.run.freeze(),
         )
-        if "LEDGER_TABLE_REQUIRES_RESULT" in report["issue_counts"]:
-            results = [
-                {
-                    "token": result_anchor(
-                        result_reference(manifest["presentation_id"])
-                    ),
-                    "relation": manifest.get("relation"),
-                    "window": {
-                        key: manifest["scope"][key]
-                        for key in ("start_date", "end_date")
-                        if key in manifest.get("scope", {})
-                    },
-                    "columns": manifest.get("default_columns")
-                    or list(manifest["columns"]),
-                }
-                for item in visible
-                if isinstance(manifest := item.metadata.get("vql_result"), dict)
-            ]
-            return DraftReview(
-                markdown,
-                "select_result",
-                "Use the returned table token for the requested rows and columns. "
-                "If necessary, use VQL to compute missing measures using the original "
-                "filters. Put explanations outside the table. For a format correction, "
-                "reuse the original result. Available results: "
-                + json.dumps(results, ensure_ascii=False),
-            )
+        for issue in report["issues"]:
+            if issue["code"] == "LEDGER_TABLE_REQUIRES_RESULT":
+                choices = [
+                    {
+                        "name": item.label,
+                        "table_token": result_anchor(
+                            result_reference(manifest["presentation_id"])
+                        ),
+                        "columns": manifest.get("default_columns")
+                        or list(manifest["columns"]),
+                        "availability": manifest.get("availability"),
+                        "coverage": manifest.get("coverage"),
+                    }
+                    for item in reversed(visible)
+                    if isinstance(manifest := item.metadata.get("vql_result"), dict)
+                ]
+                detail = issue["detail"]
+                if choices:
+                    detail += "\nAvailable tables: " + json.dumps(
+                        choices[:8], ensure_ascii=False
+                    )
+                return DraftReview(markdown, "select_result", detail)
         defects = [
             issue for issue in report["issues"] if is_local_citation_defect(issue)
         ]
@@ -550,8 +629,6 @@ class TurnEvidenceReview:
             )
         if not checking_started and self.start_checking:
             self.start_checking()
-        if self.reload_citation_skill and self._citation_guidance is None:
-            self._citation_guidance = await self.reload_citation_skill() or ""
         if not defects or not report["edit_ranges"]:
             return DraftReview(markdown)
 
@@ -560,7 +637,7 @@ class TurnEvidenceReview:
         current = [
             item
             for item in reversed(visible)
-            if item.source != "web"
+            if item.source != "web" and "vql_result" not in item.metadata
         ]
         # Retain the existing draft's value bindings ahead of unrelated ledger
         # rows, even if a later tool queried a different account.
@@ -617,12 +694,17 @@ class TurnEvidenceReview:
         # A mixed-source answer needs space for both the ledger and web evidence.
         budget = 6000 if current and pages else 12000
         revision = CitationRevision(draft=markdown, ranges=report["edit_ranges"])
+        bindings = _quantity_bindings(revision, current, self.run)
+        revision = revision.model_copy(update={"bindings": bindings})
         feedback = {
             "claims": revision.claims,
+            "binding_only": {key: slot.reference for key, slot in bindings.items()},
             "issues": defects,
             "evidence": bounded_cells(current, budget) + bounded_cells(pages, budget),
         }
-        return DraftReview(markdown, "revise", (self._citation_guidance or "") + "\n\n" + json.dumps(feedback, ensure_ascii=False), revision)
+        return DraftReview(
+            markdown, "revise", json.dumps(feedback, ensure_ascii=False), revision
+        )
 
 
 async def persist_and_ingest_current_turn_evidence(

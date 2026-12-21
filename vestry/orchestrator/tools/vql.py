@@ -22,11 +22,41 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.vql.catalog import command_schema
-from vestry.vql.contracts import CommandInputError, Program, Selection, Write
+from vestry.vql.contracts import (
+    CommandInputError,
+    Delivery,
+    Program,
+    ScenarioRevision,
+    Selection,
+    Write,
+)
 
 
 def native_vql_output(published):
-    return {**published.preview(20), "proof_refs": list(published.proof_refs)}
+    preview = published.preview(20)
+    fields = published.publication_fields(preview["items"])
+    return {
+        **preview,
+        **({"published_fields": list(fields)} if fields else {}),
+        "proof_refs": list(published.proof_refs),
+    }
+
+
+def native_vql_model_output(output):
+    """Expose the layout action separately from the cell evidence in a VQL receipt."""
+    projected = {
+        key: value
+        for key, value in output.items()
+        if key not in {"proof_refs", "published_fields"}
+    }
+    if "items" in projected:
+        tables = {}
+        for name, item in projected["items"].items():
+            table = item.copy()
+            table["table_token"] = table.pop("answer_token")
+            tables[name] = table
+        projected["items"] = tables
+    return projected
 
 
 def native_vql_preview(output, budget=None):
@@ -56,7 +86,7 @@ def native_vql_preview(output, budget=None):
         # Each output must remain addressable even when the preview budget is exhausted.
         handle = {
             "result_id": item["result_id"],
-            "answer_token": item["answer_token"],
+            "table_token": item["table_token"],
             "rows": [],
             "rows_previewed": 0,
         }
@@ -87,7 +117,12 @@ def native_vql_preview(output, budget=None):
         item = items[name]
         if "committed" in output and item.get("meaning"):
             insert(target, "meaning", item["meaning"])
-        if item["scope"].get("scope_kind") != "named_metric":
+        if item["scope"].get("scope_kind") == "named_metric":
+            if "fact_token" in item:
+                insert(target, "fact_token", item["fact_token"])
+            insert(target, "fields", item["columns"])
+            insert(target, "scope", item["scope"])
+        else:
             for key in ("relation", "grain"):
                 insert(target, key, item[key])
             insert(target, "fields", list(item["columns"]))
@@ -113,9 +148,7 @@ def native_vql_result_spec():
     return ToolResultSpec(
         never_persist=True,
         fetch_tool_name=None,
-        model_projector=lambda output: {
-            key: value for key, value in output.items() if key != "proof_refs"
-        },
+        model_projector=native_vql_model_output,
         preview_projector=native_vql_preview,
         event_projector=project_result_activity,
         snapshot_policy=ToolResultSnapshotPolicy.NONE,
@@ -131,33 +164,82 @@ def make_vql_read_tools(engine, commands):
     from vestry.vql.catalog import describe_catalog, parameter_schema
 
     selection = parameter_schema(Selection)
+    common_fields = []
+    for relation in engine.catalog:
+        if relation.view == "default":
+            fields = dict.fromkeys((*relation.keys, *relation.default_columns))
+            common_fields.append(f"{relation.domain}({', '.join(fields)})")
+    if common_fields:
+        selection["properties"]["columns"]["description"] += (
+            " Key and default fields by domain on the default view: "
+            + ", ".join(common_fields)
+            + "."
+        )
     program = parameter_schema(Program)
+    revision = parameter_schema(ScenarioRevision)
     definitions = program.pop("$defs")
+    definitions.update(revision.pop("$defs"))
     sources = definitions["Query"]["properties"]
     schema = {
         "type": "object",
         "additionalProperties": False,
         "$defs": definitions,
         "oneOf": [
-            {"required": ["domain"], "not": {"required": ["program"]}},
+            {
+                "required": ["domain"],
+                "not": {"anyOf": [{"required": ["program"]}, {"required": ["revise"]}]},
+            },
+            {
+                "required": ["revise"],
+                "propertyNames": {
+                    "enum": ["revise", "deliver", "final_answer", "activity_title"]
+                },
+            },
             {
                 "required": ["program"],
-                "propertyNames": {"enum": ["program", "activity_title"]},
+                "propertyNames": {
+                    "enum": ["program", "final_answer", "activity_title"]
+                },
             },
         ],
         "properties": {
             **{
                 key: sources[key]
-                for key in ("domain", "view", "parameters", "all_rows")
+                for key in ("domain", "view", "parameters", "all_rows", "fresh")
             },
             **selection["properties"],
             "program": program,
+            "revise": revision,
+            "deliver": {"$ref": "#/$defs/Delivery"},
+            "final_answer": {
+                "type": "boolean",
+                "description": (
+                    "End chat with the selected values only. Omit if the request "
+                    "also needs an explanation, table, approval or further action."
+                ),
+            },
         },
     }
 
     def prepare(arguments, context):
-        if "program" in arguments:
+        snapshot = arguments
+        arguments = dict(arguments)
+        arguments.pop("final_answer", None)
+        deliver = None
+        if "deliver" in arguments:
+            try:
+                deliver = Delivery.model_validate(arguments.pop("deliver"))
+            except ValidationError as exc:
+                raise ToolInputRepairError(f"Invalid field delivery: {exc}") from exc
+        if "revise" in arguments:
             if len(arguments) != 1:
+                raise ToolInputRepairError("Pass revise alone for an assumption change")
+            try:
+                program = ScenarioRevision.model_validate(arguments["revise"])
+            except ValidationError as exc:
+                raise ToolInputRepairError(f"Invalid scenario revision: {exc}") from exc
+        elif "program" in arguments:
+            if len(arguments) != 1 or deliver is not None:
                 raise ToolInputRepairError("Pass program alone for a query graph")
             program = parse_vql_program(arguments["program"], prefix=("program",))
         else:
@@ -167,13 +249,20 @@ def make_vql_read_tools(engine, commands):
                 )
             program = arguments
         return PreparedToolArguments(
-            handler_arguments={"program": program, "context": context},
-            snapshot_arguments=arguments,
+            handler_arguments={
+                "program": program,
+                "context": context,
+                "deliver": deliver,
+            },
+            snapshot_arguments=snapshot,
         )
 
     async def query(arguments):
         published = await execute_vql(
-            arguments["program"], arguments["context"], engine=engine
+            arguments["program"],
+            arguments["context"],
+            engine=engine,
+            deliver=arguments["deliver"],
         )
         return native_vql_output(published)
 
@@ -181,7 +270,7 @@ def make_vql_read_tools(engine, commands):
         return PreparedToolArguments(
             handler_arguments={
                 "selectors": arguments,
-                "unlimited": context.invocation.unlimited,
+                "context": context,
             },
             snapshot_arguments=arguments,
         )
@@ -192,22 +281,24 @@ def make_vql_read_tools(engine, commands):
             if len(selectors) != 1:
                 raise ToolInputRepairError("Pass program alone for the graph schema")
             return parameter_schema(Program)
-        available = (
-            commands.commands.values() if arguments["unlimited"] else PROPOSAL_COMMANDS
-        )
+        context = arguments["context"]
+        unlimited = context.invocation.unlimited
+        available = commands.commands.values() if unlimited else PROPOSAL_COMMANDS
         try:
             description = describe_catalog(engine.catalog, available, **selectors)
         except ValueError as exc:
             raise ToolInputRepairError(str(exc)) from exc
         # The catalog describes VQL independently of its host. The chat tool
         # supplies the transport for each kind of operation in this mode.
-        description["tools"] = {}
-        if description["relations"]:
-            description["tools"]["relations"] = "vql_query"
-        if description["commands"]:
-            description["tools"]["commands"] = (
-                "vql_write" if arguments["unlimited"] else "vql_propose"
-            )
+        transports = {
+            "relations": "vql_query",
+            "commands": "vql_write" if unlimited else "vql_propose",
+        }
+        description["tools"] = {
+            kind: name
+            for kind, name in transports.items()
+            if description[kind] and context.declares(name)
+        }
         return description
 
     return (
@@ -216,15 +307,21 @@ def make_vql_read_tools(engine, commands):
             handler=query,
             input_schema=schema,
             description_builder=(
-                "Query the ledger directly. Set domain and optional view. Pass the relation's reporting window in parameters. "
-                "where filters returned fields; group_by and aggregates summarize those rows. financial.expense_categories returns "
-                "category amount, percentage and transaction count together. account.balance_history "
-                "returns monthly account balances and their changes. Each output table includes "
-                "a result_id for reuse. Its answer_token displays the table on a separate line. Use the cell's answer_token at each exact value in prose. rows_previewed marks a partial display; row_count covers the complete selected table. Use program for "
-                "joins, windows, metrics or multiple outputs. Reuse an existing result with "
-                "program.reuse when its snapshot, filters, columns, grain and limits cover the "
-                "next selection. Query the source for broader coverage or newer data. "
-                "vql_describe provides the contract."
+                "Query a ledger domain and optional view. Use top-level where, e.g. "
+                '[{"field":"description","op":"contains","value":"coffee"}] for '
+                "transaction.default. Use parameters only for inputs declared by "
+                "vql_describe. Select columns, group_by and aggregates directly. "
+                "For joins, windows or metrics, bind sources in program.queries "
+                "and filter them in program.views. row_count covers the selection, "
+                "rows_previewed the displayed subset. financial.expense_categories "
+                "returns amount, percentage and count."
+            ),
+            prompt_builder=(
+                "Calculate cash and surplus scenarios with vql_query using "
+                "domain=financial, view=projection. Use revise for changes. "
+                "Select projection fields with deliver or program.deliver, "
+                "computed metrics with program.publish. For figures alone "
+                "select the requested values in one call with final_answer=true."
             ),
             runtime=ToolRuntimeSpec(prepare_arguments=prepare),
             semantics=ToolSemanticsSpec(interrupt_behavior="cancel"),
@@ -238,6 +335,7 @@ def make_vql_read_tools(engine, commands):
             ),
             catalog=ToolCatalogSpec(
                 namespace="ledger",
+                contract_version="2",
                 permission_class="read",
                 resource_claims=(ResourceClaim("ledger"),),
                 open_input_schema_paths=(
@@ -270,7 +368,9 @@ def make_vql_read_tools(engine, commands):
                 collapse_kind="read",
                 result_kind="document",
             ),
-            catalog=ToolCatalogSpec(namespace="ledger", permission_class="read"),
+            catalog=ToolCatalogSpec(
+                namespace="ledger", permission_class="read", contract_version="2"
+            ),
             results=ToolResultSpec(never_persist=True, fetch_tool_name=None),
         ),
     )
@@ -317,9 +417,8 @@ def make_vql_write_tool(commands):
         handler=write,
         input_schema=schema,
         description_builder=(
-            "Commit ledger changes in Unlimited mode. Pass a nonempty commands array, "
-            "with one element per named command in the same transaction. Use vql_describe for "
-            "the selected command. Read the returned rows for the actual effect."
+            "Commit named ledger commands in one transaction. Use vql_describe "
+            "for the selected command's parameters."
         ),
         runtime=ToolRuntimeSpec(
             execution_mode=ExecutionMode.EXTERNAL_WRITE,
@@ -431,9 +530,8 @@ def make_vql_proposal_tool(market_data_provider, proposal_service, workspace=Non
         handler=propose,
         input_schema=command_schema(PROPOSAL_COMMANDS),
         description_builder=(
-            "Prepare a VQL domain command in the existing proposal card. "
-            "The card displays the proposed changes. Use the saved "
-            "approval preference and check proposal_state for the outcome."
+            "Prepare a ledger change under the saved approval preference. "
+            "Returns proposal_state and any required approval card."
         ),
         runtime=ToolRuntimeSpec(
             execution_mode=ExecutionMode.EXTERNAL_WRITE,

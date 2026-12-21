@@ -6,8 +6,8 @@ from vestry.attribution.contracts import (
     LiteralExtremumDerivationDraft,
     LiteralSemanticKey,
 )
-from vestry.attribution.semantic_context import aggregate_context
 from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.quantities.semantic_context import aggregate_context
 
 
 def literal_extremum_observation(*, operation, inputs, value, label, locator, metadata):

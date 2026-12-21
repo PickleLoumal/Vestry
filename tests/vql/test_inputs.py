@@ -640,8 +640,10 @@ async def test_prices_per_named_count_preserve_scenario_proofs(basis):
 
 
 def test_distinct_pricing_bases_do_not_cancel_or_convert_to_time():
-    from vestry.attribution.formula_semantics import (
-        declared_quantity_signature, infer_formula_quantity_signature, period_conversion_expression,
+    from vestry.quantities.formula_semantics import (
+        declared_quantity_signature,
+        infer_formula_quantity_signature,
+        period_conversion_expression,
     )
 
     def infer(expr, *units):

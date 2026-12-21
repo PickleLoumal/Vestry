@@ -260,7 +260,9 @@ def test_annotation_uses_producer_declared_presentation_with_canonical_display()
         raw_markdown=f"旅行 Q1 支出为 {value_anchor(handle.alias, '18,047 HKD')}。",
         evidence=run.freeze(),
     )
-    assert rounded.document.plain_text == "旅行 Q1 支出为 18,047.40 HKD。"
+    assert rounded.document.plain_text == "旅行 Q1 支出为 18,047 HKD。"
+    assert rounded.attribution.evidence[0].quantity.decimal_value == Decimal("18047.40")
+    assert rounded.attribution.answer_spans[0].quote == "旅行 Q1 支出为 18,047 HKD。"
     assert rounded.attribution.evidence == compiled.attribution.evidence
     assert GuardianAgent().validate(rounded).checked_mention_count == 1
     assert not rounded.attribution.issues

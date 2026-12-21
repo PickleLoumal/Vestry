@@ -1307,6 +1307,7 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
     )
     from vestry.orchestrator.tool_scheduler import _operation_key
     from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
+    from vestry.application.services.vql import build_domain_engine
     from vestry.orchestrator.tools.vql import make_vql_read_tools
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
@@ -1315,7 +1316,7 @@ async def test_model_activity_title_follows_its_tool_call_only() -> None:
     )
 
     execute, write = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
-    query, describe = make_vql_read_tools(None, None)
+    query, describe = make_vql_read_tools(build_domain_engine(None), None)
     names = ("analysis_exec", "vql_query")
     for definition in (execute, query, describe):
         declaration = definition.render_tool()["parameters"]
@@ -3067,7 +3068,8 @@ async def test_missing_answer_recovery_is_bounded_when_provider_stays_empty() ->
     assert client.create_calls[1]["tools"] is None
     assert client.create_calls[1]["tool_choice"] == "none"
     assert client.create_calls[1]["previous_response_id"] == "resp_empty"
-    assert "Continue" in str(client.create_calls[1]["input"])
+    assert "runtime_provider_output_recovery" in str(client.create_calls[1]["input"])
+    assert "submit the answer" in str(client.create_calls[1]["input"])
 
 
 @pytest.mark.asyncio
@@ -7727,15 +7729,10 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
     )
     draft = "Exports rose by 2.37%. [Source](https://example.org/trade)"
     archived = []
-    skill_loads = []
 
     async def save(snapshot):
         archived.append(snapshot.call_id)
         return ToolResultProofPersistenceResult(status="available", attempts=1)
-
-    async def load_skill():
-        skill_loads.append(True)
-        return "Bind each claim to the retrieved source."
 
     client = _FakeResponsesClient(
         streams=[
@@ -7764,7 +7761,7 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
     )
     loop = ModelToolLoop(
         client=client,
-        evidence_review=TurnEvidenceReview(run, "owner", None, save, load_skill),
+        evidence_review=TurnEvidenceReview(run, "owner", None, save),
         tool_registry=_tool_snapshot(
             {},
             include_native_web_search=True,
@@ -7782,7 +7779,6 @@ async def test_web_evidence_precedes_draft_check_and_repair_cannot_call_tools():
     checked = check_citation_draft(draft, run.freeze())
     assert checked["checked_citation_groups"] == 1
     assert checked["status"] == "passed"
-    assert skill_loads == [True]
     assert len(client.create_calls) == 2
     assert client.create_calls[-1]["tool_choice"] == "none"
     assert "citation_review" in str(client.create_calls[-1]["input"])
@@ -7938,7 +7934,7 @@ async def test_unfinished_research_resumes_author_before_editing_a_specific_clai
             final.replace("rose", "fell"), json.dumps({"claim_1": "Exports rose by 2.37%."}),
         ))
     ])
-    review = TurnEvidenceReview(run, "owner", None, AsyncMock(), AsyncMock(return_value="Cite the receipt."))
+    review = TurnEvidenceReview(run, "owner", None, AsyncMock())
     events = [e async for e in ModelToolLoop(client=client, evidence_review=review,
         tool_registry=_tool_snapshot({}, include_native_web_search=True),
     ).run(

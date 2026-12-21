@@ -781,7 +781,11 @@ def _blocks_markdown(
                 reference = (evidence_references or {}).get(
                     block.result_evidence_id, block.result_evidence_id
                 )
-                from vestry.vql.coordinates import field_reference, result_table_cell_id
+                from vestry.vql.coordinates import (
+                    field_reference,
+                    result_table_cell_id,
+                    selected_row_ordinal,
+                )
 
                 manifest = (result_manifests or {}).get(block.result_evidence_id)
                 if manifest is None or (
@@ -797,8 +801,11 @@ def _blocks_markdown(
                     rendered_blocks.append(result_anchor(reference))
                     continue
                 source_rows = {
-                    result_table_cell_id(block.block_id, i, 0): i
-                    for i in range(len(manifest["rows"]))
+                    row[0].cell_id: selected_row_ordinal(
+                        block.block_id, row[0].cell_id, len(manifest["rows"])
+                    )
+                    for row in block.rows
+                    if row
                 }
             width = max(
                 (len(block.header), *(len(row) for row in block.rows)),
@@ -932,7 +939,8 @@ def model_visible_answer_text(
     evidence_values = {
         item.evidence_id: item.display_value for item in attribution.evidence
     }
-    from vestry.vql.coordinates import result_reference
+    from vestry.attribution.references import ModelEvidenceReferenceIndex
+    from vestry.vql.coordinates import field_reference, result_reference
 
     manifests = {
         item.evidence_id: manifest
@@ -943,6 +951,19 @@ def model_visible_answer_text(
         **(evidence_references or {}),
         **{eid: result_reference(m["presentation_id"]) for eid, m in manifests.items()},
     }
+    # Scalar projections have one immutable coordinate per output, even when
+    # replaying a durable document before turn-local aliases are available.
+    scalars = [
+        m
+        for m in manifests.values()
+        if m.get("scope", {}).get("scope_kind") == "named_metric"
+    ]
+    if scalars:
+        index = ModelEvidenceReferenceIndex.from_records(attribution.evidence, ())
+        for manifest in scalars:
+            ref = field_reference(manifest["presentation_id"], 0, "value")
+            if cell := index.evidence_for_reference(ref):
+                evidence_references.setdefault(cell.evidence_id, ref)
     claim_references = claim_context_references(attribution, evidence_references or {})
     value_references = {
         node_id: evidence_references[binding.evidence_id]
@@ -994,7 +1015,7 @@ def answer_verification_state(
             limitations.append(
                 {
                     "claim_id": assessment.claim_id,
-                    "claim": claims[assessment.claim_id].claim_text,
+                    "claim_position": claims[assessment.claim_id].ordinal + 1,
                     "status": assessment.status,
                     "reasons": reasons,
                 }

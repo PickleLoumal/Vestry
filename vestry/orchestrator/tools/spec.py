@@ -406,7 +406,7 @@ def _tool_search_def(
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "BM25 query over capability names, aliases, descriptions, namespaces, and parameter names.",
+                    "description": "Search by task, tool name, alias or parameter.",
                 },
                 "namespace": {
                     "type": "string",
@@ -441,7 +441,7 @@ def _tool_search_def(
         },
         handler=handler,
         description_builder=(
-            "Search the capability catalog. Matching tools are loaded with their native parameter schemas for the next call."
+            "Find tools missing from the current declarations. Direct tools are already available. Deferred matches load for the next call."
         ),
         results=ToolResultSpec(
             persist_above_chars=None,

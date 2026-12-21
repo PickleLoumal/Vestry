@@ -1,0 +1,3052 @@
+{
+  "event_binding": {
+    "usage": {
+      "input_tokens": 1503014,
+      "cached_input_tokens": 1144058,
+      "output_tokens": 51588,
+      "reasoning_tokens": 38572,
+      "streams": 61
+    },
+    "rows": [
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 34.553,
+        "tools": [
+          "Skill:pf-finance-manager",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "月末结余：6,200.00 HKD\n月末可用现金：4,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 4200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 11.375,
+        "tools": [
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 4,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 4200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 2,
+        "question": "旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.694,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 5200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 2,
+        "question": "旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 3.046,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 5200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 3,
+        "question": "再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.429,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 3,
+        "question": "再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 3.49,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 4,
+        "question": "只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.768,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 2,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 2200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 4,
+        "question": "只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.339,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 2,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 2200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 5,
+        "question": "对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。",
+        "status": "completed",
+        "duration": 2.389,
+        "tools": [
+          "vql_query:reuse"
+        ],
+        "tool_failed": 0,
+        "answer": "月末结余增加额（HKD）: 1,000.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 1,
+        "observed": {
+          "delta": 1000
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 5,
+        "question": "对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。",
+        "status": "completed",
+        "duration": 2.748,
+        "tools": [
+          "vql_query:reuse"
+        ],
+        "tool_failed": 0,
+        "answer": "月末结余增加额: 1,000.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 1,
+        "observed": {
+          "delta": 1000
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "single",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 9.889,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "single",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 10.277,
+        "tools": [
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 1,
+        "question": "请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。",
+        "status": "completed",
+        "duration": 61.641,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection",
+          "vql_query:financial.projection_events",
+          "vql_query:subscription.default!",
+          "vql_query:subscription.default",
+          "vql_query:transaction.default!",
+          "vql_query:transaction.default",
+          "vql_query:transaction.default",
+          "vql_query:transaction.default!",
+          "vql_query:transaction.default",
+          "vql_query:transaction.default"
+        ],
+        "tool_failed": 4,
+        "answer": "以 2026 年 12 月 12 日收盘为准，可用现金为 8,000.00 港元，这是活期账户等流动账户的合计，已包含当天及此前的全部记账[citation:v12]。\n\n12 月 1 日至 12 日已计入的净收支为 +10,000.00 港元（收入 12,000 − 支出 2,000）[citation:v14]：12 月 2 日工资 12,000 港元入活期账户，12 月 5 日生活费 2,000 港元。另有一笔 12 月 8 日的 3,000 港元支出，账本标记为“排除收支”，因此不计入这个净额，但这笔钱确实已经付出，也已反映在上面 8,000 港元的现金里。\n\n12 月 12 日之后到月底，账本上已登记的事项只有两笔：\n\n收入 1 笔，3,000.00 港元，2026 年 12 月 28 日——“已确定奖金”，工资收入，入活期账户；已登记但尚未到账。\n订阅 1 笔，300.00 港元，2026 年 12 月 21 日——“视频会员”，月付，从活期账户扣款[citation:v48,v52]。\n\n两项相抵净增 2,700 港元；若期间没有新的记账，12 月 31 日收盘现金为 10,700.00 港元，全月结余 12,700.00 港元[citation:v6,v7]。",
+        "verifier": "flagged",
+        "proof": "not_applicable",
+        "issues": {
+          "UNCITED_VERIFIABLE_CLAIM": 8,
+          "BARE_QUANTITY": 15
+        },
+        "numeric_checked": 0,
+        "observed": {
+          "opening_cash": 8000,
+          "realized_net": 10000,
+          "income": 3000,
+          "income_day": 28,
+          "subscription": 300,
+          "subscription_day": 21
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 1,
+        "question": "请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。",
+        "status": "completed",
+        "duration": 6.565,
+        "tools": [
+          "Skill:pf-finance-manager",
+          "update_running_summary",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "观察日收盘可用现金: 8,000.00 HKD\n\n截至观察日净收支: 10,000.00 HKD\n\n订阅支出: 300.00 HKD · 2026-12-21\n\n收入: 3,000.00 HKD · 2026-12-28",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 4,
+        "observed": {
+          "opening_cash": 8000,
+          "realized_net": 10000,
+          "income": 3000,
+          "income_day": 28,
+          "subscription": 300,
+          "subscription_day": 21
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 2,
+        "question": "基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 6.975,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 2,
+        "question": "基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 9.608,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 3,
+        "question": "刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 3.766,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,900.00 HKD\n\n期末现金: 2,900.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6900,
+          "cash": 2900
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 3,
+        "question": "刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.852,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,900.00 HKD\n\n期末现金: 2,900.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6900,
+          "cash": 2900
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "timing",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。",
+        "status": "completed",
+        "duration": 15.942,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection,financial.projection!",
+          "vql_query:financial.projection,financial.projection"
+        ],
+        "tool_failed": 2,
+        "answer": "本金: 4,000.00 HKD · 2026-12-19\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: -1,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n首次低于储备的日期: 2026-12-24\n\n本金: 4,000.00 HKD · 2026-12-29\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: 1,200.00 HKD\n\n最低日末现金日期: 2026-12-31\n\n首次低于储备的日期: 无",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 6,
+        "observed": {
+          "19": {
+            "cash": 1200,
+            "minimum": -1000,
+            "lowest_day": 27,
+            "first_negative": 24
+          },
+          "29": {
+            "cash": 1200,
+            "minimum": 1200,
+            "lowest_day": 31,
+            "first_negative": null
+          }
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "timing",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。",
+        "status": "completed",
+        "duration": 16.846,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection,financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "本金: 4,000.00 HKD · 2026-12-19\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: -1,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n首次低于储备的日期: 2026-12-24\n\n本金: 4,000.00 HKD · 2026-12-29\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: 1,200.00 HKD\n\n最低日末现金日期: 2026-12-31\n\n首次低于储备的日期: 无",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 6,
+        "observed": {
+          "19": {
+            "cash": 1200,
+            "minimum": -1000,
+            "lowest_day": 27,
+            "first_negative": 24
+          },
+          "29": {
+            "cash": 1200,
+            "minimum": 1200,
+            "lowest_day": 31,
+            "first_negative": null
+          }
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "limit",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？",
+        "status": "completed",
+        "duration": 21.987,
+        "tools": [
+          "vql_describe:financial.projection",
+          "Skill:pf-finance-manager!",
+          "update_running_summary",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 2,
+        "answer": "可追加支付上限: 2,500.00 HKD\n\n限制付款的最早日期: 2026-12-27\n\n最低现金要求: 500.00 HKD\n\n试算支付额: 2,501.00 HKD\n\n试算后最低日末现金: 499.00 HKD\n\n试算后首次低于储备的日期: 2026-12-27\n\n预测期最低日末现金: 3,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n期末现金: 5,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 6,
+        "observed": {
+          "capacity": 2500,
+          "lowest_day": 27,
+          "minimum": 500,
+          "minimum_if_one_more": 499
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "limit",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？",
+        "status": "completed",
+        "duration": 19.743,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "vql_describe:financial.projection",
+          "Skill:pf-finance-manager",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "可追加支付上限: 2,500.00 HKD\n\n限制付款的最早日期: 2026-12-27\n\n最低现金要求: 500.00 HKD\n\n试算支付额: 2,501.00 HKD\n\n试算后最低日末现金: 499.00 HKD\n\n试算后首次低于储备的日期: 2026-12-27",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 4,
+        "observed": {
+          "capacity": 2500,
+          "lowest_day": 27,
+          "minimum": 500,
+          "minimum_if_one_more": 499
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      }
+    ]
+  },
+  "capacity": {
+    "usage": {
+      "input_tokens": 1071135,
+      "cached_input_tokens": 774138,
+      "output_tokens": 39815,
+      "reasoning_tokens": 30637,
+      "streams": 51
+    },
+    "rows": [
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 12.438,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 4,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 4200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 9.781,
+        "tools": [
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 4,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 4200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 2,
+        "question": "旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.958,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 5200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 2,
+        "question": "旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.624,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 5200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 3,
+        "question": "再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.708,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 3,
+        "question": "再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.32,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 4,
+        "question": "只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 3.224,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 2,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 2200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 4,
+        "question": "只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.271,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 2,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 2200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 5,
+        "question": "对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。",
+        "status": "completed",
+        "duration": 3.323,
+        "tools": [
+          "vql_query:reuse"
+        ],
+        "tool_failed": 0,
+        "answer": "月末结余差额: 1,000.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 1,
+        "observed": {
+          "delta": 1000
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 5,
+        "question": "对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。",
+        "status": "completed",
+        "duration": 2.797,
+        "tools": [
+          "vql_query:reuse"
+        ],
+        "tool_failed": 0,
+        "answer": "月末结余差额: 1,000.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 1,
+        "observed": {
+          "delta": 1000
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "single",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 16.209,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "single",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 13.058,
+        "tools": [
+          "update_running_summary",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 2,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 1,
+        "question": "请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。",
+        "status": "completed",
+        "duration": 9.948,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "vql_describe:financial.default",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "观察日收盘可用现金: 8,000.00 HKD\n\n截至观察日净收支: 10,000.00 HKD\n\n期末现金: 10,700.00 HKD\n\n订阅支出: 300.00 HKD · 2026-12-21\n\n收入: 3,000.00 HKD · 2026-12-28",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 5,
+        "observed": {
+          "opening_cash": 8000,
+          "realized_net": 10000,
+          "income": 3000,
+          "income_day": 28,
+          "subscription": 300,
+          "subscription_day": 21
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 1,
+        "question": "请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。",
+        "status": "completed",
+        "duration": 7.825,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "vql_describe:financial.projection",
+          "Skill:pf-finance-manager",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "观察日收盘可用现金: 8,000.00 HKD\n\n截至观察日净收支: 10,000.00 HKD\n\n订阅支出: 300.00 HKD · 2026-12-21\n\n收入: 3,000.00 HKD · 2026-12-28",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 4,
+        "observed": {
+          "opening_cash": 8000,
+          "realized_net": 10000,
+          "income": 3000,
+          "income_day": 28,
+          "subscription": 300,
+          "subscription_day": 21
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 2,
+        "question": "基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 9.307,
+        "tools": [
+          "vql_query:financial.projection!",
+          "vql_query:revise"
+        ],
+        "tool_failed": 1,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 2,
+        "question": "基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 5.37,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 3,
+        "question": "刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 3.029,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,900.00 HKD\n\n期末现金: 2,900.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6900,
+          "cash": 2900
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 3,
+        "question": "刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 3.454,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,900.00 HKD\n\n期末现金: 2,900.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6900,
+          "cash": 2900
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "timing",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。",
+        "status": "completed",
+        "duration": 21.346,
+        "tools": [
+          "vql_describe:financial.projection",
+          "analysis_exec",
+          "vql_query:financial.projection,financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "本金: 4,000.00 HKD · 2026-12-19\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: -1,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n首次低于储备的日期: 2026-12-24\n\n本金: 4,000.00 HKD · 2026-12-29\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: 1,200.00 HKD\n\n最低日末现金日期: 2026-12-31\n\n首次低于储备的日期: 无",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 6,
+        "observed": {
+          "19": {
+            "cash": 1200,
+            "minimum": -1000,
+            "lowest_day": 27,
+            "first_negative": 24
+          },
+          "29": {
+            "cash": 1200,
+            "minimum": 1200,
+            "lowest_day": 31,
+            "first_negative": null
+          }
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "timing",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。",
+        "status": "completed",
+        "duration": 18.4,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "Skill:pf-finance-manager",
+          "vql_query:financial.projection,financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "本金: 4,000.00 HKD · 2026-12-19\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: -1,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n首次低于储备的日期: 2026-12-24\n\n本金: 4,000.00 HKD · 2026-12-29\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: 1,200.00 HKD\n\n最低日末现金日期: 2026-12-31\n\n首次低于储备的日期: 无",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 6,
+        "observed": {
+          "19": {
+            "cash": 1200,
+            "minimum": -1000,
+            "lowest_day": 27,
+            "first_negative": 24
+          },
+          "29": {
+            "cash": 1200,
+            "minimum": 1200,
+            "lowest_day": 31,
+            "first_negative": null
+          }
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "limit",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？",
+        "status": "completed",
+        "duration": 18.446,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "可追加支付上限: 2,500.00 HKD\n\n限制付款的最早日期: 2026-12-27\n\n最低现金要求: 500.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "capacity": 2500,
+          "lowest_day": 27,
+          "minimum": 500
+        },
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "limit",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？",
+        "status": "completed",
+        "duration": 25.922,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "vql_describe:financial.projection",
+          "Skill:pf-finance-manager",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 3,
+        "answer": "可追加支付上限: 2,500.00 HKD\n\n限制付款的最早日期: 2026-12-27\n\n最低现金要求: 500.00 HKD\n\n试算支付额: 2,501.00 HKD\n\n试算后最低日末现金: 499.00 HKD\n\n试算后首次低于储备的日期: 2026-12-27",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 4,
+        "observed": {
+          "capacity": 2500,
+          "lowest_day": 27,
+          "minimum": 500,
+          "minimum_if_one_more": 499
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      }
+    ]
+  },
+  "typed": {
+    "usage": {
+      "input_tokens": 1460688,
+      "cached_input_tokens": 1102330,
+      "output_tokens": 44797,
+      "reasoning_tokens": 32540,
+      "streams": 59
+    },
+    "rows": [
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 8.526,
+        "tools": [
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 4,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 4200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 16.179,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 3,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 4,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 4200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 2,
+        "question": "旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.913,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 5200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 2,
+        "question": "旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.756,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 5200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 3,
+        "question": "再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.732,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 3,
+        "question": "再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.18,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 4,
+        "question": "只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 1.97,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 2,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 2200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 4,
+        "question": "只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.19,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 2,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 2200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 5,
+        "question": "对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。",
+        "status": "completed",
+        "duration": 3.437,
+        "tools": [
+          "vql_query:reuse"
+        ],
+        "tool_failed": 0,
+        "answer": "月末结余差额: 1,000.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 1,
+        "observed": {
+          "delta": 1000
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 5,
+        "question": "对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。",
+        "status": "completed",
+        "duration": 3.343,
+        "tools": [
+          "vql_query:reuse"
+        ],
+        "tool_failed": 0,
+        "answer": "月末结余差额: 1,000.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 1,
+        "observed": {
+          "delta": 1000
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "single",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 10.556,
+        "tools": [
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "single",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 16.273,
+        "tools": [
+          "vql_query:financial.projection!",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 2,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 1,
+        "question": "请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。",
+        "status": "completed",
+        "duration": 50.533,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "vql_describe:financial.projection",
+          "Skill:pf-finance-manager",
+          "vql_query:financial.projection",
+          "vql_describe:financial.projection_events",
+          "vql_query:financial.projection_events",
+          "vql_query:transaction.default!",
+          "vql_query:subscription.default",
+          "vql_query:transaction.default",
+          "vql_query:transaction.default",
+          "vql_query:account.default",
+          "vql_query:transaction.default",
+          "vql_query:transaction.default"
+        ],
+        "tool_failed": 2,
+        "answer": "结论：2026年12月12日收盘可用现金 8,000 港元；12月1日至12日已计入净收支 +10,000 港元；12月剩余已登记的收入是 1 笔 3,000 港元（12/28），订阅是 1 笔 300 港元（12/21）。\n\n可用现金 8,000 港元　这是观察日收盘的流动资产余额，全部来自账本中唯一的资金账户「活期账户」（资产类、计为流动资产），没有其他可动用的现金账户 。\n\n12月截至12日已计入净收支 +10,000 港元　由 12/02 的工资收入 12,000 港元  减 12/05 的生活费 2,000 港元  构成 。这里有一处口径差异值得知道：12/08 还有一笔 3,000 港元支出，描述是「已付，排除收支」，钱已经付出去、减少了活期余额，但因为它被标记为不计入收支，没有进到这 10,000 里 。若只看现金进出，12月1日至12日的净流入是 7,000 港元。\n\n12月剩余（12/13–12/31）已登记的项目\n\n收入：3,000 港元，2026-12-28，记录为「已确定奖金」，归在工资收入，已按未来日期登记入账 。\n订阅：300 港元，2026-12-21，视频会员，月度、HKD，从活期账户扣款，下次扣款日正是这一天 。\n\nSource\nKind\nPosting date\nCash date\nFace amount\nCurrency\nIncluded net impact\nIncluded\nPosted\nSource id\nsubscription\nexpense\n2026-12-21\n2026-12-21\n300.00 HKD\nHKD\n-300.00 HKD\nfalse\nfalse\n[id]\ntransaction\nincome\n2026-12-28\n2026-12-28\n3,000.00 HKD\nHKD\n3,000.00 HKD\nfalse\ntrue\n[id]\n\n这两笔合计净增 2,700 港元，叠加现有 8,000 港元，12月31日收盘现金为 10,700 港元 ；除上述两项外，12月内没有其他已登记的收入或订阅扣款 。",
+        "verifier": "flagged",
+        "proof": "passed",
+        "issues": {
+          "UNCITED_VERIFIABLE_CLAIM": 5,
+          "BARE_QUANTITY": 18
+        },
+        "numeric_checked": 11,
+        "observed": {
+          "opening_cash": 8000,
+          "realized_net": 10000,
+          "income": 3000,
+          "income_day": 28,
+          "subscription": 300,
+          "subscription_day": 21
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 1,
+        "question": "请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。",
+        "status": "completed",
+        "duration": 7.002,
+        "tools": [
+          "update_running_summary",
+          "vql_describe:financial.projection",
+          "Skill:pf-finance-manager",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "观察日收盘可用现金: 8,000.00 HKD\n\n截至观察日净收支: 10,000.00 HKD\n\n订阅支出: 300.00 HKD · 2026-12-21\n\n收入: 3,000.00 HKD · 2026-12-28",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 4,
+        "observed": {
+          "opening_cash": 8000,
+          "realized_net": 10000,
+          "income": 3000,
+          "income_day": 28,
+          "subscription": 300,
+          "subscription_day": 21
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 2,
+        "question": "基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 12.387,
+        "tools": [
+          "vql_query:financial.projection!",
+          "vql_query:revise"
+        ],
+        "tool_failed": 1,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 2,
+        "question": "基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 6.099,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 3,
+        "question": "刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.81,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,900.00 HKD\n\n期末现金: 2,900.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6900,
+          "cash": 2900
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 3,
+        "question": "刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.858,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,900.00 HKD\n\n期末现金: 2,900.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6900,
+          "cash": 2900
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "timing",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。",
+        "status": "completed",
+        "duration": 19.408,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection,financial.projection!",
+          "vql_query:financial.projection,financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "本金: 4,000.00 HKD · 2026-12-19\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: -1,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n首次低于储备的日期: 2026-12-24\n\n本金: 4,000.00 HKD · 2026-12-29\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: 1,200.00 HKD\n\n最低日末现金日期: 2026-12-31\n\n首次低于储备的日期: 无",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 6,
+        "observed": {
+          "19": {
+            "cash": 1200,
+            "minimum": -1000,
+            "lowest_day": 27,
+            "first_negative": 24
+          },
+          "29": {
+            "cash": 1200,
+            "minimum": 1200,
+            "lowest_day": 31,
+            "first_negative": null
+          }
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "timing",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。",
+        "status": "completed",
+        "duration": 14.718,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection,financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "本金: 4,000.00 HKD · 2026-12-19\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: -1,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n首次低于储备的日期: 2026-12-24\n\n本金: 4,000.00 HKD · 2026-12-29\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: 1,200.00 HKD\n\n最低日末现金日期: 2026-12-31\n\n首次低于储备的日期: 无",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 6,
+        "observed": {
+          "19": {
+            "cash": 1200,
+            "minimum": -1000,
+            "lowest_day": 27,
+            "first_negative": 24
+          },
+          "29": {
+            "cash": 1200,
+            "minimum": 1200,
+            "lowest_day": 31,
+            "first_negative": null
+          }
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "limit",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？",
+        "status": "completed",
+        "duration": 20.014,
+        "tools": [
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "可追加支付上限: 2,500.00 HKD\n\n限制付款的最早日期: 2026-12-27\n\n按上限支付后最低日末现金: 500.00 HKD\n\n试算支付额: 2,501.00 HKD\n\n试算后最低日末现金: 499.00 HKD\n\n试算后首次低于储备的日期: 2026-12-27\n\n预测期最低日末现金: 3,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n期末现金: 5,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 6,
+        "observed": {
+          "capacity": 2500,
+          "lowest_day": 27,
+          "minimum": 500,
+          "minimum_if_one_more": 499
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "limit",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？",
+        "status": "completed",
+        "duration": 13.847,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "可追加支付上限: 2,500.00 HKD\n\n限制付款的最早日期: 2026-12-27\n\n按上限支付后最低日末现金: 500.00 HKD\n\n试算支付额: 2,501.00 HKD\n\n试算后最低日末现金: 499.00 HKD\n\n试算后首次低于储备的日期: 2026-12-27",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 4,
+        "observed": {
+          "capacity": 2500,
+          "lowest_day": 27,
+          "minimum": 500,
+          "minimum_if_one_more": 499
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      }
+    ]
+  },
+  "schema_only": {
+    "usage": {
+      "input_tokens": 2741946,
+      "cached_input_tokens": 2251770,
+      "output_tokens": 69914,
+      "reasoning_tokens": 46039,
+      "streams": 90
+    },
+    "rows": [
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 17.086,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "观察日收盘可用现金: 8,000.00 HKD\n\n截至观察日净收支: 10,000.00 HKD\n\n期末结余: 6,200.00 HKD\n\n期末现金: 4,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 4,
+        "observed": {
+          "surplus": 6200,
+          "cash": 4200
+        },
+        "correct": true,
+        "format_ok": false,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 15.447,
+        "tools": [
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 4,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 4200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 2,
+        "question": "旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 3.024,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 5200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 2,
+        "question": "旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 4.732,
+        "tools": [
+          "vql_query:revise!",
+          "vql_query:revise"
+        ],
+        "tool_failed": 1,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 5200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 3,
+        "question": "再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.822,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 3,
+        "question": "再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.43,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 4,
+        "question": "只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.242,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 2,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 2200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 4,
+        "question": "只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 3.25,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 2,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 2200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 5,
+        "question": "对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。",
+        "status": "completed",
+        "duration": 15.829,
+        "tools": [],
+        "tool_failed": 0,
+        "answer": "1,000 港元",
+        "verifier": "flagged",
+        "proof": "not_applicable",
+        "issues": {
+          "UNCITED_VERIFIABLE_CLAIM": 1,
+          "BARE_QUANTITY": 1
+        },
+        "numeric_checked": 0,
+        "observed": {
+          "delta": 1000
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 5,
+        "question": "对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。",
+        "status": "completed",
+        "duration": 11.058,
+        "tools": [],
+        "tool_failed": 0,
+        "answer": "1,000 港元",
+        "verifier": "flagged",
+        "proof": "not_applicable",
+        "issues": {
+          "UNCITED_VERIFIABLE_CLAIM": 1,
+          "BARE_QUANTITY": 1
+        },
+        "numeric_checked": 0,
+        "observed": {
+          "delta": 1000
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "single",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 29.293,
+        "tools": [
+          "Skill:pf-finance-manager",
+          "update_running_summary",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection_days",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 2,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "single",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 20.32,
+        "tools": [
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 1,
+        "question": "请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。",
+        "status": "completed",
+        "duration": 8.171,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "Skill:pf-finance-manager",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "观察日收盘可用现金: 8,000.00 HKD\n\n截至观察日净收支: 10,000.00 HKD\n\n期末现金: 10,700.00 HKD\n\n期末结余: 12,700.00 HKD\n\n订阅支出: 300.00 HKD · 2026-12-21\n\n收入: 3,000.00 HKD · 2026-12-28",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 6,
+        "observed": {
+          "opening_cash": 8000,
+          "realized_net": 10000,
+          "income": 3000,
+          "income_day": 28,
+          "subscription": 300,
+          "subscription_day": 21
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 1,
+        "question": "请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。",
+        "status": "completed",
+        "duration": 67.698,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection,financial.projection,financial.projection_events!",
+          "vql_query:financial.projection,financial.projection_events",
+          "vql_describe:transaction.default",
+          "vql_describe:subscription.default",
+          "vql_query:transaction.default,subscription.default!",
+          "vql_query:transaction.default",
+          "vql_query:subscription.default",
+          "vql_query:transaction.default",
+          "vql_query:account.default!",
+          "vql_query:account.default",
+          "Skill:citation",
+          "vql_query:reuse"
+        ],
+        "tool_failed": 3,
+        "answer": "2026年12月12日收盘，可用现金为 8,000 港元：账户只有「活期账户」，属流动资产、未被目标占款 。\n\n12月1日至12日的已计入净收支为 +10,000 港元：12月2日「工资」收入 12,000，12月5日「生活费」支出 2,000 。12月8日另有一笔 3,000 港元支出标注「已付，排除收支」，按该标记不计入收支，所以 +10,000 不含它。\n\n12月剩余已登记事项只有两笔，净额 +2,700 港元 \n\nPosting date\nKind\nSource\nFace amount\nIncluded net impact\n2026-12-21\nexpense\nsubscription\n300.00 HKD\n-300.00 HKD\n2026-12-28\nincome\ntransaction\n3,000.00 HKD\n3,000.00 HKD\n\n：\n\n已省略无法与查询结果逐项核对的表格。\n\n现金最低点出现在 12月21日，为 7,700 港元；月末现金为 10,700 港元 。该范围内没有其他卡账单或分期待付。",
+        "verifier": "flagged",
+        "proof": "passed",
+        "issues": {
+          "LEDGER_TABLE_REQUIRES_RESULT": 1,
+          "UNCITED_VERIFIABLE_CLAIM": 4,
+          "BARE_QUANTITY": 9
+        },
+        "numeric_checked": 11,
+        "observed": {
+          "opening_cash": 8000,
+          "realized_net": 10000,
+          "income": 3000,
+          "income_day": 28,
+          "subscription": 300,
+          "subscription_day": 21
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 2,
+        "question": "基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 23.141,
+        "tools": [
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection_days!",
+          "vql_query:revise",
+          "vql_query:reuse!",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 3,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 2,
+        "question": "基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 32.027,
+        "tools": [
+          "update_running_summary",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection!",
+          "vql_query:revise"
+        ],
+        "tool_failed": 3,
+        "answer": "月末结余（2026年12月）：7,200.00 HKD \n月末可用现金（2026-12-31 收盘）：3,200.00 HKD ",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 3,
+        "question": "刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 4.754,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,900.00 HKD\n\n期末现金: 2,900.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6900,
+          "cash": 2900
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 3,
+        "question": "刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 9.486,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "月末结余：6,900.00 HKD — 2026年12月1日至31日已计入收支净额 \n月末可用现金：2,900.00 HKD — 2026年12月31日收盘可用现金 ",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6900,
+          "cash": 2900
+        },
+        "correct": true,
+        "format_ok": false,
+        "qualified": false,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "first",
+        "case": "timing",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。",
+        "status": "completed",
+        "duration": 10.651,
+        "tools": [
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection,financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "本金: 4,000.00 HKD · 2026-12-19\n\n观察日收盘可用现金: 8,000.00 HKD\n\n期末结余: 7,200.00 HKD\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: -1,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n首次低于储备的日期: 2026-12-24\n\n本金: 4,000.00 HKD · 2026-12-29\n\n观察日收盘可用现金: 8,000.00 HKD\n\n期末结余: 7,200.00 HKD\n\n期末现金: 1,200.00 HKD\n\n预测期最低日末现金: 1,200.00 HKD\n\n最低日末现金日期: 2026-12-31\n\n首次低于储备的日期: 无",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 10,
+        "observed": {
+          "19": {
+            "cash": 1200,
+            "minimum": -1000,
+            "lowest_day": 27,
+            "first_negative": 24
+          },
+          "29": {
+            "cash": 1200,
+            "minimum": 1200,
+            "lowest_day": 31,
+            "first_negative": null
+          }
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "timing",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。",
+        "status": "failed",
+        "duration": 60.745,
+        "tools": [
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection,financial.projection_days,financial.projection,financial.projection_days!",
+          "vql_query:financial.projection,financial.projection_days,financial.projection,financial.projection_days",
+          "tool_result_fetch!",
+          "vql_query:financial.projection_days",
+          "Skill:citation"
+        ],
+        "tool_failed": 2,
+        "answer": "",
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "limit",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？",
+        "status": "completed",
+        "duration": 16.881,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "观察日收盘可用现金: 8,000.00 HKD\n\n期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD\n\n预测期最低日末现金: 3,000.00 HKD\n\n最低日末现金日期: 2026-12-27\n\n最低现金余量: 2,500.00 HKD\n\n可追加支付上限: 2,500.00 HKD\n\n限制付款的最早日期: 2026-12-27\n\n按上限支付后最低日末现金: 500.00 HKD\n\n试算支付额: 2,501.00 HKD\n\n试算后最低日末现金: 499.00 HKD\n\n试算后首次低于储备的日期: 2026-12-27",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 9,
+        "observed": {
+          "capacity": 2500,
+          "lowest_day": 27,
+          "minimum": 500,
+          "minimum_if_one_more": 499
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "limit",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？",
+        "status": "completed",
+        "duration": 31.39,
+        "tools": [
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection_days!",
+          "vql_query:financial.projection",
+          "vql_query:financial.projection_days",
+          "vql_query:financial.projection_days",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 2,
+        "answer": "可追加支付上限: 2,500.00 HKD\n\n限制付款的最早日期: 2026-12-27\n\n按上限支付后最低日末现金: 500.00 HKD\n\n试算支付额: 2,501.00 HKD\n\n试算后最低日末现金: 499.00 HKD\n\n试算后首次低于储备的日期: 2026-12-27",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 4,
+        "observed": {
+          "capacity": 2500,
+          "lowest_day": 27,
+          "minimum": 500,
+          "minimum_if_one_more": 499
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      }
+    ]
+  },
+  "tool_protocol": {
+    "usage": {
+      "input_tokens": 944359,
+      "cached_input_tokens": 671229,
+      "output_tokens": 34126,
+      "reasoning_tokens": 26184,
+      "streams": 34
+    },
+    "rows": [
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 26.954,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection!",
+          "vql_query:financial.projection",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 4,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 4200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均800港元。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "failed",
+        "duration": 1.211,
+        "tools": [],
+        "tool_failed": 0,
+        "answer": "",
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "error": "HTTP 402 insufficient_balance_error",
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 2,
+        "question": "旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 3.78,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 5,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 5200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 2,
+        "question": "旅行日均改成600港元，其他条件不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "blocked_by_previous_failure",
+        "duration": null,
+        "tools": [],
+        "tool_failed": null,
+        "answer": null,
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 3,
+        "question": "再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 3.285,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 7,200.00 HKD\n\n期末现金: 3,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 7200,
+          "cash": 3200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 3,
+        "question": "再加一笔29日偿还已有债务本金2,000港元，无利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "blocked_by_previous_failure",
+        "duration": null,
+        "tools": [],
+        "tool_failed": null,
+        "answer": null,
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 4,
+        "question": "只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "completed",
+        "duration": 2.397,
+        "tools": [
+          "vql_query:revise"
+        ],
+        "tool_failed": 0,
+        "answer": "期末结余: 6,200.00 HKD\n\n期末现金: 2,200.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 2,
+        "observed": {
+          "surplus": 6200,
+          "cash": 2200
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 1
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 4,
+        "question": "只把旅行日均恢复到800港元，保留刚才那笔还款。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "blocked_by_previous_failure",
+        "duration": null,
+        "tools": [],
+        "tool_failed": null,
+        "answer": null,
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "chain",
+        "step": 5,
+        "question": "对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。",
+        "status": "completed",
+        "duration": 3.972,
+        "tools": [
+          "vql_query:reuse"
+        ],
+        "tool_failed": 0,
+        "answer": "月末结余差额: 1,000.00 HKD",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 1,
+        "observed": {
+          "delta": 1000
+        },
+        "correct": true,
+        "format_ok": true,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "chain",
+        "step": 5,
+        "question": "对比最初的方案和第二个方案，旅行日均从800降到600时，月末结余增加了多少？只给差额和单位。",
+        "status": "blocked_by_previous_failure",
+        "duration": null,
+        "tools": [],
+        "tool_failed": null,
+        "answer": null,
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "single",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "failed",
+        "duration": 1.745,
+        "tools": [],
+        "tool_failed": 0,
+        "answer": "",
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "error": "HTTP 402 insufficient_balance_error",
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "single",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。29日另还一笔已有债务本金2,000港元，不计利息和费用。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "failed",
+        "duration": 1.297,
+        "tools": [],
+        "tool_failed": 0,
+        "answer": "",
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "error": "HTTP 402 insufficient_balance_error",
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 1,
+        "question": "请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。",
+        "status": "completed",
+        "duration": 27.166,
+        "tools": [
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection",
+          "vql_describe:financial.projection_events",
+          "vql_query:financial.projection_events",
+          "vql_describe:subscription.default",
+          "vql_query:subscription.default",
+          "vql_describe:transaction.default",
+          "vql_query:transaction.default",
+          "vql_query:transaction.default",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "观察日收盘可用现金: 8,000.00 HKD\n\n截至观察日净收支: 10,000.00 HKD\n\n期末结余: 12,700.00 HKD\n\n期末现金: 10,700.00 HKD\n\n订阅支出: 300.00 HKD · 2026-12-21\n\n收入: 3,000.00 HKD · 2026-12-28",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 6,
+        "observed": {
+          "opening_cash": 8000,
+          "realized_net": 10000,
+          "income": 3000,
+          "income_day": 28,
+          "subscription": 300,
+          "subscription_day": 21
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 1,
+        "question": "请读取我的账本，以2026年12月12日收盘为准，告诉我当时的可用现金、12月截至当天已计入的净收支，以及12月剩下已登记的收入和订阅各有多少、哪天发生？金额均为港元。",
+        "status": "failed",
+        "duration": 1.005,
+        "tools": [],
+        "tool_failed": 0,
+        "answer": "",
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "error": "HTTP 402 insufficient_balance_error",
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 2,
+        "question": "基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "failed",
+        "duration": 17.197,
+        "tools": [
+          "vql_query:financial.projection!"
+        ],
+        "tool_failed": 1,
+        "answer": "",
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "error": "HTTP 402 insufficient_balance_error",
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 2,
+        "question": "基于刚才账本的实际数据，13日到月底，20日至24日旅行日均600港元，其他日期日均200港元，日预算已包含你查到的订阅费。29日另还一笔已有债务本金2,000港元，不计费用，其他已登记收支照常发生，无其他收支。所有收支当天结算。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "blocked_by_previous_failure",
+        "duration": null,
+        "tools": [],
+        "tool_failed": null,
+        "answer": null,
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "ledger",
+        "step": 3,
+        "question": "刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "blocked_by_previous_failure",
+        "duration": null,
+        "tools": [],
+        "tool_failed": null,
+        "answer": null,
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "ledger",
+        "step": 3,
+        "question": "刚才那笔订阅费改为在日预算以外另付，其他都不变。只给月末结余和月末可用现金两个数字，标明各自名称和单位。",
+        "status": "blocked_by_previous_failure",
+        "duration": null,
+        "tools": [],
+        "tool_failed": null,
+        "answer": null,
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "timing",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。",
+        "status": "failed",
+        "duration": 42.786,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection,financial.projection",
+          "vql_query:financial.projection_days,financial.projection_days",
+          "vql_query:financial.projection,financial.projection!",
+          "vql_query:financial.projection,financial.projection"
+        ],
+        "tool_failed": 2,
+        "answer": "",
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "error": "HTTP 402 insufficient_balance_error",
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "timing",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果要偿还已有债务本金4,000港元，19日还和29日还分别会怎样？分别列出月末现金、最低日末现金及日期、第一次低于零的日期。只看日末，不计利息和手续费。",
+        "status": "failed",
+        "duration": 1.663,
+        "tools": [],
+        "tool_failed": 0,
+        "answer": "",
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "error": "HTTP 402 insufficient_balance_error",
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "first",
+        "case": "limit",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？",
+        "status": "completed",
+        "duration": 25.513,
+        "tools": [
+          "update_running_summary",
+          "Skill:pf-finance-manager",
+          "vql_describe:financial.projection",
+          "vql_query:financial.projection_days",
+          "vql_query:financial.projection"
+        ],
+        "tool_failed": 0,
+        "answer": "可追加支付上限: 2,500.00 HKD\n\n限制付款的最早日期: 2026-12-27\n\n按上限支付后最低日末现金: 500.00 HKD\n\n试算支付额: 2,501.00 HKD\n\n试算后最低日末现金: 499.00 HKD\n\n试算后首次低于储备的日期: 2026-12-27",
+        "verifier": "passed",
+        "proof": "passed",
+        "issues": {},
+        "numeric_checked": 4,
+        "observed": {
+          "capacity": 2500,
+          "lowest_day": 27,
+          "minimum": 500,
+          "minimum_if_one_more": 499
+        },
+        "correct": true,
+        "format_ok": null,
+        "qualified": true,
+        "successful_revisions": 0
+      },
+      {
+        "trial": "second",
+        "case": "limit",
+        "step": 1,
+        "question": "按下面的假设单独测算，不用查我的账本。今天是2026年12月12日，今天收盘可用现金8,000港元，本月截至今天净收支为正10,000港元，28日还会到账3,000港元。13日至31日，20日至24日旅行，其他日子每天花200港元，日预算已包含21日扣的300港元订阅费。未来收支均当日结算，没有其他收支。旅行日均600港元。如果12月19日要额外还一笔本金，要求从明天到月底每天日末至少留500港元，最多能还多少？哪天最紧？多还1港元会怎样？",
+        "status": "failed",
+        "duration": 15.418,
+        "tools": [
+          "Skill:pf-finance-manager!",
+          "vql_describe:financial.projection"
+        ],
+        "tool_failed": 1,
+        "answer": "",
+        "verifier": null,
+        "proof": null,
+        "issues": null,
+        "numeric_checked": null,
+        "error": "HTTP 402 insufficient_balance_error",
+        "observed": {},
+        "correct": false,
+        "format_ok": null,
+        "qualified": false,
+        "successful_revisions": 0
+      }
+    ]
+  }
+}

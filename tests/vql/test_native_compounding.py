@@ -8,7 +8,7 @@ from tests.support.vql_projection import scalar_datasets
 from tests.support.vql_publication import NativeRuntime
 from tests.vql.test_domain_protocol import engine
 from tests.vql.test_native_sources_postgres import replay
-from vestry.attribution.formula_semantics import (
+from vestry.quantities.formula_semantics import (
     SCALAR_QUANTITY_SIGNATURE,
     evaluate_decimal_expression,
     infer_formula_quantity_signature,

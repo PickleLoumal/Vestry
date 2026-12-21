@@ -89,3 +89,21 @@ def test_guardian_does_not_rehash_already_validated_answer(monkeypatch):
         duplicate_hash_check,
     )
     assert GuardianAgent().validate(answer).is_valid
+
+
+def test_saved_value_without_override_cannot_gain_a_different_display():
+    from pathlib import Path
+
+    path = Path(__file__).parents[1] / "fixtures/typed_table_claim_context.json"
+    document = json.loads(path.read_text())["answer"]["document"]
+    decoded = AnswerDocument.model_validate_json(json.dumps(document))
+    current = decoded.model_dump(mode="json")
+    cell = next(
+        inline
+        for block in current["blocks"] if block["type"] == "table"
+        for row in block["rows"] for field in row for inline in field["inlines"]
+        if inline["type"] == "evidence_value"
+    )
+    cell["display_value"] = "modified"
+    with pytest.raises(ValidationError, match="digest"):
+        AnswerDocument.model_validate_json(json.dumps(current))

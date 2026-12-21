@@ -119,6 +119,10 @@ class PostedTransactionFields(BaseModel):
     transaction_type: TransactionTypeValue
     amount: Decimal = Field(strict=False, allow_inf_nan=False)
     currency: str = Field(pattern=r"^[A-Z]{3}$")
+    original_amount: Decimal | None = Field(
+        default=None, strict=False, allow_inf_nan=False
+    )
+    original_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     exclude_from_ei: bool
     exclude_from_budget: bool
     transaction_date: date = Field(strict=False)

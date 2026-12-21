@@ -9,11 +9,11 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel
 
-from vestry.attribution.formula_semantics import (
+from vestry.financial_formulas import PERIODIC_FORMULAS
+from vestry.quantities.formula_semantics import (
     QUANTITY_SCALE_CONVERSIONS,
     round_places,
 )
-from vestry.financial_formulas import PERIODIC_FORMULAS
 from vestry.vql import VQL_DECIMAL_PRECISION
 
 
@@ -56,6 +56,7 @@ class RelationCall:
 class MetricExpression:
     expression: str
     operands: dict[str, Operand | RelationCall]
+    has_quantity_literal: bool = False
 
     @property
     def references(self):
@@ -291,10 +292,17 @@ def _bind_expression(expression, *, source, identifiers) -> MetricExpression:
             else:
                 self.reference(node)
 
+    # Capture typed premises before nested expressions are lowered to SQL.
+    has_quantity_literal = any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "quantity"
+        for node in ast.walk(tree)
+    )
     References().visit(tree)
     if isinstance(tree.body, (ast.Name, ast.Attribute)):
         # Parentheses and spelling do not turn a field projection into arithmetic.
         return MetricExpression("x0", operands)
     for start, end, replacement in sorted(replacements, reverse=True):
         raw = raw[:start] + replacement + raw[end:]
-    return MetricExpression(raw.decode(), operands)
+    return MetricExpression(raw.decode(), operands, has_quantity_literal)

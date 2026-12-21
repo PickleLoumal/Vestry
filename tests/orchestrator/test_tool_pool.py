@@ -451,6 +451,8 @@ def test_deepseek_snapshot_uses_only_wire_supported_request_tools() -> None:
 
     assert unsupported_only.provider_tools() == []
     assert unsupported_only.wire_tools == ()
+    assert unsupported_only.exposed_tool_defs == ()
+    assert [td.name for td in mixed.exposed_tool_defs] == ["quant_get_balance"]
     assert unsupported_only.get_tool_def("x_search") is not None
     assert mixed.provider_tools() == [
         {

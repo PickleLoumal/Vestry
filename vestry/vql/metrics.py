@@ -11,16 +11,16 @@ from vestry.attribution.contracts import (
     EvidenceDerivationInput,
     LiteralSemanticKey,
 )
-from vestry.attribution.financial_evidence import format_quantity
-from vestry.attribution.formula_semantics import (
-    declared_quantity_signature,
-)
 from vestry.attribution.scope import scope_fingerprint
-from vestry.attribution.semantic_context import aggregate_context, derivation_origin
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     VerifiableDerivationObservation,
 )
+from vestry.quantities.display import format_quantity
+from vestry.quantities.formula_semantics import (
+    declared_quantity_signature,
+)
+from vestry.quantities.semantic_context import aggregate_context, derivation_origin
 from vestry.vql import VQL_DECIMAL_PRECISION
 from vestry.vql.quantity_types import field_quantity_shape, resolved_shape
 from vestry.vql.results import combined_result_status
@@ -33,6 +33,9 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
     )
     operands = []
     scopes = {}
+    # An explicit quantity literal is a new premise. Scalar coefficients keep
+    # the source units and do not introduce a new financial observation.
+    grounded = bool(metric.bound.operands) and not metric.bound.has_quantity_literal
     source_paths = []
     for name, selector in metric.bound.operands.items():
         source = items[selector.source]
@@ -69,8 +72,14 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
         metadata = original.metadata if original is not None else {}
         scope = metadata.get("scope_payload") or source["scope"]
         if scope.get("scope_kind") == "named_metric":
+            grounded = grounded and scope.get("grounded") is True
             scopes.update(scope["inputs"])
         else:
+            grounded = grounded and (
+                original is not None
+                and original.source_authority != "parametric_unattributed"
+                and original.semantic_role != "formula_constant"
+            )
             # The derivation edges own expression topology. A scope owns the
             # original selections, not recursively copied parent calculations.
             # Reuse the producer's identity; do not hash each operand again.
@@ -116,7 +125,29 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
             per_unit=shape.get("per_unit"),
         )
     measure = shape.get("measure")
-    if expression == "x0" and metric.scenario_id is None and operands:
+    label = (output.get("plan") or {}).get("publish", {}).get(metric.name)
+    selected_relation = None
+    labels = {}
+    if expression == "x0" and operands and label:
+        selector = next(iter(metric.bound.operands.values()))
+        source = items[selector.source]
+        column = source["columns"][selector.field]
+        if locales := column.get("labels"):
+            # A field selection keeps the source derivation and semantic identity.
+            # Only the display language is authored by the caller.
+            labels = {"en": column["label"], **locales}
+            language = (
+                label
+                if label in labels
+                else (
+                    "zh"
+                    if any("\u4e00" <= char <= "\u9fff" for char in label)
+                    else "en"
+                )
+            )
+            label = labels.get(language, column["label"])
+            selected_relation = source.get("relation")
+    if expression == "x0" and operands and not (metric.scenario_id or label):
         selector = next(iter(metric.bound.operands.values()))
         return _field_projection(
             items[selector.source], selector.field, operands[0].locator
@@ -130,6 +161,7 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
         raise ValueError("Metric inputs belong to different ledgers")
     scope = {
         "scope_kind": "named_metric",
+        "grounded": grounded,
         "ledger_id": next(iter(ledger_ids), None),
         "expression": metric.expression,
         "inputs": scopes,
@@ -149,7 +181,7 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
         source_authority="current_run_derivation",
         **derivation_origin(operands, scenario_id=metric.scenario_id),
         **({"semantic_role": "formula_constant"} if not metric.bound.operands else {}),
-        label=metric.name,
+        label=label or metric.name,
         locator=locator,
         numeric_value=value,
         literal=CanonicalLiteral(
@@ -187,17 +219,20 @@ def bind_metric(metric, items, observations, output, value, quantity_type, coord
             "scope_fingerprint": identity,
             "source_scope_locator": scope_locator,
             "selection_kind": "named_metric",
+            **({"labels": labels} if labels else {}),
             "operand_count": len(metric.bound.operands),
             **({"value_state": "undefined"} if value is None else {}),
         },
     )
     return {
+        **({"relation": selected_relation} if selected_relation else {}),
         "rows": [{"key": identity, "cells": {"value": locator}}],
         "source_paths": list(dict.fromkeys(source_paths)),
         "columns": {
             "value": {
                 "type": "quantity",
-                "label": metric.name,
+                "label": label or metric.name,
+                **({"labels": labels} if labels else {}),
                 "description": metric.expression,
                 "unit": unit,
                 "currency": currency,

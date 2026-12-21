@@ -86,7 +86,9 @@ def test_prompt_contains_selected_identity_without_a_second_ledger_data_source(
 
     prompt = build_unified_system_prompt(
         skill_runtime_section="EXISTING SKILL CATALOG",
-        permissions=PermissionSummary(unlimited=unlimited),
+        permissions=PermissionSummary(
+            ledger_tools=("vql_write" if unlimited else "vql_propose",)
+        ),
         environment=SessionEnvironment(
             active_ledger_id="ledger-selected",
             mentions=({"label": "Card", "id": "selected-card"},),

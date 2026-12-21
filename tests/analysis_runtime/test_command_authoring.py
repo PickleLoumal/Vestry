@@ -77,6 +77,7 @@ def _calculation_context(
         return (snapshot,)
 
     return ToolRuntimePreparationContext(
+        declares=frozenset().__contains__,
         attribution_run=run,
         evidence_resolver=EvidenceAuthoringResolver.from_snapshot(run.freeze()),
         invocation=SimpleNamespace(

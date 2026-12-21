@@ -61,6 +61,21 @@ class InstallmentScheduleEntry:
     fee: Decimal
 
 
+def installment_posting_reference(
+    installment_id: str, payment_number: int, *, fee: bool = False
+) -> str:
+    provider = "installment_fee" if fee else "installment"
+    return f"{provider}:{installment_id}:{payment_number}"
+
+
+def installment_occurrence_key(
+    installment_id: str, payment_number: int, due_date: date, *, fee: bool = False
+) -> str:
+    """Identity uses the contractual due date, even when paid early or late."""
+    root = f"installment:{installment_id}:{payment_number}:{due_date.isoformat()}"
+    return f"{root}:fee" if fee else root
+
+
 def persisted_installment_schedule(row: dict) -> list[dict]:
     """Canonical schedule projection for both legacy uniform and amended plans.
 

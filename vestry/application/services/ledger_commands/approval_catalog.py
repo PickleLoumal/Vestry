@@ -46,7 +46,6 @@ class ProposalCommand(CommandDefinition):
             "domain": self.domain,
             "action": self.action,
             "execution": "proposal",
-            "tool": "vql_propose",
             "parameters": schema_resource(
                 parameter_schema(self.parameters),
                 f"proposal/{self.domain}/{self.action}",

@@ -45,12 +45,12 @@ from vestry.attribution.contracts import (
     StructuredValue,
     TextSimilarityDerivationDraft,
 )
-from vestry.attribution.formula_semantics import DECLARED_UNIT_DIMENSIONS
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
     parse_visible_quantities,
 )
 from vestry.attribution.scope import FrozenScope, ScopePool
+from vestry.quantities.formula_semantics import DECLARED_UNIT_DIMENSIONS
 
 _CURRENCY_UNITS = frozenset({"currency", "money"})
 _PERCENT_UNITS = frozenset({"%", "pct", "percent", "percentage"})
@@ -326,12 +326,9 @@ def canonical_tool_result_hash(*, tool_name: str, payload: dict[str, Any]) -> st
     """Seal an already normalized source payload without normalizing it again."""
 
     if tool_name == "vql":
-        from vestry.vql.observation_storage import observation_records
+        from vestry.vql.observation_storage import logical_proof_payload
 
-        # The proof identity covers logical facts, not their physical encoding.
-        # This retains the original JSON digest across the columnar migration
-        # without rewriting historical evidence IDs or answer graph references.
-        payload = {**payload, "observations": observation_records(payload)}
+        payload = logical_proof_payload(payload)
     canonical = json.dumps(
         {
             "tool_name": tool_name,

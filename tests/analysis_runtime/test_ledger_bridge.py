@@ -281,10 +281,17 @@ async def test_native_catalog_describes_executable_contracts_without_financial_r
         build_domain_engine(None), build_command_executor(None)
     )
 
+    from types import SimpleNamespace
+
+    writer = "vql_write" if writable else "vql_propose"
+    context = SimpleNamespace(
+        invocation=SimpleNamespace(unlimited=writable),
+        declares={"vql_query", writer}.__contains__,
+    )
+
     async def describe(**selectors):
-        return await describe_tool.handler(
-            {"selectors": selectors, "unlimited": writable}
-        )
+        prepared = describe_tool.runtime.prepare_arguments(selectors, context)
+        return await describe_tool.handler(prepared.handler_arguments)
 
     index = await describe()
     assert index["protocol"] == "vql/1"
@@ -305,7 +312,7 @@ async def test_native_catalog_describes_executable_contracts_without_financial_r
             described = await describe(domain=domain, action=action)
             command = described["commands"][f"{domain}.{action}"]
             assert command["execution"] == "proposal"
-            assert command["tool"] == "vql_propose"
+            assert described["tools"] == {"commands": "vql_propose"}
             assert command["parameters"]["properties"]
         return
     assert {

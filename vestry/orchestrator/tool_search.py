@@ -16,7 +16,6 @@ from vestry.orchestrator.tool_pool import (
     MAX_ACTIVE_SEARCHABLE_SCHEMA_BYTES,
     ToolPoolRequest,
     ToolRegistry,
-    is_discoverable_tool_admitted,
     is_tool_admitted,
 )
 
@@ -82,8 +81,7 @@ class CapabilitySearchIndex:
                 (
                     tool
                     for tool in registry.tool_defs
-                    if tool.catalog.exposure == "searchable"
-                    or (tool.is_native and tool.catalog.exposure == "direct")
+                    if tool.catalog.exposure != "internal"
                 ),
                 key=lambda tool: (tool.catalog.namespace, tool.name),
             )
@@ -148,11 +146,9 @@ class CapabilitySearchIndex:
             scoped_refs = matches if scoped_refs is None else scoped_refs & matches
 
         def available(tool: ToolDef) -> bool:
-            return (scoped_refs is None or tool.tool_ref in scoped_refs) and (
-                is_tool_admitted(tool, request)
-                if tool.is_native
-                else is_discoverable_tool_admitted(tool, request)
-            )
+            return (
+                scoped_refs is None or tool.tool_ref in scoped_refs
+            ) and is_tool_admitted(tool, request)
 
         known_name = exact or query
         exact_match = self.registry.resolve_ref(known_name) or self.registry.get(
@@ -264,16 +260,19 @@ class CapabilitySearchHandler:
             namespace=namespace,
             exact=exact,
             offset=offset,
-            limit=limit,
+            limit=limit + 1,
             request=self._request,
             plugin_filters=normalized["plugin_filters"],
         )
         # Schemas are loaded as native tool declarations, not repeated in results.
+        has_more = len(matches) > limit
+        matches = matches[:limit]
         results = []
-        accepted_matches = []
+        grants = []
         omitted = []
         result_bytes = 0
         schema_bytes = 0
+        grant_source = confidence if confidence in {"exact", "browse"} else "bm25"
         server_contexts: dict[tuple[str, str], dict[str, Any]] = {}
         for score, tool_def in matches:
             payload = tool_search_result_payload(tool_def, score=score)
@@ -304,29 +303,22 @@ class CapabilitySearchHandler:
                 omitted.append(tool_def.tool_ref)
                 continue
             results.append(payload)
-            accepted_matches.append((score, tool_def))
+            if tool_def.catalog.exposure == "searchable":
+                grants.append(
+                    {
+                        "tool_ref": tool_def.tool_ref,
+                        "schema_digest": tool_def.schema_digest,
+                        "catalog_revision": self._discovery_catalog_revision,
+                        "source": grant_source,
+                    }
+                )
             if context is not None:
                 server_contexts[context_key] = context
             result_bytes += size
             schema_bytes += schema_size
-        consumed = len(matches)
-        has_more = confidence != "exact" and consumed == limit
-        matches = accepted_matches
-        grants = [
-            {
-                "tool_ref": tool_def.tool_ref,
-                "schema_digest": tool_def.schema_digest,
-                "catalog_revision": self._discovery_catalog_revision,
-                "source": "bm25"
-                if confidence not in {"exact", "browse"}
-                else confidence,
-            }
-            for _, tool_def in matches
-            if tool_def.catalog.exposure == "searchable"
-        ]
         status = "partial" if omitted else "ready"
         return {
-            "summary": f"Found {len(results)} callable capabilities.",
+            "summary": f"Found {len(results)} matching tools.",
             "query": query,
             "namespace": namespace,
             **normalized["plugin_filters"],
@@ -335,7 +327,7 @@ class CapabilitySearchHandler:
             "catalog_revision": self._discovery_catalog_revision,
             "confidence": confidence,
             "status": status,
-            "next_offset": offset + consumed if has_more else None,
+            "next_offset": offset + limit if has_more else None,
             **(
                 {"server_contexts": list(server_contexts.values())}
                 if server_contexts
@@ -388,10 +380,9 @@ def tool_search_result_payload(
         "namespace": tool_def.catalog.namespace,
         "description": tool_def.render_description(),
         **(
-            {"execution": "provider_native", "already_available": True}
-            if tool_def.is_native
-            else {}
+            {"already_available": True} if tool_def.catalog.exposure == "direct" else {}
         ),
+        **({"execution": "provider_native"} if tool_def.is_native else {}),
         "schema_digest": tool_def.schema_digest,
         "readiness": tool_def.catalog.readiness,
         "permission_class": tool_def.catalog.permission_class,
@@ -412,10 +403,15 @@ def _search_document(tool_def: ToolDef) -> ToolSearchDocument:
         return tool_def._search_document
     terms = _weighted_terms(tool_def)
     document = ToolSearchDocument(
-        schema_bytes=len(
-            json.dumps(
-                tool_def.render_tool(), ensure_ascii=False, separators=(",", ":")
-            ).encode("utf-8")
+        # Only deferred declarations consume the discovery budget.
+        schema_bytes=(
+            len(
+                json.dumps(
+                    tool_def.render_tool(), ensure_ascii=False, separators=(",", ":")
+                ).encode("utf-8")
+            )
+            if tool_def.catalog.exposure == "searchable"
+            else 0
         ),
         terms=MappingProxyType(terms),
         length=sum(terms.values()),

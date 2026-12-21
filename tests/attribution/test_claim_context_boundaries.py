@@ -124,7 +124,9 @@ def test_saved_history_table_passes_column_and_row_scope_to_semantic_evaluation(
         for a in answer.attribution.assessments
     )
     assert all(edge.formula_id for edge in answer.attribution.edges)
-    assert all(span.quote == "7,370.80 HKD" for span in answer.attribution.answer_spans)
+    assert [span.quote for span in answer.attribution.answer_spans] == [
+        "+7,370.80 HKD", "+7,370.80 HKD"
+    ]
     assert not GuardianAgent().validate(answer).issues
     assert AttributedAnswer.model_validate_json(answer.model_dump_json()) == answer
 
@@ -221,8 +223,17 @@ def test_external_cadence_is_preserved_as_separate_authored_text(suffix):
     check = GuardianAgent().validate(answer)
     assert check.checked_mention_count == 1
     assert not check.issues
-    assert answer.document.plain_text.startswith("Payment: 100.00 HKD/month")
-    assert answer.document.plain_text != "Payment: 100.00 HKD/month."
+    # The adjacent authored cadence is presented once, outside the value.
+    visible_suffix = suffix.replace("**", "").replace("`", "")
+    assert answer.document.plain_text == f"Payment: 100.00 HKD{visible_suffix}."
+    (value,) = (
+        leaf
+        for leaf in answer.document.blocks[0].inlines
+        if leaf.type == "evidence_value"
+    )
+    assert value.display_value == "100.00 HKD"
+    assert answer.attribution.evidence[0].display_value == "100.00 HKD/month"
+    assert answer.attribution.evidence[0].quantity.per_unit == "month"
 
 
 @pytest.mark.parametrize("label", ["100 HKD/month", "100 USD", "100%", "100 HKD/year"])

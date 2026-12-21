@@ -289,22 +289,18 @@ async def test_evidence_checking_tracks_publication(failure):
         if failure == "agent":
             raise RuntimeError("Agent failed")
 
-        async def load_skill():
-            await release_check.wait()
-            if failure == "review":
-                raise RuntimeError("Review failed")
-            return "Cite each field."
-
         review = TurnEvidenceReview(
             run=AttributionRun.open(run_id=run_id, session_id="session-1"),
             user_id=None,
             ledger_id=None,
             snapshot_sink=AsyncMock(),
-            reload_citation_skill=load_skill,
             start_checking=context.start_evidence_checking,
         )
         decision = await review.review("Expense 【cite:v1】", {}, allow_revision=True)
         assert decision.action == "revise"
+        await release_check.wait()
+        if failure == "review":
+            raise RuntimeError("Review failed")
         return await base(context)
 
     async def verify(context, outcome):

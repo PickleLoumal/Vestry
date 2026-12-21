@@ -116,7 +116,10 @@ async def test_invalid_call_is_repairable_without_replaying_valid_sibling(
 
 
 @pytest.mark.asyncio
-async def test_repeated_invalid_arguments_use_existing_progress_bound() -> None:
+@pytest.mark.parametrize("empty_closeout", [False, True])
+async def test_repeated_invalid_arguments_use_existing_progress_bound(
+    empty_closeout,
+) -> None:
     executed = []
 
     @_runtime_tool_handler
@@ -137,25 +140,31 @@ async def test_repeated_invalid_arguments_use_existing_progress_bound() -> None:
                 ]
                 for index in range(2)
             ],
-            [
+            [ResponseCompleted(response_id="empty", usage={})]
+            if empty_closeout
+            else [
                 *assistant_message_events("The calculation is unavailable."),
                 ResponseCompleted(response_id="answer", usage={}),
             ],
         ]
     )
-    events = []
-    async for event in ModelToolLoop(
+    stream = ModelToolLoop(
         client=client,
         tool_registry=_tool_snapshot({"calculate": calculate}),
         progress_policy=LoopProgressPolicy(
             max_provider_turns=20, max_empty_responses=1
         ),
-    ).run(model="test", input=[{"role": "user", "content": "Calculate."}]):
-        events.append(event)
+    ).run(model="test", input=[{"role": "user", "content": "Calculate."}])
+    if empty_closeout:
+        with pytest.raises(RuntimeError, match="no complete action or answer"):
+            async for _ in stream:
+                pass
+    else:
+        events = [event async for event in stream]
+        assert any(isinstance(event, RuntimeCompleted) for event in events)
     assert executed == []
     assert len(client.create_calls) == 3
     assert client.create_calls[-1]["tool_choice"] == "none"
-    assert any(isinstance(event, RuntimeCompleted) for event in events)
 
 
 @pytest.mark.asyncio

@@ -43,6 +43,13 @@ def tag_positions(payload):
 def transaction_relations(provider):
     columns = columns_for_model(PostedTransactionRecord)
     columns["amount"] = {**columns["amount"], "currency_field": "currency"}
+    columns["original_amount"] = {
+        **columns["original_amount"],
+        "currency_field": "original_currency",
+        "unit": "currency",
+        "measure": "original_amount",
+        "description": "Original amount recorded at foreign-currency settlement.",
+    }
     columns["reporting_amount.amount"] = {
         **columns["reporting_amount.amount"],
         "currency_field": "reporting_amount.currency",
@@ -187,7 +194,7 @@ def transaction_relations(provider):
                 "as_of": args.as_of.isoformat(),
                 "end_date": args.as_of.isoformat(),
                 "timezone": get_actor_timezone(),
-                "basis": "posted_original_currency",
+                "basis": "posted_account_currency",
                 "known_at": args.known_at.isoformat() if args.known_at else None,
                 **({"relational_predicates": selection.scope()} if selection else {}),
                 **({"entry_kind": entry_kind} if entry_kind else {}),
@@ -291,8 +298,9 @@ def transaction_relations(provider):
             ),
             meaning=(
                 "Posted journal revisions on or before as_of, at optional known_at, "
-                "in original "
-                "currency, with reporting_amount valued at each transaction date "
+                "with amount in the posting currency and original_amount in "
+                "original_currency for FX transactions. reporting_amount is valued "
+                "at each transaction date "
                 "in the current ledger reporting currency. known_at limits the "
                 "revisions and FX observations published through that instant. "
                 "Stored account and linked contract identities, exact "

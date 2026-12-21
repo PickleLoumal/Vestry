@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import replace
 from graphlib import TopologicalSorter
 from typing import get_args, get_origin
 from uuid import uuid4
@@ -14,7 +15,7 @@ from vestry.orchestrator.tool_contract import (
     ToolInputRepairError,
 )
 from vestry.query_session import read_source, result_in_session
-from vestry.vql.contracts import Program, Query, Selection
+from vestry.vql.contracts import Program, Query, ScenarioRevision, Selection
 from vestry.vql.observation_storage import observation_records
 
 _execution_context = ContextVar("vql_execution_context", default=None)
@@ -54,8 +55,8 @@ class CommittedResultError(RuntimeError):
 async def publish_vql_result(arguments, bundle, context):
     """Capture the native proof and assign field handles before returning to code."""
     from vestry.attribution.source_snapshot import ToolResultProofRef
+    from vestry.vql.receipts import PublishedResult
     from vestry.vql.results import (
-        PublishedResult,
         bind_captured_evidence,
         result_observations,
     )
@@ -337,15 +338,23 @@ def _validation_error(
     return ToolInputRepairError("Invalid VQL plan", details={"errors": errors})
 
 
-def relation_program(arguments, catalog):
+def relation_program(arguments, catalog, *, deliver=None):
     selection = dict(arguments)
     domain = selection.pop("domain")
     view = selection.pop("view", "default")
     query = {
-        "name": "source", "domain": domain, "view": view,
+        "name": "source",
+        "domain": domain,
+        "view": view,
         "parameters": selection.pop("parameters", {}),
         "all_rows": selection.pop("all_rows", False),
     }
+    if "fresh" in selection:
+        query["fresh"] = selection.pop("fresh")
+    if deliver is not None:
+        if selection:
+            raise ToolInputRepairError("Select projection fields in deliver only")
+        return {"queries": [{**query, "name": "plan"}], "deliver": deliver}
     if (
         isinstance(domain, str)
         and isinstance(view, str)
@@ -359,7 +368,10 @@ def relation_program(arguments, catalog):
         if not selection and tuple(relation.columns) == tuple(relation.default_columns):
             return {"queries": [{**query, "name": "selected"}]}
         selection["columns"] = list(relation.default_columns)
-    return {"queries": [query], "views": [{"name": "selected", "source": "source", **selection}]}
+    return {
+        "queries": [query],
+        "views": [{"name": "selected", "source": "source", **selection}],
+    }
 
 
 def parse_vql_program(arguments, *, direct=False, prefix=()):
@@ -372,23 +384,55 @@ def parse_vql_program(arguments, *, direct=False, prefix=()):
         ) from exc
 
 
-async def prepare_vql(arguments, context, *, engine):
+async def prepare_vql(arguments, context, *, engine, deliver=None):
     """Bind the graph to the run's selected sources and authenticated proofs."""
     from vestry.orchestrator.runtime_context import get_suggestion_sources
 
     sources = get_suggestion_sources()
     if sources is not None and "ledger" not in sources:
         raise PermissionError("Ledger is not selected for this suggestion run")
+    revised_source = None
+    revision = arguments if isinstance(arguments, ScenarioRevision) else None
+    if revision is not None:
+        from vestry.vql.projection_history import ProjectionHistory, bind_revision
+
+        history = ProjectionHistory(
+            context.attribution_run.reference_index().result_roots.values(),
+            ledger_id=context.invocation.ledger_id,
+        )
+        try:
+            result_id = history.select(revision)
+        except ValueError as exc:
+            raise ToolInputRepairError(str(exc)) from exc
+        revision = revision.model_copy(update={"result_id": result_id})
+        (bundle, name), _, _ = await resolve_vql_result(result_id, context)
+        if bundle["items"][name]["result_id"] != revision.result_id:
+            raise ToolInputRepairError("The calculation does not own this result")
+        try:
+            arguments, revised_source, witnesses = bind_revision(
+                revision,
+                ledger_id=context.invocation.ledger_id,
+                run=context.attribution_run,
+                catalog=engine.catalog,
+                bundle=bundle,
+                name=name,
+            )
+        except ValueError as exc:
+            raise ToolInputRepairError(f"Invalid scenario revision: {exc}") from exc
     direct = (
         isinstance(arguments, dict)
         and "domain" in arguments
         and arguments.keys().isdisjoint((*Program.model_fields, "name", "source"))
     )
+    if deliver is not None and not direct:
+        raise ToolInputRepairError("Put deliver inside program for a query graph")
     plan = (
         arguments
         if isinstance(arguments, Program)
         else parse_vql_program(
-            relation_program(arguments, engine.catalog) if direct else arguments,
+            relation_program(arguments, engine.catalog, deliver=deliver)
+            if direct
+            else arguments,
             direct=direct,
         )
     )
@@ -431,6 +475,17 @@ async def prepare_vql(arguments, context, *, engine):
             proofs[proof.snapshot_id] = proof
     try:
         query = engine.prepare(plan, reused=resolved, evidence_bindings=bindings)
+        if revised_source is not None:
+            query = replace(query, revised_source=revised_source)
+        elif any(read.relation.revise for read in query.plan.reads):
+            from vestry.vql.projection_history import ProjectionHistory
+
+            run = context.attribution_run
+            history = ProjectionHistory(
+                run.reference_index().result_roots.values(),
+                ledger_id=context.invocation.ledger_id,
+            )
+            history.validate_reads(query.plan.reads, run.run_id)
         if exports := query.plan.detail_exports:
             outputs = ", ".join(dict.fromkeys(repr(name) for name, _ in exports))
             sources = ", ".join(
@@ -457,17 +512,25 @@ async def prepare_vql(arguments, context, *, engine):
     return PreparedToolArguments(
         handler_arguments={"query": query},
         snapshot_arguments=(
-            plan.model_dump(mode="json", exclude_unset=True)
+            {
+                "revise": revision.model_dump(mode="json"),
+                **({"deliver": deliver.model_dump(mode="json")} if deliver else {}),
+                **({"source_bindings": witnesses} if witnesses else {}),
+            }
+            if revision is not None
+            else plan.model_dump(mode="json", exclude_unset=True)
             if isinstance(arguments, Program)
+            else {**arguments, "deliver": deliver.model_dump(mode="json")}
+            if deliver is not None
             else arguments
         ),
         input_proof_refs=tuple(s.snapshot_id for s in proofs.values()),
     )
 
 
-async def execute_vql(program, context, *, engine):
+async def execute_vql(program, context, *, engine, deliver=None):
     """Run and publish a read inside the active owner's scoped query session."""
-    prepared = await prepare_vql(program, context, engine=engine)
+    prepared = await prepare_vql(program, context, engine=engine, deliver=deliver)
     bundle = await engine.execute_prepared(prepared.handler_arguments["query"])
     return await publish_vql_result(prepared.snapshot_arguments, bundle, context)
 

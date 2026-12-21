@@ -14,6 +14,8 @@ from typing import Any
 from sqlalchemy import select
 
 from vestry.application.services.installment_policy import (
+    installment_occurrence_key,
+    installment_posting_reference,
     persisted_installment_schedule,
 )
 from vestry.ledger.db import session_scope
@@ -170,8 +172,14 @@ async def load_budget_commitments(
     seen: set[str] = set()
     rates: dict[str, Decimal | None] = {}
 
-    async def add(root, key, due, amount, source_currency, kind, tags):
-        if key in seen or key in posted_refs or not start <= due <= end:
+    async def add(
+        root, key, due, amount, source_currency, kind, tags, *, posting_ref=None
+    ):
+        if (
+            key in seen
+            or (posting_ref or key) in posted_refs
+            or not start <= due <= end
+        ):
             return
         seen.add(key)
         if source_currency not in rates:
@@ -281,24 +289,24 @@ async def load_budget_commitments(
                 continue
             # Canonical posting puts principal in the contract category, whereas
             # the separate finance fee has no category. Do not assign it here.
-            if not respect_budget_exclusion or not row.exclude_from_budget:
+            due = date.fromisoformat(entry["due_date"])
+            number = entry["sequence"]
+            for fee in (False, True):
+                if not fee and respect_budget_exclusion and row.exclude_from_budget:
+                    continue
+                amount = Decimal(entry["fee" if fee else "principal"])
+                if not amount:
+                    continue
                 await add(
-                    root,
-                    f"installment:{row.id}:{entry['sequence']}",
-                    date.fromisoformat(entry["due_date"]),
-                    Decimal(entry["principal"]),
+                    None if fee else root,
+                    installment_occurrence_key(str(row.id), number, due, fee=fee),
+                    due,
+                    amount,
                     row.currency,
                     "installment",
-                    row.tags,
-                )
-            if Decimal(entry["fee"]) > 0:
-                await add(
-                    None,
-                    f"installment_fee:{row.id}:{entry['sequence']}",
-                    date.fromisoformat(entry["due_date"]),
-                    Decimal(entry["fee"]),
-                    row.currency,
-                    "installment",
-                    [],  # Canonical fee posting is always untagged.
+                    [] if fee else row.tags,
+                    posting_ref=installment_posting_reference(
+                        str(row.id), number, fee=fee
+                    ),
                 )
     return result

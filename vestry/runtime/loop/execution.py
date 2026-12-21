@@ -160,6 +160,7 @@ from vestry.runtime.loop.context_assembly import (
     ContextBudget,
     ContextSnapshot,
     MessageTranscriptStore,
+    evidence_context,
 )
 from vestry.runtime.loop.evidence_catalog import (
     evidence_ids_referenced_by_provider_input,
@@ -228,6 +229,7 @@ from vestry.runtime.transcript_items import (
     ContextCheckpointCapsule,
     ModelResponseItem,
     contextual_user_message,
+    is_contextual_user_message,
     provider_input_from_response_items,
     provider_message_content_from_chat_input,
     response_item_from_message,
@@ -455,23 +457,6 @@ _DIRECT_SYSTEM_PROMPT = (
 )
 
 
-def _rendered_tool_names(tools: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
-    """Read canonical names from either Responses or function-wrapper schemas."""
-
-    names: list[str] = []
-    for tool in tools:
-        raw_name = tool.get("name")
-        if not isinstance(raw_name, str):
-            function = tool.get("function")
-            raw_name = function.get("name") if isinstance(function, Mapping) else None
-        if not isinstance(raw_name, str):
-            continue
-        name = raw_name.strip()
-        if name and name not in names:
-            names.append(name)
-    return tuple(names)
-
-
 def _artifact_payloads_from_tool_output(output: Any) -> tuple[ArtifactPayload, ...]:
     if not isinstance(output, Mapping):
         return ()
@@ -506,10 +491,7 @@ def _derive_permission_summary(
     actor_id: str | None = None,
 ) -> PermissionSummary | None:
     """Describe the permissions of tools exposed on this turn."""
-    if tool_registry is None or not tool_registry.tool_defs:
-        return None
-    rendered_names = set(_rendered_tool_names(tool_registry.provider_tools()))
-    if not rendered_names:
+    if tool_registry is None or not tool_registry.exposed_tool_defs:
         return None
     req = tool_registry.request
     is_automation = req.mode == "automation" or req.automation_id is not None
@@ -519,9 +501,12 @@ def _derive_permission_summary(
         else build_default_tool_policy_engine()
     )
     ask: list[str] = []
-    for td in tool_registry.tool_defs:
-        if td.name not in rendered_names:
+    ledger: list[str] = []
+    for td in tool_registry.exposed_tool_defs:
+        if td.is_native:
             continue
+        if td.catalog.namespace == "ledger":
+            ledger.append(td.name)
         decision = engine.evaluate(
             ToolPermissionContext(
                 call_id="",
@@ -536,11 +521,7 @@ def _derive_permission_summary(
             ask.append(td.name)
     return PermissionSummary(
         ask_gated_tools=tuple(ask),
-        unlimited=req.unlimited and "vql_write" in rendered_names,
-        has_propose_tools=any(
-            td.name in rendered_names and td.display.interaction_kind == "proposal"
-            for td in tool_registry.tool_defs
-        ),
+        ledger_tools=tuple(ledger),
     )
 
 
@@ -1542,8 +1523,6 @@ def _skill_prompt_section(
             allowed_skill_ids=allowed,
         ),
         recommended_ids=recommended_skill_ids,
-        citation_available=registry.is_available("citation")
-        and (allowed is None or "citation" in allowed),
     )
 
 
@@ -1639,7 +1618,7 @@ def _frontier_canonical_initial_context(
 ) -> list[dict[str, Any]]:
     initial_context = [{"role": "system", "content": system_prompt}]
     if evidence_catalog:
-        initial_context.append({"role": "system", "content": evidence_catalog})
+        initial_context.append(evidence_context(evidence_catalog))
     initial_context.extend(dict(item) for item in developer_context)
     return initial_context
 
@@ -1798,13 +1777,15 @@ def _resume_admitted_tool_names(
 def _admitted_tool_names(
     *,
     turn_context: TurnContextSnapshot,
-    available_names: tuple[str, ...],
+    tool_registry: ToolExecutionSnapshot,
     resume: _ResumeDirective,
 ) -> tuple[str, ...]:
     if resume.is_resume and resume.persisted_tool_pool_request is None:
         return _resume_admitted_tool_names(
             turn_context=turn_context,
-            available_names=set(available_names),
+            available_names={
+                td.name for td in tool_registry.exposed_tool_defs if not td.is_native
+            },
         )
     return ()
 
@@ -2070,6 +2051,7 @@ def _contract_snapshot_from_resume(
     intent_payload: Mapping[str, Any] | None,
     tool_snapshot_id: str,
     resume_contract_id: str | None = None,
+    unstarted_chat: bool = False,
 ) -> IntentContractSnapshot | None:
     raw_contract = (
         intent_payload.get("contract_snapshot") if intent_payload is not None else None
@@ -2121,6 +2103,9 @@ def _contract_snapshot_from_resume(
                 current = stable_payload_sha256(current)
                 field = "active_user_request_sha256"
             differences[field] = {"saved": saved, "current": current}
+        if unstarted_chat and differences.keys() == {"tool_snapshot_id"}:
+            # Seal the current prompt and catalog together before first dispatch.
+            return None
         error.add_note(
             json.dumps(
                 {"durable_intent_contract_mismatch": differences},
@@ -2777,7 +2762,7 @@ class AgentTurnExecutor:
         )
         admitted_tool_names = _admitted_tool_names(
             turn_context=turn_context,
-            available_names=_rendered_tool_names(tool_registry.provider_tools()),
+            tool_registry=tool_registry,
             resume=resume,
         )
         if admitted_tool_names:
@@ -2816,6 +2801,36 @@ class AgentTurnExecutor:
             developer_context=developer_context,
         )
 
+    async def _can_readmit_chat(self, admitted: _AdmittedTurn) -> bool:
+        resume = admitted.resume
+        payload = resume.intent_payload
+        if not payload or resume.is_resume or payload.get("frontier_index") != 0:
+            return False
+        saved = payload.get("contract_snapshot")
+        registry = admitted.tool_registry
+        turn = admitted.turn_context
+        if (
+            not isinstance(saved, Mapping)
+            or saved.get("tool_snapshot_id") == registry.snapshot_id
+            or registry.request.mode != "chat"
+            or registry.request != resume.persisted_tool_pool_request
+            or self._memory_service is None
+            or not turn.session_id
+            or not turn.actor
+        ):
+            return False
+        lease_id = _intent_lease_id(turn_context=turn, intent_payload=payload)
+        if not lease_id:
+            return False
+        return await DurableIntentCheckpointStore(
+            memory=self._memory_service
+        ).admission_is_unstarted(
+            user_id=turn.user_id or turn.actor,
+            session_id=turn.session_id,
+            run_id=turn.run_id,
+            lease_id=lease_id,
+        )
+
     async def _prepare_attribution(
         self,
         *,
@@ -2827,7 +2842,8 @@ class AgentTurnExecutor:
             context=context,
             intent_payload=admitted.resume.intent_payload,
             tool_snapshot_id=tool_snapshot_id,
-            resume_contract_id=(admitted.tool_registry.resume_contract_id),
+            resume_contract_id=admitted.tool_registry.resume_contract_id,
+            unstarted_chat=await self._can_readmit_chat(admitted),
         )
         system_prompt = (
             contract_snapshot.system_prompt
@@ -2853,31 +2869,37 @@ class AgentTurnExecutor:
             source_snapshots=source_snapshots,
         )
         initial_snapshot = attribution_run.freeze()
+        history = (
+            ContextAssembler(
+                system_prompt="",
+                query="",
+                transcript_store=admitted.transcript_store,
+                attribution_snapshot=initial_snapshot,
+            ).assemble().provider_input()
+            if not (admitted.resume.is_resume or admitted.is_direct) else []
+        )
         initial_evidence_ids = (
             frozenset()
             if admitted.resume.is_resume
             else select_initial_evidence_ids(
                 initial_snapshot,
                 historical_evidence_ids=evidence_ids_referenced_by_provider_input(
-                    initial_snapshot,
-                    ContextAssembler(
-                        system_prompt="",
-                        query="",
-                        transcript_store=admitted.transcript_store,
-                        attribution_snapshot=initial_snapshot,
-                    )
-                    .assemble()
-                    .provider_input()
-                    if not admitted.is_direct
-                    else [],
+                    initial_snapshot, history
                 ),
             )
         )
         projection = project_evidence_catalog(
             initial_snapshot,
             evidence_ids=initial_evidence_ids,
+            provider_input=history,
         )
-        initial_catalog = projection.text
+        from vestry.vql.projection_history import ProjectionHistory
+
+        saved = ProjectionHistory(
+            attribution_run.reference_index().result_roots.values(),
+            ledger_id=admitted.turn_context.active_ledger_id,
+        )
+        initial_catalog = "\n".join(filter(None, (projection.text, saved.catalog())))
         visible_evidence_ids = projection.evidence_ids
         contract_snapshot = contract_snapshot or IntentContractSnapshot(
             system_prompt=system_prompt,
@@ -3055,7 +3077,7 @@ class AgentTurnExecutor:
             if attribution.initial_evidence_catalog:
                 items.insert(
                     1,
-                    {"role": "system", "content": attribution.initial_evidence_catalog},
+                    evidence_context(attribution.initial_evidence_catalog),
                 )
             receipts = (
                 await _restore_proposal_tool_results(
@@ -3081,10 +3103,7 @@ class AgentTurnExecutor:
                     *admitted.developer_context,
                     *(
                         [
-                            {
-                                "role": "system",
-                                "content": attribution.initial_evidence_catalog,
-                            }
+                            evidence_context(attribution.initial_evidence_catalog)
                         ]
                         if attribution.initial_evidence_catalog
                         else []
@@ -3279,8 +3298,6 @@ class AgentTurnExecutor:
             snapshot_user_id=checkpoint_user_id,
             snapshot_ledger_id=turn_context.active_ledger_id,
             tool_snapshot_id=tool_registry.snapshot_id,
-            unlimited=tool_registry.request.unlimited,
-            auto_approval_grant=tool_registry.request.auto_approval_grant,
         )
         raw_tool_runtime_state = (
             thaw_json_object(context.tool_runtime_state)
@@ -3320,20 +3337,11 @@ class AgentTurnExecutor:
             tool_runtime_state.bind_financial_mission(mission_planning_gate.binding)
         from vestry.prompts.receipts import record_usage
 
-        async def reload_citation_skill() -> str | None:
-            from vestry.runtime.skills.skill_tool import skill_tool_handler
-
-            entry = await skill_tool_handler({"skill": "citation", "args": "reload"})
-            return entry.get("protocol_markdown")
-
         loop = ModelToolLoop(
             evidence_review=TurnEvidenceReview(
                 run=attribution.run, user_id=checkpoint_user_id,
                 ledger_id=turn_context.active_ledger_id, snapshot_sink=attribution.source_snapshots.persist,
                 start_checking=context.start_evidence_checking,
-                reload_citation_skill=reload_citation_skill if any(
-                    tool.name == SKILL_TOOL_NAME for tool in tool_registry.exposed_tool_defs
-                ) else None,
             ),
             client=context.provider.client,
             on_context_window_exceeded=(
@@ -3672,6 +3680,7 @@ class AgentTurnExecutor:
             item
             for item in exact_provider_input
             if item.get("role") in {"system", "developer"}
+            or is_contextual_user_message(item, expected_source="attribution_evidence")
         ]
         if not summarization_prefix:
             summarization_prefix = [{"role": "system", "content": system_prompt}]
@@ -3726,6 +3735,9 @@ class AgentTurnExecutor:
                     item
                     for item in exact_provider_input
                     if item.get("role") not in {"system", "developer"}
+                    and not is_contextual_user_message(
+                        item, expected_source="attribution_evidence"
+                    )
                 ],
                 provider_input=exact_provider_input,
                 input_budget=input_budget,
@@ -3756,7 +3768,8 @@ class AgentTurnExecutor:
             ],
         )
         evidence_catalog = _format_evidence_catalog(
-            evidence_snapshot, evidence_ids=evidence_ids
+            evidence_snapshot, evidence_ids=evidence_ids,
+            provider_input=provider_input_from_response_items(replacement_history[:-1]),
         )
         canonical_initial_context = _frontier_canonical_initial_context(
             system_prompt=system_prompt,
@@ -3973,7 +3986,8 @@ class AgentTurnExecutor:
             )
         )
         evidence_catalog = _format_evidence_catalog(
-            attribution_snapshot, evidence_ids=retained_evidence_ids
+            attribution_snapshot, evidence_ids=retained_evidence_ids,
+            provider_input=result.messages[:-1],
         )
         replacement_store = MessageTranscriptStore(
             messages=tuple(result.messages),
@@ -4173,15 +4187,17 @@ class AgentTurnExecutor:
             ),
             environment=_derive_session_environment(turn_context),
         )
-        if any(tool.name == "web_search" for tool in execution_snapshot.exposed_tool_defs):
-            base_prompt += (
-                "\n\nUse the built-in web search directly for current news and explicit web "
-                "research requests. Carry out the search before delivering a final answer."
-            )
         automation_sections = await _automation_prompt_sections(
             execution_snapshot=execution_snapshot, turn_context=turn_context
         )
-        prompt = _append_prompt_sections(base_prompt, automation_sections)
+        tool_sections = (
+            section
+            for tool in execution_snapshot.exposed_tool_defs
+            if (section := tool.render_prompt())
+        )
+        prompt = _append_prompt_sections(
+            base_prompt, (*tool_sections, *automation_sections)
+        )
         if (
             get_settings().financial_missions_enabled
             and execution_snapshot.request.mode == _FINANCIAL_MISSION_MODE

@@ -381,16 +381,17 @@ def test_transcript_decodes_completed_output_once_per_snapshot(monkeypatch):
     )
     assert calls == ["r1"]
 
-    # The persisted-answer upcast rebuilds derived plain_text from canonical
-    # blocks; changing that cache is repaired, not a corrupt source document.
+    # The persisted document authenticates plain text and blocks together.
+    # Reject an altered answer before importing any of its projection roots.
     records[-1].event["output"]["document"]["plain_text"] = "tampered"
     changed = CanonicalChatTranscriptStore(records=records)
-    assert _conversation_messages(changed)[-1]["content"] == "a1"
+    assert _conversation_messages(changed) == []
     changed.verification_context_for_replay()
     changed.latest_artifact("text/markdown")
     assert calls == ["r1", "r1"]
 
-    # Ownership is an independent boundary and must still reject a bad snapshot.
+    # Test ownership independently on a valid document.
+    records[-1].event["output"]["document"]["plain_text"] = "a1"
     records[-1].event["output"]["attribution"]["run_id"] = "wrong-owner"
     invalid = CanonicalChatTranscriptStore(records=records)
     assert _conversation_messages(invalid) == []

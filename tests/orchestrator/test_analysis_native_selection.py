@@ -10,6 +10,7 @@ from tests.support.vql_projection import inspect_publication
 from tests.support.vql_publication import NativeRuntime, returned_item
 from tests.vql.test_domain_protocol import engine
 from vestry.attribution.run import AttributionRun
+from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.analysis_workspace import (
     _tool_output,
@@ -63,7 +64,7 @@ async def test_native_result_selection_keeps_only_its_table_and_bound_members(
         attribution_run=run,
         source_snapshot_sink=runtime.persist,
         snapshot_user_id="test",
-        unlimited=True,
+        request_ctx=ToolPoolRequest(unlimited=True),
     )
     outcome = await handlers["analysis_exec"]({"cmd": "false"}, call_id="source")
     table_data = inspect_publication(published)["items"]["amounts"]
@@ -172,7 +173,7 @@ async def test_cross_call_renaming_and_bundle_reordering_reuse_original_handles(
         attribution_run=run,
         source_snapshot_sink=runtime.persist,
         snapshot_user_id="test",
-        unlimited=True,
+        request_ctx=ToolPoolRequest(unlimited=True),
     )
     receipts = []
     with query_session_scope(QuerySession(), "ledger"):

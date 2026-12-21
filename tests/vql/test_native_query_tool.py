@@ -218,9 +218,10 @@ def test_exhausted_budget_keeps_every_native_result_and_commit_receipt(
         "one": "one",
         "two": "two",
     }
-    assert {name: item["answer_token"] for name, item in model["items"].items()} == {
+    assert {name: item["table_token"] for name, item in model["items"].items()} == {
         name: item["answer_token"] for name, item in source["items"].items()
     }
+    assert all("answer_token" not in table for table in model["items"].values())
     assert all(not value["rows"] for value in model["items"].values())
     assert "proof_refs" not in model
     if writer:
@@ -233,7 +234,7 @@ def test_preview_metrics_share_space_with_large_detail_without_losing_citations(
     def item(name, rows):
         return {
             "result_id": name,
-            "answer_token": f"[result:{name}]",
+            "table_token": f"[result:{name}]",
             "row_count": {"value": str(len(rows))},
             "availability": "available",
             "coverage": "complete",
@@ -331,6 +332,24 @@ async def test_native_read_declaration_and_planner_agree_on_source_and_selection
         "deepseek", [tool.render_tool()]
     ).mutable_declarations()
     validator = Draft202012Validator(wire["parameters"])
+    fields = wire["parameters"]["properties"]["columns"]["description"]
+    for domain in ("account", "transaction"):
+        relation = service.catalog.resolve(domain)
+        expected = dict.fromkeys((*relation.keys, *relation.default_columns))
+        assert f"{domain}({', '.join(expected)})" in fields
+    with pytest.raises(ToolInvocationResolutionError, match=r"\$\.domain"):
+        validate_tool_arguments(tool, {"parameters": {"currency": "HKD"}})
+    with pytest.raises(
+        ToolInvocationResolutionError, match=r"\$\.deliver"
+    ) as misplaced:
+        validate_tool_arguments(
+            tool,
+            {
+                "program": {"queries": [{"name": "tx", "domain": "transaction"}]},
+                "deliver": {"fields": ["ending_cash"], "language": "zh"},
+            },
+        )
+    assert "$.domain" not in str(misplaced.value)
     source = {"domain": "financial", "view": "expense_categories"}
     named = {"name": "data", **source}
     graph = {
@@ -350,6 +369,20 @@ async def test_native_read_declaration_and_planner_agree_on_source_and_selection
         assert diagnostic["validation_keyword"] and diagnostic[
             "validation_path"
         ].startswith("$")
+
+    for selection in (
+        {"domain": "financial", "view": "projection"},
+        {"revise": {"changes": [{"name": "home", "value": 50, "unit": "HKD/day"}]}},
+        {"program": graph},
+    ):
+        args = {**selection, "final_answer": True}
+        validator.validate({**args, "activity_title": "核对结余"})
+        prepared = tool.runtime.prepare_arguments(
+            validate_tool_arguments(tool, args), None
+        )
+        assert prepared.snapshot_arguments == args
+        assert "final_answer" not in prepared.handler_arguments
+        assert "final_answer" not in dict(prepared.handler_arguments["program"])
 
     for args in (source, {"program": graph}):
         assert validator.is_valid({**args, "activity_title": "核对支出"})

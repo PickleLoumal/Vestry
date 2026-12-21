@@ -100,12 +100,22 @@ async def test_runtime_preparation_classifies_repair_dependency_and_contract() -
 
 
 @pytest.mark.asyncio
-async def test_runtime_wrapper_installs_and_restores_invocation_context() -> None:
+@pytest.mark.parametrize(
+    "unlimited,grant", [(True, None), (False, "grant-1"), (False, None)]
+)
+async def test_runtime_wrapper_installs_and_restores_invocation_context(
+    unlimited, grant
+) -> None:
     from vestry.attribution.run import AttributionRun
     from vestry.orchestrator.tool_contract import (
         ExecutionMode,
         ResourceClaim,
         ToolCatalogSpec,
+    )
+    from vestry.orchestrator.tool_pool import (
+        ToolPoolRequest,
+        tool_pool_request_from_payload,
+        tool_pool_request_payload,
     )
     from vestry.orchestrator.tool_runtime_context import (
         ToolInvocationContext,
@@ -149,7 +159,9 @@ async def test_runtime_wrapper_installs_and_restores_invocation_context() -> Non
             resource_claims=(ResourceClaim("analysis_workspace", "run-1", "write"),)
         ),
     )
+    request = ToolPoolRequest(unlimited=unlimited, auto_approval_grant=grant)
     handler = build_runtime_tool_handlers(
+        request_ctx=tool_pool_request_from_payload(tool_pool_request_payload(request)),
         custom_tool_handlers={tool_def.name: producer},
         tool_defs=(tool_def,),
         attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
@@ -194,6 +206,8 @@ async def test_runtime_wrapper_installs_and_restores_invocation_context() -> Non
             tool_ref="analysis_exec@1",
             tool_snapshot_id=f"sha256:{'1' * 64}",
             ledger_id="ledger-1",
+            unlimited=unlimited,
+            auto_approval_grant=grant,
         )
     ]
 

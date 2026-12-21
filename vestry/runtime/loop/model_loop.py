@@ -705,6 +705,37 @@ def _find_buffered_call(
     raise KeyError(f"Buffered tool call {call_id!r} was not found")
 
 
+def _publication_fields(calls, results) -> tuple[str, ...]:
+    """Only an exclusive, successful VQL publication can finish a numeric request."""
+    if len(calls) != 1:
+        return ()
+    call = next(iter(calls))
+    if (
+        call.effective_tool_name != "vql_query"
+        or call.arguments.get("final_answer") is not True
+    ):
+        return ()
+    for batch in results:
+        for event in batch.events:
+            if (
+                isinstance(event, SchedulerToolResult)
+                and event.call_id == call.call_id
+                and event.outcome.kind is ToolOutcomeKind.SUCCEEDED
+            ):
+                payload = event.outcome.canonical_payload()
+                if not isinstance(payload, dict):
+                    return ()
+                fields = payload.get("published_fields")
+                if (
+                    isinstance(fields, list)
+                    and fields
+                    and all(isinstance(f, str) and f for f in fields)
+                    and len(fields) == len(set(fields))
+                ):
+                    return tuple(fields)
+    return ()
+
+
 def _rejected_call_signatures(calls, turn_results) -> set[str]:
     """Fingerprint wholly rejected batches. Any productive sibling resets recovery."""
     by_id = {call.call_id: call for call in calls}
@@ -1547,11 +1578,36 @@ class ModelToolLoop:
                 )
             ]
 
+        evidence_review = (
+            self._evidence_review
+            if isinstance(self._evidence_review, TurnEvidenceReview) else None
+        )
+        if evidence_review and restored_loop_state:
+            evidence_review.request_evidence_offset = (
+                restored_loop_state.request_evidence_offset
+            )
+
+        published_fields = (
+            restored_loop_state.published_fields if restored_loop_state else ()
+        )
+
+        def can_publish_metrics() -> bool:
+            return (
+                evidence_review is not None
+                and self._execution_snapshot.request.mode in (None, "chat")
+                and self._execution_snapshot.request.automation_id is None
+                and not citation_revision
+                and not (
+                    block_final_until_planning_complete
+                    and planning_gate_binding() is None
+                )
+            )
+
         async def _drain_pending_turn_input(
             *,
             provider_turn: int,
         ) -> list[ModelResponseItem]:
-            nonlocal empty_response_count
+            nonlocal empty_response_count, published_fields
             nonlocal consumed_input_ordinal, citation_revision_count, citation_revision
             if pending_input_source is None:
                 return []
@@ -1581,6 +1637,11 @@ class ModelToolLoop:
                         consumed_input_ordinal or 0, pending.ordinal
                     )
             if accepted_items:
+                published_fields = ()
+                if evidence_review:
+                    evidence_review.request_evidence_offset = (
+                        evidence_review.run.evidence_count
+                    )
                 citation_revision_count = 0
                 citation_revision = None
                 empty_response_count = 0
@@ -1600,6 +1661,10 @@ class ModelToolLoop:
                 resolved_max_tool_calls=resolved_max_tool_calls,
                 response_items=tuple(rollout_response_items),
                 empty_response_count=empty_response_count,
+                published_fields=published_fields,
+                request_evidence_offset=(
+                    evidence_review.request_evidence_offset if evidence_review else 0
+                ),
                 citation_revision_count=citation_revision_count,
                 citation_revision=citation_revision,
                 rejected_call_signatures=tuple(sorted(rejected_call_signatures)),
@@ -1866,25 +1931,28 @@ class ModelToolLoop:
                 current_continuation_state, \
                 turn_index
             empty_response_count += 1
+            rejected_call_signatures.clear()
             reject_response = reject_response or editing_answer
+            # Retry from committed work. Replace the recovery instruction, even
+            # if a previous attempt and a user steer share the pending input.
+            source = "runtime_provider_output_recovery"
+            pending = _provider_input_items(current_input) if reject_response else []
             next_input = [
-                # A rejected response must not become a continuation checkpoint.
-                # Replay its pending input against the last accepted response;
-                # successful tool results stay inputs, never re-executed calls.
-                *(_provider_input_items(current_input) if reject_response else []),
+                item for item in pending
+                if not is_contextual_user_message(item, expected_source=source)
+            ]
+            next_input.append(
                 contextual_user_message(
-                    source="runtime_provider_output_recovery",
+                    source=source,
                     content=(
                         "Return the requested edits."
                         if editing_answer else
-                        "The prior response did not produce a complete "
-                        "action or answer. "
-                        "Continue the user's request from the committed context. "
-                        "Use available tools for unfinished actions; do not claim an "
-                        "action completed without its successful tool result."
+                        "Use the existing receipts for completed work. Call a tool "
+                        "only for an outstanding action. Otherwise submit the answer "
+                        "in the required format, including any pending approvals."
                     ),
-                ),
-            ]
+                )
+            )
             steered_input = await _drain_pending_turn_input(
                 provider_turn=turn_index + 1
             )
@@ -1903,10 +1971,6 @@ class ModelToolLoop:
                 allow_compaction=not reject_response,
             )
             turn_index += 1
-            if empty_response_count >= self._progress_policy.max_empty_responses:
-                raise RuntimeError(
-                    "Provider repeatedly returned no complete action or answer"
-                )
 
         replayed_input_count = input_count if input_kind != "request" else 0
         if self._evidence_review and restored_loop_state and recorded_web_search_item_ids:
@@ -1963,7 +2027,8 @@ class ModelToolLoop:
                 accept_response=False,
                 resuming=True,
                 replayed_input_count=replayed_input_count,
-                allow_compaction=self._tool_runtime_state.final_answer_markdown is None,
+                allow_compaction=self._tool_runtime_state.final_answer_markdown is None
+                and not published_fields,
             )
         elif recovering_admission:
             # An admission checkpoint may precede the first saved frontier.
@@ -1981,6 +2046,43 @@ class ModelToolLoop:
 
         while True:
             final_body = self._tool_runtime_state.final_answer_markdown
+            if published_fields:
+                if (
+                    not final_body
+                    and current_previous_response_id
+                    and can_publish_metrics()
+                ):
+                    final_body = (
+                        evidence_review.selected_answer(published_fields) or None
+                    )
+                published_fields = ()
+            stalled = (
+                empty_response_count > 0
+                and empty_response_count >= self._progress_policy.max_empty_responses
+            )
+            # A repeated invalid call gets one answer-only turn. An empty
+            # response to that turn exhausts the existing recovery budget.
+            exhausted_repairs = stalled and bool(rejected_call_signatures)
+            if (stalled and not exhausted_repairs) or (
+                turn_index >= self._progress_policy.max_provider_turns
+            ):
+                # A stalled citation editor cannot discard the draft it was editing.
+                if not final_body and citation_revision:
+                    final_body = citation_revision.draft
+                    if evidence_review:
+                        final_body = (await evidence_review.review(
+                            final_body, {}, allow_revision=False,
+                            visible_evidence_ids=visible_evidence_ids,
+                        )).markdown
+                if not final_body or not current_previous_response_id:
+                    if stalled:
+                        raise RuntimeError(
+                            "Provider repeatedly returned no complete action or answer"
+                        )
+                    raise RuntimeError(
+                        "Unable to complete this request within "
+                        "the provider turn budget."
+                    )
             context_items = current_input if isinstance(current_input, list) else _provider_input_items(current_input)
             review_index = next((
                 i for i in reversed(range(len(context_items)))
@@ -2029,6 +2131,9 @@ class ModelToolLoop:
                 yield RuntimeCompleted(
                     response_id=current_previous_response_id,
                     usage=accumulated_usage,
+                    suggested_actions=(
+                        citation_revision.suggested_actions if citation_revision else ()
+                    ),
                     response_items=tuple(rollout_response_items),
                     final_response_identity={
                         "response_id": current_previous_response_id,
@@ -2039,10 +2144,6 @@ class ModelToolLoop:
                     },
                 )
                 return
-            if turn_index >= self._progress_policy.max_provider_turns:
-                raise RuntimeError(
-                    "Unable to complete this request within the provider turn budget."
-                )
             final_response_identity = None
             if (
                 editing_answer
@@ -2056,10 +2157,6 @@ class ModelToolLoop:
                 instructions if current_previous_response_id is None else None
             )
 
-            exhausted_repairs = (
-                rejected_call_signatures
-                and empty_response_count >= self._progress_policy.max_empty_responses
-            )
             resolved_tools = (
                 None if exhausted_repairs or editing_answer else self._resolved_tools()
             )
@@ -2557,10 +2654,11 @@ class ModelToolLoop:
                 provider_request_kwargs.pop("continuation_state", None)
                 provider_request_kwargs["text"] = citation_revision.response_format()
                 provider_request_kwargs["instructions"] = (
-                    "Edit only the supplied claim fragments. Each JSON field replaces its "
-                    "named span verbatim inside an existing answer. Return one inline "
-                    "replacement per field in the original language, preserving supported "
-                    "values and their units. The surrounding answer and tables already exist."
+                    "Edit citations inline in the original language. For binding_only "
+                    "fields return the listed ref or an empty string to abstain. "
+                    "For every other field return the full fragment. Keep supported "
+                    "amounts and units by copying the matching cell's answer_token "
+                    "verbatim. Leave unmatched text unchanged."
                 )
             if provider_input_projector is not None:
                 provider_request_kwargs["input"] = await provider_input_projector(
@@ -3411,8 +3509,7 @@ class ModelToolLoop:
                     (submissions is not None and state.item_id not in submissions)
                     or (submitted_answer and state.phase is None and not state.has_structured_answer)
                 ):
-                    # Preserve the native output in the author continuation.
-                    # Unsubmitted prose has no public answer identity.
+                    # Only a submitted answer has a public answer identity.
                     for event in _assistant_preview_retractions({state.item_id: state}):
                         yield event
                     continue
@@ -4020,8 +4117,17 @@ class ModelToolLoop:
                     steered_input = await _drain_pending_turn_input(
                         provider_turn=next_turn_index,
                     )
+                    if (
+                        not steered_input
+                        and not native_receipts
+                        and can_publish_metrics()
+                    ):
+                        published_fields = _publication_fields(
+                            buffered_tool_calls, completed_turn_results
+                        )
                     allow_compaction = (
                         self._tool_runtime_state.final_answer_markdown is None
+                        and not published_fields
                     )
                 finally:
                     # Finalization may await more VQL work, then fail. Persist
@@ -4096,7 +4202,11 @@ class ModelToolLoop:
                 continue
 
             if selected_final_item is None:
-                await _recover_no_provider_output(last_completed)
+                # No action, native receipt or submission reached this boundary.
+                # Keep the last committed inputs, not a rejected assistant draft.
+                await _recover_no_provider_output(
+                    last_completed, reject_response=submissions is not None
+                )
                 continue
 
             next_turn_index = turn_index + 1
@@ -4130,9 +4240,6 @@ class ModelToolLoop:
                     edits = None
                 final_text = citation_revision.apply(edits)
                 actions = citation_revision.suggested_actions
-                if final_response_identity:
-                    final_response_identity.pop("provider_item", None)
-                    final_response_identity.pop("native_provider", None)
             elif submissions is not None or selected_final_item.has_structured_answer:
                 try:
                     answer = ModelAnswer.model_validate(
@@ -4198,6 +4305,12 @@ class ModelToolLoop:
                         allow_compaction=False,
                     )
                     continue
+            if final_response_identity and (
+                editing_answer or final_text != selected_final_item.text
+            ):
+                # Native output can be replayed verbatim only for the text published.
+                final_response_identity.pop("provider_item", None)
+                final_response_identity.pop("native_provider", None)
             if (
                 frontier_checkpoint_sink is not None
                 and pending_input_source is not None

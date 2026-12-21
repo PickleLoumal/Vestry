@@ -145,6 +145,64 @@ def test_catalog_exposes_versioned_refs_and_stable_schema_digests() -> None:
     assert registry.catalog_revision.startswith("sha256:")
 
 
+@pytest.mark.parametrize("unlimited", [False, True])
+async def test_ledger_search_matches_active_declarations_and_prompt(
+    unlimited, monkeypatch
+):
+    from tests.test_tools_registry_golden import _build_registry
+    from vestry.runtime.loop.execution import _derive_permission_summary
+
+    registry = _build_registry().registry
+    request = ToolPoolRequest(
+        provider="deepseek", model="deepseek-flash", unlimited=unlimited
+    )
+    snapshot = compile_tool_execution_snapshot(registry, request)
+    search = snapshot.get_handler("tool_search").for_request(request)
+    writer = "vql_write" if unlimited else "vql_propose"
+    inactive = "vql_propose" if unlimited else "vql_write"
+    expected = {"vql_query", "vql_describe", writer}
+    declared = snapshot.prepared_provider_tools().function_names
+    assert expected <= declared
+    assert inactive not in declared
+    assert set(_derive_permission_summary(snapshot).ledger_tools) == expected
+
+    deferred = await search({"exact": "market_fx_rates"})
+    assert len(deferred["discovery_grants"]) == 1
+    assert "already_available" not in deferred["results"][0]
+    monkeypatch.setattr(
+        "vestry.orchestrator.tool_search.MAX_ACTIVE_SEARCHABLE_SCHEMA_BYTES", 1
+    )
+    page = await search({"namespace": "ledger", "limit": len(expected)})
+    assert page["next_offset"] is None
+    assert {row["name"] for row in page["results"]} == expected
+    assert page["discovery_grants"] == []
+    for name in declared:
+        exact = await search({"exact": name})
+        assert [row["name"] for row in exact["results"]] == [name]
+        assert exact["results"][0]["already_available"] is True
+        assert "execution" not in exact["results"][0]
+        assert exact["discovery_grants"] == []
+    assert not (await search({"query": inactive}))["results"]
+    ranked = await search({"query": "ledger transaction insert record expense"})
+    assert writer in {row["name"] for row in ranked["results"]}
+    native = await search({"query": "web_search"})
+    assert native["results"][0]["execution"] == "provider_native"
+    assert native["discovery_grants"] == []
+
+    for restricted in (
+        replace(request, disabled_tool_names=frozenset({writer})),
+        replace(request, enabled_tool_names=frozenset({"tool_search", "vql_query"})),
+        replace(
+            request, mode="automation", enabled_tool_names=frozenset({"tool_search"})
+        ),
+    ):
+        scoped = search.for_request(restricted)
+        assert not (await scoped({"exact": registry.get(writer).tool_ref}))["results"]
+        assert writer not in {
+            row["name"] for row in (await scoped({"namespace": "ledger"}))["results"]
+        }
+
+
 async def test_bm25_search_returns_full_schema_and_namespace_browse() -> None:
     market = ToolDef(
         name="market_fx_rates",
@@ -1287,7 +1345,7 @@ def test_resolution_recovery_preserves_execution_boundary(code, action):
 @pytest.mark.parametrize(
     ("origin", "arguments", "source"),
     [
-        ("Skill", {"skill": "bookkeeping"}, "skill"),
+        ("Skill", {"skill": "pf-financial-planning"}, "skill"),
         ("tool_search", {"exact": "market_fx_rates"}, "exact"),
     ],
 )
@@ -1389,14 +1447,23 @@ def test_direct_write_must_have_been_declared_on_the_request():
     assert raised.value.code == "capability_not_admitted"
 
 
-@pytest.mark.parametrize("current_version", [True, False])
-def test_resume_skill_only_checkpoint_checks_loaded_version(current_version):
+@pytest.mark.parametrize(
+    "skill_id,current_version,needs_quote",
+    [
+        ("pf-financial-planning", True, True),
+        ("pf-financial-planning", False, False),
+        ("bookkeeping", True, False),
+    ],
+)
+def test_resume_skill_only_checkpoint_checks_loaded_version(
+    skill_id, current_version, needs_quote
+):
     from tests.test_tools_registry_golden import _build_registry
     from vestry.runtime.loop.model_loop import ModelToolLoop
     from vestry.runtime.skills.registry import get_skill_registry
 
     snapshot = _build_registry()
-    skill = get_skill_registry().get("bookkeeping")
+    skill = get_skill_registry().get(skill_id)
     state = ToolRuntimeState(
         active_skills=[skill.id],
         invoked_skills=[
@@ -1408,4 +1475,4 @@ def test_resume_skill_only_checkpoint_checks_loaded_version(current_version):
     )
     loop = ModelToolLoop(client=None, tool_registry=snapshot, tool_runtime_state=state)
     names = loop._resolved_tools().function_names
-    assert ("market_fx_rates" in names) is current_version
+    assert ("market_fx_rates" in names) is needs_quote

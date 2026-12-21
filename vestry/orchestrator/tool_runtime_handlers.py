@@ -60,7 +60,11 @@ from vestry.orchestrator.tool_outcome import (
     ToolRuntimeFatalError,
     ToolSideEffectState,
 )
-from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolRegistry
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    is_tool_admitted,
+)
 from vestry.orchestrator.tool_runtime_context import (
     ToolInvocationContext,
     get_active_tool_runtime_state,
@@ -518,8 +522,6 @@ def build_runtime_tool_handlers(
     snapshot_user_id: str | None = None,
     snapshot_ledger_id: str | None = None,
     tool_snapshot_id: str | None = None,
-    unlimited: bool = False,
-    auto_approval_grant: str | None = None,
     registry: ToolRegistry | None = None,
     request_ctx: ToolPoolRequest | None = None,
 ) -> Mapping[str, RuntimeToolHandler]:
@@ -530,6 +532,7 @@ def build_runtime_tool_handlers(
     evidence and persistence stay bound to the journal's canonical call ID.
     """
 
+    request = request_ctx or ToolPoolRequest()
     internal_wrapped: dict[str, _InternalRuntimeToolHandler] = {}
     read_flights: dict[str, _ToolReadFlight] = {}
     query_session = QuerySession(on_invalidate=read_flights.clear)
@@ -575,12 +578,20 @@ def build_runtime_tool_handlers(
             + ", ".join(required_snapshot_tools)
         )
 
+    def declares(name: str) -> bool:
+        definition = defs_by_name.get(name)
+        return (
+            definition is not None
+            and definition.catalog.exposure == "direct"
+            and is_tool_admitted(definition, request)
+        )
+
     def bind_handler(tool_name: str, handler: ToolHandler) -> ToolHandler:
         from vestry.orchestrator.tool_search import CapabilitySearchHandler
 
         origin = handler
         if isinstance(handler, CapabilitySearchHandler):
-            handler = handler.for_request(request_ctx or ToolPoolRequest())
+            handler = handler.for_request(request)
 
         async def _wrapped(
             arguments: dict[str, Any],
@@ -725,8 +736,8 @@ def build_runtime_tool_handlers(
                 tool_ref=tool_def.tool_ref,
                 tool_snapshot_id=tool_snapshot_id,
                 ledger_id=snapshot_ledger_id,
-                unlimited=unlimited,
-                auto_approval_grant=auto_approval_grant,
+                unlimited=request.unlimited,
+                auto_approval_grant=request.auto_approval_grant,
             )
 
             def result_context():
@@ -736,6 +747,7 @@ def build_runtime_tool_handlers(
                         attribution_run.freeze()
                     ),
                     invocation=invocation_context,
+                    declares=declares,
                     source_snapshot_resolver=source_snapshot_resolver,
                     publish_result=partial(
                         publish_tool_result,

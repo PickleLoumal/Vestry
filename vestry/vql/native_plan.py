@@ -838,7 +838,7 @@ class NativePlan:
                 schema[derivation.name] = {"type": "quantity", "unit": "ratio"}
                 value = table[joined_scores[derivation.field][derivation.query]]
             elif isinstance(derivation, PeriodEquivalent):
-                from vestry.attribution.formula_semantics import (
+                from vestry.quantities.formula_semantics import (
                     period_conversion_expression,
                 )
                 from vestry.vql.column_expression import sql_expression

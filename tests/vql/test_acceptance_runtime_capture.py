@@ -16,7 +16,7 @@ from vestry.query_session import QuerySession, query_session_scope
 from vestry.vql.catalog import Catalog
 from vestry.vql.engine import DomainQueryEngine
 from vestry.vql.observation_storage import pack_observations
-from vestry.vql.results import PublishedResult
+from vestry.vql.receipts import PublishedResult
 
 
 @pytest.mark.asyncio

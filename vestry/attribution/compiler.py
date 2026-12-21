@@ -62,7 +62,6 @@ from vestry.attribution.contracts import (
     table_claim_contexts,
 )
 from vestry.attribution.dependencies import EvidenceDependencies
-from vestry.attribution.financial_evidence import format_quantity_reference
 from vestry.attribution.markdown import cjk_emphasis_plugin
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
@@ -79,11 +78,11 @@ from vestry.attribution.references import (
     is_model_evidence_reference,
 )
 from vestry.attribution.web_sources import WEB_REFERENCE_MARKER, WebSourceIndex
+from vestry.quantities.display import format_quantity_reference
 from vestry.vql.coordinates import (
-    field_reference,
-    result_reference,
     result_table_cell_id,
 )
+from vestry.vql.projection import SelectedCell, select_metrics, select_rows
 
 _CLAIM_BOUNDARY_RE = re.compile(
     # CJK prose normally has no whitespace after sentence punctuation. Latin
@@ -179,11 +178,20 @@ class _CompilationState:
 
     def evidence_for_reference(self, reference: str) -> EvidenceItem | None:
         """Bind a native coordinate or a canonical document identity directly."""
-        return (
+        evidence = (
             self.references.evidence_for_reference(reference)
             or self.evidence_by_alias.get(reference)
             or self.evidence_by_id.get(reference)
         )
+        if evidence and reference.startswith("vql://") and "#" in reference:
+            root = self.references.evidence_for_reference(reference.partition("#")[0])
+            if (
+                root
+                and root.metadata["vql_result"]["scope"].get("scope_kind")
+                == "named_metric"
+            ):
+                self.result_evidence_ids.append(root.evidence_id)
+        return evidence
 
 
 class AnswerAttributor:
@@ -683,11 +691,7 @@ class _MarkdownAttributionCompiler:
             for eid in node.evidence_ids
             if evidence[eid].quantity is not None
         }
-        roots = [
-            item
-            for item in self.state.snapshot.evidence
-            if isinstance(item.metadata.get("vql_result"), dict)
-        ]
+        roots = self.state.references.result_roots.values()
         uses_ledger = any(evidence[eid].tool_name == "vql" for eid in values) or (
             bool(values)
             and any(
@@ -699,6 +703,7 @@ class _MarkdownAttributionCompiler:
         )
         # Decide ownership before creating claims. Withheld cells must never
         # leave evidence edges or spans pointing into a missing document block.
+        scalar_headers = None
         if uses_ledger:
             selection = self._match_result_cells(body, measures, roots)
             if selection is not None:
@@ -709,8 +714,15 @@ class _MarkdownAttributionCompiler:
                 return self._result_table(
                     block_id, root, columns=columns, ordinals=ordinals
                 ), index + 1
+            scalar_headers = self._scalar_projection(body, measures, roots)
+            if scalar_headers is not None:
+                # The coordinates own both the metric names and the values.
+                grid[0] = [
+                    ([_RawInline(type="text", text=label)], style)
+                    for label, (_, style) in zip(scalar_headers, header, strict=True)
+                ]
         if (
-            uses_ledger
+            (uses_ledger and scalar_headers is None)
             or (not body and any(measures))
             or any(
                 dimension
@@ -783,6 +795,34 @@ class _MarkdownAttributionCompiler:
             block_id=block_id, header=rows[0], rows=tuple(rows[1:])
         ), index + 1
 
+    def _scalar_projection(self, body, measures, roots):
+        """Project independent scalar columns from one VQL call."""
+        if len(body) != 1 or len(body[0]) < 2:
+            return None
+        selected = {}
+        for (raw, _), dimension in zip(body[0], measures, strict=True):
+            if len(raw) != 1 or raw[0].type != "evidence" or raw[0].issue_code:
+                return None
+            item = self.state.evidence_by_id[raw[0].evidence_ids[0]]
+            if not item.quantity or (
+                dimension and item.quantity.dimension != dimension
+            ):
+                return None
+            selected[item.evidence_id] = raw[0].href or ""
+        if len(selected) != len(measures):
+            return None
+
+        group = select_metrics(selected, roots, self.state.references.result_cell)
+        if group is None:
+            return None
+        self.state.result_evidence_ids.extend(
+            group[key].evidence_id for key in selected
+        )
+        return [
+            group[key].metadata["vql_result"]["columns"]["value"]["label"]
+            for key in selected
+        ]
+
     def _match_result_cells(self, body, measures, roots):
         """Bind a rectangular projection to its source rows and fields."""
         evidence = self.state.evidence_by_id
@@ -824,92 +864,17 @@ class _MarkdownAttributionCompiler:
                 )
                 if ref:
                     root_refs.add(ref.partition("#")[0])
-                cells.append((item.evidence_id if item else None, text, ref))
-            if not any(eid for eid, _, _ in cells):
-                return None
+                cells.append(
+                    SelectedCell(item.evidence_id if item else None, text, ref)
+                )
             authored.append(cells)
 
-        match = None
-        anchors = {eid for row in authored for eid, _, _ in row if eid}
-        labels = {text for row in authored for eid, text, _ in row if not eid}
-        owners = {
-            (evidence[eid].origin_run_id, evidence[eid].origin_call_id)
-            for eid in anchors
-        }
-        for root in roots:
-            manifest = root.metadata["vql_result"]
-            result_id = manifest["presentation_id"]
-            if root_refs and root_refs != {result_reference(result_id)}:
-                continue
-            if (
-                root.origin_run_id,
-                root.origin_call_id,
-            ) not in owners and anchors.isdisjoint(
-                manifest.get("evidence_bindings", {}).values()
-            ):
-                continue
-            positions = defaultdict(set)
-            row_fields = {}
-            for ordinal, row in enumerate(manifest["rows"]):
-                fields = defaultdict(set)
-                for column, locator in row["cells"].items():
-                    item = self._result_cell_evidence(root, manifest, locator)
-                    if item is None:
-                        continue
-                    if item.evidence_id in anchors:
-                        positions[item.evidence_id].add(ordinal)
-                        fields[item.evidence_id, None].add(column)
-                    if item.quantity is None and item.display_value in labels:
-                        fields[None, item.display_value].add(column)
-                if fields:
-                    row_fields[ordinal] = fields
-
-            columns = None
-            ordinals = []
-            for cells in authored:
-                candidates = set.intersection(
-                    *(positions[eid] for eid, _, _ in cells if eid)
-                )
-                matches = []
-                for ordinal in candidates:
-                    choices = []
-                    for eid, text, ref in cells:
-                        fields = row_fields[ordinal].get(
-                            (eid, None) if eid else (None, text), ()
-                        )
-                        if ref:
-                            fields = {
-                                col
-                                for col in fields
-                                if field_reference(result_id, ordinal, col) == ref
-                            }
-                        choices.append(fields)
-                    if all(len(choice) == 1 for choice in choices):
-                        names = tuple(next(iter(choice)) for choice in choices)
-                        if len(set(names)) == len(names) and (
-                            columns is None or columns == names
-                        ):
-                            matches.append((ordinal, names))
-                if len(matches) != 1:
-                    break
-                ordinal, columns = matches[0]
-                ordinals.append(ordinal)
-            else:
-                if columns and len(set(ordinals)) == len(ordinals):
-                    if match is not None:
-                        return None
-                    default_columns = tuple(
-                        manifest.get("default_columns") or manifest["columns"]
-                    )
-                    if (
-                        columns == default_columns
-                        and len(ordinals) == len(manifest["rows"])
-                        and all(i == ordinal for i, ordinal in enumerate(ordinals))
-                    ):
-                        match = root, None, None
-                    else:
-                        match = root, columns, tuple(ordinals)
-        return match
+        if len(root_refs) > 1:
+            return None
+        if root_refs:
+            root = self.state.references.evidence_for_reference(next(iter(root_refs)))
+            roots = (root,) if root is not None else ()
+        return select_rows(authored, roots, self.state.references.result_cell)
 
     def _paragraph_blocks(
         self, block_id: str, raw: list[_RawInline]
@@ -1033,21 +998,11 @@ class _MarkdownAttributionCompiler:
             result_columns=tuple(columns),
         )
 
-    def _result_cell_evidence(self, root, manifest, locator):
-        binding = manifest.get("evidence_bindings", {}).get(locator)
-        return (
-            self.state.references.evidence_by_id.get(binding)
-            if binding
-            else self.state.references.evidence_by_locator.get(
-                (root.origin_run_id, root.origin_call_id, locator)
-            )
-        )
-
     def _result_field(self, root, manifest, row, column, presentation=None):
         locator = row["cells"].get(column)
         if locator is None:
             return _RawInline(type="text", text="—")
-        item = self._result_cell_evidence(root, manifest, locator)
+        item = self.state.references.result_cell(root, locator)
         if item is None:
             raise AttributionContractError("Result field evidence is unavailable")
         display = None

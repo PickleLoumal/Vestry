@@ -32,6 +32,7 @@ class NativeRuntime:
         self.bundles = []
         self.publications = []
         self.context = ToolRuntimePreparationContext(
+            declares=frozenset().__contains__,
             attribution_run=self.run,
             evidence_resolver=EvidenceAuthoringResolver.from_snapshot(
                 self.run.freeze()

@@ -141,7 +141,6 @@ def test_skill_runtime_section_injects_recommended_ids() -> None:
     section = skill_runtime_section(
         catalog_markdown="- `demo`: demo skill",
         recommended_ids=["inv-stock-eval", "fs-dcf-model"],
-        citation_available=True,
     )
     assert "Recommended for this turn" in section
     assert "inv-stock-eval" in section
@@ -414,7 +413,7 @@ def test_discovery_routes_to_the_citation_skill_without_inlining_its_contract():
     manifest = registry.get("citation")
     assert manifest is not None
     assert f"- `citation`: {manifest.when_to_use}" in catalog
-    section = skill_runtime_section(catalog_markdown=catalog, citation_available=True)
-    assert 'skill="citation"' in section
+    section = skill_runtime_section(catalog_markdown=catalog)
+    assert section.count("- `citation`:") == 1
     for syntax in ("[cite:", "(value:", "[value:", "[fact:", "cell.format()"):
         assert syntax not in section

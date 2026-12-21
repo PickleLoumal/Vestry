@@ -1,5 +1,7 @@
 """Native catalog discriminants select the actual authored relation/command."""
 
+import json
+
 import pytest
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
@@ -8,7 +10,7 @@ from tests.support.vql_database import relational_session
 from vestry.application.services.vql import build_catalog
 from vestry.application.services.vql_commands import build_command_executor
 from vestry.orchestrator.tool_invocation import _schema_issues
-from vestry.vql.contracts import Program
+from vestry.vql.contracts import Program, Query
 from vestry.vql.engine import DomainQueryEngine
 
 
@@ -252,7 +254,9 @@ def test_unknown_wrapper_reports_its_owner_and_actual_allowed_fields():
         ToolInvocationResolutionError.invalid_schema("vql@1", _schema_issues([error]))
     )
     assert "$.program: field is not declared" in message
-    assert 'allowed fields on $ are ["queries"' in message
+    assert (
+        f"allowed fields on $ are {json.dumps(list(Program.model_fields))}" in message
+    )
     assert '"catalog"' not in message
     assert "contains undeclared fields" not in message
 
@@ -555,7 +559,7 @@ async def test_category_id_diagnostics_identify_the_exact_output_scope(
                     }
                 ]
             },
-            "accepted fields: name, domain, view, all_rows, parameters",
+            f"accepted fields: {', '.join(Query.model_fields)}",
         ),
         (
             {

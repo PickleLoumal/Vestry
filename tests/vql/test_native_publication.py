@@ -281,7 +281,7 @@ async def test_native_publication_reaches_event_frontier_without_outer_evidence_
                     ],
                 }
             )
-    collector._publish_tool_evidence_frontier()
+    collector.publish_evidence_frontier()
     frontiers = [
         event
         for event in context.emitter.events
@@ -296,7 +296,7 @@ async def test_native_publication_reaches_event_frontier_without_outer_evidence_
         proof.call_id for proof in runtime.proofs
     }
     before = len(context.emitter.events)
-    collector._publish_tool_evidence_frontier()
+    collector.publish_evidence_frontier()
     assert len(context.emitter.events) == before
 
 

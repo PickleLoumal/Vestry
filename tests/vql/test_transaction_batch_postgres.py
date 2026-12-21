@@ -521,6 +521,57 @@ async def test_category_and_fee_resolution_are_set_reads(card_case, monkeypatch)
     )
 
 
+async def test_fx_receipt_and_read_bind_both_amounts_to_the_journal(
+    card_case, monkeypatch
+):
+    from unittest.mock import AsyncMock
+
+    from tests.support.vql_publication import NativeRuntime
+    from vestry.application.services.vql import build_domain_engine
+    from vestry.application.services.vql_commands import build_command_executor
+    from vestry.attribution.compiler import AnswerAttributor
+
+    provider = card_case["transactions"]._market_data_provider
+    day = date(2026, 9, 21)
+    fetch = AsyncMock(return_value={day: DatedFxRate(day, 7.8)})
+    monkeypatch.setattr(provider, "get_historical_fx_pair_rates", fetch)
+    native = NativeRuntime(build_domain_engine(provider))
+    row = payload(
+        card_case, amount="100", currency="USD", source_account_id=card_case["card"]
+    )
+    command = {
+        "name": "posted",
+        "domain": "transaction",
+        "action": "insert",
+        "parameters": {"rows": [row]},
+    }
+    write = await native.write(
+        {"commands": [command]}, build_command_executor(provider)
+    )
+    receipt = write["items"]["posted"]["rows"][0]
+    read = await native.query(
+        {
+            "domain": "transaction",
+            "parameters": {"as_of": day.isoformat()},
+            "columns": ["original_amount", "original_currency", "amount", "currency"],
+            "where": [
+                {"field": "description", "op": "eq", "value": row["description"]}
+            ],
+        }
+    )
+    for fields in (receipt, read.result["items"]["selected"]["rows"][0]):
+        original, posted = fields["original_amount"], fields["amount"]
+        assert original["answer_token"] != posted["answer_token"]
+        answer = AnswerAttributor.compile(
+            raw_markdown=f"{original['answer_token']} → {posted['answer_token']}",
+            evidence=native.run.freeze(),
+        )
+        assert not answer.attribution.issues
+        assert "100.00 USD" in answer.document.plain_text
+        assert "780.00 HKD" in answer.document.plain_text
+    fetch.assert_awaited_once()
+
+
 async def test_notes_survive_native_write_read_revision_restore_and_evidence(card_case):
     from tests.vql.test_domain_protocol import materialize
     from vestry.application.services.vql import build_domain_engine

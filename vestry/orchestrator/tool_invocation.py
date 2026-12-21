@@ -21,7 +21,6 @@ from vestry.orchestrator.tool_outcome import (
 from vestry.orchestrator.tool_pool import (
     ToolExecutionSnapshot,
     ToolRegistry,
-    is_discoverable_tool_admitted,
     is_tool_admitted,
 )
 from vestry.orchestrator.tool_runtime_state import (
@@ -92,6 +91,10 @@ def _normalize_schema_encoded_structures(
 def _schema_error_locations(error: JsonSchemaValidationError) -> list[tuple[Any, ...]]:
     """Locate authored keys, including every missing or undeclared property."""
     location = tuple(error.absolute_path)
+    if "propertyNames" in error.absolute_schema_path and isinstance(
+        error.instance, str
+    ):
+        return [(*location, error.instance)]
     if error.validator == "required" and isinstance(error.instance, Mapping):
         return [
             (*location, key)
@@ -151,12 +154,26 @@ def _union_issues(error: JsonSchemaValidationError):
         if child.relative_schema_path:
             branches.setdefault(child.relative_schema_path[0], []).append(child)
 
-    # Ignore alternative JSON types if at least one branch accepted the type.
+    # Prefer a branch whose required keys are present. When no selector
+    # was supplied, use the shape of the submitted arguments instead.
     compatible = [
         children
         for children in branches.values()
         if not any(c.validator == "type" and not c.relative_path for c in children)
     ]
+    selected = [
+        children
+        for children in compatible
+        if not any(c.validator == "required" and not c.relative_path for c in children)
+    ]
+    if selected:
+        compatible = selected
+    else:
+        compatible = [
+            children
+            for children in compatible
+            if not any("propertyNames" in c.relative_schema_path for c in children)
+        ]
     if len(compatible) > 1:
         mismatches = [
             {
@@ -441,7 +458,7 @@ def record_skill_dependencies(
         tool = snapshot.registry.get(name)
         if tool is None or tool.catalog.exposure != "searchable":
             continue
-        if not is_discoverable_tool_admitted(tool, snapshot.request):
+        if not is_tool_admitted(tool, snapshot.request):
             continue
         if restore and runtime_state.capability_grant(tool.tool_ref) is not None:
             continue
@@ -521,27 +538,19 @@ def resolve_effective_tool_call(
         )
     tool_ref = tool_def.tool_ref
     arguments = wire_arguments
-    if tool_def.catalog.readiness != "ready":
-        raise ToolInvocationResolutionError(
-            "capability_not_ready",
-            (
-                f"Capability {tool_def.tool_ref!r} is currently "
-                f"{tool_def.catalog.readiness}."
-            ),
-            details={
-                "tool_ref": tool_def.tool_ref,
-                "readiness": tool_def.catalog.readiness,
-            },
-        )
-    if not is_tool_admitted(
-        tool_def,
-        resolved_request,
-        ignore_enabled_name_allowlist=(
-            tool_def.catalog.exposure == "searchable"
-            and resolved_request.mode == "chat"
-            and resolved_request.automation_id is None
-        ),
-    ):
+    if not is_tool_admitted(tool_def, resolved_request):
+        if tool_def.catalog.readiness != "ready":
+            raise ToolInvocationResolutionError(
+                "capability_not_ready",
+                (
+                    f"Capability {tool_def.tool_ref!r} is currently "
+                    f"{tool_def.catalog.readiness}."
+                ),
+                details={
+                    "tool_ref": tool_def.tool_ref,
+                    "readiness": tool_def.catalog.readiness,
+                },
+            )
         if not tool_def.supports_provider(resolved_request.provider):
             raise ToolInvocationResolutionError(
                 "provider_incompatible",

@@ -7,7 +7,6 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import unquote
 
 from vestry.attribution.anchors import (
     REFERENCE_LINK_RE,
@@ -28,6 +27,7 @@ from vestry.attribution.contracts import (
 from vestry.vql.coordinates import (
     RESULT_REFERENCE_PATTERN,
     result_reference,
+    result_target,
 )
 
 MODEL_EVIDENCE_REFERENCE_PATTERN = (
@@ -52,7 +52,13 @@ _REFERENCE_FIELDS = frozenset(
     {"ref", "refs", "model_ref", "formula_ref", "evidence_ref"}
 )
 _REFERENCE_MARKER_FIELDS = frozenset(
-    {"answer_token", "authored_output", "value_marker", "citation_marker"}
+    {
+        "answer_token",
+        "table_token",
+        "authored_output",
+        "value_marker",
+        "citation_marker",
+    }
 )
 
 
@@ -214,7 +220,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
     raw_metadata = item.get("metadata")
     metadata = raw_metadata if isinstance(raw_metadata, Mapping) else {}
     if isinstance(metadata.get("vql_result"), Mapping):
-        return {"ref": reference, "answer_token": result_anchor(reference)}
+        return {"ref": reference, "table_token": result_anchor(reference)}
     # Earlier snapshots captured memory passages as typed string facts.
     # Keep their immutable proof, but present the same citation as a fresh read.
     memory_passage = (
@@ -246,7 +252,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, An
     if item.get("label"):
         cell["label"] = str(item["label"])
     if metadata:
-        from vestry.attribution.semantic_context import quantity_context
+        from vestry.quantities.semantic_context import quantity_context
 
         cell.update(quantity_context(metadata))
         if metadata.get("url"):
@@ -533,6 +539,7 @@ class ModelEvidenceReferenceIndex:
     reference_by_evidence_id: dict[str, str]
     evidence_by_id: dict[str, EvidenceItem]
     evidence_by_locator: dict[tuple[str, str, str], EvidenceItem]
+    result_roots: dict[str, EvidenceItem]
 
     @classmethod
     def from_snapshot(
@@ -555,14 +562,17 @@ class ModelEvidenceReferenceIndex:
             evidence_by_reference[reference] = evidence
             reference_by_evidence_id[handle.evidence_id] = reference
         handles_by_id = {handle.evidence_id: handle for handle in handles}
+        result_roots = {}
         for root in evidence_by_id.values():
             manifest = root.metadata.get("vql_result")
             if not manifest:
                 continue
             result_id = manifest["presentation_id"]
-            evidence_by_reference[result_reference(result_id)] = root
+            result_roots[result_reference(result_id)] = root
+        evidence_by_reference.update(result_roots)
         return cls(
             evidence_by_reference=evidence_by_reference,
+            result_roots=result_roots,
             handle_by_evidence_id=handles_by_id,
             reference_by_evidence_id=reference_by_evidence_id,
             evidence_by_id=evidence_by_id,
@@ -590,38 +600,21 @@ class ModelEvidenceReferenceIndex:
 
     def target_for_reference(self, reference: str):
         """Resolve a native coordinate using the published manifest, not row guesses."""
-        if not re.fullmatch(RESULT_REFERENCE_PATTERN, reference):
+        root = self.result_roots.get(reference.partition("#")[0])
+        if root is None or not (manifest := root.metadata.get("vql_result")):
             return None
-        root_ref, separator, pointer = reference.partition("#")
-        root = self.evidence_by_reference.get(root_ref)
-        manifest = root.metadata.get("vql_result") if root else None
-        if not manifest or not separator:
+        target = result_target(manifest, root.locator, reference)
+        if target is None:
             return None
-        if pointer == "/row_count":
-            return None, (
-                root.origin_run_id,
-                root.origin_call_id,
-                root.locator.rsplit(".", 1)[0] + ".row_count",
-            )
-        ordinal, _, encoded = pointer.removeprefix("/rows/").partition("/")
-        field = unquote(encoded).replace("~1", "/").replace("~0", "~")
-        # Row coordinates are untrusted authoring text. Bound against the actual
-        # manifest before integer conversion, including Python's digit limit.
-        maximum = str(len(manifest["rows"]) - 1)
-        if (
-            not manifest["rows"]
-            or len(ordinal) > len(maximum)
-            or (len(ordinal) == len(maximum) and ordinal > maximum)
-        ):
-            return None
-        try:
-            locator = manifest["rows"][int(ordinal)]["cells"][field]
-        except (IndexError, KeyError):
-            return None
-        return manifest.get("evidence_bindings", {}).get(locator), (
-            root.origin_run_id,
-            root.origin_call_id,
-            locator,
+        binding, locator = target
+        return binding, (root.origin_run_id, root.origin_call_id, locator)
+
+    def result_cell(self, root, locator):
+        binding = root.metadata["vql_result"].get("evidence_bindings", {}).get(locator)
+        if binding is not None:
+            return self.evidence_by_id.get(binding)
+        return self.evidence_by_locator.get(
+            (root.origin_run_id, root.origin_call_id, locator)
         )
 
     def handle_for_reference(self, reference: str) -> EvidenceHandle | None:
