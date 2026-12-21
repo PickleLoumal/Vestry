@@ -7692,4 +7692,18 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.5.50',
+    'December 15, 2026',
+    ['Chat', 'Bookkeeping'],
+    'See how much cash you need before payday',
+    'Ask Chat to forecast your month-end surplus and show when cash could run short. Change a daily budget or payment date to compare plans using the same starting balances.',
+    [
+      group('Highlights', [
+        item('Record a purchase by card', 'Give Chat the card name or last four digits. It can look up the account and past purchases while following your approval settings.'),
+        item('Check a foreign-currency purchase', 'Chat can cite the original price and the amount posted to your account separately.'),
+        item('Keep the calculation in context', 'Ask for a figure alone or request the steps behind it. Chat can continue with an explanation or a follow-up action after calculating the result.'),
+      ]),
+    ]
+  ),
 ]
