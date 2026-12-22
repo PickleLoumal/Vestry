@@ -62,12 +62,32 @@ function prepareSparkleAppcast(manifestFile, app, generator, repository, probe) 
   const releaseDir = path.dirname(manifestFile)
   const prefix = `https://github.com/${repository}/releases/download/v${version}/`
   const old = JSON.parse(fs.readFileSync(path.join(probe, 'baseline.json'), 'utf8'))
-  const input = fs.mkdtempSync(path.join(probe, 'sparkle-'))
-  const feed = path.join(input, 'appcast.xml')
   const plist = path.join(app, 'Contents/Info.plist')
   const readPlist = key => execFileSync('plutil', ['-extract', key, 'raw', '-o', '-', plist], { encoding: 'utf8' }).trim()
   if (readPlist('CFBundleVersion') !== version) throw new Error('Sparkle application version mismatch')
   const publicKey = readPlist('SUPublicEDKey')
+  function verifyFeed(input, feed) {
+    const entries = releaseEnclosures(fs.readFileSync(feed, 'utf8'), version, rollout, manifest.releaseNotes)
+    if (!entries.some(entry => entry.getAttribute('url') === prefix + archive)) throw new Error('Missing full Sparkle update')
+    for (const entry of entries) {
+      const url = entry.getAttribute('url')
+      const name = path.basename(new URL(url).pathname)
+      if (url !== prefix + name) throw new Error('Unexpected update asset URL')
+      const bytes = fs.readFileSync(path.join(input, name))
+      if (bytes.length !== Number(entry.getAttribute('length'))) throw new Error('Sparkle enclosure size mismatch')
+      verifyArchiveSignature(bytes, entry.getAttributeNS(sparkleNS, 'edSignature'), publicKey)
+      if (entry.getAttributeNS(sparkleNS, 'deltaFrom')) {
+        if (entry.getAttributeNS(sparkleNS, 'deltaFrom') !== old.oldVersion) throw new Error('Unexpected Sparkle delta baseline')
+        if (input !== releaseDir) fs.copyFileSync(path.join(input, name), path.join(releaseDir, name), fs.constants.COPYFILE_FICLONE)
+        console.log(`Sparkle delta ${old.oldVersion} -> ${version}: ${bytes.length} bytes`)
+      }
+    }
+  }
+  if (process.env.VESTRY_REUSE_PACKAGES === 'true') {
+    return verifyFeed(releaseDir, path.join(releaseDir, 'appcast.xml'))
+  }
+  const input = fs.mkdtempSync(path.join(probe, 'sparkle-'))
+  const feed = path.join(input, 'appcast.xml')
   try {
     for (const src of [path.join(probe, 'artifacts', old.oldZip), path.join(releaseDir, archive)]) {
       fs.copyFileSync(src, path.join(input, path.basename(src)), fs.constants.COPYFILE_FICLONE)
@@ -81,21 +101,7 @@ function prepareSparkleAppcast(manifestFile, app, generator, repository, probe) 
     execFileSync(generator, ['--ed-key-file', '-', '--versions', version, '--maximum-versions', '1',
       '--maximum-deltas', '1', '--download-url-prefix', prefix, '--embed-release-notes', input],
       { env, input: SPARKLE_PRIVATE_KEY.trim() + '\n', stdio: ['pipe', 'inherit', 'inherit'] })
-    const entries = releaseEnclosures(fs.readFileSync(feed, 'utf8'), version, rollout, manifest.releaseNotes)
-    if (!entries.some(entry => entry.getAttribute('url') === prefix + archive)) throw new Error('Missing full Sparkle update')
-    for (const entry of entries) {
-      const url = entry.getAttribute('url')
-      const name = path.basename(new URL(url).pathname)
-      if (url !== prefix + name) throw new Error('Unexpected update asset URL')
-      const bytes = fs.readFileSync(path.join(input, name))
-      if (bytes.length !== Number(entry.getAttribute('length'))) throw new Error('Sparkle enclosure size mismatch')
-      verifyArchiveSignature(bytes, entry.getAttributeNS(sparkleNS, 'edSignature'), publicKey)
-      if (entry.getAttributeNS(sparkleNS, 'deltaFrom')) {
-        if (entry.getAttributeNS(sparkleNS, 'deltaFrom') !== old.oldVersion) throw new Error('Unexpected Sparkle delta baseline')
-        fs.copyFileSync(path.join(input, name), path.join(releaseDir, name), fs.constants.COPYFILE_FICLONE)
-        console.log(`Sparkle delta ${old.oldVersion} -> ${version}: ${bytes.length} bytes`)
-      }
-    }
+    verifyFeed(input, feed)
     fs.copyFileSync(feed, path.join(releaseDir, 'appcast.xml'))
   } finally {
     fs.rmSync(input, { recursive: true, force: true })

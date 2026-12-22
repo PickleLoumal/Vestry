@@ -109,16 +109,19 @@ never read or modify the user's real `Application Support/Vestry`.
    temporary home, authenticates, reads a ledger, and launches Electron
    headlessly. No multi-gigabyte private Actions artifact is uploaded or
    downloaded between jobs.
-6. After those checks pass, CI publishes the DMG, ZIP, ZIP blockmap, and `beta-mac.yml`
-   together as a GitHub
-   prerelease in the public `PickleLoumal/Vestry-Releases` repository. Do not
-   upload or edit one of these files independently.
+6. CI snapshots the verified DMG, ZIP, legacy blockmap, channel YAML, signed
+   appcast and any delta alongside the Apple receipt before uploading. Resume
+   with the same source, channel, baseline and rollout. CI verifies the cached
+   hashes and repeats the signature and upgrade checks. In the matching
+   unpublished draft it replaces incomplete or mismatched assets, then checks
+   the complete remote inventory against the local sizes and SHA-256 digests
+   before publishing. Published assets are immutable.
 7. Only after the public release succeeds does CI create the immutable private
    source tag, then create or update the
    completed Linear release and attach the public download link.
-   The successful Linear step then deletes only that release's App archive,
-   receipt, and log. Failed or interrupted releases retain their recovery
-   files.
+   After publication and tagging, the Linear job cleans the App archive,
+   cached packages, receipt and log even if Linear sync fails. Interrupted
+   uploads retain recovery files.
 8. Observe startup, migration backup, update download, crash-free sessions,
    and support reports for at least 24 hours before increasing the rollout to
    50%, then 100%.
@@ -232,7 +235,7 @@ commit the private key. Keep it stable across releases. Local packaging needs
 Resource assembly runs `prepare-sparkle.sh`. `afterPack` embeds the public key
 before Apple signing. Sparkle `generate_appcast` signs the full ZIP and generates a signed delta from the published baseline. The release workflow verifies both signatures and checks the baseline actually installs its advertised asset.
 Publish and read back `appcast.xml` together with the legacy channel YAML, DMG,
-ZIP, generated delta and blockmap. Legacy feed assets remain required for pre-Sparkle clients.
+ZIP, generated delta and blockmap. Only the pre-Sparkle upgrade drill fetches and stages blockmaps.
 
 Acceptance must include the standard Sparkle windows (manual check, current
 version, available version/release notes, download, cancellation, install and

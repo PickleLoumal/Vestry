@@ -1,5 +1,5 @@
 // Drive the real installed updater (Sparkle, or legacy Electron/Squirrel) without confirmation dialogs
-// in an explicitly isolated test app. Requires old/new ZIPs, blockmaps and a mounted-DMG
+// in an explicitly isolated test app. Requires old/new ZIPs, legacy-only blockmaps and a mounted-DMG
 // installation prepared under the external probe root, or an explicitly allowed
 // fresh internal Applications directory. Ledger data and reports stay external;
 // native updater state belongs to the isolated application container.
@@ -51,7 +51,7 @@ let allowManifest
 const manifestReady = new Promise(resolve => { allowManifest = resolve })
 const server = http.createServer(async (req, res) => {
   const name = path.basename(new URL(req.url, 'http://localhost').pathname)
-  if (name === 'appcast.xml') {
+  if (usesSparkle && name === 'appcast.xml') {
     manifestRequests.push({ name, at: Date.now() })
     await manifestReady
     const feed = localUpdateFeed(fs.readFileSync(path.join(artifacts, 'appcast.xml'), 'utf8'), `http://127.0.0.1:${server.address().port}/`)
@@ -60,13 +60,14 @@ const server = http.createServer(async (req, res) => {
     res.end(feed.xml)
     return
   }
-  if (name === 'beta-mac.yml' || name === 'latest-mac.yml') {
+  if (!usesSparkle && (name === 'beta-mac.yml' || name === 'latest-mac.yml')) {
     manifestRequests.push({ name, at: Date.now() })
     await manifestReady
     res.end(`version: ${newVersion}\nfiles:\n  - url: ${zip}\n    sha512: ${sha512}\n    size: ${length}\npath: ${zip}\nsha512: ${sha512}\nstagingPercentage: 100\nreleaseDate: '${new Date().toISOString()}'\n`)
     return
   }
-  if (![zip, oldZip, expectedDelta, `${zip}.blockmap`, `${oldZip}.blockmap`].includes(name)) { res.writeHead(404); res.end(); return }
+  const allowed = usesSparkle ? [zip, expectedDelta] : [zip, oldZip, `${zip}.blockmap`, `${oldZip}.blockmap`]
+  if (!allowed.includes(name)) { res.writeHead(404); res.end(); return }
   const file = path.join(artifacts, name), size = fs.statSync(file).size
   const ranges = req.headers.range?.startsWith('bytes=') ? req.headers.range.slice(6).split(',').map(part => {
     const [start, end] = part.trim().split('-').map(Number)

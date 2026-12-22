@@ -569,6 +569,12 @@ jobs:
       - name: Package notarized DMG and ZIP
         run: |
           set -euo pipefail
+          restored="$(node desktop/scripts/release-assets.mjs restore)"
+          echo "VESTRY_REUSE_PACKAGES=$restored" >> "$GITHUB_ENV"
+          if [[ "$restored" == "true" ]]; then
+            echo "Reusing verified release packages for this Apple submission"
+            exit 0
+          fi
           release_type="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo release || echo prerelease)"
           npm run electron-builder --prefix desktop -- \
             --mac dmg zip --arm64 \
@@ -725,68 +731,13 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          tag="$RELEASE_TAG"
-          RELEASE_DEFAULT_BRANCH="$(gh api "repos/${RELEASE_REPOSITORY}" --jq '.default_branch')"
-          test -n "$RELEASE_DEFAULT_BRANCH"
           notes_file="${RUNNER_TEMP}/vestry-release-notes.md"
           node desktop/scripts/render-changelog-release-notes.mjs \
             --version "$RELEASE_VERSION" \
             --source-sha "$RELEASE_SOURCE_SHA" \
             --output "$notes_file"
           test -s "$notes_file"
-          manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
-          assets=(
-            "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg"
-            "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip"
-            "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip.blockmap"
-            "desktop/release/${manifest}"
-            "desktop/release/appcast.xml"
-          )
-          shopt -s nullglob
-          assets+=(desktop/release/*.delta)
-          if release_id="$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json apiUrl --jq '.apiUrl | split("/") | last')"; then
-            # Existing versioned binaries are immutable; retries may only fill
-            # missing assets or update the rollout metadata.
-            existing="$(gh api --paginate "repos/$RELEASE_REPOSITORY/releases/$release_id/assets" --jq '.[] | [.name, (.digest // "-")] | @tsv')"
-            verify="$(mktemp -d)"
-            trap 'rm -rf "$verify"' EXIT
-            for asset in "${assets[@]}"; do
-              name="$(basename "$asset")"
-              if [[ "$name" == "$manifest" || "$name" == "appcast.xml" ]]; then continue; fi
-              digest="$(awk -F '\t' -v name="$name" '$1 == name { print $2 }' <<< "$existing")"
-              if [[ "$digest" == sha256:* ]]; then
-                checksum="$(shasum -a 256 "$asset")"
-                [[ "sha256:${checksum%% *}" == "$digest" ]] || { echo "Immutable asset mismatch: $name" >&2; exit 1; }
-              elif [[ -n "$digest" ]]; then
-                gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$name" --dir "$verify"
-                cmp "$asset" "$verify/$name"
-              else
-                gh release upload "$tag" "$asset" --repo "$RELEASE_REPOSITORY"
-              fi
-            done
-            gh release upload "$tag" "desktop/release/${manifest}" "desktop/release/appcast.xml" --clobber --repo "$RELEASE_REPOSITORY"
-            if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
-              gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
-                --draft=false --prerelease=false --latest --title "Vestry ${tag}" \
-                --notes-file "$notes_file"
-            else
-              gh release edit "$tag" --repo "$RELEASE_REPOSITORY" \
-                --draft=false --prerelease --title "Vestry ${tag} beta" \
-                --notes-file "$notes_file"
-            fi
-          else
-            release_args=(
-              --repo "$RELEASE_REPOSITORY"
-              --target "$RELEASE_DEFAULT_BRANCH"
-              --notes-file "$notes_file"
-            )
-            if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
-              release_args+=(--latest --title "Vestry ${tag}")
-            else
-              release_args+=(--prerelease --title "Vestry ${tag} beta")
-            fi
-            gh release create "$tag" "${assets[@]}" "${release_args[@]}"
-          fi
+          node desktop/scripts/release-assets.mjs publish "$notes_file"
 
       - name: Advance standard updater channel after publishing artifacts
         env:
