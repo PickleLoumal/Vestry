@@ -1099,9 +1099,11 @@ def test_release_notes_are_rendered_from_the_product_changelog(
     assert workflow.index(
         "await readChangelogRelease(process.argv[1])"
     ) < workflow.index("Build and sign macOS application")
-    assert workflow.count('--notes-file "$notes_file"') == 3
-    assert workflow.count("gh release edit") == 2
-    assert workflow.count("--draft=false") == 2
+    assert workflow.count('release-assets.mjs publish "$notes_file"') == 1
+    assert workflow.index("release-assets.mjs restore") < workflow.index("--prepackaged")
+    assert workflow.index("verify-published-upgrade.mjs") < workflow.index(
+        "release-assets.mjs publish"
+    ) < workflow.index("prepare-channel-feed.mjs")
     assert "node_modules" not in renderer
     assert "createRequire" not in renderer
 

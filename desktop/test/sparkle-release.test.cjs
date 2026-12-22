@@ -125,3 +125,31 @@ test('bundle executables are signed only by their owner while standalone helpers
   for (const main of mains) assert.equal(targets.includes(main), false, main)
   assert.deepEqual(new Set(targets), new Set([helper, framework, xpc, helperApp]))
 })
+
+test('restored release checks both signatures and the published baseline without generating new bytes', async t => {
+  const { releaseItem } = await import('../scripts/prepare-sparkle-appcast.mjs')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sparkle-resume-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const { bytes, publicKey, signature } = signing()
+  const prefix = 'https://github.com/org/repo/releases/download/v0.5.1/'
+  const entry = name => `url="${prefix}${name}" length="${bytes.length}" sparkle:edSignature="${signature}"`
+  const xml = releaseItem('0.5.1', 100).replace('</item>',
+    `<enclosure ${entry('app.zip')}/><sparkle:deltas><enclosure ${entry('app.delta')} sparkle:deltaFrom="0.5.0"/></sparkle:deltas></item>`)
+  const write = (name, data) => fs.writeFileSync(path.join(dir, name), data)
+  write('plutil', `#!/bin/sh\nif [ "$2" = CFBundleVersion ]; then echo 0.5.1; else echo '${publicKey}'; fi\n`)
+  fs.chmodSync(path.join(dir, 'plutil'), 0o700)
+  write('app.zip', bytes)
+  write('app.delta', bytes)
+  write('appcast.xml', xml)
+  write('baseline.json', '{"oldVersion":"0.5.0"}')
+  write('beta-mac.yml', 'version: 0.5.1\nstagingPercentage: 100\nfiles:\n  - url: app.zip\n')
+  const check = () => execFileSync(process.execPath, [path.resolve(__dirname, '../scripts/prepare-sparkle-appcast.mjs'),
+    'beta-mac.yml', 'app', 'no-generator', 'org/repo', dir], {
+    cwd: dir, stdio: 'pipe', env: { PATH: dir + ':' + process.env.PATH, VESTRY_REUSE_PACKAGES: 'true' },
+  })
+  check()
+  write('baseline.json', '{"oldVersion":"0.4.9"}')
+  assert.throws(check, /Unexpected Sparkle delta baseline/)
+  write('app.delta', Buffer.alloc(bytes.length))
+  assert.throws(check, /signature/)
+})

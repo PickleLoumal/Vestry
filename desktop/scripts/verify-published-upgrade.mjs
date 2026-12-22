@@ -23,11 +23,8 @@ const { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishe
     ? JSON.parse(fs.readFileSync(receipt, 'utf8'))
     : await preparePublishedBaseline(version, probe, explicitBaseline)
 const zip = `Vestry-${version}-arm64.zip`
-const oldMap = oldZip + '.blockmap'
-execFileSync('curl', ['-fsSL', '--retry', '3', '--max-time', '90', '-o', path.join(artifacts, oldMap),
-  `${releases}/v${oldVersion}/${oldMap}`], { stdio: 'inherit' })
 const deltas = fs.readdirSync(candidateDirectory).filter(name => name.endsWith('.delta'))
-for (const name of [zip, `${zip}.blockmap`, 'appcast.xml', ...deltas]) fs.copyFileSync(path.join(candidateDirectory, name), path.join(artifacts, name), fs.constants.COPYFILE_FICLONE)
+for (const name of [zip, 'appcast.xml', ...deltas]) fs.copyFileSync(path.join(candidateDirectory, name), path.join(artifacts, name), fs.constants.COPYFILE_FICLONE)
 const internalInstall = process.env.VESTRY_UPGRADE_INTERNAL_INSTALL === 'true'
 let applications
 if (internalInstall) {
@@ -44,6 +41,12 @@ if (internalInstall) {
 fs.writeFileSync(path.join(probe, 'upgrade-installation.json'), JSON.stringify({ applications, internalInstall, cleaned: false }, null, 2))
 execFileSync('ditto', ['-x', '-k', path.join(artifacts, oldZip), applications], { stdio: 'inherit' })
 const app = path.join(applications, 'Vestry.app')
+if (!fs.existsSync(path.join(app, 'Contents/Frameworks/Sparkle.framework'))) {
+  const oldMap = oldZip + '.blockmap'
+  execFileSync('curl', ['-fsSL', '--retry', '3', '--max-time', '90', '-o', path.join(artifacts, oldMap),
+    `${releases}/v${oldVersion}/${oldMap}`], { stdio: 'inherit' })
+  fs.copyFileSync(path.join(candidateDirectory, zip + '.blockmap'), path.join(artifacts, zip + '.blockmap'))
+}
 // e2e-full-update verifies the baseline signature immediately before launch.
 execFileSync('xcrun', ['stapler', 'validate', app], { stdio: 'inherit' })
 const installedVersion = execFileSync('plutil', ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', path.join(app, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()

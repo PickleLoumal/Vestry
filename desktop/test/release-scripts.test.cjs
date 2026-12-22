@@ -733,6 +733,8 @@ test('macOS notarization restores the signed App and resumes the same submission
     true
   )
 
+  fs.mkdirSync(statePath + '.packages')
+  fs.writeFileSync(statePath + '.packages/receipt.json', '{}')
   assert.equal(
     await cleanupNotarizationState({ appPath, environment }),
     true

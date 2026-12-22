@@ -698,6 +698,8 @@ export async function cleanupNotarizationState({
       throw new Error('Notarization recovery files must share one state directory')
     }
   }
+  await rm(statePath + '.packages', { recursive: true, force: true })
+  await rm(statePath + '.packages.tmp', { recursive: true, force: true })
   await Promise.all(
     [archivePath, logPath, statePath].map((filePath) => rm(filePath, { force: true }))
   )
