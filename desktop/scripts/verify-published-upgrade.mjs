@@ -33,6 +33,7 @@ if (internalInstall) {
   if (fs.statSync(parent).dev !== fs.statSync(os.tmpdir()).dev) throw new Error('Internal upgrade installation must share the system temporary volume')
   applications = fs.mkdtempSync(path.join(parent, '.vestry-upgrade-'))
   fs.chmodSync(applications, 0o700)
+  fs.writeFileSync(path.join(applications, '.vestry-probe'), probe)
 } else {
   applications = path.join(probe, 'Applications')
   if (fs.existsSync(applications)) throw new Error('Use a fresh Applications directory for each upgrade drill')
