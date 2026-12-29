@@ -34,7 +34,7 @@ export async function preparePublishedBaseline(version, probe, explicitBaseline)
   const previousArchive = path.join(cache, channel + '.zip')
   const publishedCache = await fetchPublishedZip(`${releases}/v${oldVersion}/${oldZip}`, path.join(artifacts, oldZip),
     cache, oldEntry, previousArchive)
-  const baseline = { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache, previousArchive }
+  const baseline = { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache }
   fs.writeFileSync(path.join(probe, 'baseline.json'), JSON.stringify(baseline))
   return baseline
 }

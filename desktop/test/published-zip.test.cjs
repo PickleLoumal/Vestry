@@ -89,5 +89,9 @@ test('the channel archive skips the network only when its bytes match the live m
   fs.mkdirSync(directory)
   fs.writeFileSync(path.join(directory, '0'), bytes)
   await fetch()
+  // Simulate a passed drill and a failed publish. Retry offline in a new probe.
+  fs.rmSync(directory, { recursive: true })
+  fs.unlinkSync(target)
+  await fetch()
   assert.deepEqual(fs.readFileSync(target), bytes)
 })

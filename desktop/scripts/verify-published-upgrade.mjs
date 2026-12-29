@@ -18,7 +18,7 @@ if (execFileSync('ps', ['-axo', 'args='], { encoding: 'utf8' }).split('\n').some
   throw new Error('Close other packaged Vestry processes before running the published-app drill')
 }
 const receipt = path.join(probe, 'baseline.json')
-const { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache, previousArchive } =
+const { oldVersion, oldZip, oldEntry, artifacts, releases, manifestUrl, publishedCache } =
   fs.existsSync(receipt) && !explicitBaseline
     ? JSON.parse(fs.readFileSync(receipt, 'utf8'))
     : await preparePublishedBaseline(version, probe, explicitBaseline)
@@ -79,15 +79,6 @@ if (report.status !== 'passed' || report.baseline !== 'published' || report.oldV
 if (internalInstall) {
   fs.rmSync(applications, { recursive: true })
   fs.writeFileSync(path.join(probe, 'upgrade-installation.json'), JSON.stringify({ applications, internalInstall, cleaned: true }, null, 2))
-}
-// This cache is an optimization. The next run still authenticates its bytes
-// against the published channel manifest, even if publication was interrupted.
-try {
-  const temporary = previousArchive + '.' + process.pid
-  fs.copyFileSync(path.join(artifacts, zip), temporary, fs.constants.COPYFILE_FICLONE)
-  fs.renameSync(temporary, previousArchive)
-} catch (error) {
-  console.warn('Could not cache the next release baseline:', error.message)
 }
 fs.rmSync(publishedCache, { recursive: true, force: true })
 console.log(`Published upgrade verified: ${oldVersion} -> ${version}; report: ${probe}/full-update-report.json`)

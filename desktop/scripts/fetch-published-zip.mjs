@@ -80,5 +80,15 @@ export async function fetchPublishedZip(url, destination, cache, { size, sha512 
     throw new Error('Published baseline ZIP does not match its manifest')
   }
   fs.renameSync(pending, destination)
+  // A retry after a failed publication still needs the *published* ZIP.
+  if (previousArchive) {
+    const temporary = previousArchive + '.' + process.pid
+    try {
+      fs.copyFileSync(destination, temporary, fs.constants.COPYFILE_FICLONE)
+      fs.renameSync(temporary, previousArchive)
+    } catch (error) {
+      console.warn('Could not cache the published baseline:', error.message)
+    }
+  }
   return directory
 }
