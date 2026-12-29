@@ -6,7 +6,7 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
 ## CSV Import Review Workspace
 
 CSV import is a dense management surface that reuses Categories selection
-geometry and Linear-style detail chrome. When the user says “use the category
+geometry and compact detail controls. When the user says “use the category
 page 1:1”, read the real Categories table implementation and reuse its
 selection/header/gutter language; do not approximate with a similar-looking
 table.
@@ -108,7 +108,7 @@ table.
   can grow full-width. Selecting a queue row while collapsed re-opens the
   sidebar. Empty state: `No row selected`. When collapsed, keep the
   approve/continue pill on the queue column.
-- Prefer Linear-style property chrome: small section titles, icon + label/value
+- Use compact property controls with small section titles, icon + label/value
   rows, no bordered property table, full-width primary actions.
 - Recurring series review reuses the same shell as CSV transaction edit
   (`TransactionReviewDetailShell` + `DetailPropertyRow` + meta/pill fields).

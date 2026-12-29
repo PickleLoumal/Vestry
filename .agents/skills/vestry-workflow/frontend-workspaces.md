@@ -7,11 +7,11 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
 
 ### Login page
 
-- Linear-style centered auth on `#FBFBFC`. No split brand panel, no login-background image, no gradient overlays. The methods step has no registration or learn-more footer.
+- Centered authentication on `#FBFBFC`. No split brand panel, no login-background image, no gradient overlays. The methods step has no registration or learn-more footer.
 - **Mark:** `VestryLogo` `shape="rounded"` — `vestry-logo-rounded.svg`: facet inset + round stroke; duo tone with cool light `#D4D4D8` facets and mid `#71717A` on the middle `right-fold` slab (do not apply CSS `muted` filter — it flattens the duo). Logo + step stack share one viewport `absolute` top anchor (`mt-3` under the mark) so every step’s heading (`Welcome to Vestry`, `What's your email?`, password) lands on the same Y; taller steps grow downward only.
 - **Headings:** `20px` / `font-medium`. Pill + fields `h-10` / pill text `14px` / `font-medium`. Back link `13px` / `font-normal`, same `gap-3` as field→pill.
 - **Pills / inputs:** Quiet ring `0_0_0_1px rgba(0,0,0,0.04)`. Pills add a tight lift `0_1px_2px rgba(0,0,0,0.04)` (no wide spread); fields stay ring-only. Press `scale(0.96)`. Password Continue is solid zinc-950.
-- Steps: **methods** (`Welcome to Vestry` + `Continue with email` only) → **email** → **password**. Step motion matches Linear login (WAAPI-probed on linear.app/login): `AnimatePresence mode="wait"`, **no blur / no y**. Exit `opacity 1→0` + `scale(1→0.98)`; enter `opacity 0→1` + `scale(0.98→1)`; both `200ms ease-in-out`. `useReducedMotion` drops scale and shortens to ~120ms. Do not add Google/SAML/passkey until product asks.
+- Steps: **methods** (`Welcome to Vestry` + `Continue with email` only) → **email** → **password**. Use `AnimatePresence mode="wait"`, **no blur / no y**. Exit `opacity 1→0` + `scale(1→0.98)`; enter `opacity 0→1` + `scale(0.98→1)`; both `200ms ease-in-out`. `useReducedMotion` drops scale and shortens to ~120ms. Do not add Google/SAML/passkey until product asks.
 - The root fatal-error screen reuses this same `#FBFBFC`, sans typography,
   rounded duo-tone mark, `20px` medium heading, and compact pill-button
   language. Do not add a serif error title, decorative radial backdrop, or a
@@ -257,8 +257,7 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
 
 ### Goals workspace
 
-- The Goals index follows the source-traced Codex Sites library page, not a
-  Linear issue list or a portfolio dashboard. It contains title, subtitle,
+- The Goals index follows the source-traced Codex Sites library page. It contains title, subtitle,
   search, and one source-shaped Goal library list; do not expose aggregate
   charts, factors, health details, funding details, or a selected-Goal panel on
   the index.

@@ -6,10 +6,9 @@ scope and precedence; [SKILL.md](SKILL.md) owns action authority and validation.
 ## Focused Transaction Composer
 
 Use the accepted July 2026 manual-transaction flow as the baseline for compact,
-multi-attribute creation surfaces. It borrows Linear's new-issue relationship
-model—one focused composer, primary text first, attributes near the action—but
-uses Vestry's financial hierarchy and brand language rather than copying
-Linear's theme.
+multi-attribute creation surfaces. Keep one focused composer with primary
+text first and attributes beside the action. Use Vestry's financial hierarchy
+and brand language.
 
 ### Entry point and ownership
 
@@ -492,7 +491,7 @@ toolbar chrome.
   geometry. Preserve the journal's existing reporting-currency values, prior
   comparison percentage/color logic, and negative-balance tone inside the
   shared component, but omit the redundant `vs prior` suffix.
-- Active Tag / Category filters render as one Linear-style segmented chip per
+- Active Tag / Category filters render as one segmented chip per
   dimension above the journal (`h-6`, `text-[11px]`, field · operator · value ·
   clear). One selected value uses `is` + its label; two or three use `is any of`
   + comma-separated labels; four or more use `is any of` + the count (`4 tags`,
@@ -707,8 +706,7 @@ Empty Chat session suggestions are **pills**, not tall cards:
   draft state. Never place an unaccepted model result directly into those
   positions.
 - Render model results as separate, thin dashed candidate pills immediately to
-  the right of `Quick suggestions`, following Linear's quick-suggestion
-  relationship.
+  the right of `Quick suggestions`.
 - Use a `26px` dashed shell with the same internal content sizes as formal
   pills. The dashed outline is an explicit candidate exception to the normal
   no-hard-border rule.
