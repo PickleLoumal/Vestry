@@ -55,7 +55,7 @@ while (($#)); do
   esac
 done
 
-for command_name in gh git awk grep curl openssl tail; do
+for command_name in gh git awk grep curl openssl jq python3; do
   command -v "$command_name" >/dev/null || {
     echo "Missing required command: $command_name" >&2
     exit 2
@@ -96,23 +96,19 @@ fi
 tag="v${version}"
 manifest="$([[ "$channel" == "stable" ]] && echo latest || echo beta)-mac.yml"
 
-run_status="$(gh run view "$run_id" --repo "$source_repo" --json status --jq .status)"
-run_conclusion="$(
-  gh run view "$run_id" --repo "$source_repo" --json conclusion --jq .conclusion
-)"
-run_head="$(gh run view "$run_id" --repo "$source_repo" --json headSha --jq .headSha)"
-run_url="$(gh run view "$run_id" --repo "$source_repo" --json url --jq .url)"
+attempt="repos/${source_repo}/actions/runs/${run_id}/attempts/${run_attempt}"
+run="$(gh api "$attempt")"
+run_head="$(jq -er .head_sha <<<"$run")"
+run_conclusion="$(jq -r .conclusion <<<"$run")"
+jq -r '"workflow: \(.html_url) (\(.status)/\(.conclusion))"' <<<"$run"
 
-printf 'workflow: %s (%s/%s)\n' "$run_url" "$run_status" "$run_conclusion"
-
-publishing_job_id="$(
-  gh api \
-    "repos/${source_repo}/actions/runs/${run_id}/attempts/${run_attempt}/jobs" \
-    --jq '.jobs[] | select(.name | startswith("Build, notarize, verify and publish")) | .id'
-)"
-[[ -n "$publishing_job_id" ]] || {
-  echo "No publishing job exists in run $run_id attempt $run_attempt" >&2
-  exit 1
+job="$(gh api "$attempt/jobs" | jq -ec '
+  [.jobs[] | select(.name | startswith("Build, notarize, verify and publish"))]
+  | if length == 1 then .[0] else error("Expected one publishing job in this attempt") end
+')"
+publishing_job_id="$(jq -er .id <<<"$job")"
+step_conclusion() {
+  jq -r --arg name "$1" '.steps[] | select(.name == $name) | .conclusion' <<<"$job"
 }
 publishing_log="$(
   gh run view "$run_id" \
@@ -124,11 +120,7 @@ accepted_recovery="true"
 for recovery_step in \
   "Validate requested Accepted recovery state" \
   "Require requested Accepted recovery"; do
-  recovery_conclusion="$(
-    gh api "repos/${source_repo}/actions/jobs/${publishing_job_id}" \
-      --jq ".steps[] | select(.name == \"${recovery_step}\") | .conclusion" |
-      tail -1
-  )"
+  recovery_conclusion="$(step_conclusion "$recovery_step")"
   if [[ "$recovery_conclusion" != "success" ]]; then
     accepted_recovery="false"
   fi
@@ -163,26 +155,15 @@ if [[ "$run_conclusion" != "success" ]]; then
     echo "Publishing run is not green; provide --finalizer-run-id" >&2
     exit 1
   }
-  finalizer_status="$(
-    gh run view "$finalizer_run_id" --repo "$source_repo" --json status --jq .status
-  )"
-  finalizer_conclusion="$(
-    gh run view "$finalizer_run_id" --repo "$source_repo" --json conclusion --jq .conclusion
-  )"
-  finalizer_url="$(
-    gh run view "$finalizer_run_id" --repo "$source_repo" --json url --jq .url
-  )"
-  printf 'finalizer: %s (%s/%s)\n' \
-    "$finalizer_url" "$finalizer_status" "$finalizer_conclusion"
-  [[ "$finalizer_status" == "completed" && "$finalizer_conclusion" == "success" ]] || {
+  finalizer="$(gh run view "$finalizer_run_id" --repo "$source_repo" --json status,conclusion,url,jobs)"
+  jq -r '"finalizer: \(.url) (\(.status)/\(.conclusion))"' <<<"$finalizer"
+  jq -e '.status == "completed" and .conclusion == "success"' <<<"$finalizer" >/dev/null || {
     echo "Finalizer run is not successful" >&2
     exit 1
   }
-  finalizer_verify_conclusion="$(
-    gh run view "$finalizer_run_id" --repo "$source_repo" --json jobs \
-      --jq '.jobs[].steps[] | select(.name == "Verify immutable tag and published assets") | .conclusion' |
-      tail -1
-  )"
+  finalizer_verify_conclusion="$(jq -r '
+    .jobs[].steps[] | select(.name == "Verify immutable tag and published assets") | .conclusion
+  ' <<<"$finalizer")"
   [[ "$finalizer_verify_conclusion" == "success" ]] || {
     echo "Finalizer did not successfully verify the immutable tag and published assets" >&2
     exit 1
@@ -261,11 +242,7 @@ else
   echo "upgrade drill: historical workflow has no published-baseline gate; clean-install success is not upgrade evidence"
 fi
 for step_name in "${required_steps[@]}"; do
-  conclusion="$(
-    gh api "repos/${source_repo}/actions/jobs/${publishing_job_id}" \
-      --jq ".steps[] | select(.name == \"${step_name}\") | .conclusion" |
-      tail -1
-  )"
+  conclusion="$(step_conclusion "$step_name")"
   if [[ "$step_name" == "Finalize immutable source tag" &&
         "$conclusion" != "success" &&
         "$finalizer_verified_tag" == "true" ]]; then
@@ -278,14 +255,9 @@ for step_name in "${required_steps[@]}"; do
   }
 done
 
-notarization_started="$(
-  gh api "repos/${source_repo}/actions/jobs/${publishing_job_id}" \
-    --jq '.steps[] | select(.name == "Submit and monitor Apple notarization") | .started_at'
-)"
-notarization_completed="$(
-  gh api "repos/${source_repo}/actions/jobs/${publishing_job_id}" \
-    --jq '.steps[] | select(.name == "Submit and monitor Apple notarization") | .completed_at'
-)"
+IFS=$'\t' read -r notarization_started notarization_completed < <(
+  jq -r '.steps[] | select(.name == "Submit and monitor Apple notarization") | [.started_at, .completed_at] | @tsv' <<<"$job"
+)
 notarization_events="$(
   awk -F '\t' \
     -v start="${notarization_started%Z}" \
@@ -326,11 +298,9 @@ if [[ "$accepted_recovery" == "true" ]] ||
       echo "Implicit Accepted retry must use the original source SHA" >&2
       exit 1
     }
-    restore_step="$(
-      gh api "repos/${source_repo}/actions/jobs/${publishing_job_id}" \
-        --jq '.steps[] | select(.name == "Restore interrupted signed application") | [.conclusion, .started_at, .completed_at] | @tsv'
-    )"
-    IFS=$'\t' read -r restore_conclusion restore_started restore_completed <<<"$restore_step"
+    IFS=$'\t' read -r restore_conclusion restore_started restore_completed < <(
+      jq -r '.steps[] | select(.name == "Restore interrupted signed application") | [.conclusion, .started_at, .completed_at] | @tsv' <<<"$job"
+    )
     [[ "$restore_conclusion" == "success" ]] || {
       echo "Accepted retry did not successfully verify and restore its signed archive" >&2
       exit 1
@@ -396,10 +366,14 @@ printf '%s\n' "$notarization_events"
 unset publishing_log notarization_events
 fi
 
-asset_count="$(
-  gh release view "$tag" --repo "$release_repo" --json assets --jq '.assets | length'
-)"
-source_workflow="$(git show "${source_sha}:.github/workflows/desktop-beta.yml")"
+release="$(gh release view "$tag" --repo "$release_repo" --json assets,isDraft,isPrerelease,url)"
+jq -e --arg channel "$channel" '
+  .isDraft == false and .isPrerelease == ($channel == "beta") and
+  all(.assets[]; .state == "uploaded" and .size > 0)
+' <<<"$release" >/dev/null || {
+  echo "Release is not public on the requested channel or has incomplete assets" >&2
+  exit 1
+}
 required_assets=(
   "Vestry-${version}-arm64.dmg"
   "Vestry-${version}-arm64.zip"
@@ -410,41 +384,35 @@ if grep -Fq 'zip.blockmap' <<<"$source_workflow"; then
 fi
 if grep -Fq 'prepare-sparkle-appcast.mjs' <<<"$source_workflow"; then
   required_assets+=("appcast.xml")
+  # Only accept deltas listed for this exact version on the public feed.
+  deltas="$(gh release download "$tag" --repo "$release_repo" --pattern appcast.xml --output - |
+    python3 -c '
+import sys, xml.etree.ElementTree as ET
+version, repo, rollout = sys.argv[1:]
+item, = ET.parse(sys.stdin).findall("./channel/item")
+if item.findtext("{*}version") != version or (rollout and item.findtext("{*}rolloutPercentage") != rollout):
+    sys.exit("Appcast version or rollout mismatch")
+prefix = f"https://github.com/{repo}/releases/download/v{version}/"
+full, = item.findall("enclosure")
+if full.get("url") != prefix + f"Vestry-{version}-arm64.zip":
+    sys.exit("Incorrect full update URL")
+for entry in item.findall("{*}deltas/enclosure"):
+    base = entry.get("{http://www.andymatuschak.org/xml-namespaces/sparkle}deltaFrom")
+    name = f"Vestry{version}-{base}.delta"
+    if not base or "/" in base or entry.get("url") != prefix + name:
+        sys.exit("Invalid delta URL")
+    print(name)
+' "$version" "$release_repo" "$rollout")"
+  while IFS= read -r delta; do
+    if [[ -n "$delta" ]]; then required_assets+=("$delta"); fi
+  done <<<"$deltas"
 fi
-expected_asset_count="${#required_assets[@]}"
-[[ "$asset_count" == "$expected_asset_count" ]] || {
-  echo "Expected $expected_asset_count release assets, found $asset_count" >&2
+asset_count="$(jq '.assets | length' <<<"$release")"
+[[ "$asset_count" == "${#required_assets[@]}" ]] || {
+  echo "Expected ${#required_assets[@]} release assets, found $asset_count" >&2
   exit 1
 }
-failed_assets="$(
-  gh release view "$tag" --repo "$release_repo" --json assets \
-    --jq '.assets[] | select(.state != "uploaded") | .name'
-)"
-[[ -z "$failed_assets" ]] || {
-  echo "Release contains assets that are not uploaded:" >&2
-  echo "$failed_assets" >&2
-  exit 1
-}
-
-is_prerelease="$(
-  gh release view "$tag" --repo "$release_repo" --json isPrerelease \
-    --jq .isPrerelease
-)"
-if [[ "$channel" == "beta" ]]; then
-  [[ "$is_prerelease" == "true" ]] || {
-    echo "Beta release is not marked prerelease" >&2
-    exit 1
-  }
-else
-  [[ "$is_prerelease" == "false" ]] || {
-    echo "Stable release is unexpectedly marked prerelease" >&2
-    exit 1
-  }
-fi
-
-assets="$(
-  gh release view "$tag" --repo "$release_repo" --json assets --jq '.assets[].name'
-)"
+assets="$(jq -r '.assets[].name' <<<"$release")"
 for asset_name in "${required_assets[@]}"; do
   grep -Fx "$asset_name" <<<"$assets" >/dev/null || {
     echo "Missing release asset: $asset_name" >&2
@@ -461,10 +429,7 @@ remote_tag="$(
   exit 1
 }
 
-manifest_asset_api="$(
-  gh release view "$tag" --repo "$release_repo" --json assets \
-    --jq ".assets[] | select(.name == \"${manifest}\") | .apiUrl"
-)"
+manifest_asset_api="$(jq -er --arg name "$manifest" '.assets[] | select(.name == $name) | .apiUrl' <<<"$release")"
 manifest_content="$(
   gh api \
     -H "Accept: application/octet-stream" \
@@ -481,10 +446,7 @@ grep -Fx "path: Vestry-${version}-arm64.zip" <<<"$manifest_content" >/dev/null |
 manifest_zip_size="$(
   awk '/^[[:space:]]+size:/ {print $2; exit}' <<<"$manifest_content"
 )"
-release_zip_size="$(
-  gh release view "$tag" --repo "$release_repo" --json assets \
-    --jq ".assets[] | select(.name == \"Vestry-${version}-arm64.zip\") | .size"
-)"
+release_zip_size="$(jq -er --arg name "Vestry-${version}-arm64.zip" '.assets[] | select(.name == $name) | .size' <<<"$release")"
 [[ "$manifest_zip_size" == "$release_zip_size" ]] || {
   echo "Updater manifest ZIP size does not match the published asset" >&2
   exit 1
@@ -531,8 +493,14 @@ repository_key="${source_repo//\//-}"
 state_dir="${release_root}/state/${repository_key}/${source_sha}/${channel}"
 probe_dir="${release_root}/probes/${run_id}-${run_attempt}"
 
+if [[ "$expect_clean" == "true" && ! -d "$release_root" ]]; then
+  echo "Cannot verify runner cleanup without the release volume" >&2
+  exit 1
+fi
 for local_path in "$state_dir" "$probe_dir"; do
-  if [[ -e "$local_path" ]]; then
+  if [[ ! -d "$release_root" ]]; then
+    echo "runner path not inspected: $local_path"
+  elif [[ -e "$local_path" ]]; then
     echo "present: $local_path"
     if [[ "$expect_clean" == "true" ]]; then
       echo "Expected completed release path to be absent" >&2
@@ -555,7 +523,7 @@ else
   echo "pr: none associated with published source SHA"
 fi
 
-release_url="$(gh release view "$tag" --repo "$release_repo" --json url --jq .url)"
+release_url="$(jq -r .url <<<"$release")"
 echo "release: $release_url"
 for asset_name in "${required_assets[@]}"; do
   echo "asset: https://github.com/${release_repo}/releases/download/${tag}/${asset_name}"
