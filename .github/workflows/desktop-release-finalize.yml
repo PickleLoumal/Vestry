@@ -22,22 +22,24 @@ on:
       release_run_attempt:
         description: Original publishing workflow run attempt
         required: true
-        default: "1"
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
 
 defaults:
   run:
-    shell: 'bash --noprofile --norc -e -o pipefail "{0}"'
+    shell: 'bash --noprofile --norc -eu -o pipefail "{0}"'
 
 jobs:
   finalize:
-    name: Verify, sync and clean published release
+    name: Verify and clean published release
     runs-on: [self-hosted, macOS, ARM64, vestry-release]
     env:
-      GH_TOKEN: ${{ github.token }}
-      LINEAR_ACCESS_KEY: ${{ secrets.LINEAR_ACCESS_KEY }}
       RELEASE_CHANNEL: ${{ inputs.channel }}
       RELEASE_REPOSITORY: PickleLoumal/Vestry-Releases
       RELEASE_RUN_ATTEMPT: ${{ inputs.release_run_attempt }}
@@ -48,11 +50,11 @@ jobs:
       VESTRY_RELEASE_ROOT: ${{ vars.VESTRY_RELEASE_ROOT }}
 
     steps:
-      - name: Check out published source
+      - name: Check out release tooling
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
-          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -60,52 +62,46 @@ jobs:
           node-version: 22
 
       - name: Verify immutable tag and published assets
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$RELEASE_SOURCE_SHA"
-          test "$(git rev-list -n 1 "$RELEASE_TAG")" = "$RELEASE_SOURCE_SHA"
-          assets="$(gh release view "$RELEASE_TAG" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name')"
+          test "$GITHUB_REF" = "refs/heads/main"
+          [[ "$RELEASE_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$RELEASE_SOURCE_SHA" "$GITHUB_SHA"
+          test "$(git show "${RELEASE_SOURCE_SHA}:VERSION" | tr -d '[:space:]')" = "$RELEASE_VERSION"
+          test "$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")" = "$RELEASE_SOURCE_SHA"
+
+          [[ "$RELEASE_RUN_ID" =~ ^[1-9][0-9]*$ && "$RELEASE_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          head="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID/attempts/$RELEASE_RUN_ATTEMPT/jobs" |
+            jq -er --arg channel "$RELEASE_CHANNEL" '
+              .jobs[] | select(.name == ("Build, notarize, verify and publish macOS " + $channel)
+                and .status == "completed" and .head_branch == "main"
+                and any(.steps[]; .name == "Advance standard updater channel after publishing artifacts"
+                  and .conclusion == "success")) | .head_sha
+            ')"
+          git merge-base --is-ancestor "$RELEASE_SOURCE_SHA" "$head"
+          test "$(git show "$head:VERSION" | tr -d '[:space:]')" = "$RELEASE_VERSION"
+
+          # Use the original release's asset contract, even after tooling changes.
+          workflow="$(git show "${RELEASE_SOURCE_SHA}:.github/workflows/desktop-beta.yml")"
+          manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
+          assets="$(gh api "repos/${RELEASE_REPOSITORY}/releases/tags/${RELEASE_TAG}" |
+            jq -er --arg channel "$RELEASE_CHANNEL" '
+              select(.draft == false and .prerelease == ($channel == "beta"))
+              | .assets[] | select(.state == "uploaded" and .size > 0) | .name
+            ')"
           for asset in \
             "Vestry-${RELEASE_VERSION}-arm64.dmg" \
             "Vestry-${RELEASE_VERSION}-arm64.zip" \
-            "${RELEASE_CHANNEL}-mac.yml"; do
+            "$manifest"; do
             grep -Fx "$asset" <<<"$assets" >/dev/null
           done
-          if grep -Fq 'prepare-sparkle-appcast.mjs' .github/workflows/desktop-beta.yml; then
+          if grep -Fq 'prepare-sparkle-appcast.mjs' <<<"$workflow"; then
             grep -Fx 'appcast.xml' <<<"$assets" >/dev/null
           fi
-          if grep -Fq 'zip.blockmap' .github/workflows/desktop-beta.yml; then
+          if grep -Fq 'zip.blockmap' <<<"$workflow"; then
             grep -Fx "Vestry-${RELEASE_VERSION}-arm64.zip.blockmap" <<<"$assets" >/dev/null
           fi
 
-      - name: Sync completed release to Linear
-        env:
-          LINEAR_RELEASE_NAME: Release ${{ inputs.version }}
-          LINEAR_RELEASE_VERSION: ${{ inputs.version }}
-          LINEAR_RELEASE_URL: https://github.com/PickleLoumal/Vestry-Releases/releases/tag/v${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          bash desktop/scripts/sync-linear-release.sh
-
       - name: Clean completed release recovery state
-        if: ${{ always() }}
-        run: |
-          set -euo pipefail
-          test -n "${VESTRY_RELEASE_ROOT:-}" || {
-            echo "The self-hosted runner must define VESTRY_RELEASE_ROOT" >&2
-            exit 1
-          }
-          repository_key="${GITHUB_REPOSITORY//\//-}"
-          state_dir="${VESTRY_RELEASE_ROOT}/state/${repository_key}/${RELEASE_SOURCE_SHA}/${RELEASE_CHANNEL}"
-          export VESTRY_NOTARIZATION_STATE="${state_dir}/notarization.json"
-          export VESTRY_NOTARIZATION_ARCHIVE="${state_dir}/Vestry.app.zip"
-          export VESTRY_NOTARIZATION_SOURCE_SHA="$RELEASE_SOURCE_SHA"
-          export VESTRY_NOTARIZATION_CHANNEL="$RELEASE_CHANNEL"
-          node desktop/scripts/notarize-macos.mjs \
-            --cleanup-state \
-            "desktop/release/mac-arm64/Vestry.app"
-          probe_root="${VESTRY_RELEASE_ROOT}/probes/${RELEASE_RUN_ID}-${RELEASE_RUN_ATTEMPT}"
-          case "$probe_root" in
-            "${VESTRY_RELEASE_ROOT}/probes/"*) rm -rf "$probe_root" ;;
-            *) echo "Refusing to clean unexpected probe path: $probe_root" >&2; exit 1 ;;
-          esac
+        run: node desktop/scripts/release-workspace.mjs cleanup

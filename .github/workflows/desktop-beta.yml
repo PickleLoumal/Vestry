@@ -1,4 +1,4 @@
-name: Linear Release
+name: Desktop Release
 
 on:
   workflow_dispatch:
@@ -34,41 +34,40 @@ permissions:
   contents: read
 
 concurrency:
-  group: linear-release-${{ github.ref }}
+  group: desktop-release-${{ github.ref }}
   cancel-in-progress: false
 
 defaults:
   run:
     # GitHub Runner otherwise inserts an unquoted temp-script path. The release
     # workspace is intentionally on an external volume whose name contains spaces.
-    shell: 'bash --noprofile --norc -e -o pipefail "{0}"'
+    shell: 'bash --noprofile --norc -eu -o pipefail "{0}"'
 
 jobs:
-  prepare-release:
-    name: Validate release version
+  package-macos:
+    name: Build, notarize, verify and publish macOS ${{ inputs.channel }}
     runs-on: [self-hosted, macOS, ARM64, vestry-release]
-    outputs:
-      version: ${{ steps.release_version.outputs.version }}
-      tag: ${{ steps.release_version.outputs.tag }}
-      source_sha: ${{ steps.release_version.outputs.source_sha }}
-      accepted_recovery_requested: ${{ steps.release_version.outputs.accepted_recovery_requested }}
+    timeout-minutes: 720
+    permissions:
+      contents: write
+    env:
+      RELEASE_CHANNEL: ${{ inputs.channel }}
+      RELEASE_REPOSITORY: PickleLoumal/Vestry-Releases
+      UPDATE_ROLLOUT_PERCENTAGE: ${{ inputs.rollout_percentage }}
+      RELEASE_RUN_ID: ${{ github.run_id }}
+      RELEASE_RUN_ATTEMPT: ${{ github.run_attempt }}
+      VESTRY_RELEASE_ROOT: ${{ vars.VESTRY_RELEASE_ROOT }}
 
     steps:
       - name: Check out repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          fetch-depth: ${{ inputs.accepted_recovery_source_sha && '0' || '1' }}
+          fetch-depth: 0
+          persist-credentials: false
+          # Set the complete path selection explicitly on the persistent runner.
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /VERSION
-            /uv.lock
-            /pyproject.toml
-            /vestry/_version.py
-            /desktop/package.json
-            /desktop/package-lock.json
-            /desktop/scripts/sync-release-version.mjs
-            /desktop/scripts/render-changelog-release-notes.mjs
-            /frontend/src/pages/ChangelogPage/data.ts
+            /*
 
       - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -76,36 +75,30 @@ jobs:
           node-version: 22
 
       - name: Validate the single release version
-        id: release_version
         env:
-          ACCEPTED_RECOVERY_SOURCE_SHA: ${{ inputs.accepted_recovery_source_sha || '' }}
+          ACCEPTED_RECOVERY_SOURCE_SHA: ${{ inputs.accepted_recovery_source_sha }}
         run: |
-          set -euo pipefail
-
           test "$GITHUB_REF" = "refs/heads/main" || {
             echo "Desktop releases may only run from main" >&2
             exit 1
           }
-          version="$(tr -d '[:space:]' < VERSION)"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
-            echo "VERSION must contain a valid SemVer without a v prefix" >&2
+          [[ "$RELEASE_CHANNEL" == "beta" || "$RELEASE_CHANNEL" == "stable" ]] || {
+            echo "Release channel must be beta or stable" >&2
             exit 1
-          fi
+          }
+          [[ "$UPDATE_ROLLOUT_PERCENTAGE" =~ ^[1-9][0-9]?$|^100$ ]] || {
+            echo "Rollout percentage must be an integer between 1 and 100" >&2
+            exit 1
+          }
+          version="$(tr -d '[:space:]' < VERSION)"
           node desktop/scripts/sync-release-version.mjs --check "$version"
-
-          node --input-type=module -e \
-            'import { readChangelogRelease } from "./desktop/scripts/render-changelog-release-notes.mjs"; await readChangelogRelease(process.argv[1]);' \
-            "$version"
-
           source_sha="$GITHUB_SHA"
-          accepted_recovery_requested=false
           if [[ -n "$ACCEPTED_RECOVERY_SOURCE_SHA" ]]; then
             [[ "$ACCEPTED_RECOVERY_SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]] || {
               echo "Accepted recovery source SHA must be a full lowercase commit SHA" >&2
               exit 1
             }
-            git cat-file -e "${ACCEPTED_RECOVERY_SOURCE_SHA}^{commit}"
-            git merge-base --is-ancestor "$ACCEPTED_RECOVERY_SOURCE_SHA" "$GITHUB_SHA" || {
+              git merge-base --is-ancestor "$ACCEPTED_RECOVERY_SOURCE_SHA" "$GITHUB_SHA" || {
               echo "Accepted recovery source must be an ancestor of the workflow commit" >&2
               exit 1
             }
@@ -118,52 +111,31 @@ jobs:
               exit 1
             }
             source_sha="$ACCEPTED_RECOVERY_SOURCE_SHA"
-            accepted_recovery_requested=true
           fi
 
           tag="v${version}"
-          if git rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null; then
-            tagged_commit="$(git rev-list -n 1 "$tag")"
-            if [[ "$tagged_commit" != "$source_sha" ]]; then
-              echo "$tag already points to $tagged_commit; bump VERSION before releasing $source_sha" >&2
+          if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
+            test "$(git rev-list -n 1 "refs/tags/$tag")" = "$source_sha" || {
+              echo "$tag already exists on another commit; bump VERSION before releasing" >&2
               exit 1
-            fi
+            }
           fi
-
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
-          echo "accepted_recovery_requested=$accepted_recovery_requested" >> "$GITHUB_OUTPUT"
-
-  package-macos:
-    name: Build, notarize, verify and publish macOS ${{ inputs.channel || 'beta' }}
-    needs: prepare-release
-    runs-on: [self-hosted, macOS, ARM64, vestry-release]
-    timeout-minutes: 720
-    permissions:
-      contents: write
-    env:
-      RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
-      RELEASE_REPOSITORY: PickleLoumal/Vestry-Releases
-      RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}
-      RELEASE_SOURCE_SHA: ${{ needs.prepare-release.outputs.source_sha }}
-      VESTRY_RELEASE_ROOT: ${{ vars.VESTRY_RELEASE_ROOT }}
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          fetch-depth: 0
-          # Set the complete path selection explicitly on the persistent runner.
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
+          node desktop/scripts/render-changelog-release-notes.mjs \
+            --version "$version" --source-sha "$source_sha" \
+            --output "$RUNNER_TEMP/vestry-release-notes.md"
+          {
+            echo "RELEASE_VERSION=$version"
+            echo "RELEASE_TAG=$tag"
+            echo "RELEASE_SOURCE_SHA=$source_sha"
+            echo "VITE_SENTRY_RELEASE=com.vestry.desktop@$version"
+            echo "VITE_BUILD_SHA=$source_sha"
+            echo "UPDATE_CHANNEL=$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)"
+          } >> "$GITHUB_ENV"
 
       - name: Validate distributable release prerequisites
         env:
           GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
           test -f desktop/build/icon.png || {
             pwd
             git rev-parse --show-toplevel HEAD
@@ -184,51 +156,14 @@ jobs:
             echo "${RELEASE_REPOSITORY} must remain public so packaged apps can update without a repository credential." >&2
             exit 1
           }
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 22
 
       - name: Configure external release isolation
         id: release-isolation
-        run: |
-          set -euo pipefail
-          test -n "${VESTRY_RELEASE_ROOT:-}" || {
-            echo "The self-hosted runner must define VESTRY_RELEASE_ROOT" >&2
-            exit 1
-          }
-          case "$VESTRY_RELEASE_ROOT" in
-            /Volumes/*) ;;
-            *)
-              echo "VESTRY_RELEASE_ROOT must be on an external /Volumes path" >&2
-              exit 1
-              ;;
-          esac
-          test -d "$VESTRY_RELEASE_ROOT"
-          test -w "$VESTRY_RELEASE_ROOT"
-          chmod 700 "$VESTRY_RELEASE_ROOT"
-
-          repository_key="${GITHUB_REPOSITORY//\//-}"
-          state_dir="${VESTRY_RELEASE_ROOT}/state/${repository_key}/${RELEASE_SOURCE_SHA}/${RELEASE_CHANNEL}"
-          runtime_cache_root="${VESTRY_RELEASE_ROOT}/cache/runtime"
-          release_probe_root="${VESTRY_RELEASE_ROOT}/probes/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          mkdir -p "$state_dir" "$runtime_cache_root" "$release_probe_root"
-          chmod 700 "$state_dir" "$runtime_cache_root" "$release_probe_root"
-
-          {
-            echo "VESTRY_NOTARIZATION_STATE=${state_dir}/notarization.json"
-            echo "VESTRY_NOTARIZATION_ARCHIVE=${state_dir}/Vestry.app.zip"
-            echo "VESTRY_NOTARIZATION_LOG=${state_dir}/notarization-log.json"
-            echo "VESTRY_NOTARIZATION_SOURCE_SHA=${RELEASE_SOURCE_SHA}"
-            echo "VESTRY_NOTARIZATION_CHANNEL=${RELEASE_CHANNEL}"
-            echo "VESTRY_RUNTIME_CACHE_ROOT=${runtime_cache_root}"
-            echo "VESTRY_RELEASE_PROBE_ROOT=${release_probe_root}"
-          } >> "$GITHUB_ENV"
+        run: node desktop/scripts/release-workspace.mjs prepare
 
       - name: Validate requested Accepted recovery state
-        if: needs.prepare-release.outputs.accepted_recovery_requested == 'true'
+        if: inputs.accepted_recovery_source_sha != ''
         run: |
-          set -euo pipefail
           jq -e \
             --arg source "$RELEASE_SOURCE_SHA" \
             --arg channel "$RELEASE_CHANNEL" \
@@ -247,68 +182,17 @@ jobs:
       - name: Restore interrupted signed application
         id: notarization-resume
         run: |
-          set -euo pipefail
           node desktop/scripts/notarize-macos.mjs \
             --restore-if-available \
             "desktop/release/mac-arm64/Vestry.app"
 
       - name: Require requested Accepted recovery
-        if: needs.prepare-release.outputs.accepted_recovery_requested == 'true'
+        if: inputs.accepted_recovery_source_sha != ''
         run: |
-          set -euo pipefail
           test "${{ steps.notarization-resume.outputs.restored }}" = "true" || {
             echo "Requested Accepted recovery state was unavailable; refusing to rebuild or resubmit" >&2
             exit 1
           }
-
-      - name: Restore deterministic desktop runtime
-        id: desktop-runtime-cache
-        if: steps.notarization-resume.outputs.restored != 'true'
-        run: |
-          set -euo pipefail
-          cache_key="$(node desktop/scripts/runtime-cache-key.mjs .)"
-          cache_entry="${VESTRY_RUNTIME_CACHE_ROOT}/macOS-ARM64-${cache_key}"
-          echo "VESTRY_RUNTIME_CACHE_ENTRY=${cache_entry}" >> "$GITHUB_ENV"
-          if [[ -f "${cache_entry}/.complete" ]]; then
-            mkdir -p desktop/resources
-            bash desktop/scripts/copy-runtime-cache.sh "$cache_entry" desktop/resources
-            echo "cache-hit=true" >> "$GITHUB_OUTPUT"
-            echo "Restored deterministic runtime from external cache"
-          else
-            echo "cache-hit=false" >> "$GITHUB_OUTPUT"
-            echo "No matching external runtime cache"
-          fi
-
-      - name: Validate application version against release tag
-        env:
-          ROLLOUT_INPUT: ${{ inputs.rollout_percentage || 100 }}
-        run: |
-          set -euo pipefail
-          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$ ]]; then
-            echo "Desktop releases must run against a SemVer tag such as v1.2.3" >&2
-            exit 1
-          fi
-          tagged_commit="$(git rev-list -n 1 "$RELEASE_TAG" 2>/dev/null || true)"
-          if [[ -n "$tagged_commit" && "$tagged_commit" != "$RELEASE_SOURCE_SHA" ]]; then
-            echo "Release tag $RELEASE_TAG points to $tagged_commit, not release source $RELEASE_SOURCE_SHA." >&2
-            exit 1
-          fi
-          version="${RELEASE_TAG#v}"
-          node desktop/scripts/sync-release-version.mjs --check "$version"
-          [[ "$RELEASE_CHANNEL" == "beta" || "$RELEASE_CHANNEL" == "stable" ]] || {
-            echo "Release channel must be beta or stable" >&2
-            exit 1
-          }
-          [[ "$ROLLOUT_INPUT" =~ ^[0-9]+$ ]] || {
-            echo "Rollout percentage must be an integer" >&2
-            exit 1
-          }
-          (( ROLLOUT_INPUT >= 1 && ROLLOUT_INPUT <= 100 )) || {
-            echo "Rollout percentage must be between 1 and 100" >&2
-            exit 1
-          }
-          echo "RELEASE_VERSION=$version" >> "$GITHUB_ENV"
-          echo "UPDATE_ROLLOUT_PERCENTAGE=$ROLLOUT_INPUT" >> "$GITHUB_ENV"
 
       - name: Validate release secrets
         env:
@@ -326,24 +210,43 @@ jobs:
           SUPABASE_URL_VALUE: ${{ secrets.VITE_SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY_VALUE: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
           RENDERER_DSN: ${{ secrets.VITE_SENTRY_DSN }}
-          RELEASES_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
+          SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
+          RESTORED: ${{ steps.notarization-resume.outputs.restored }}
           SPARKLE_PUBLIC_KEY: ${{ secrets.SPARKLE_PUBLIC_KEY }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
-          set -euo pipefail
           test "$(uname -m)" = "arm64" || {
-            echo "Desktop beta packaging requires an arm64 macOS runner" >&2
+            echo "Desktop packaging requires an arm64 macOS runner" >&2
             exit 1
           }
-          for value in \
-            "$SENTRY_TOKEN" "$SENTRY_ORG_VALUE" \
-            "$SENTRY_RENDERER" "$SENTRY_DESKTOP" "$CERTIFICATE" \
-            "$SENTRY_DESKTOP_DSN_VALUE" "$SENTRY_SIDECAR_DSN_VALUE" \
-            "$CERTIFICATE_PASSWORD" "$APPLE_KEY" "$APPLE_KEY_ID" "$APPLE_ISSUER" \
-            "$SUPABASE_URL_VALUE" "$SUPABASE_PUBLISHABLE_KEY_VALUE" \
-            "$RENDERER_DSN" "$RELEASES_TOKEN" "$SPARKLE_PUBLIC_KEY" "$SPARKLE_PRIVATE_KEY"; do
-            test -n "$value" || { echo "A required desktop release secret is missing" >&2; exit 1; }
+          required=(APPLE_KEY APPLE_KEY_ID APPLE_ISSUER SPARKLE_PRIVATE_KEY
+                    SUPABASE_URL_VALUE SUPABASE_PUBLISHABLE_KEY_VALUE SMOKE_EMAIL SMOKE_PASSWORD)
+          if [[ "$RESTORED" != true ]]; then
+            required+=(SENTRY_TOKEN SENTRY_ORG_VALUE SENTRY_RENDERER SENTRY_DESKTOP
+                       SENTRY_DESKTOP_DSN_VALUE SENTRY_SIDECAR_DSN_VALUE RENDERER_DSN
+                       CERTIFICATE CERTIFICATE_PASSWORD SPARKLE_PUBLIC_KEY)
+          fi
+          for key in "${required[@]}"; do
+            test -n "${!key}" || { echo "Missing release configuration: $key" >&2; exit 1; }
           done
+
+      - name: Restore deterministic desktop runtime
+        id: desktop-runtime-cache
+        if: steps.notarization-resume.outputs.restored != 'true'
+        run: |
+          cache_key="$(node desktop/scripts/runtime-cache-key.mjs .)"
+          cache_entry="${VESTRY_RUNTIME_CACHE_ROOT}/macOS-ARM64-${cache_key}"
+          echo "VESTRY_RUNTIME_CACHE_ENTRY=${cache_entry}" >> "$GITHUB_ENV"
+          if [[ -f "${cache_entry}/.complete" ]]; then
+            mkdir -p desktop/resources
+            bash desktop/scripts/copy-runtime-cache.sh "$cache_entry" desktop/resources
+            echo "cache-hit=true" >> "$GITHUB_OUTPUT"
+            echo "Restored deterministic runtime from external cache"
+          else
+            echo "cache-hit=false" >> "$GITHUB_OUTPUT"
+            echo "No matching external runtime cache"
+          fi
 
       - name: Install JavaScript dependencies
         run: |
@@ -387,17 +290,7 @@ jobs:
           VESTRY_GMAIL_OAUTH_CLIENT_ID: ${{ secrets.VESTRY_GMAIL_OAUTH_CLIENT_ID }}
           VESTRY_GMAIL_OAUTH_CLIENT_SECRET: ${{ secrets.VESTRY_GMAIL_OAUTH_CLIENT_SECRET }}
         run: |
-          set -euo pipefail
           node desktop/scripts/prepare-public-app-config.mjs desktop/config/app-config.json
-
-      - name: Define Sentry release
-        if: steps.notarization-resume.outputs.restored != 'true'
-        run: |
-          set -euo pipefail
-          version="${RELEASE_VERSION}"
-          test "$(node -p 'require("./desktop/package.json").version')" = "$version"
-          echo "VITE_SENTRY_RELEASE=com.vestry.desktop@${version}" >> "$GITHUB_ENV"
-          echo "VITE_BUILD_SHA=${RELEASE_SOURCE_SHA}" >> "$GITHUB_ENV"
 
       - name: Assemble sidecar and upload renderer source maps
         if: steps.notarization-resume.outputs.restored != 'true'
@@ -414,7 +307,6 @@ jobs:
           VITE_SENTRY_ENVIRONMENT: ${{ env.RELEASE_CHANNEL == 'stable' && 'production' || 'beta' }}
           VITE_BETA_COHORT: ${{ env.RELEASE_CHANNEL == 'stable' && 'stable' || 'invited-beta' }}
         run: |
-          set -euo pipefail
           if [[ "${{ steps.desktop-runtime-cache.outputs.cache-hit }}" == "true" ]]; then
             npm run prepare:resources --prefix desktop -- --skip-python
           else
@@ -470,7 +362,6 @@ jobs:
       - name: Finalize deterministic desktop runtime
         if: steps.notarization-resume.outputs.restored != 'true'
         run: |
-          set -euo pipefail
           bash desktop/scripts/prune-runtime-bytecode.sh desktop/resources/python
 
       - name: Persist deterministic desktop runtime
@@ -478,7 +369,6 @@ jobs:
           steps.notarization-resume.outputs.restored != 'true' &&
           steps.desktop-runtime-cache.outputs.cache-hit != 'true'
         run: |
-          set -euo pipefail
           cache_parent="$(dirname "$VESTRY_RUNTIME_CACHE_ENTRY")"
           temporary_cache="$(mktemp -d "${cache_parent}/.runtime.XXXXXX")"
           cleanup() {
@@ -497,14 +387,6 @@ jobs:
             echo "Saved deterministic runtime to external cache"
           fi
 
-      - name: Prepare Apple signing credentials
-        env:
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-        run: |
-          set -euo pipefail
-          printf '%s' "$APPLE_API_KEY_P8" > "$RUNNER_TEMP/AuthKey.p8"
-          chmod 600 "$RUNNER_TEMP/AuthKey.p8"
-
       - name: Build Electron and upload source maps
         if: steps.notarization-resume.outputs.restored != 'true'
         env:
@@ -514,7 +396,6 @@ jobs:
           SENTRY_DESKTOP_PROJECT: ${{ secrets.SENTRY_DESKTOP_PROJECT }}
           SENTRY_RELEASE: ${{ env.VITE_SENTRY_RELEASE }}
         run: |
-          set -euo pipefail
           test -s desktop/dist/main.js
           npm run sentry:sourcemaps --prefix desktop
 
@@ -525,7 +406,6 @@ jobs:
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
         run: |
-          set -euo pipefail
           signing_keychain="${RUNNER_TEMP}/vestry-signing-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.keychain-db"
           node desktop/scripts/prepare-macos-signing-keychain.mjs \
             prepare "$signing_keychain"
@@ -539,7 +419,6 @@ jobs:
           VESTRY_TIMESTAMP_NETWORK_INTERFACE: ${{ inputs.timestamp_network_interface || vars.VESTRY_TIMESTAMP_NETWORK_INTERFACE || '' }}
           CSC_KEYCHAIN: ${{ steps.signing-keychain.outputs.path }}
         run: |
-          set -euo pipefail
           npm run electron-builder --prefix desktop -- \
             --mac --arm64 --dir \
             --config.mac.notarize=false \
@@ -548,7 +427,6 @@ jobs:
       - name: Clean macOS signing keychain
         if: ${{ always() && steps.signing-keychain.outcome == 'success' }}
         run: |
-          set -euo pipefail
           node desktop/scripts/prepare-macos-signing-keychain.mjs \
             cleanup "${{ steps.signing-keychain.outputs.path }}"
 
@@ -556,19 +434,23 @@ jobs:
         id: notarize
         timeout-minutes: 365
         env:
-          APPLE_API_KEY: ${{ runner.temp }}/AuthKey.p8
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           VESTRY_NOTARIZATION_TIMEOUT_MINUTES: "360"
           VESTRY_NOTARIZATION_POLL_SECONDS: "30"
         run: |
-          set -euo pipefail
+          APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8"
+          umask 077
+          export APPLE_API_KEY
+          trap 'rm -f "$APPLE_API_KEY"' EXIT
+          printf '%s' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY"
+          unset APPLE_API_KEY_P8
           node desktop/scripts/notarize-macos.mjs \
             "desktop/release/mac-arm64/Vestry.app"
 
       - name: Package notarized DMG and ZIP
         run: |
-          set -euo pipefail
           restored="$(node desktop/scripts/release-assets.mjs restore)"
           echo "VESTRY_REUSE_PACKAGES=$restored" >> "$GITHUB_ENV"
           if [[ "$restored" == "true" ]]; then
@@ -579,7 +461,7 @@ jobs:
           npm run electron-builder --prefix desktop -- \
             --mac dmg zip --arm64 \
             --prepackaged release/mac-arm64/Vestry.app \
-            --config.publish.channel="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)" \
+            --config.publish.channel="$UPDATE_CHANNEL" \
             --config.publish.releaseType="$release_type" \
             --publish never
 
@@ -587,26 +469,26 @@ jobs:
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
-          set -euo pipefail
-          manifest="desktop/release/$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
+          manifest="desktop/release/$UPDATE_CHANNEL-mac.yml"
           test -f "$manifest"
           test -s "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip.blockmap"
           node desktop/scripts/prepare-update-manifest.mjs \
             "$manifest" \
             "$RELEASE_VERSION" \
             "$UPDATE_ROLLOUT_PERCENTAGE"
-          sparkle="$(bash desktop/scripts/fetch-sparkle.sh)"
+          sparkle=""
+          if [[ "$VESTRY_REUSE_PACKAGES" != true ]]; then
+            sparkle="$(bash desktop/scripts/fetch-sparkle.sh)"
+          fi
           node desktop/scripts/prepare-sparkle-appcast.mjs "$manifest" \
             desktop/release/mac-arm64/Vestry.app "$sparkle/bin/generate_appcast" "$RELEASE_REPOSITORY" "${VESTRY_RELEASE_PROBE_ROOT}/u"
 
       - name: Verify release artifacts
         run: |
-          set -euo pipefail
           app_resources="desktop/release/mac-arm64/Vestry.app/Contents/Resources"
           source_map_report="${RUNNER_TEMP}/vestry-packaged-source-maps.txt"
-          : > "$source_map_report"
           desktop/node_modules/.bin/asar list "$app_resources/app.asar" \
-            | grep -E '\.map$' >> "$source_map_report" || true
+            | awk '/\.map$/' > "$source_map_report"
           find "$app_resources" \
             \( -path "$app_resources/python" -o -path "$app_resources/pg" \) -prune -o \
             -type f -name '*.map' -print >> "$source_map_report"
@@ -630,24 +512,8 @@ jobs:
           grep -Fx "owner: PickleLoumal" "$update_config"
           grep -Fx "repo: Vestry-Releases" "$update_config"
 
-      - name: Validate smoke-test secrets
-        env:
-          SMOKE_EMAIL: ${{ secrets.DESKTOP_SMOKE_EMAIL }}
-          SMOKE_PASSWORD: ${{ secrets.DESKTOP_SMOKE_PASSWORD }}
-          SMOKE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          SMOKE_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-        run: |
-          set -euo pipefail
-          for value in "$SMOKE_EMAIL" "$SMOKE_PASSWORD" "$SMOKE_SUPABASE_URL" "$SMOKE_SUPABASE_KEY"; do
-            test -n "$value" || {
-              echo "A required desktop smoke-test secret is missing" >&2
-              exit 1
-            }
-          done
-
       - name: Install signed DMG for verification
         run: |
-          set -euo pipefail
           mount_point="$(mktemp -d /private/tmp/vestry-dmg.XXXXXX)"
           install_root="${VESTRY_RELEASE_PROBE_ROOT}/Applications"
           cleanup_mount() {
@@ -662,7 +528,6 @@ jobs:
 
       - name: Verify downloaded signed application
         run: |
-          set -euo pipefail
           installed_app="${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"
           codesign --verify --deep --strict "$installed_app"
           xcrun stapler validate "$installed_app"
@@ -678,14 +543,12 @@ jobs:
           SMOKE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           SMOKE_SUPABASE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          set -euo pipefail
           SMOKE_BUILD_ID="${RELEASE_VERSION}" \
             bash desktop/scripts/smoke-packaged.sh \
             --app "${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"
 
       - name: Verify installed application signature after runtime probes
         run: |
-          set -euo pipefail
           codesign --verify --deep --strict \
             "${VESTRY_RELEASE_PROBE_ROOT}/Applications/Vestry.app"
 
@@ -730,12 +593,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
           notes_file="${RUNNER_TEMP}/vestry-release-notes.md"
-          node desktop/scripts/render-changelog-release-notes.mjs \
-            --version "$RELEASE_VERSION" \
-            --source-sha "$RELEASE_SOURCE_SHA" \
-            --output "$notes_file"
           test -s "$notes_file"
           node desktop/scripts/release-assets.mjs publish "$notes_file"
 
@@ -743,91 +601,42 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
+          manifest="$UPDATE_CHANNEL-mac.yml"
           output="${RUNNER_TEMP}/vestry-channel/${manifest}"
           node desktop/scripts/prepare-channel-feed.mjs "desktop/release/${manifest}" "$output" "$RELEASE_REPOSITORY" "$RELEASE_TAG"
           channel_tag="channel-${RELEASE_CHANNEL}"
-          if ! gh release view "$channel_tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$channel_tag" --repo "$RELEASE_REPOSITORY" --prerelease --latest=false --title "${RELEASE_CHANNEL} updater feed" --notes "Channel metadata; application artifacts live in immutable version releases."
-          fi
+          baseline="$(jq -er '.oldVersion' "$VESTRY_RELEASE_PROBE_ROOT/u/baseline.json")"
+          live="$(gh release download "$channel_tag" --repo "$RELEASE_REPOSITORY" --pattern "$manifest" --output - |
+            node -e "console.log(require('./desktop/node_modules/js-yaml').load(require('node:fs').readFileSync(0, 'utf8')).version)")"
+          test "$live" = "$baseline" || {
+            echo "Channel advanced from $baseline to $live during verification. Refusing to overwrite it." >&2
+            exit 1
+          }
           gh release upload "$channel_tag" "$output" "desktop/release/appcast.xml" --clobber --repo "$RELEASE_REPOSITORY"
           verify="${RUNNER_TEMP}/vestry-channel-readback"
           mkdir -p "$verify"
-          gh release download "$channel_tag" --repo "$RELEASE_REPOSITORY" --pattern "$manifest" --dir "$verify" --clobber
+          gh release download "$channel_tag" --repo "$RELEASE_REPOSITORY" \
+            --pattern "$manifest" --pattern appcast.xml --dir "$verify" --clobber
           cmp "$output" "$verify/$manifest"
-          gh release download "$channel_tag" --repo "$RELEASE_REPOSITORY" --pattern appcast.xml --dir "$verify" --clobber
           cmp desktop/release/appcast.xml "$verify/appcast.xml"
+          # Only a live update can replace the previous baseline on the runner.
+          mv -f "$VESTRY_RELEASE_PROBE_ROOT/u/artifacts/Vestry-$RELEASE_VERSION-arm64.zip" \
+            "$VESTRY_RELEASE_ROOT/cache/upgrade-baselines/$RELEASE_CHANNEL.zip" ||
+            echo "::warning::Could not cache the published ZIP for the next upgrade drill"
 
       - name: Finalize immutable source tag
-        run: |
-          set -euo pipefail
-          tag="$RELEASE_TAG"
-          tagged_commit="$(git rev-list -n 1 "$tag" 2>/dev/null || true)"
-          if [[ -n "$tagged_commit" ]]; then
-            test "$tagged_commit" = "$RELEASE_SOURCE_SHA" || {
-              echo "$tag already points to $tagged_commit, not verified source $RELEASE_SOURCE_SHA" >&2
-              exit 1
-            }
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "$tag" "$RELEASE_SOURCE_SHA"
-          git push origin "$tag"
-
-  linear-release:
-    name: Complete Linear release
-    needs:
-      - prepare-release
-      - package-macos
-    runs-on: [self-hosted, macOS, ARM64, vestry-release]
-    env:
-      RELEASE_CHANNEL: ${{ inputs.channel || 'beta' }}
-      RELEASE_SOURCE_SHA: ${{ needs.prepare-release.outputs.source_sha }}
-      VESTRY_RELEASE_ROOT: ${{ vars.VESTRY_RELEASE_ROOT }}
-
-    steps:
-      - name: Check out release commit
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 22
-
-      - name: Sync completed release to Linear
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          LINEAR_ACCESS_KEY: ${{ secrets.LINEAR_ACCESS_KEY }}
-          LINEAR_RELEASE_NAME: Release ${{ needs.prepare-release.outputs.version }}
-          LINEAR_RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
-          LINEAR_RELEASE_URL: https://github.com/PickleLoumal/Vestry-Releases/releases/tag/${{ needs.prepare-release.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          bash desktop/scripts/sync-linear-release.sh
+          tag="$RELEASE_TAG"
+          # Any pre-existing tag was checked against this exact source in preflight.
+          if git show-ref --verify --quiet "refs/tags/$tag"; then exit 0; fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$tag" -f "sha=$RELEASE_SOURCE_SHA" --silent
 
-      - name: Clean completed notarization recovery state
-        if: ${{ always() }}
-        run: |
-          set -euo pipefail
-          test -n "${VESTRY_RELEASE_ROOT:-}" || {
-            echo "The self-hosted runner must define VESTRY_RELEASE_ROOT" >&2
-            exit 1
-          }
-          repository_key="${GITHUB_REPOSITORY//\//-}"
-          state_dir="${VESTRY_RELEASE_ROOT}/state/${repository_key}/${RELEASE_SOURCE_SHA}/${RELEASE_CHANNEL}"
-          export VESTRY_NOTARIZATION_STATE="${state_dir}/notarization.json"
-          export VESTRY_NOTARIZATION_ARCHIVE="${state_dir}/Vestry.app.zip"
-          export VESTRY_NOTARIZATION_SOURCE_SHA="$RELEASE_SOURCE_SHA"
-          export VESTRY_NOTARIZATION_CHANNEL="$RELEASE_CHANNEL"
-          node desktop/scripts/notarize-macos.mjs \
-            --cleanup-state \
-            "desktop/release/mac-arm64/Vestry.app"
-          probe_root="${VESTRY_RELEASE_ROOT}/probes/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          case "$probe_root" in
-            "${VESTRY_RELEASE_ROOT}/probes/"*) rm -rf "$probe_root" ;;
-            *) echo "Refusing to clean unexpected probe path: $probe_root" >&2; exit 1 ;;
-          esac
+      - name: Reclaim release probe files
+        if: always() && steps.release-isolation.outcome == 'success'
+        run: node desktop/scripts/release-workspace.mjs prune
+
+      - name: Clean completed release recovery state
+        run: node desktop/scripts/release-workspace.mjs cleanup

@@ -1,6 +1,7 @@
 """Static contract for signed desktop packaging and private source maps."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -141,7 +142,9 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
         check=True,
     )
 
-    assert (repo / "desktop/resources/backend/ledger-bootstrap.sql").read_text() == "SELECT 1;"
+    assert (
+        repo / "desktop/resources/backend/ledger-bootstrap.sql"
+    ).read_text() == "SELECT 1;"
     assert source.read_text() == "VALUE = 1\n"
     assert not list(runtime.rglob("*.pyc"))
     assert not list(runtime.rglob("*.pyo"))
@@ -566,7 +569,9 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert "pg_available_extensions" not in memory
 
 
-@pytest.mark.skipif(not shutil.which("rsync"), reason="requires the release runner's rsync")
+@pytest.mark.skipif(
+    not shutil.which("rsync"), reason="requires the release runner's rsync"
+)
 def test_runtime_cache_copy_isolated_and_mirrors_stale_files(tmp_path: Path) -> None:
     source, target = tmp_path / "source", tmp_path / "target"
     target.mkdir()
@@ -575,7 +580,12 @@ def test_runtime_cache_copy_isolated_and_mirrors_stale_files(tmp_path: Path) -> 
         (source / name / "runtime").write_text("original")
     link = source / "python" / "python3"
     link.symlink_to("runtime")
-    command = ["bash", str(ROOT / "desktop/scripts/copy-runtime-cache.sh"), source, target]
+    command = [
+        "bash",
+        str(ROOT / "desktop/scripts/copy-runtime-cache.sh"),
+        source,
+        target,
+    ]
     subprocess.run(command, check=True)
     assert (target / "python" / "python3").readlink() == link.readlink()
     (target / "python" / "runtime").write_text("changed independently")
@@ -594,8 +604,10 @@ def test_release_workflow_uses_external_content_addressed_runtime_cache() -> Non
     assert "actions/cache@" not in workflow
     assert "actions/upload-artifact@" not in workflow
     assert "actions/download-artifact@" not in workflow
-    assert 'case "$VESTRY_RELEASE_ROOT" in' in workflow
-    assert "/Volumes/*" in workflow
+    workspace = (ROOT / "desktop/scripts/release-workspace.mjs").read_text()
+    assert "release-workspace.mjs prepare" in workflow
+    assert "realpathSync(process.env.VESTRY_RELEASE_ROOT)" in workspace
+    assert "/Volumes/" in workspace
     assert "VESTRY_RUNTIME_CACHE_ROOT" in workflow
     assert "macOS-ARM64-${cache_key}" in workflow
     assert "node desktop/scripts/runtime-cache-key.mjs ." in workflow
@@ -716,10 +728,6 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     secret_preflight = workflow.split("- name: Validate release secrets", 1)[1].split(
         "- name: Install JavaScript dependencies", 1
     )[0]
-    smoke_preflight = workflow.split("- name: Validate smoke-test secrets", 1)[1].split(
-        "- name: Install signed DMG for verification", 1
-    )[0]
-
     assert "npm test --prefix desktop" in workflow
     assert "test -s desktop/dist/main.js" in workflow
     assert "npm run sentry:sourcemaps --prefix desktop" in workflow
@@ -740,9 +748,7 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "VESTRY_NOTARIZATION_TIMEOUT_MINUTES" in workflow
     assert "VESTRY_NOTARIZATION_POLL_SECONDS" in workflow
     assert "VESTRY_NOTARIZATION_STATE" in workflow
-    assert "VESTRY_NOTARIZATION_ARCHIVE" in workflow
     assert "--restore-if-available" in workflow
-    assert "--cleanup-state" in workflow
     assert 'VESTRY_NOTARIZATION_TIMEOUT_MINUTES: "360"' in workflow
     assert "--publish never" in workflow
     assert "SENTRY_RENDERER_PROJECT" in workflow
@@ -806,9 +812,7 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert '"$app_resources/pg"' in workflow
     assert "-name '*.map'" in workflow
     assert "permissions:\n  contents: read" in workflow
-    package_job = workflow.split("  package-macos:", 1)[1].split(
-        "  linear-release:", 1
-    )[0]
+    package_job = workflow.split("  package-macos:", 1)[1]
     assert "permissions:\n      contents: write" in package_job
     assert "sync-release-version.mjs" in workflow
     assert "npm run typecheck --prefix desktop" in workflow
@@ -831,19 +835,16 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
         )
         < workflow.index("- name: Publish GitHub release and updater feed")
     )
-    assert (
-        'release_probe_root="${VESTRY_RELEASE_ROOT}/probes/'
-        '${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"'
-    ) in workflow
     upgrade = (ROOT / "desktop/scripts/e2e-full-update.mjs").read_text()
     assert "VESTRY_DESKTOP_DATA_HOME: home" in upgrade
     assert "VESTRY_DESKTOP_HEADLESS: '1'" in upgrade
     assert "(await ready())?.desktop_build_id === newVersion" in upgrade
     assert "installed application signature remains valid after startup" in upgrade
-    assert "DESKTOP_SMOKE_EMAIL" not in secret_preflight
-    assert "DESKTOP_SMOKE_PASSWORD" not in secret_preflight
-    assert "DESKTOP_SMOKE_EMAIL" in smoke_preflight
-    assert "DESKTOP_SMOKE_PASSWORD" in smoke_preflight
+    assert "DESKTOP_SMOKE_EMAIL" in secret_preflight
+    assert "DESKTOP_SMOKE_PASSWORD" in secret_preflight
+    assert workflow.index("Validate release secrets") < workflow.index(
+        "Install JavaScript dependencies"
+    )
     # The smoke sequence lives in a shared script so CI and local runs stay
     # identical; the workflow must invoke it against the installed .app and
     # the script must keep the auth-exchange and ledger read steps.
@@ -874,11 +875,11 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "remove_work_dir()" in smoke_script
     assert 'if rm -rf "$work_dir" 2>/dev/null; then' in smoke_script
     assert "failed to remove smoke home after PostgreSQL shutdown" in smoke_script
-    assert "gh release create" in workflow
+    assert "gh release upload" in workflow
     assert "echo latest || echo beta" in workflow
-    assert 'manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]]' in workflow
+    assert 'manifest="$UPDATE_CHANNEL-mac.yml"' in workflow
     assert "RELEASE_CHANNEL" in workflow
-    assert workflow.count("runs-on: [self-hosted, macOS, ARM64, vestry-release]") == 3
+    assert workflow.count("runs-on: [self-hosted, macOS, ARM64, vestry-release]") == 1
     assert "runs-on: macos-" not in workflow
     assert "runs-on: ubuntu-" not in workflow
 
@@ -896,7 +897,10 @@ def test_dependency_audits_run_independently_on_changes_and_daily() -> None:
     assert audit["runs-on"] == "ubuntu-latest"
     assert workflow["permissions"] == {"contents": "read"}
     for package in (
-        "desktop", "frontend", "packages/runtime-contracts", "packages/telemetry"
+        "desktop",
+        "frontend",
+        "packages/runtime-contracts",
+        "packages/telemetry",
     ):
         assert package in audit["strategy"]["matrix"]["package"]
         assert f"{package}/package-lock.json" in triggers["pull_request"]["paths"]
@@ -915,60 +919,91 @@ def test_desktop_release_ui_tests_serialize_files_without_relaxing_timeouts() ->
     assert package["scripts"]["test"] == "vitest run"
 
 
-def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
-    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
-    linear_sync = (ROOT / "desktop/scripts/sync-linear-release.sh").read_text(
-        encoding="utf-8"
-    )
+def test_release_uses_one_checkout_and_cleans_only_after_verified_publication() -> None:
+    import yaml
 
-    assert "version=\"$(tr -d '[:space:]' < VERSION)\"" in workflow
-    assert 'sync-release-version.mjs --check "$version"' in workflow
-    assert "bump VERSION before releasing" in workflow
-    assert "workflow_call" not in workflow
-    assert "needs: prepare-release" in workflow
-    assert "RELEASE_TAG: ${{ needs.prepare-release.outputs.tag }}" in workflow
-    assert "bash desktop/scripts/sync-linear-release.sh" in workflow
-    assert 'LINEAR_RELEASE_CLI_VERSION="0.15.0"' in linear_sync
+    directory = ROOT / ".github/workflows"
+    for file in directory.glob("*.y*ml"):
+        assert not re.search(
+            r"(?i)linear[_-]release|linear_access_key|api\.linear\.app|VES-\d",
+            file.read_text(),
+        ), file.name
+    assert not (ROOT / "desktop/scripts/sync-linear-release.sh").exists()
+
+    release = yaml.safe_load((directory / "desktop-beta.yml").read_text())
+    finalize = yaml.safe_load((directory / "desktop-release-finalize.yml").read_text())
+    assert release["concurrency"] == finalize["concurrency"]
+    assert not release["concurrency"]["cancel-in-progress"]
+    assert list(release["jobs"]) == ["package-macos"]
+    steps = release["jobs"]["package-macos"]["steps"]
+    (checkout,) = [
+        s for s in steps if s.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert checkout["with"]["fetch-depth"] == 0
+    assert not checkout["with"]["persist-credentials"]
+    assert [step["name"] for step in steps[-5:]] == [
+        "Publish GitHub release and updater feed",
+        "Advance standard updater channel after publishing artifacts",
+        "Finalize immutable source tag",
+        "Reclaim release probe files",
+        "Clean completed release recovery state",
+    ]
+    assert all(
+        "if" not in s and not s.get("continue-on-error")
+        for s in steps[-5:-2] + steps[-1:]
+    )
+    assert steps[-2]["if"] == "always() && steps.release-isolation.outcome == 'success'"
+    assert steps[-2]["run"].endswith("release-workspace.mjs prune")
+    assert steps[-1]["run"].endswith("release-workspace.mjs cleanup")
+    assert finalize["permissions"] == {"contents": "read", "actions": "read"}
+    final_steps = finalize["jobs"]["finalize"]["steps"]
+    assert final_steps[-2]["name"] == "Verify immutable tag and published assets"
+    assert "if" not in final_steps[-2] and not final_steps[-2].get("continue-on-error")
+    assert final_steps[-1] == steps[-1]
+    for step in final_steps:
+        assert not re.search(
+            r"electron-builder|notarytool|gh release (create|upload)",
+            step.get("run", ""),
+        )
+
+
+def test_release_preflight_without_issue_metadata(tmp_path: Path) -> None:
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/desktop-beta.yml").read_text())
+    steps = workflow["jobs"]["package-macos"]["steps"]
+    check = next(s for s in steps if s["name"] == "Validate the single release version")
+    version = (ROOT / "VERSION").read_text().strip()
+    source = "a" * 40
+    env = {
+        "PATH": os.environ["PATH"],
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_SHA": source,
+        "GITHUB_ENV": str(tmp_path / "env"),
+        "RUNNER_TEMP": str(tmp_path),
+        "RELEASE_CHANNEL": "beta",
+        "ACCEPTED_RECOVERY_SOURCE_SHA": "",
+        "GIT_DIR": str(tmp_path / "tags.git"),
+    }
+    # Isolate local tags from the checkout being tested.
+    subprocess.run(["git", "init", "--bare", "-q"], cwd=tmp_path, check=True, env=env)
+    for percentage in ("0", "101", "1.5", "", "100"):
+        result = subprocess.run(
+            ["bash", "-eu", "-o", "pipefail", "-c", check["run"]],
+            cwd=ROOT,
+            env={**env, "UPDATE_ROLLOUT_PERCENTAGE": percentage},
+            capture_output=True,
+            text=True,
+        )
+        if percentage != "100":
+            assert result.returncode != 0 and "Rollout percentage" in result.stderr
+            assert not (tmp_path / "env").exists()
+    assert result.returncode == 0, result.stderr
+    assert f"RELEASE_TAG=v{version}" in (tmp_path / "env").read_text()
     assert (
-        'LINEAR_RELEASE_CLI_SHA256="'
-        'f241e9e22df568927da3d30027d1d71c6eb6ce00829ae0a7dc644001f7b7d8d7"'
-        in linear_sync
+        f"Build provenance: `{source}`"
+        in (tmp_path / "vestry-release-notes.md").read_text()
     )
-    assert "shasum -a 256 --check" in linear_sync
-    assert "--issue-pattern=${LINEAR_ISSUE_PATTERN}" in linear_sync
-    assert "--release-version=${LINEAR_RELEASE_VERSION}" in linear_sync
-    assert "--link=GitHub Release=${LINEAR_RELEASE_URL}" in linear_sync
-    assert '"$cli" sync --dry-run --json' in linear_sync
-    assert linear_sync.count('test(": issues \\\\[[^]]+\\\\]")') == 2
-    assert "refusing to sync an empty release" in linear_sync
-    assert "if: ${{ always() }}" in workflow
-    assert "package-macos" in workflow
-    assert "verify-macos" not in workflow
-    assert workflow.index("Smoke-test packaged local runtime") < workflow.index(
-        "Publish GitHub release and updater feed"
-    )
-    assert workflow.index("Publish GitHub release and updater feed") < workflow.index(
-        "Finalize immutable source tag"
-    )
-    assert "Complete Linear release" in workflow
-    assert "release_level" not in workflow
-
-
-def test_published_release_finalizer_is_non_publishing_and_path_safe() -> None:
-    workflow = (ROOT / ".github/workflows/desktop-release-finalize.yml").read_text(
-        encoding="utf-8"
-    )
-
-    assert "runs-on: [self-hosted, macOS, ARM64, vestry-release]" in workflow
-    assert """shell: 'bash --noprofile --norc -e -o pipefail "{0}"'""" in workflow
-    assert "Verify immutable tag and published assets" in workflow
-    assert "bash desktop/scripts/sync-linear-release.sh" in workflow
-    assert "LINEAR_RELEASE_NAME: Release ${{ inputs.version }}" in workflow
-    assert "Clean completed release recovery state" in workflow
-    assert "--cleanup-state" in workflow
-    assert "Build and sign" not in workflow
-    assert "notarytool submit" not in workflow
-    assert "gh release create" not in workflow
 
 
 def test_release_audit_accepts_only_source_bound_recovery_and_verified_finalizer() -> (
@@ -1005,12 +1040,7 @@ def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None
         in workflow
     )
     assert 'git show "${ACCEPTED_RECOVERY_SOURCE_SHA}:VERSION"' in workflow
-    assert (
-        "RELEASE_SOURCE_SHA: ${{ needs.prepare-release.outputs.source_sha }}"
-        in workflow
-    )
-    assert "VESTRY_NOTARIZATION_SOURCE_SHA=${RELEASE_SOURCE_SHA}" in workflow
-    assert "VESTRY_NOTARIZATION_CHANNEL=${RELEASE_CHANNEL}" in workflow
+    assert 'echo "RELEASE_SOURCE_SHA=$source_sha"' in workflow
     assert "Validate requested Accepted recovery state" in workflow
     assert '.status == "Accepted"' in workflow
     assert ".stapled == true" in workflow
@@ -1024,8 +1054,8 @@ def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None
         "Requested Accepted recovery state was unavailable; "
         "refusing to rebuild or resubmit" in workflow
     )
-    assert '--source-sha "$RELEASE_SOURCE_SHA"' in workflow
-    assert 'git tag "$tag" "$RELEASE_SOURCE_SHA"' in workflow
+    assert '--source-sha "$source_sha"' in workflow
+    assert '-f "ref=refs/tags/$tag" -f "sha=$RELEASE_SOURCE_SHA"' in workflow
     assert "Persisted Apple submission" in notarizer
     assert "archive SHA-256 mismatch" in notarizer
     assert "Resuming Apple notarization submission" in notarizer
@@ -1039,7 +1069,7 @@ def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None
     assert main.index("app.setPath('userData'") < main.index(
         "app.requestSingleInstanceLock()"
     )
-    assert """shell: 'bash --noprofile --norc -e -o pipefail "{0}"'""" in workflow
+    assert """shell: 'bash --noprofile --norc -eu -o pipefail "{0}"'""" in workflow
     assert "shell: bash" not in workflow
 
 
@@ -1097,13 +1127,17 @@ def test_release_notes_are_rendered_from_the_product_changelog(
     assert "Signed and notarized Vestry" not in notes
     assert "render-changelog-release-notes.mjs" in workflow
     assert workflow.index(
-        "await readChangelogRelease(process.argv[1])"
+        "node desktop/scripts/render-changelog-release-notes.mjs"
     ) < workflow.index("Build and sign macOS application")
     assert workflow.count('release-assets.mjs publish "$notes_file"') == 1
-    assert workflow.index("release-assets.mjs restore") < workflow.index("--prepackaged")
-    assert workflow.index("verify-published-upgrade.mjs") < workflow.index(
-        "release-assets.mjs publish"
-    ) < workflow.index("prepare-channel-feed.mjs")
+    assert workflow.index("release-assets.mjs restore") < workflow.index(
+        "--prepackaged"
+    )
+    assert (
+        workflow.index("verify-published-upgrade.mjs")
+        < workflow.index("release-assets.mjs publish")
+        < workflow.index("prepare-channel-feed.mjs")
+    )
     assert "node_modules" not in renderer
     assert "createRequire" not in renderer
 
