@@ -132,8 +132,8 @@ as an observation boundary, not a rejection.
 ### Accepted but later workflow failure
 
 Do not resubmit. Preserve Accepted/stapled state while diagnosing packaging,
-manifest, Gatekeeper, installed runtime, GUI launch, publication, tag, or
-Linear completion. Fix forward and use the recovery/finalizer path appropriate
+manifest, Gatekeeper, installed runtime, GUI launch, publication, feed readback, tagging,
+or cleanup. Fix forward and use the recovery/finalizer path appropriate
 to whether assets already exist.
 
 ## Known Non-Apple Failure Seams
@@ -151,6 +151,6 @@ Check these before attributing a post-Accepted failure to notarization:
 - third-party composite actions use unquoted `{0}` script paths on an external
   volume whose name contains spaces.
 
-Read packaged Electron and sidecar logs from the isolated probe home. Do not
+Read the retained reports, `u/full-electron.log` and `u/home/logs` in the failed probe. Do not
 mistake a developer app process or normal Homebrew PostgreSQL service for the
 release probe.

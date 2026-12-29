@@ -10,7 +10,7 @@ the immutable private-source tag `vX.Y.Z`. A failed build therefore does not
 consume a version. Never move or reuse a tag that CI has created.
 
 The private `PickleLoumal/Vestry` repository remains the source of truth for
-code, commits, pull requests, Linear issue attribution, and immutable source
+code, commits, pull requests, and immutable source
 tags. Signed artifacts and updater manifests are published only to the public
 `PickleLoumal/Vestry-Releases` repository using the repository secret
 `RELEASES_GITHUB_TOKEN`. That fine-grained token must be restricted to the
@@ -24,7 +24,7 @@ makes quoting and control-character corruption a release-time failure mode.
 
 ## Self-hosted release runner
 
-The complete `Linear Release` workflow runs on the repository-scoped
+The complete `Desktop Release` workflow runs on the repository-scoped
 `[self-hosted, macOS, ARM64, vestry-release]` runner. The Mac mini runner,
 workspace, deterministic runtime cache, and notarization recovery state live
 under the external-volume isolation root:
@@ -69,8 +69,8 @@ never read or modify the user's real `Application Support/Vestry`.
 
 ## Beta release
 
-1. Run the `Linear Release` workflow with channel `beta`. For the first
-   rollout, set the staged percentage to 10. Its first job validates the
+1. Run the `Desktop Release` workflow with channel `beta`. For the first
+   rollout, set the staged percentage to 10. The single macOS job validates the
    unified SemVer, requires `main`, and refuses a tag already owned by another
    commit.
 2. The macOS job assembles the runtime and performs a real embedded
@@ -116,15 +116,31 @@ never read or modify the user's real `Application Support/Vestry`.
    unpublished draft it replaces incomplete or mismatched assets, then checks
    the complete remote inventory against the local sizes and SHA-256 digests
    before publishing. Published assets are immutable.
-7. Only after the public release succeeds does CI create the immutable private
-   source tag, then create or update the
-   completed Linear release and attach the public download link.
-   After publication and tagging, the Linear job cleans the App archive,
-   cached packages, receipt and log even if Linear sync fails. Interrupted
-   uploads retain recovery files.
+   If an upload connection drops, CI checks the same draft and retries only
+   outstanding files once.
+7. CI checks that the live channel still matches the upgrade baseline, uploads
+   the YAML and appcast, and compares both downloads with the local files.
+   After readback it caches the published ZIP for the next drill and creates
+   the immutable source tag. Only successful publication and tagging release
+   the recovery archive, cached packages, receipt and log. If only cleanup
+   failed, run `desktop-release-finalize.yml` from `main` with the original
+   version, source SHA, channel, run ID and attempt. It verifies the tag and
+   public assets before cleaning and cannot publish.
 8. Observe startup, migration backup, update download, crash-free sessions,
    and support reports for at least 24 hours before increasing the rollout to
    50%, then 100%.
+
+## Temporary files and recovery
+
+The signing job reclaims its probe after success, failure or cancellation.
+Failed attempts keep reports and logs in `probes/<run>-<attempt>/u`, including
+`home/logs`. Installed test applications, upgrade archives, disposable test
+data and detached disk images can be recreated. The separate `state/` directory
+holds the signed archive and Apple receipt needed for a retry.
+
+After an abrupt stop the next serialized run checks for pending probes marked
+by this repository. Unmarked directories, active applications and mounted
+images require inspection. Keep diagnostic files private.
 
 ## Required N-1 to N update drill
 
@@ -137,7 +153,7 @@ or advancing a channel feed, including a requested 100% rollout. It uses the
 previous channel manifest and its unchanged signed ZIP as the baseline. Both the
 baseline and candidate hashes, versions, and the native installation/data checks
 are recorded under the external release probe directory. A failure blocks
-publication and preserves the probe. Do not replace a failing published baseline
+publication. Do not replace a failing published baseline
 with a rebuilt fixture carrying the same version number.
 
 The explicit `upgrade_internal_install` workflow input is an operator-authorized
@@ -146,7 +162,7 @@ removable volume. Only the unchanged test application uses a fresh
 `~/Applications/.vestry-upgrade-*` directory on the system temporary volume;
 archives, data, downloads, and reports remain under the external probe root.
 All upgrade gates still run. `upgrade-installation.json` records the exact path;
-success removes that owned directory, while failure preserves it for diagnosis.
+cleanup removes only the owned test installation.
 This verifies the normal internal-disk installation; it does not establish that
 cross-volume upgrades work. The default remains the external installation.
 
@@ -171,10 +187,10 @@ For additional acceptance before widening a beta rollout:
 
 Stable builds use the same repository with updater channel `latest`, GitHub
 release type `release`, and desktop app configuration channel `stable`.
-Promote a tested commit by running the self-hosted Linear release workflow with
-channel `stable`; after isolated verification it creates the new SemVer tag,
-waits for the signed public release, and only then completes the Linear
-release. Do not relabel a beta artifact as stable.
+Run `Desktop Release` with channel `stable` for the reviewed commit and a
+new version. CI verifies the stable build, publishes it and reads back
+`latest-mac.yml` and `appcast.xml` before tagging the source. Do not relabel
+a beta artifact as stable.
 
 ## Rollback and hotfix
 

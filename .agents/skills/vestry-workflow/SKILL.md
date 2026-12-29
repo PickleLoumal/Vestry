@@ -45,7 +45,8 @@ Repository-specific action boundaries:
   diff, link Linear issues, and commit includes assigning the represented
   issues to the requesting user, filling missing Fibonacci estimates, and moving
   completed slices to `Ready to deploy`,
-  followed by canonical read-back. This is required commit closeout; do not ask
+  followed by canonical read-back. Only explicit issue-tracking requests include
+  these actions. Git and CI/CD work independently. Do not ask
   again or leave completed slices unassigned in `New`/`Todo`. Follow an explicit
   different owner or state. Publication and Project/Initiative updates remain
   separate actions.

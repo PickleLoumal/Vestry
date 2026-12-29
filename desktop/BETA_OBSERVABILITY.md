@@ -123,10 +123,9 @@ Copy `app-config.example.json` to the ignored `config/app-config.json` and set
 matching public endpoints. Sentry management tokens belong in CI.
 The package only needs the public ingestion keys.
 
-The `.github/workflows/desktop-beta.yml` `Linear Release` workflow owns the
-complete release path: immutable tag, signed desktop artifacts, public GitHub
-release, and Linear completion. Configure these GitHub Actions secrets before
-running it:
+The `Desktop Release` workflow in `.github/workflows/desktop-beta.yml` signs
+and publishes the artifacts, verifies the updater feeds and tags the source.
+Configure these GitHub Actions secrets before running it.
 
 ```text
 SENTRY_AUTH_TOKEN

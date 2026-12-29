@@ -52,7 +52,8 @@ publication, rollout, and recovery additionally require
 
 ## Dirty Diff To Linear
 
-Before staging release-tracked work:
+Apply this section only when the user requests issue tracking. Git, PRs,
+CI and publication require no tracker access or issue identifier.
 
 1. Resolve the exact working set. When the user says `new diff` without naming
    another range, use staged and unstaged tracked changes against current
@@ -200,11 +201,11 @@ report exact counts and any exceptions.
 
 ## Commit Contract
 
-Use Conventional Commits with an imperative subject, plain-text Linear issue
-keys, one blank line, and readable `-` bullet paragraphs:
+Use Conventional Commits with an imperative subject, one blank line,
+and readable `-` bullet paragraphs:
 
 ```text
-fix(subscriptions): derive calendar status from ledger history (VES-149)
+fix(subscriptions): derive calendar status from ledger history
 
 - Expose paid occurrence dates from ledger facts instead of UI date guesses.
 
@@ -213,16 +214,15 @@ fix(subscriptions): derive calendar status from ledger history (VES-149)
 - Add focused backend and frontend regressions.
 ```
 
-- Include every represented key in a combined commit subject and body.
+- Include requested issue references when applicable.
 - Include `Regression from: <commit or feature>` when a fix follows a recent
   regression.
-- Include GitHub `Closes #...` or `References #...` when relevant, but never
-  use GitHub issue numbers as a substitute for `VES-xxx` attribution.
+- Include GitHub `Closes #...` or `References #...` when relevant.
 - Never add a `Co-authored-by:` trailer.
 - Commit bodies must contain real blank lines between `-` bullet paragraphs.
   Never leave literal `\n` or `\n\n` escape text in Git history. After every
   commit or amend, read the complete message with
-  `git log -1 --format='%B'`, verify every represented key, and verify that no
+  `git log -1 --format='%B'`, verify requested references and check that no
   co-author trailer or escaped newline remains.
 - After a successful issue-bearing commit in an authorized Git/Linear closeout,
   record the exact commit hash and known validation results, reconcile the
@@ -237,27 +237,9 @@ do not bypass hooks with commit-tree/update-ref or reset unrelated staged work.
 
 ## Release Attribution
 
-Keep each Linear key in every stable release surface:
-
-- branch: `codex/ves-149-short-scope`
-- commit subject: `fix(scope): imperative summary (VES-149)`
-- PR title: include the same key
-- PR body: ordinary Markdown text, never inline/fenced code
-- squash/merge subject: preserve the issue-bearing PR title
-
-For multi-issue PRs, enumerate every exact key in `Linear / 发布`; never use a
-range as a substitute for intermediate keys. Use `Fixes VES-xxx` when the PR is
-intended to complete the issue and an unprefixed key only for context that must
-remain open.
-
-Before publishing or editing the PR, compare unique issue keys in commit
-subjects across the exact release range with unique plain-text keys in the PR
-body. The sets must match unless a context-only exception is documented.
-
-The guarded Linear release sync extracts issue keys from commit subjects and
-fails closed when either dry-run or completed output contains an absent or
-empty `issues` array. A release range with no issue-bearing commit subject is
-invalid; do not bypass the guard with body-only attribution.
+Use the reviewed source SHA, `VERSION`, product changelog, GitHub Actions run
+and immutable source tag. A recovery run can use newer tooling while retaining
+the original signed source. Link any explicitly requested issues separately.
 
 ## PR Flow
 
@@ -265,9 +247,9 @@ After proportional validation passes:
 
 ```bash
 git status --short --branch
-git switch -c codex/ves-149-short-scope
-git push -u origin codex/ves-149-short-scope
-gh pr create --base main --head codex/ves-149-short-scope
+git switch -c codex/short-scope
+git push -u origin codex/short-scope
+gh pr create --base main --head codex/short-scope
 ```
 
 Use the repository's existing branch and PR when present. Inspect rather than
@@ -288,7 +270,7 @@ The exact commit range is the source of truth:
    never as evidence for absent functionality.
 5. Explain represented end-to-end chains rather than flattening commits into a
    changelog.
-6. Cross-check every material domain and exact issue key before publishing.
+6. Check scope and validation against the reviewed Git range.
 
 Use this shape unless the current range is materially narrower:
 
@@ -299,7 +281,6 @@ Use this shape unless the current range is materially narrower:
 ## <standalone major surface, when warranted>
 ## 修复
 ## 契约、迁移与发布
-## Linear / 发布
 ## 验证
 ## Review 说明
 ```
@@ -422,34 +403,22 @@ git status --short --branch
 git log -3 --pretty=format:'%h %s'
 ```
 
-Confirm `origin/main` advanced, local `main` matches it, and the expected Linear
-release workflow/tag appeared. A generic Linear release tag is not a desktop
-shipment; desktop closeout remains owned by `vestry-desktop-release`.
+Confirm the expected merge reached `origin/main`. Only dispatch the desktop
+workflow when publication is authorized. Follow `vestry-desktop-release` for
+release verification.
 
 ## Closeout Checklist
 
-- [ ] Every changed slice maps to the correct active issue, without a duplicate.
-- [ ] Every new issue passed all Required Creation Fields in its initial write
-      and canonical read-back, or has an explicit user override.
-- [ ] Every represented issue has the intended assignee; newly created issues
-      were not left unassigned.
-- [ ] Every completed committed slice is `Ready to deploy`, with exact hash and
-      validation recorded and all fields read back; any explicit override or
-      unfinished slice is reported individually.
+- [ ] When issue tracking was requested, verify the issue mapping and fields
+      against the authorized issue contract.
 - [ ] `New diff` used the working tree against current `HEAD` unless another
       range was explicitly requested.
-- [ ] Every new or represented closeout issue has a non-null estimate unless
-      explicitly overridden. Every estimate is one of `0, 1, 2, 3, 5, 8, 13, 21` and was
-      based on the full issue/diff rather than a mechanical default.
 - [ ] Only authorized paths/hunks were staged.
-- [ ] Commit subjects and bodies contain every represented `VES-xxx` key.
 - [ ] No `Co-authored-by:` trailer exists.
 - [ ] Commit bodies contain real blank lines and no literal escaped newlines.
 - [ ] PR claims are supported by complete commit messages in the exact range.
-- [ ] PR-body and commit-subject issue-key sets match.
 - [ ] Project/Initiative status updates were touched only with separate explicit
       authorization and use complete feature-level descriptions.
-- [ ] Linear dry-run/completed issue arrays are nonempty when release sync runs.
 - [ ] Validation claims are exact and known.
 - [ ] Local and remote branch state was verified after merge.
 - [ ] Desktop release work loaded and followed the desktop release skill.

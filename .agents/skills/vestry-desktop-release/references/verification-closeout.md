@@ -25,13 +25,12 @@ Require success for:
 10. installed Electron headless launch, proven by the real native upgrade drill
     for current workflows (the separate legacy launch step applies only when
     present in the tagged source workflow);
-11. public Release asset publication;
+11. public release publication and readback of both updater feeds;
 12. immutable private-source tag;
-13. Linear completion and completed recovery-state cleanup.
+13. probe cleanup and removal of completed recovery state.
 
-Do not treat an overall red workflow as a failed binary when the publishing job
-is green and only an external closeout integration failed. Diagnose the exact
-job, then use the non-publishing finalizer.
+If cleanup fails after publication, verify the live assets, feeds and source
+tag before using the non-publishing finalizer.
 
 ## Public Release and Updater Feed
 
@@ -46,7 +45,8 @@ appcast.xml
 ```
 
 The tagged source workflow determines the asset contract. Releases before
-Sparkle omit `appcast.xml`; older releases may also omit the ZIP blockmap.
+Sparkle omit `appcast.xml`. Include every delta referenced by the appcast.
+Older releases may also omit the ZIP blockmap.
 
 Confirm:
 
@@ -83,11 +83,11 @@ Use `.github/workflows/desktop-release-finalize.yml` only when:
 - DMG, ZIP, and manifest already exist;
 - the immutable source tag already exists and is correct;
 - build/sign/notarization/publication succeeded;
-- Linear sync or recovery cleanup failed.
+- cleanup failed or was interrupted.
 
 Supply the published version, published source SHA, channel, original
 publishing run ID, and run attempt. The finalizer must verify assets/tag before
-syncing Linear and cleaning exact state. It must contain no build, sign,
+cleaning the exact recovery state. It must contain no build, sign,
 `notarytool submit`, or `gh release create` path.
 
 When auditing a finalizer run, verify all five recorded inputs in its cleanup

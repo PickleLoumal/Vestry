@@ -1,6 +1,6 @@
 ---
 name: vestry-desktop-release
-description: Ship, monitor, recover, verify, and close out Vestry macOS desktop releases through Linear issues, sliced commits, PR merge, the self-hosted GitHub Actions workflow, Apple signing and notarization, public DMG/ZIP updater publication, staged beta or stable rollout, and recovery-safe cleanup. Use for requests to release or update Vestry, run or monitor desktop release workflows, diagnose slow/stuck notarization, resume an interrupted submission, verify Gatekeeper or packaged startup, publish download links, widen rollout, or reconcile an already-published release without rebuilding.
+description: Ship, monitor, recover, verify, and close out Vestry macOS desktop releases through sliced commits, PR merge, the self-hosted GitHub Actions workflow, Apple signing and notarization, public DMG/ZIP updater publication, staged beta or stable rollout, and recovery-safe cleanup. Use for requests to release or update Vestry, run or monitor desktop release workflows, diagnose slow/stuck notarization, resume an interrupted submission, verify Gatekeeper or packaged startup, publish download links, widen rollout, or reconcile an already-published release without rebuilding.
 ---
 
 # Vestry Desktop Release
@@ -13,7 +13,7 @@ verified.
 ## Load Required Context
 
 Read `.agents/skills/vestry-workflow/SKILL.md` completely before touching Git,
-Linear, PRs, or release code. Its dirty-work, issue attribution, commit, PR,
+PRs, or release code. Its dirty-work, commit, PR,
 merge, and validation rules remain authoritative.
 
 Read these files before acting:
@@ -29,7 +29,7 @@ Read these files before acting:
 Read companion guidance as the task enters each phase:
 
 - Before editing, committing, or opening a PR, read
-  [references/preflight-git-linear.md](references/preflight-git-linear.md).
+  [references/preflight-git.md](references/preflight-git.md).
 - Before starting or monitoring signing/notarization, read
   [references/notarization-recovery.md](references/notarization-recovery.md).
 - Before declaring success, widening rollout, cleaning state, or returning
@@ -81,10 +81,9 @@ Read companion guidance as the task enters each phase:
 
 ### 2. Prepare Reviewed Source
 
-- Map every dirty slice to an active Linear issue.
 - Validate each slice proportionally; never use the release workflow as the
   first test of known-broken source.
-- Create Conventional Commit slices with plain-text `VES-xxx` attribution,
+- Create Conventional Commit slices,
   open a PR, wait for required checks, merge using repository policy, and
   delete only proven redundant branches.
 - Sync local `main` by fast-forward without disturbing user-owned dirty files.
@@ -101,7 +100,7 @@ Read companion guidance as the task enters each phase:
 
 ### 4. Dispatch Once
 
-Run the checked-in `Linear Release` workflow from `main`. Capture its run URL
+Run the checked-in `Desktop Release` workflow from `main`. Capture its run URL
 and identifiers immediately. Do not start another run while the current run is
 healthy or while the same Apple submission remains active.
 
@@ -110,8 +109,8 @@ The workflow owns:
 ```text
 quality gates -> deterministic runtime -> build -> inside-out signing
 -> persisted archive -> Apple submission/polling -> staple -> DMG/ZIP
--> manifest -> Gatekeeper/runtime/GUI probes -> public release -> source tag
--> Linear completion -> recovery cleanup
+-> manifest -> Gatekeeper/runtime/GUI probes -> public release -> feed readback -> source tag
+-> probe and recovery cleanup
 ```
 
 ### 5. Monitor by Transition
@@ -127,7 +126,7 @@ quality gates -> deterministic runtime -> build -> inside-out signing
 ### 6. Route Failures
 
 - If failure occurs before Apple submit, fix source/workflow in a new
-  Linear-attributed slice and rerun from the new reviewed commit.
+  reviewable slice and rerun from the new reviewed commit.
 - If a submission ID exists and status is healthy, preserve the same SHA,
   channel, archive digest, and submission ID; resume the persisted state.
 - If Apple rejects the build, fetch its notarization log and fix the exact
@@ -136,7 +135,7 @@ quality gates -> deterministic runtime -> build -> inside-out signing
 - If post-notarization verification fails, keep the accepted state and inspect
   the real packaged logs. Fix forward; never blame Apple for an app startup,
   updater, path, or runtime failure.
-- If assets/tag already exist but Linear or cleanup fails, run
+- If assets/tag already exist but cleanup fails, run
   `desktop-release-finalize.yml`. Do not rerun build/sign/notarization merely
   to make the old workflow badge green.
 

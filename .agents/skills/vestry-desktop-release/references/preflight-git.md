@@ -1,12 +1,4 @@
-# Preflight, Git, Linear, and PR
-
-## Contents
-
-1. Scope inventory
-2. Linear mapping
-3. Commit and PR sequence
-4. Release preflight
-5. Dispatch record
+# Release preflight, Git and PR
 
 ## Scope Inventory
 
@@ -34,34 +26,17 @@ For a strictly read-only audit, do not `fetch`, `pull`, switch branches, or
 write refs. Compare the local checkout with `git rev-parse` and the remote with
 `git ls-remote` or GitHub APIs.
 
-## Linear Mapping
-
-Apply `.agents/skills/vestry-workflow/SKILL.md`:
-
-- Reuse an active exact issue or create a Chinese Product/Vestry issue.
-- Assign one primary scope label: `frontend`, `backend`, `infra`, or
-  `full-stack`; preserve all existing labels when updating.
-- Give unrelated slices distinct issues and commits.
-- Put each `VES-xxx` key in the branch, commit subject, PR title/body, and
-  squash title.
-- Keep issue keys as plain Markdown in PR bodies.
-
-Release/CI fixes belong to `infra` unless they also change product runtime
-behavior, in which case use `full-stack`.
-
 ## Commit and PR Sequence
 
 1. Run targeted checks for the slice.
 2. Stage only owned paths.
 3. Use a Conventional Commit subject, blank line, and readable `-` bullet
    body. Do not add a `Co-authored-by:` trailer.
-4. Push `codex/ves-<id>-<scope>`.
-5. Create a PR with exact validation evidence and all Linear keys.
-6. Wait for required checks; inspect mergeability and review state.
-7. Merge with repository policy.
-8. Fetch and fast-forward local `main` without stashing or resetting
-   unrelated dirty work.
-9. Delete merged branches locally and remotely. Preserve independent branches.
+4. Push the authorized branch and open the reviewed PR into `main` (use
+   `dev` as head for a dev release). Include the scope and exact validation.
+5. Wait for required checks and review, then merge with repository policy.
+6. Fetch and fast-forward local `main` without disturbing unrelated work.
+7. Preserve `dev` and independent branches. Remove only authorized merged topic branches.
 
 Never combine branch cleanup with broad globs. Resolve every target first.
 
