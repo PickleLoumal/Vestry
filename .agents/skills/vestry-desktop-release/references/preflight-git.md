@@ -8,7 +8,8 @@ Start with read-only evidence:
 git status --short
 git branch --show-current
 git log -5 --oneline
-git diff --stat
+git diff HEAD --stat
+git diff --cached
 git diff
 gh pr list --state open
 gh run list --workflow desktop-beta.yml --limit 10
@@ -19,8 +20,11 @@ output, or local noise. Preserve unclassified files. Explicitly confirm
 user-requested hidden or removed UI remains unchanged when such a constraint
 exists.
 
-Read every complete commit message in the intended PR/release range. Use that
-range, not memory, as the release narrative source.
+Follow the [Git handoff](../../vestry-workflow/release-handoff.md) for slice
+boundaries, full commit messages and PR evidence. For publication, compare
+the previous verified source tag with the intended source SHA. Check the
+[release notes](../../../../desktop/RELEASE_RUNBOOK.md#release-evidence)
+against that range before dispatch.
 
 For a strictly read-only audit, do not `fetch`, `pull`, switch branches, or
 write refs. Compare the local checkout with `git rev-parse` and the remote with
@@ -28,8 +32,10 @@ write refs. Compare the local checkout with `git rev-parse` and the remote with
 
 ## Commit and PR Sequence
 
+Apply each step within the user's requested scope.
+
 1. Run targeted checks for the slice.
-2. Stage only owned paths.
+2. Stage only owned paths or hunks and inspect the staged diff.
 3. Use a Conventional Commit subject, blank line, and readable `-` bullet
    body. Do not add a `Co-authored-by:` trailer.
 4. Push the authorized branch and open the reviewed PR into `main` (use

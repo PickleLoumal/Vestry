@@ -22,6 +22,21 @@ secrets `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`,
 or restore an aggregate `DESKTOP_APP_CONFIG_JSON` secret: hand-edited JSON
 makes quoting and control-character corruption a release-time failure mode.
 
+## Release evidence
+
+Review the full commit messages and tree diff between the previous verified
+source tag and the intended release SHA using the [Git handoff](../.agents/skills/vestry-workflow/release-handoff.md).
+The candidate `VERSION` must have one matching entry in the
+[product changelog](../frontend/src/pages/ChangelogPage/data.ts).
+Preflight renders that entry with the full source SHA using
+`desktop/scripts/render-changelog-release-notes.mjs`.
+
+Record the Actions run URL and attempt with the signed source SHA. For
+recovery, record any newer tooling SHA separately. Verify the immutable
+source tag, public DMG and ZIP, Sparkle feed and channel rollout against the
+intended release. Retain the verification results and cleanup outcome in
+the handoff. Planning documents and task identifiers are never build inputs.
+
 ## Self-hosted release runner
 
 The complete `Desktop Release` workflow runs on the repository-scoped

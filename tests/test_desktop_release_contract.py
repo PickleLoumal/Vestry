@@ -919,17 +919,36 @@ def test_desktop_release_ui_tests_serialize_files_without_relaxing_timeouts() ->
     assert package["scripts"]["test"] == "vitest run"
 
 
+def test_git_handoff_and_release_do_not_depend_on_linear() -> None:
+    # Scope this to development instructions and automation. Historical handoffs
+    # and product fixtures may legitimately name third-party services.
+    sources = (
+        "AGENTS.md",
+        "CLAUDE.md",
+        "ROADMAP.md",
+        "desktop/RELEASE_RUNBOOK.md",
+        ".cursor/rules/project-rules/*.mdc",
+        ".agents/skills/vestry-*/**/*.md",
+        ".agents/skills/vestry-desktop-release/scripts/*.sh",
+        ".github/workflows/*.y*ml",
+        "desktop/scripts/*.*js",
+        "desktop/scripts/*.py",
+        "desktop/scripts/*.sh",
+    )
+    dependency = re.compile(
+        r"(?i)linear\.app|linear[_-](?:release|access|api|token|issue|team)|"
+        r"mcp__\w*linear|\blinear (?:issue|project|team|sync)|VES-\d"
+    )
+    for pattern in sources:
+        for file in ROOT.glob(pattern):
+            assert not dependency.search(file.read_text()), file.relative_to(ROOT)
+    assert not (ROOT / "desktop/scripts/sync-linear-release.sh").exists()
+
+
 def test_release_uses_one_checkout_and_cleans_only_after_verified_publication() -> None:
     import yaml
 
     directory = ROOT / ".github/workflows"
-    for file in directory.glob("*.y*ml"):
-        assert not re.search(
-            r"(?i)linear[_-]release|linear_access_key|api\.linear\.app|VES-\d",
-            file.read_text(),
-        ), file.name
-    assert not (ROOT / "desktop/scripts/sync-linear-release.sh").exists()
-
     release = yaml.safe_load((directory / "desktop-beta.yml").read_text())
     finalize = yaml.safe_load((directory / "desktop-release-finalize.yml").read_text())
     assert release["concurrency"] == finalize["concurrency"]
