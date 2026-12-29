@@ -109,18 +109,28 @@ export function publish({ repo, tag, beta, source, dir, notes, local }, run = gh
   }
   checkOwner(release)
   const assets = () => list(endpoint + '/assets', '{id,name,state,size,digest}')
-  const plan = planUploads(local, assets(), release.draft)
-  if (!release.draft) return
   const checkDraft = () => checkOwner(JSON.parse(run('api', endpoint)))
-  for (const asset of plan.remove) {
-    checkDraft()
-    console.log('Replacing draft asset', asset.name, asset.state)
-    run('api', '--method', 'DELETE', releases + '/assets/' + asset.id)
-  }
-  if (plan.upload.length) {
+  // A connection loss can leave only part of a batch on GitHub. Reconcile
+  // once against the same draft without repeating packaging or the upgrade.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const plan = planUploads(local, assets(), release.draft)
+    if (!release.draft) return
+    for (const asset of plan.remove) {
+      checkDraft()
+      console.log('Replacing draft asset', asset.name, asset.state)
+      run('api', '--method', 'DELETE', releases + '/assets/' + asset.id)
+    }
+    if (!plan.upload.length) break
     checkDraft()
     console.log('Uploading', plan.upload.join(', '))
-    run('release', 'upload', tag, '--repo', repo, ...plan.upload.map(name => path.join(dir, name)))
+    try {
+      run('release', 'upload', tag, '--repo', repo, ...plan.upload.map(name => path.join(dir, name)))
+      break
+    } catch (error) {
+      if (attempt) throw error
+      checkDraft()
+      console.warn('Upload interrupted. Checking which draft assets reached GitHub.')
+    }
   }
   // Never expose a partial or mixed set, even if the upload command succeeded.
   checkDraft()

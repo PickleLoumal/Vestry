@@ -122,3 +122,35 @@ test('public, foreign, changed visibility and unknown files cannot be overwritte
   publish(f.request, exact.run)
   assert.deepEqual(exact.writes, [])
 })
+
+test('lost upload response rechecks the draft and sends only missing assets', async t => {
+  const { publish } = await script
+  const f = await fixture(t)
+  const { run, writes } = github(f, { remote: [] })
+  let batches = 0
+  publish(f.request, (...args) => {
+    if (args[1] === 'upload' && ++batches === 1) {
+      run(...args.slice(0, 7))
+      throw new Error('connection closed')
+    }
+    return run(...args)
+  })
+  assert.equal(batches, 2)
+  assert.deepEqual(writes, [...f.names.map(name => 'upload ' + name), 'publish'])
+})
+
+test('a persistent upload failure stops after one retry without publication', async t => {
+  const { publish } = await script
+  const f = await fixture(t)
+  const { run, writes } = github(f, { remote: [] })
+  let batches = 0
+  assert.throws(() => publish(f.request, (...args) => {
+    if (args[1] === 'upload') {
+      batches++
+      throw new Error('offline')
+    }
+    return run(...args)
+  }), /offline/)
+  assert.equal(batches, 2)
+  assert.deepEqual(writes, [])
+})
