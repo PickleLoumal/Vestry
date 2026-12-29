@@ -1,203 +1,48 @@
-# Vestry Git, Linear, And PR Handoff
+# Vestry Git handoff
 
-Read the relevant section when preparing or executing Git, Linear, PR, merge,
-or release-attribution work. Preparation is read-only; mutation needs the
-corresponding session authorization. Read the main
-`vestry-workflow` skill first. Desktop packaging, signing, notarization,
-publication, rollout, and recovery additionally require
-`../vestry-desktop-release/SKILL.md`.
+## Planning and scope
 
-## Contents
+Use [ROADMAP.md](../../../ROADMAP.md) for active product goals, priority and
+acceptance decisions. For a multi-slice change, state the observed behavior,
+the intended outcome, the test that will distinguish them and what is out of
+scope. Keep the plan in the handoff unless the milestone itself changes.
+Carry a deferred release blocker into the roadmap with a reproduction and an
+exit condition. A routine fix can start directly from a failing example.
 
-1. [Authorization and scope](#authorization-and-scope)
-2. [Dirty diff to Linear](#dirty-diff-to-linear)
-3. [Linear issue contract](#linear-issue-contract)
-4. [Commit contract](#commit-contract)
-5. [Release attribution](#release-attribution)
-6. [PR flow](#pr-flow)
-7. [Release PR writing](#release-pr-writing)
-8. [Project and initiative status updates](#project-and-initiative-status-updates)
-9. [Merge and sync](#merge-and-sync)
-10. [Closeout checklist](#closeout-checklist)
+Use only the operations requested by the user. A commit request includes
+staging its slice. Push, PR creation or editing, merge and publication each
+need their own scope. For review or proposed commits, leave the index intact
+and provide paste-ready text. Keep sensitive data out of Git and PRs.
 
-## Authorization And Scope
+## Slice review
 
-- Do not stage or commit merely because implementation is complete.
-- Do not push, create/edit a PR, merge, publish, or mutate Linear unless the
-  user explicitly requests that action.
-- A request to slice a diff, map it to Linear, and commit authorizes the complete
-  issue closeout: create/reuse the exact issues, assign them to the requesting
-  user, fill missing Fibonacci estimates, record commits and validation, and
-  move completed slices to `Ready to deploy`. These are necessary parts of that request, not separate
-  approval gates. Honor an explicit different assignee or state.
-- Unrelated issue mutations, Project/Initiative status updates, PRs,
-  releases, and pushes remain separately scoped actions. Do not create or edit a
-  Project/Initiative status update unless the user separately asks for it.
-  `No update` prohibits those narrative updates; it does not suppress required
-  issue assignee/estimate/state reconciliation unless the user explicitly says so.
-- Preserve every unrelated dirty file and hunk. Stage only the authorized
-  slice.
-- Inspect branch, HEAD, status, and the complete relevant diff before mutation.
-- Reuse an existing branch, PR, or issue when it already represents the exact
-  work. Do not create duplicates.
-- Include the implementation and validation detail necessary for an authorized
-  issue/PR to be reviewable. Omit secrets and unrelated private financial data.
-  If necessary sensitive content is outside the authorized payload, prepare
-  the concrete text and ask about that content only; do not re-confirm an
-  already authorized ordinary issue/PR description.
-- After every external write, read the canonical issue, comment, status update,
-  PR, or release object back before claiming success. If a call was interrupted
-  or its outcome is uncertain, inspect the existing remote state before retrying
-  so the retry does not duplicate content.
+Start with the working tree including the index and new files.
 
-## Dirty Diff To Linear
-
-Apply this section only when the user requests issue tracking. Git, PRs,
-CI and publication require no tracker access or issue identifier.
-
-1. Resolve the exact working set. When the user says `new diff` without naming
-   another range, use staged and unstaged tracked changes against current
-   `HEAD`, plus task-related untracked files after classification. Do not pull
-   earlier commits that merely make the branch ahead of `origin/main` into the
-   round. Expand to an unpublished branch range, PR range, or since-update range
-   only when the user explicitly asks for it.
-2. Partition that working set into independently reviewable product slices.
-3. Search Linear for one active exact issue per slice.
-4. Use a completed issue only as context unless the user explicitly says the
-   new work continues it.
-5. Create or update a missing issue when issue mutation is authorized. Otherwise
-   prepare the mapping and report the gap without inventing an external write.
-6. Prefer one commit per issue. A combined commit is allowed only after every
-   represented slice has its own issue and every key appears in the commit.
-7. After committing completed slices, assign every represented issue, fill any
-   missing estimate, and move it to `Ready to deploy`. Read each issue back and
-   verify its assignee, state, non-null Fibonacci estimate, exact commit hash,
-   and validation record. A combined commit must reconcile every issue key it
-   represents. Do not leave this for the user to request again.
-
-Do not combine unrelated journeys under an umbrella issue merely because the
-user says to commit all changes. Keep generated API changes with their owning
-contract when that makes the slice easier to review; separate them when useful
-or explicitly requested.
-
-A cohesive user journey may remain one slice even when it includes its focused
-regression test or a policy-ordering fix required to make that journey safe.
-Split by independently reviewable ownership and release risk, not mechanically
-by file count. Always keep local-only noise and unrelated untracked artifacts
-outside the working set and report them after commit.
-
-## Linear Issue Contract
-
-Use the Product project and Vestry team unless the user specifies otherwise.
-Write issue titles and descriptions in Chinese by default while preserving
-stable identifiers, paths, commands, API fields, and issue keys in their
-original form.
-
-Use one primary scope label per Product issue:
-
-- `frontend`
-- `backend`
-- `infra`
-- `full-stack` only for genuinely cross-layer work
-
-When updating labels, resend the complete intended label set. Linear label
-updates replace rather than append; preserve repo, type, and agent labels such
-as `PickleLoumal/Vestry`, `Bug`, `Improvement`, `Feature`, `quant`,
-`orchestrator`, `guardian`, `strategist`, and `scout` where applicable.
-
-Respect an explicitly requested parent/sub-issue relationship. Otherwise keep
-an independently useful issue independent.
-
-Describe the complete represented feature rather than only the changed files or
-internal architecture. A new issue should normally contain background, the
-user-visible journey and actions, authoritative state/recovery or failure
-behavior, explicit boundaries, acceptance criteria, and intended validation.
-For a docs/audit-only slice, state explicitly that it changes no product
-behavior instead of implying that the reviewed design is already shipped.
-
-### Required Creation Fields
-
-Creation is incomplete unless all applicable fields below are supplied in the
-initial write and verified by canonical read-back. They are a required contract,
-not optional checklist examples. Resolve them before calling `save_issue`.
-
-| Field | Required value |
-| --- | --- |
-| Team and project | Vestry / Product unless explicitly overridden |
-| Title and description | Chinese by default; complete represented journey, boundaries, acceptance and validation |
-| Labels | One primary Product scope label plus applicable repository, type and domain labels |
-| Assignee | Verified requesting user's identity; default Jiajun Jiang (jacky), unless explicitly overridden |
-| Estimate | A non-null value from `0, 1, 2, 3, 5, 8, 13, 21`, based on the full scope |
-| State | Explicitly selected from actual delivery evidence; completed committed slices awaiting deployment use `Ready to deploy` |
-
-Genuinely unstarted or unfinished work uses its truthful backlog/active state.
-Do not let API defaults leave completed work in `New`, and do not use `Triage`
-as a substitute for completed delivery or a user-requested deletion. Preserve
-explicit user overrides and report any required field that cannot be resolved.
-Creating an issue already includes setting these fields; no separate estimate
-or assignment authorization is needed.
-
-Before creation, search the team for the exact scope, including issues outside
-Product and GitHub-synced issues; compare linked PR/issue identity to avoid
-duplicates. Reuse the canonical issue. When deletion is explicitly requested,
-delete that exact issue through a supported capability; changing its state is
-not deletion. If deletion is unavailable, report it as still pending.
-
-After creation, verify team, project, title/description, labels, assignee,
-estimate and state on the canonical issue. Repair omissions within the same
-authorized operation. At commit closeout, also record the exact commit hash and
-known validation, and recheck every represented issue, including reused issues.
-
-### Assignee And Delivery State
-
-- Resolve the requesting user's Linear identity (`get_user` with `me`) and set
-  `assignee` when creating a slice issue. For this workspace the default owner is
-  Jiajun Jiang (jacky); verify the account rather than guessing an ID. An explicit
-  requested owner takes precedence. Reused issues must also have their intended
-  owner reconciled at closeout.
-- A completed, committed slice awaiting deployment belongs in `Ready to deploy`,
-  even when its commit is still local. Do not equate that state with push, merge,
-  deployed behavior, or `Done`; disclose unrun checks and deployment steps in the
-  issue. A newly introduced failure or unfinished implementation is a real
-  blocker: keep its truthful active state and report the exact exception.
-- When correcting "all issues are New/unassigned", inspect the exact represented
-  commit range and reconcile every matching issue, including all keys in combined
-  commits. Do not move unrelated backlog merely because it is also `New`.
-- Read back the canonical issue after each write. Closeout is incomplete until
-  every represented completed slice has the correct owner, `Ready to deploy`
-  state, non-null Fibonacci estimate, exact commit reference, and known
-  validation results. Fix descriptions or local reports that incorrectly say
-  the issue remains `New`.
-
-### Estimates
-
-Use Vestry's exact Fibonacci estimate scale and no other values:
-
-```text
-0, 1, 2, 3, 5, 8, 13, 21
+```bash
+git status --short --branch --untracked-files=all
+git rev-parse HEAD
+git diff --cached
+git diff
+git diff HEAD --stat
 ```
 
-`0` is a real estimate, not the absence of an estimate. Use it only when the
-represented scope genuinely requires no implementation effort, with a concrete
-reason; never use it as a missing-value filler or merely because work is Done.
-New issues must include an estimate unless the user explicitly requests that
-they remain unestimated. Before assigning or correcting estimates, inspect this
-workflow first, then read the complete issue
-and the represented diff/spec. Judge end-to-end implementation, migration and
-compatibility risk, cross-layer coordination, and proportional validation; do
-not estimate from file count, title length, or a generic 1-5 scale.
-
-Estimate the complete represented work, including proportional validation,
-even for historical Done issues; do not substitute remaining effort. Preserve
-existing estimates unless the user explicitly requests re-estimation.
-
-For a bulk estimation request, apply the user's exact project, archive and date
-scope, paginate the entire matching set, and inspect each missing issue before
-assigning an allowed value. A Product-only request must not touch other projects
-or issues without a project. Do not impose a recent window unless requested or
-bulk-fill the same value because issues were created together. Read back every
-write and re-query the full scope to confirm no unestimated issue remains;
-report exact counts and any exceptions.
+1. Record the starting SHA. Distinguish pre-existing commits ahead of the
+   upstream branch from this round's edits. Inspect new files separately.
+2. Group by independently reviewable behavior. Keep its contract, producer,
+   consumer, migration and regression coverage together where coupled. Order
+   prerequisite changes first. Give unrelated work its own slice or leave it
+   untouched. Avoid splitting a change into temporarily broken layers.
+3. For each authorized commit, run the relevant checks and inspect the exact
+   staged patch with `git diff --cached` and `git diff --cached --check`.
+   Select shared-file hunks with `git add -p` or a reviewed cached patch.
+   Preserve an unrelated staged index using an isolated temporary index when
+   needed. Never reset or sweep in unrelated work.
+4. Record which checks ran against a single slice and which ran against the
+   combined tree. Where changes overlap, verify the committed snapshot in
+   isolation before claiming independent coverage.
+5. After each commit, read `git show -1 --format=fuller --stat` and check the
+   patch against its intended scope. At the end inspect the complete range,
+   remaining staged and unstaged diffs, and new files against the inventory.
 
 ## Commit Contract
 
@@ -214,50 +59,30 @@ fix(subscriptions): derive calendar status from ledger history
 - Add focused backend and frontend regressions.
 ```
 
-- Include requested issue references when applicable.
-- Include `Regression from: <commit or feature>` when a fix follows a recent
-  regression.
-- Include GitHub `Closes #...` or `References #...` when relevant.
-- Never add a `Co-authored-by:` trailer.
-- Commit bodies must contain real blank lines between `-` bullet paragraphs.
-  Never leave literal `\n` or `\n\n` escape text in Git history. After every
-  commit or amend, read the complete message with
-  `git log -1 --format='%B'`, verify requested references and check that no
-  co-author trailer or escaped newline remains.
-- After a successful issue-bearing commit in an authorized Git/Linear closeout,
-  record the exact commit hash and known validation results, reconcile the
-  assignee and missing estimate, and move the completed slice to `Ready to deploy`.
-  Verify all fields by canonical read-back before claiming the slice complete.
-  No extra status, estimate or assignment request is needed. Follow the Assignee And Delivery State contract
-  for explicit overrides and genuinely unfinished work.
+- When the regression is traced, include `Regression from: <SHA or feature>`.
+- Use actual blank lines between bullet paragraphs. Read the final message
+  with `git log -1 --format='%B'` after a commit or amend. Check for literal
+  escaped newlines and never add a `Co-authored-by:` trailer.
+- Use normal Git hooks. Investigate unexpected rewrites at their source.
+- Report each slice by SHA, behavior and validation. A commit remains local
+  until the remote ref has been checked after an authorized push.
 
-Use the normal repository commit path and its hooks. If tooling changes the
-prepared message, inspect that configuration and correct it within authorization;
-do not bypass hooks with commit-tree/update-ref or reset unrelated staged work.
+## PR flow
 
-## Release Attribution
-
-Use the reviewed source SHA, `VERSION`, product changelog, GitHub Actions run
-and immutable source tag. A recovery run can use newer tooling while retaining
-the original signed source. Link any explicitly requested issues separately.
-
-## PR Flow
-
-After proportional validation passes:
+Resolve the intended base and head to immutable commits. For PRs review both
+the incoming commits and the effective change from their merge base.
 
 ```bash
-git status --short --branch
-git switch -c codex/short-scope
-git push -u origin codex/short-scope
-gh pr create --base main --head codex/short-scope
+git log --reverse --format='%H%n%B' "$base..$head"
+git diff --stat "$base...$head"
+git diff --check "$base...$head"
 ```
 
-Use the repository's existing branch and PR when present. Inspect rather than
-recreating:
-
-```bash
-gh pr view <number> --json state,mergeable,reviewDecision,statusCheckRollup,baseRefName,headRefName,url,title
-```
+Verify the push target and all outgoing commits. Push only the requested ref
+and read back its SHA. Reuse the matching PR. For an authorized new PR, use
+the agreed base and head and default to draft while review is pending.
+Check the remote base, head SHA, title, body and URL after writing. If a
+write is interrupted, inspect remote state before retrying.
 
 ## Release PR Writing
 
@@ -314,116 +139,37 @@ refactors support that account but cannot substitute for it; place them under
 - Include exact validation commands that passed and disclose aggregate checks
   that were not run.
 
-When editing an existing PR, never pipe generated content directly to
-`gh pr edit --body-file -`. Preserve and validate a temporary file first:
+When editing an existing PR, read the current body into a temporary file,
+preserve unrelated content and check the prepared file is nonempty and has
+the intended sections before passing it to `gh pr edit --body-file`.
 
-```bash
-gh pr view <number> --json body -q .body > /tmp/pr-body.md
-test -s /tmp/pr-body.md
-# edit and verify expected headings
-gh pr edit <number> --body-file /tmp/pr-body.md
-```
+## Standup
 
-Abort before mutation when body preparation fails or the file is empty.
+Use the requested ref and time window. Default to Hong Kong calendar days
+for daily reports. Filter by committer time with explicit timezone offsets
+and a half-open interval. Read full messages and relevant PRs. Count merged
+work once. Keep uncommitted changes separate.
 
-## Project And Initiative Status Updates
+Write in Chinese. Use `Summary` for observable outcomes, `Highlight` for the
+most important changes, then nonempty `New`, `Changed`, `Fixed` and `Docs`
+sections. Use lists outside the summary. Put the Git range, PR links, exact
+validation, unresolved failures and publication state under `Validation`.
+Keep branch mechanics and test counts out of the product narrative.
 
-Write or edit a Linear Project/Initiative status update only when explicitly
-requested. A commit closeout, issue-estimation pass, PR operation, or generic
-`follow the workflow` request does not imply a status update. If the user says
-no update, do not create, edit, or replace one.
+## Merge and release
 
-Use the exact delta since the prior update as the source of truth:
+Before merging, check base, head SHA, required checks, reviews and mergeability.
+Use repository merge policy and skip an already merged PR. Verify the resulting
+merge or squash SHA is reachable from the target on the remote. Sync local
+branches by fast-forward only. Preserve divergent and unrelated branches.
 
-1. Read the previous update and resolve its timestamp or recorded base commit.
-2. Read every complete commit message in the delta chronologically.
-3. Inventory the represented product domains and exact Linear keys.
-4. Read the current Release PR Writing requirements above and the latest
-   comparable merged release PR for section rhythm.
-5. Separate functionality already released from local, unmerged, or otherwise
-   unpublished work.
-6. Derive health from concrete delivery and validation evidence; do not make a
-   project `onTrack` merely because implementation volume is high.
+For a desktop release, follow the [release skill](../vestry-desktop-release/SKILL.md)
+and [runbook](../../../desktop/RELEASE_RUNBOOK.md). Compare the previous
+verified source tag to the reviewed release SHA, including full messages
+and the final tree diff. Reconcile `VERSION` and the
+[product changelog](../../../frontend/src/pages/ChangelogPage/data.ts).
+Keep the original signed source SHA separate from any recovery tooling SHA.
 
-Use the same section discipline as a release PR: `概要`, `功能`, domain-specific
-subsections, `修复`, `契约、迁移与发布`, `Linear / 发布`, `验证`, and
-`Review 说明`. The Initiative update may frame strategic impact and ownership;
-the Product update should be more exhaustive. Both must still contain complete
-feature-level journeys rather than a flattened list of architectures, commits,
-files, endpoints, or test counts.
-
-For each major feature, cover what the user can do, the important state changes,
-recovery and failure behavior, and the observable result across affected
-surfaces. Put commit/file statistics, generated-code volume, local branch state,
-and unresolved checks in `验证` or `Review 说明`. Enumerate every exact issue key
-in `Linear / 发布`; never use a range as a substitute.
-
-When correcting a materially wrong update, edit the existing update in place
-instead of creating a duplicate, preserve or deliberately revise its health
-with evidence, and read it back after mutation to verify body, health, type,
-and URL.
-
-### Standup Summary Content Boundary
-
-For a daily Standup summary, write Chinese natural-language Markdown grounded
-only in the requested time window's verifiable commits, PRs, and represented
-issues. Use this section order: `Summary`, `Highlight`, applicable `New`,
-`Changed`, `Fixed`, or `Docs` classifications, `Validation`, and `关联 Issue`.
-Omit empty classification sections. `Summary` may use prose; every other
-section uses Markdown lists. Do not expose classification guidance, commit
-hashes, unnecessary filenames, or code blocks in the narrative.
-
-`Summary` is exclusively a content summary: state the delivered capabilities,
-observable product behavior, and user journey changes. Do not put readiness
-judgments, unresolved failures, test counts, unrun checks, time-window choices,
-commit or PR counts, local/remote/push state, or self-assessment in `Summary`.
-Do not append a qualification such as "not deployable" or "cannot yet claim"
-after the content summary. Put every such evidence boundary under `Validation`.
-
-Apply the same content-first boundary to `Highlight`: select the most important
-delivered behaviors without attaching validation caveats. `Validation` owns
-the exact Git/PR query scope, test evidence, baseline comparison, unrun checks,
-deployment/release state, and any limits on what the evidence proves. List each
-related Linear issue explicitly under `关联 Issue`; do not replace the list with
-an issue range.
-
-## Merge And Sync
-
-If the PR is already merged, do not merge it again. Otherwise inspect checks,
-review state, base/head, and mergeability, then use the repository's configured
-merge strategy.
-
-After merge:
-
-```bash
-git fetch origin
-git switch main
-git pull --ff-only
-git status --short --branch
-git log -3 --pretty=format:'%h %s'
-```
-
-Confirm the expected merge reached `origin/main`. Only dispatch the desktop
-workflow when publication is authorized. Follow `vestry-desktop-release` for
-release verification.
-
-## Closeout Checklist
-
-- [ ] When issue tracking was requested, verify the issue mapping and fields
-      against the authorized issue contract.
-- [ ] `New diff` used the working tree against current `HEAD` unless another
-      range was explicitly requested.
-- [ ] Only authorized paths/hunks were staged.
-- [ ] No `Co-authored-by:` trailer exists.
-- [ ] Commit bodies contain real blank lines and no literal escaped newlines.
-- [ ] PR claims are supported by complete commit messages in the exact range.
-- [ ] Project/Initiative status updates were touched only with separate explicit
-      authorization and use complete feature-level descriptions.
-- [ ] Validation claims are exact and known.
-- [ ] Local and remote branch state was verified after merge.
-- [ ] Desktop release work loaded and followed the desktop release skill.
-- [ ] Unrelated dirty files remain untouched and are reported.
-- [ ] External payload stayed within authorization and omitted secrets and
-      unrelated private financial detail.
-- [ ] Every external mutation was read back; uncertain writes were inspected
-      before retry so no duplicate object or comment was created.
+Close with the verified scope, checks and remaining risks. For publication
+include the Actions run and attempt, immutable tag target, public assets,
+updater feed, channel and rollout read-back, and recovery cleanup result.

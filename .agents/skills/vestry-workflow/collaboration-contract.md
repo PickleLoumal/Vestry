@@ -9,7 +9,7 @@ module adds interpretation details without a second mandatory workflow.
 
 Resolve compact Chinese/English instructions and obvious input errors from the
 active task, repository vocabulary, and supplied evidence. Preserve exact
-identifiers, issue keys, model names, controls, and commands. A short correction
+identifiers, commit references, model names, controls, and commands. A short correction
 changes the named decision; it does not authorize adjacent cleanup.
 
 A review-only request calls for findings before edits. A combined audit-and-fix

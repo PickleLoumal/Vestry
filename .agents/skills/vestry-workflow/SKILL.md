@@ -1,6 +1,6 @@
 ---
 name: vestry-workflow
-description: Vestry repository engineering and closeout contracts. Use for implementation, diagnosis, review, UI, runtime, financial tools, providers, or authorized Git/Linear/release work in Vestry. Not for unrelated tasks merely run from this directory.
+description: Vestry repository engineering and closeout contracts. Use for implementation, diagnosis, review, UI, runtime, financial tools, providers, or Git-native planning, slice review or authorized release work in Vestry. Not for unrelated tasks merely run from this directory.
 ---
 
 # Vestry workflow
@@ -39,24 +39,13 @@ Repository-specific action boundaries:
   watch triggers or replacement processes to bypass this boundary.
 - Browser/desktop automation requires explicit authorization for that tool use.
   A screenshot alone grants none. Existing session authorization counts.
-- Stage, commit, push, PR, merge, publication, and Linear mutations require the
-  corresponding user request. Necessary steps within that request are included
-  (for example staging the requested commit slice). A request to classify a
-  diff, link Linear issues, and commit includes assigning the represented
-  issues to the requesting user, filling missing Fibonacci estimates, and moving
-  completed slices to `Ready to deploy`,
-  followed by canonical read-back. Only explicit issue-tracking requests include
-  these actions. Git and CI/CD work independently. Do not ask
-  again or leave completed slices unassigned in `New`/`Todo`. Follow an explicit
-  different owner or state. Publication and Project/Initiative updates remain
-  separate actions.
-  Read [release-handoff.md](release-handoff.md) when that surface is involved.
-- Every new Linear issue must satisfy the complete creation contract in
-  [release-handoff.md](release-handoff.md#required-creation-fields): correct
-  team/project, Chinese title and full scope, applicable labels, assignee,
-  non-null Fibonacci estimate, and an explicit evidence-based state. Prepare
-  these together before creation and verify them by canonical read-back; never
-  defer missing fields until the user notices. Explicit user overrides prevail.
+- Stage and commit only when requested. Push, PR, merge and publication require
+  the corresponding request. Use [Git handoff](release-handoff.md) for slice
+  boundaries, validation, Git evidence and delivery. No ticket, external task
+  lookup, estimate, assignment or status update is part of these operations.
+- [ROADMAP.md](../../../ROADMAP.md) owns active outcomes and exit criteria.
+  For planning, read the relevant outcome and name the decision to make after
+  validation. Routine changes need only the focused diff and its evidence.
 - If a skill rule blocks requested work, link this file and the applicable
   companion, quote the exact rule, and explain the missing authority. Do not
   invent approval gates from implementation advice.
@@ -101,7 +90,7 @@ Checklists are menus of relevant acceptance cases, not universal test suites.
 | Latency, total cost, caching, loading stalls, external enrichment | [performance-resilience.md](performance-resilience.md) |
 | Model experiments, ablation, evidence/protocol research | [research-evidence.md](research-evidence.md) |
 | Provider protocol, continuation, model routing, credentials | [provider-adapters.md](provider-adapters.md), relevant provider only |
-| Standup, Git, Linear, PR, estimates, release attribution | [release-handoff.md](release-handoff.md) |
+| Roadmap, slice commits, standup, PR and release evidence | [release-handoff.md](release-handoff.md) |
 | Desktop shipment or recovery | [vestry-desktop-release](../vestry-desktop-release/SKILL.md) |
 
 ## Runtime and validation

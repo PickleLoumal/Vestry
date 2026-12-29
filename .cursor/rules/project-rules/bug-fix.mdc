@@ -1,34 +1,13 @@
 ---
+description: Reproduce, fix and verify a Vestry defect in an independent Git slice
 alwaysApply: false
 ---
-# Bug Fix
+# Bug fix
 
-Streamline bug fixing workflow from issue creation to pull request.
+Follow [AGENTS.md](../../../AGENTS.md) and the [Git handoff](../../../.agents/skills/vestry-workflow/release-handoff.md).
 
-## Process:
-
-### Before Starting:
-1. **GitHub**: Create an issue with a short descriptive title
-2. **Git**: Create and checkout a feature branch (`git checkout -b fix/<issue-description>`)
-
-### Fix the Bug:
-1. Reproduce the issue
-2. Write failing test that demonstrates the bug
-3. Implement the fix
-4. Verify test passes
-5. Run full test suite
-6. Review code changes
-
-### On Completion:
-1. **Git**: Commit with descriptive message referencing the issue
-   - Format: `fix: <description> (#<issue-number>)`
-2. **Git**: Push the branch to remote repository
-3. **GitHub**: Create PR and link the issue
-   - Use "Fixes #<issue-number>" in PR description
-   - Add relevant labels and reviewers
-
-## Best Practices:
-- Keep changes focused on the specific bug
-- Include regression tests
-- Update documentation if behavior changes
-- Consider edge cases and related issues
+1. Inspect the working tree and isolate the requested behavior. Start from a reproducible example or a failing regression.
+2. Trace the failure to the owning contract. Fix it with its regression coverage and check relevant edge cases.
+3. Run the focused tests and the applicable wider suite. Review the resulting diff and report the observed results.
+4. Keep implementation, tests and required documentation in one reviewable slice. Provide a Conventional Commit message. Stage and commit only when requested.
+5. Push or open a PR only within the requested scope. Include the behavior, Git range and validation. No issue creation or identifier is required.

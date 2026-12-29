@@ -164,9 +164,9 @@ Types land at `frontend/src/shared/api/schema.ts`.
 - GlobalNav follows NYT editorial style (static ticker rotation, 5s interval)
 
 ### Git
-- Separate commits by concern: backend fixes and frontend changes in distinct commits
-- Prefer minimal targeted fixes over large rewrites
-- Desktop release provenance comes from the reviewed Git commit, `VERSION`, the product changelog and the immutable GitHub source tag. Issue tracking is optional and independent of CI/CD.
+- Follow [AGENTS.md](AGENTS.md) and the [Git handoff](.agents/skills/vestry-workflow/release-handoff.md). Use [ROADMAP.md](ROADMAP.md) for milestones and acceptance decisions.
+- Keep each behavior and its regression tests in one reviewable slice. Use Conventional Commits with a blank line and bullet paragraphs when a commit is requested. Preserve unrelated hunks and verify the committed range.
+- Use the [desktop release runbook](desktop/RELEASE_RUNBOOK.md) for release verification and recovery. Git, testing and release require no external task service.
 
 ### Debugging
 - Trace the full data flow (frontend → backend → prompt → data) before proposing a fix
